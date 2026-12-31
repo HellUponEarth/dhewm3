@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Static: an object that stays where it is put, or follows its master.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 

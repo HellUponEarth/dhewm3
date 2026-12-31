@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Code Modification - Gore Intestines: makes our own intestines model for the d3remaster mod (no id
 # data in it, CC BY-NC-SA 4.0 like the rest of the mod content):
 #
@@ -377,7 +379,9 @@ def spill_frames(joints, seconds=1.5):
 
 
 def write_af(path):
-    o = ["// d3remaster intestines ragdoll (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)",
+    o = ["// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster",
+         "// SPDX-License-Identifier: CC-BY-NC-SA-4.0",
+         "// d3remaster intestines ragdoll (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)",
          "// One bone body per gut segment, ball and socket joints with cone limits between them.",
          "", "articulatedFigure d3remaster_intestines {", "", "settings {",
          '\tmodel "d3remaster_intestines"', '\tskin ""', "\tfriction 0.02, 0.02, 0.9, 0.6",
@@ -415,7 +419,9 @@ def write_af(path):
         fh.write("\n".join(o))
 
 
-DEF = """// d3remaster intestines (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
+DEF = """// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// d3remaster intestines (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
 //
 // d3remaster_intestines           the model; anims "wriggle" (loops, for guts hanging out of a body)
 //                                 and "spill" (unrolls out of a wound, then hand over to wriggle)
@@ -442,7 +448,9 @@ entityDef d3remaster_gibs_intestines {
 """
 
 
-MTR = """// d3remaster intestines material (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
+MTR = """// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// d3remaster intestines material (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
 // The gore set's wet blood, tinted towards pale pink gut, glossy and slimy.
 
 d3remaster/gore/intestines {

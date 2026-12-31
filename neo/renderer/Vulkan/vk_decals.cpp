@@ -1,22 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -45,6 +35,8 @@ idCVar r_decalVolumesPerBlock( "r_decalVolumesPerBlock", "64", CVAR_RENDERER | C
 	"r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel", 8, 256 );
 idCVar r_decalVolumesAngleFade( "r_decalVolumesAngleFade", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"r_decalVolumes: decals fade out on surfaces that turn away from them by more than this cosine, so they don't smear across corners. 0 = only not on back sides", 0.0f, 1.0f );
+idCVar r_decalVolumesGroups( "r_decalVolumesGroups", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed" );
 idCVar r_decalVolumesRays( "r_decalVolumesRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"r_decalVolumes: decals are in reflections and tint the bounce light" );
 idCVar r_vkShowDecalBlocks( "r_vkShowDecalBlocks", "0", CVAR_RENDERER | CVAR_INTEGER,
@@ -116,37 +108,37 @@ typedef struct {
 } decalRun_t;
 
 static struct {
-	bool							initialized;
-	nvrhi::BindingLayoutHandle		binLayout, applyLayout;
-	nvrhi::ComputePipelineHandle	binPipelines[NUM_DECALPASSES], applyPipeline;
-	nvrhi::BufferHandle				volumeBuffer, boxBuffer, spaceBuffer, materialBuffer, restBuffer, rayBuffer;
-	nvrhi::BindingSetHandle			applySet;
-	const void *					applyKey[6];
-	decalGrid_t						view, world;
+	bool									initialized;
+	nvrhi::BindingLayoutHandle				binLayout, applyLayout;
+	nvrhi::ComputePipelineHandle			binPipelines[NUM_DECALPASSES], applyPipeline;
+	nvrhi::BufferHandle						volumeBuffer, boxBuffer, spaceBuffer, materialBuffer, restBuffer, rayBuffer;
+	nvrhi::BindingSetHandle					applySet;
+	const void *							applyKey[6];
+	decalGrid_t								view, world;
 
 	// what the buffers hold
-	uint32_t						store, serial;
-	std::vector<decalVolume_t>		volumes;
-	std::vector<decalBox_t>			boxes;
-	bool							sendAll;
-	std::vector<decalRun_t>			runs;			// changed since the last view
-	std::vector<vkDecalMaterial_t>	materials;
-	std::vector<float>				spaces;
+	uint32_t								store, serial;
+	std::vector<decalVolume_t>				volumes;
+	std::vector<decalBox_t>					boxes;
+	bool									sendAll;
+	std::vector<decalRun_t>					runs;		// changed since the last view
+	std::vector<vkDecalMaterial_t>			materials;
+	std::vector<float>						spaces;
 
 	std::unordered_map<uint32_t, uint32_t>	restFirst;	// decalRestMesh_t::id -> first vertex
-	uint32_t						restUsed;
+	uint32_t								restUsed;
 	std::vector<std::pair<uint32_t, decalRestMesh_t>>	restUploads;
 	std::unordered_map<const glIndex_t *, std::pair<uint32_t, int>>	viewRest;	// this view's
 
 	// the world's grid is kept until something in it changes
-	bool							worldValid, worldDirty;
-	uint32_t						worldSerial;
-	std::vector<float>				worldSpaces;
-	bool							raysReady;
+	bool									worldValid, worldDirty;
+	uint32_t								worldSerial;
+	std::vector<float>						worldSpaces;
+	bool									raysReady;
 
-	const decalVolumesView_t *		current;
-	int								renderWidth, renderHeight;
-	bool							useHzb;
+	const decalVolumesView_t *				current;
+	int										renderWidth, renderHeight;
+	bool									useHzb;
 } vkdv;
 
 /*
@@ -157,10 +149,20 @@ static struct {
 ================================================================================================
 */
 
+/*
+====================
+VK_Decals_Available
+====================
+*/
 bool VK_Decals_Available( void ) {
 	return vkdv.initialized;
 }
 
+/*
+====================
+VK_DecalLayoutDesc
+====================
+*/
 static nvrhi::BindingLayoutDesc VK_DecalLayoutDesc( void ) {
 	nvrhi::BindingLayoutDesc desc;
 	desc.visibility = nvrhi::ShaderType::Compute;
@@ -168,18 +170,23 @@ static nvrhi::BindingLayoutDesc VK_DecalLayoutDesc( void ) {
 	return desc;
 }
 
+/*
+====================
+VK_DecalPipeline
+====================
+*/
 static nvrhi::ComputePipelineHandle VK_DecalPipeline( const char *name, const nvrhi::BindingLayoutVector &layouts ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
 	nvrhi::ComputePipelineDesc desc;
-	desc.CS = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
+	desc.CS = VK_LoadShader( name );
 	desc.bindingLayouts = layouts;
-	return desc.CS ? vkr.device->createComputePipeline( desc ) : nullptr;
+	return VK_CreateComputePipeline( desc );
 }
 
+/*
+====================
+VK_Decals_Init
+====================
+*/
 void VK_Decals_Init( void ) {
 	nvrhi::BindingLayoutDesc bin = VK_DecalLayoutDesc();
 	bin.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
@@ -215,6 +222,11 @@ void VK_Decals_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_Decals_Shutdown
+====================
+*/
 void VK_Decals_Shutdown( void ) {
 	vkdv.initialized = false;
 	vkdv.applySet = nullptr;
@@ -242,7 +254,13 @@ void VK_Decals_Shutdown( void ) {
 	R_DecalVolumes_SetSent( 0, 0 );		// a new device starts with empty buffers
 }
 
-// true = it is a new one, with nothing in it
+/*
+====================
+VK_DecalBuffer
+
+	true = it is a new one, with nothing in it
+====================
+*/
 static bool VK_DecalBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool uav ) {
 	if ( buffer && buffer->getDesc().byteSize >= bytes ) {
 		return false;
@@ -266,6 +284,11 @@ static bool VK_DecalBuffer( nvrhi::BufferHandle &buffer, const char *name, uint6
 ================================================================================================
 */
 
+/*
+====================
+VK_Decals_TakeRestMeshes
+====================
+*/
 static void VK_Decals_TakeRestMeshes( const decalVolumesView_t *v ) {
 	vkdv.viewRest.clear();
 	vkdv.restUploads.clear();
@@ -311,7 +334,7 @@ static void VK_Decals_TakeRestMeshes( const decalVolumesView_t *v ) {
 ====================
 VK_Decals_BeginView
 
-Before the GPU scene is built, which asks for the rest poses.
+	Before the GPU scene is built, which asks for the rest poses.
 ====================
 */
 void VK_Decals_BeginView( const viewDef_t *view ) {
@@ -364,7 +387,13 @@ void VK_Decals_BeginView( const viewDef_t *view ) {
 	VK_Decals_TakeRestMeshes( v );
 }
 
-// where the rest pose of an animated surface begins + 1, 0 = there is no blood on it
+/*
+====================
+VK_Decals_RestVertex
+
+	Where the rest pose of an animated surface begins + 1, 0 = there is no blood on it
+====================
+*/
 uint32_t VK_Decals_RestVertex( const srfTriangles_t *tri ) {
 	if ( vkdv.viewRest.empty() ) {
 		return 0;
@@ -373,6 +402,11 @@ uint32_t VK_Decals_RestVertex( const srfTriangles_t *tri ) {
 	return it != vkdv.viewRest.end() && it->second.second == tri->numVerts ? it->second.first + 1 : 0;
 }
 
+/*
+====================
+VK_DecalGrid
+====================
+*/
 static void VK_DecalGrid( decalGrid_t &grid, const char *name, uint32_t numBlocks, uint32_t numPairs ) {
 	grid.numBlocks = numBlocks;
 	grid.numPairs = numPairs;
@@ -418,7 +452,13 @@ static void VK_DecalGrid( decalGrid_t &grid, const char *name, uint32_t numBlock
 	grid.set = vkr.device->createBindingSet( set, vkdv.binLayout );
 }
 
-// written: what the next dispatch reads. NVRHI places barriers only when the bindings change.
+/*
+====================
+VK_DecalBarriers
+
+	written: what the next dispatch reads. NVRHI places barriers only when the bindings change.
+====================
+*/
 static void VK_DecalBarriers( nvrhi::ICommandList *cmd, const decalGrid_t &grid ) {
 	nvrhi::IBuffer *uavs[5] = { grid.blocks, grid.indexes, grid.pairs, grid.active, grid.counters };
 	for ( int i = 0; i < 5; i++ ) {
@@ -426,6 +466,11 @@ static void VK_DecalBarriers( nvrhi::ICommandList *cmd, const decalGrid_t &grid 
 	}
 }
 
+/*
+====================
+VK_DecalSort
+====================
+*/
 static void VK_DecalSort( nvrhi::ICommandList *cmd, const decalGrid_t &grid, bool world ) {
 	cmd->writeBuffer( grid.constants, &grid.parms, sizeof( grid.parms ) );
 	cmd->clearBufferUInt( grid.blocks, 0 );
@@ -452,6 +497,11 @@ static void VK_DecalSort( nvrhi::ICommandList *cmd, const decalGrid_t &grid, boo
 	}
 }
 
+/*
+====================
+VK_DecalSortPass
+====================
+*/
 static void VK_DecalSortPass( nvrhi::ICommandList *cmd, void * ) {
 	for ( size_t i = 0; i < vkdv.runs.size(); i++ ) {
 		const decalRun_t &run = vkdv.runs[i];
@@ -487,6 +537,11 @@ static void VK_DecalSortPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 }
 
+/*
+====================
+VK_DecalApplyPass
+====================
+*/
 static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkdv.applyPipeline;
@@ -495,11 +550,18 @@ static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * ) {
 	// the layout is the material passes', and all of its block has to be set
 	std::vector<uint32_t> block( VK_Material_PushBytes() / sizeof( uint32_t ), 0 );
 	block[0] = r_vkShowDecalBlocks.GetInteger() == 1 ? 1 : 0;
+	block[1] = r_decalVolumesGroups.GetBool() ? 1 : 0;
 	cmd->setPushConstants( block.data(), block.size() * sizeof( uint32_t ) );
 	cmd->dispatch( ( vkdv.renderWidth + 7 ) / 8, ( vkdv.renderHeight + 7 ) / 8 );
 }
 
-// clip x, y and w back to the world, DecalPosition()
+/*
+====================
+VK_DecalUnproject
+
+	Clip x, y and w back to the world, DecalPosition()
+====================
+*/
 void VK_DecalUnproject( const float m[16], float rows[3][4] ) {
 	const idMat3 a( m[0], m[4], m[8], m[1], m[5], m[9], m[3], m[7], m[11] );	// rows x, y, w
 	const idMat3 inverse = a.Inverse();
@@ -516,7 +578,7 @@ void VK_DecalUnproject( const float m[16], float rows[3][4] ) {
 ====================
 VK_Decals_AddPasses
 
-After the materials and the decals of the level are in the G-buffer.
+	After the materials and the decals of the level are in the G-buffer.
 ====================
 */
 void VK_Decals_AddPasses( const viewDef_t *view ) {
@@ -604,7 +666,13 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 	VK_Graph_AddPass( "decal volumes", VKQ_GRAPHICS, VK_DecalApplyPass, NULL );
 }
 
-// address of the vkDecalRays_t for this view's rays, 0 = there are no decals in them
+/*
+====================
+VK_Decals_RayAddress
+
+	Address of the vkDecalRays_t for this view's rays, 0 = there are no decals in them
+====================
+*/
 uint64_t VK_Decals_RayAddress( void ) {
 	return vkdv.raysReady ? vkdv.rayBuffer->getGpuVirtualAddress() : 0;
 }

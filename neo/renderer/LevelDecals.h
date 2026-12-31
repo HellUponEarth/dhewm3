@@ -1,22 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -54,6 +44,16 @@ typedef struct {
 	float		plane[4];		// the normal points out of the wall
 } levelDecalPiece_t;
 
+/*
+===============================================================================
+
+	idLevelDecals
+
+	All level decals of a map, and the list of flat pieces that stands for them.
+
+===============================================================================
+*/
+
 class idLevelDecals {
 public:
 	void						Clear( void );
@@ -71,12 +71,21 @@ private:
 		int						numPieces;
 	} surface_t;
 
-	void						AddSurface( const srfTriangles_t *tri, bool numbers );
-	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
-
 	idList<surface_t>			surfaces;
 	idHashIndex					hash;
 	idList<levelDecalPiece_t>	pieces;
+
+	void						AddSurface( const srfTriangles_t *tri, bool numbers );
+	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
 };
+
+// Many decals are far from the proportions of their picture, which turns round drops of blood into stripes. A material can
+// have versions of its picture for other proportions, named after them: textures/decals/splat6_1x2, _1x1, _2x1 and so on
+// (width x height on the wall, 1x8 to 8x1; tools/d3r/blood.py makes them). Adds the surface to the model with the version that
+// fits each of its decals best, and frees its geometry. False = there are none, and the surface is left alone.
+bool R_AddDecalShapes( const modelSurface_t &surf, idRenderModel *model );
+
+// One surface holds all decals of a material in a room. Gives the vertexes of each decal the same number, that of one of them.
+void R_NumberDecals( const srfTriangles_t *tri, idList<int> &decalOfVertex );
 
 #endif /* !__LEVELDECALS_H__ */

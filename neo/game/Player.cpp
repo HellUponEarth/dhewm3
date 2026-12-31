@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPlayer and idInventory: the marine.
+
+	Every tic:				idPlayer::Think
+	Movement:				physics/Physics_Player.cpp, speeds: AdjustSpeed and the pm_ cvars
+	Damage and armor:		CalcDamagePoints, Damage. Dying: Killed
+	Weapons:				SelectWeapon, UpdateWeapon, Weapon.cpp
+	Key presses:			PerformImpulse (one press), usercmd.buttons (held)
+	View:					CalculateViewWeaponPos, CalculateFirstPersonView, GetViewPos
+	HUD:					UpdateHudStats, UpdateHudWeapon, DrawHUD. PDA: UpdatePDAInfo, GivePDA
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"
@@ -37,12 +53,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "WorldSpawn.h"
 #include "Player.h"
+#include "PlayBot.h" // Code Modification - Play Bot
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Camera.h"
 #include "Fx.h"
 #include "Misc.h"
 #include "Tear.h"	// Code Modification - Deep Cuts: the mouse test mode
+#include "Coop.h"	// Code Modification - Co-op
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 999 );	// 9 bits to cover the range [0, 999]
 const int ASYNC_PLAYER_INV_CLIP_BITS = -7;								// -7 bits to cover the range [-1, 60]
@@ -90,6 +108,38 @@ static idCVar g_ammoPickupScale( "g_ammoPickupScale", "1", CVAR_GAME | CVAR_ARCH
 	"multiplier for ammo from pickups and dropped weapons (1 = original)", 0.1f, 4.0f );
 static idCVar g_enemyDamageScale( "g_enemyDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"multiplier for the damage enemies do to the player in single player, on top of the skill level (1 = original)", 0.1f, 10.0f );
+// Code Modification - Gameplay Options: F10 > Game Options, single player only; the defaults are the original game
+static idCVar g_unlimitedSprint( "g_unlimitedSprint", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"running never uses up stamina" );
+static idCVar g_runSpeedScale( "g_runSpeedScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the player's running speed (1 = original)", 0.5f, 3.0f );
+static idCVar g_jumpScale( "g_jumpScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the player's jump height (1 = original)", 0.5f, 5.0f );
+static idCVar g_fallDamage( "g_fallDamage", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"0 = the player lands unhurt from any height. Pits that are meant to kill still do" );
+static idCVar g_unlimitedAmmo( "g_unlimitedAmmo", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"weapons never run out of ammo but still have to be reloaded. The Soul Cube and the Artifact are charged as usual" );
+static idCVar g_healthRegen( "g_healthRegen", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"health points that come back every second, starting 5 seconds after the last damage (0 = off, the original)", 0.0f, 50.0f );
+
+static const int	REGEN_DELAY			= 5000;	// msec without damage before health comes back
+static const int	UNLIMITED_AMMO_MIN	= 100;	// what an empty weapon counts as holding
+
+/*
+====================
+AmmoIsUnlimited
+
+	The Soul Cube and the Artifact count their charge as ammo: they'd always be ready.
+====================
+*/
+static bool AmmoIsUnlimited( ammo_t type ) {
+	if ( !g_unlimitedAmmo.GetBool() || gameLocal.isMultiplayer ) {
+		return false;
+	}
+	const char *name = idWeapon::GetAmmoNameForNum( type );
+	return name != NULL && idStr::Icmp( name, "ammo_souls" ) != 0 && idStr::Icmp( name, "ammo_bloodstone" ) != 0;
+}
+// End of Code Modification - Gameplay Options
 static bool scaleAmmoPickup = false;	// set while idPlayer::GiveItem hands out an item's contents
 // Code Modification - Remaster Exploration: path, stash or drop factor of the item being picked up
 static float itemSupplyScale = 1.0f;
@@ -931,6 +981,12 @@ int idInventory::HasAmmo( ammo_t type, int amount ) {
 		return -1;
 	}
 
+	// Code Modification - Gameplay Options: a real amount, because the expansion adds the clip to it and
+	// would read the -1 of infinite ammo as empty
+	if ( AmmoIsUnlimited( type ) ) {
+		return Max( ammo[ type ], Max( UNLIMITED_AMMO_MIN, amount ) ) / amount;
+	}
+
 	// return how many shots we can fire
 	return ammo[ type ] / amount;
 }
@@ -957,7 +1013,7 @@ bool idInventory::UseAmmo( ammo_t type, int amount ) {
 	}
 
 	// take an ammo away if not infinite
-	if ( ammo[ type ] >= 0 ) {
+	if ( ammo[ type ] >= 0 && !AmmoIsUnlimited( type ) ) {	// Code Modification - Gameplay Options
 		ammo[ type ] -= amount;
 		ammoPredictTime = gameLocal.time; // mp client: we predict this. mark time so we're not confused by snapshots
 	}
@@ -1172,6 +1228,7 @@ idPlayer::idPlayer() {
 	isChatting				= false;
 
 	selfSmooth				= false;
+	netViewDelay			= 0;	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -1486,7 +1543,7 @@ void idPlayer::Spawn( void ) {
 	skin = renderEntity.customSkin;
 
 	// only the local player needs guis
-	if ( !gameLocal.isMultiplayer || entityNumber == gameLocal.localClientNum ) {
+	if ( ( !gameLocal.isMultiplayer && !coop.IsRemote( this ) ) || entityNumber == gameLocal.localClientNum ) {	// Code Modification - Co-op: IsRemote
 
 		// load HUD
 		if ( gameLocal.isMultiplayer ) {
@@ -1561,6 +1618,10 @@ void idPlayer::Spawn( void ) {
 			forceRespawn = true;
 			assert( spectating );
 		}
+	// Code Modification - Co-op: the server knows where the player stands and sends the weapon
+	} else if ( coop.IsClient() ) {
+		Init();
+	// End of Code Modification - Co-op
 	} else {
 		SetupWeaponEntity();
 		SpawnFromSpawnSpot();
@@ -1587,7 +1648,7 @@ void idPlayer::Spawn( void ) {
 		hud->HandleNamedEvent( "itemPickup" );
 	}
 
-	if ( GetPDA() ) {
+	if ( GetPDA() && !coop.IsRemote( this ) ) {	// Code Modification - Co-op: there is one personal PDA per computer
 		// Add any emails from the inventory
 		for ( int i = 0; i < inventory.emails.Num(); i++ ) {
 			GetPDA()->AddEmail( inventory.emails[i] );
@@ -1620,7 +1681,7 @@ void idPlayer::Spawn( void ) {
 	inventory.pdaOpened = false;
 	inventory.selPDA = 0;
 
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer && !coop.IsClient() ) {	// Code Modification - Co-op: IsClient
 		if ( g_skill.GetInteger() < 2 ) {
 			if ( health < 25 ) {
 				health = 25;
@@ -2200,6 +2261,12 @@ void idPlayer::SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles ) {
 	idEntity *spot;
 	idStr skin;
 
+	// Code Modification - Co-op
+	if ( coop.SpawnNear( this, origin, angles ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
+
 	spot = gameLocal.SelectInitialSpawnPoint( this );
 
 	// set the player skin from the spawn location
@@ -2369,7 +2436,13 @@ void idPlayer::RestorePersistantInfo( void ) {
 
 	spawnArgs.Copy( gameLocal.persistentPlayerInfo[entityNumber] );
 
+	// Code Modification - Co-op: who comes back after death still knows what to do
+	const idList<idObjectiveInfo> objectives = inventory.objectiveNames;
 	inventory.RestoreInventory( this, spawnArgs );
+	if ( gameLocal.isCoop ) {
+		inventory.objectiveNames = objectives;
+	}
+	// End of Code Modification - Co-op
 	health = spawnArgs.GetInt( "health", "100" );
 	if ( !gameLocal.isClient ) {
 		idealWeapon = spawnArgs.GetInt( "current_weapon", "1" );
@@ -2744,7 +2817,11 @@ idPlayer::ExitCinematic
 ===============
 */
 void idPlayer::ExitCinematic( void ) {
-	Show();
+	// Code Modification - Drivable Vehicles: a driver stays hidden
+	if ( !idAFEntity_Vehicle::DrivenBy( this ) ) {
+		Show();
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	if ( weaponEnabled && weapon.GetEntity() ) {
 		weapon.GetEntity()->ExitCinematic();
@@ -3017,6 +3094,8 @@ bool idPlayer::GiveItem( idItem *item ) {
 	scaleAmmoPickup = false;	// Code Modification - Survival Balance
 	itemSupplyScale = 1.0f;	// Code Modification - Remaster Exploration
 
+	coop.ShareWeapons( this, item->spawnArgs );	// Code Modification - Co-op
+
 	arg = item->spawnArgs.MatchPrefix( "inv_weapon", NULL );
 	if ( arg && hud ) {
 		// We need to update the weapon hud manually, but not
@@ -3245,6 +3324,17 @@ void idPlayer::UpdatePowerUps( void ) {
 		healthPulse = true;
 	}
 
+	// Code Modification - Gameplay Options: health regeneration
+	if ( g_healthRegen.GetFloat() > 0.0f && !gameLocal.isMultiplayer && !gameLocal.inCinematic && !AI_DEAD &&
+			health > 0 && health < inventory.maxHealth && gameLocal.time - lastDmgTime > REGEN_DELAY ) {
+		static float regenPoints = 0.0f;	// the part of a point still to come, too small to matter in a savegame
+		regenPoints += g_healthRegen.GetFloat() * MS2SEC( gameLocal.msec );
+		const int points = idMath::Ftoi( regenPoints );
+		regenPoints -= points;
+		health = Min( health + points, inventory.maxHealth );
+	}
+	// End of Code Modification - Gameplay Options
+
 	if ( !gameLocal.inCinematic && influenceActive == 0 && g_skill.GetInteger() == 3 && gameLocal.time > nextHealthTake && !AI_DEAD && health > g_healthTakeLimit.GetInteger() ) {
 		assert( !gameLocal.isClient );	// healthPool never be set on client
 		health -= g_healthTakeAmt.GetInteger();
@@ -3277,6 +3367,11 @@ idPlayer::GiveInventoryItem
 ===============
 */
 bool idPlayer::GiveInventoryItem( idDict *item ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_ITEM, "", "", "", item ) ) {
+		return true;
+	}
+	// End of Code Modification - Co-op
 	if ( gameLocal.isMultiplayer && spectating ) {
 		return false;
 	}
@@ -3324,6 +3419,11 @@ idPlayer::GiveObjective
 ===============
 */
 void idPlayer::GiveObjective( const char *title, const char *text, const char *screenshot ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_OBJECTIVE, title, text, screenshot ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	idObjectiveInfo info;
 	info.title = title;
 	info.text = text;
@@ -3341,6 +3441,11 @@ idPlayer::CompleteObjective
 ===============
 */
 void idPlayer::CompleteObjective( const char *title ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_COMPLETE_OBJECTIVE, title, hud ? hud->State().GetString( "objectivetext" ) : "" ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	int c = inventory.objectiveNames.Num();
 	for ( int i = 0;  i < c; i++ ) {
 		if ( idStr::Icmp(inventory.objectiveNames[i].title, title) == 0 ) {
@@ -3361,6 +3466,11 @@ idPlayer::GiveVideo
 ===============
 */
 void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_VIDEO, videoName, "", "", item ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	if ( videoName == NULL || *videoName == 0 ) {
 		return;
@@ -3391,7 +3501,14 @@ idPlayer::GiveSecurity
 ===============
 */
 void idPlayer::GiveSecurity( const char *security ) {
-	GetPDA()->SetSecurity( security );
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_SECURITY, security ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
+	if ( !gameLocal.isCoop || ( GetPDA() && !coop.IsRemote( this ) ) ) {	// Code Modification - Co-op
+		GetPDA()->SetSecurity( security );
+	}
 	if ( hud ) {
 		hud->SetStateString( "pda_security", "1" );
 		hud->HandleNamedEvent( "securityPickup" );
@@ -3404,13 +3521,20 @@ idPlayer::GiveEmail
 ===============
 */
 void idPlayer::GiveEmail( const char *emailName ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_EMAIL, emailName ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	if ( emailName == NULL || *emailName == 0 ) {
 		return;
 	}
 
 	inventory.emails.AddUnique( emailName );
-	GetPDA()->AddEmail( emailName );
+	if ( !gameLocal.isCoop || ( GetPDA() && !coop.IsRemote( this ) ) ) {	// Code Modification - Co-op
+		GetPDA()->AddEmail( emailName );
+	}
 
 	if ( hud ) {
 		hud->HandleNamedEvent( "emailPickup" );
@@ -3424,6 +3548,11 @@ idPlayer::GivePDA
 */
 void idPlayer::GivePDA( const char *pdaName, idDict *item )
 {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_GIVE_PDA, pdaName ? pdaName : "", "", "", item ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( gameLocal.isMultiplayer && spectating ) {
 		return;
 	}
@@ -3453,7 +3582,8 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 
 	// This is kind of a hack, but it works nicely
 	// We don't want to display the 'you got a new pda' message during a map load
-	if ( gameLocal.GetFrameNum() > 10 ) {
+	// Code Modification - Co-op: levels give the marine their own PDA again, and a server is never that early in a map
+	if ( gameLocal.GetFrameNum() > 10 && ( newPDA || !gameLocal.isCoop ) ) {
 		if ( pda && hud ) {
 			idStr pdaName = pda->GetPdaName();
 			pdaName.RemoveColors();
@@ -3465,12 +3595,15 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 		}
 
 		if ( inventory.pdas.Num() == 1 ) {
-			GetPDA()->RemoveAddedEmailsAndVideos();
-			if ( !objectiveSystemOpen ) {
+			if ( !coop.IsRemote( this ) ) {	// Code Modification - Co-op
+				GetPDA()->RemoveAddedEmailsAndVideos();
+			}
+			if ( !objectiveSystemOpen && !coop.IsClient() ) {	// Code Modification - Co-op: the server opens it, once
 				TogglePDA();
 			}
-			objectiveSystem->HandleNamedEvent( "showPDATip" );
-			//ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_firstPDA" ), true );
+			if ( objectiveSystem ) {	// Code Modification - Co-op
+				objectiveSystem->HandleNamedEvent( "showPDATip" );
+			}
 		}
 
 		if ( inventory.pdas.Num() > 1 && pda->GetNumVideos() > 0 && hud ) {
@@ -3507,6 +3640,11 @@ idPlayer::RemoveInventoryItem
 ===============
 */
 void idPlayer::RemoveInventoryItem( const char *name ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_REMOVE_ITEM, name ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	idDict *item = FindInventoryItem(name);
 	if ( item ) {
 		RemoveInventoryItem( item );
@@ -3608,10 +3746,12 @@ void idPlayer::NextBestWeapon( void ) {
 
 /*
 ===============
-idPlayer::NextWeapon
+idPlayer::CycleWeapon
+
+To the next (1) or previous (-1) weapon that has ammo.
 ===============
 */
-void idPlayer::NextWeapon( void ) {
+void idPlayer::CycleWeapon( int step ) {
 	const char *weap;
 	int w;
 
@@ -3630,9 +3770,11 @@ void idPlayer::NextWeapon( void ) {
 
 	w = idealWeapon;
 	while( 1 ) {
-		w++;
+		w += step;
 		if ( w >= MAX_WEAPONS ) {
 			w = 0;
+		} else if ( w < 0 ) {
+			w = MAX_WEAPONS - 1;
 		}
 		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
 		if ( !spawnArgs.GetBool( va( "weapon%d_cycle", w ) ) ) {
@@ -3658,52 +3800,20 @@ void idPlayer::NextWeapon( void ) {
 
 /*
 ===============
+idPlayer::NextWeapon
+===============
+*/
+void idPlayer::NextWeapon( void ) {
+	CycleWeapon( 1 );
+}
+
+/*
+===============
 idPlayer::PrevWeapon
 ===============
 */
 void idPlayer::PrevWeapon( void ) {
-	const char *weap;
-	int w;
-
-	if ( !weaponEnabled || spectating || hiddenWeapon || gameLocal.inCinematic || gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || health < 0 ) {
-		return;
-	}
-
-	if ( gameLocal.isClient ) {
-		return;
-	}
-
-	// check if we have any weapons
-	if ( !inventory.weapons ) {
-		return;
-	}
-
-	w = idealWeapon;
-	while( 1 ) {
-		w--;
-		if ( w < 0 ) {
-			w = MAX_WEAPONS - 1;
-		}
-		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
-		if ( !spawnArgs.GetBool( va( "weapon%d_cycle", w ) ) ) {
-			continue;
-		}
-		if ( !weap[ 0 ] ) {
-			continue;
-		}
-		if ( ( inventory.weapons & ( 1 << w ) ) == 0 ) {
-			continue;
-		}
-		if ( inventory.HasAmmo( weap ) ) {
-			break;
-		}
-	}
-
-	if ( ( w != currentWeapon ) && ( w != idealWeapon ) ) {
-		idealWeapon = w;
-		weaponSwitchTime = gameLocal.time + WEAPON_SWITCH_DELAY;
-		UpdateHudWeapon();
-	}
+	CycleWeapon( -1 );
 }
 
 /*
@@ -4007,7 +4117,9 @@ void idPlayer::Weapon_NPC( void ) {
 
 	if ( ( usercmd.buttons & BUTTON_ATTACK ) && !( oldButtons & BUTTON_ATTACK ) ) {
 		buttonMask |= BUTTON_ATTACK;
-		focusCharacter->TalkTo( this );
+		if ( !coop.IsClient() ) {	// Code Modification - Co-op
+			focusCharacter->TalkTo( this );
+		}
 	}
 }
 
@@ -4086,10 +4198,17 @@ void idPlayer::Weapon_GUI( void ) {
 				focusGUIent->UpdateVisuals();
 			}
 		}
-		if ( gameLocal.isClient ) {
+		// Code Modification - Co-op: the PDA of a client works on its own computer
+		if ( gameLocal.isClient && !( gameLocal.isCoop && ui && ui == objectiveSystem ) ) {
+		// End of Code Modification - Co-op
 			// we predict enough, but don't want to execute commands
 			return;
 		}
+		// Code Modification - Co-op
+		if ( ui && ui == focusUI ) {
+			coop.GuiClick( this, focusGUIent, ui, ( usercmd.buttons & BUTTON_ATTACK ) != 0 );
+		}
+		// End of Code Modification - Co-op
 		if ( focusGUIent ) {
 			HandleGuiCommands( focusGUIent, command );
 		} else {
@@ -4143,6 +4262,10 @@ void idPlayer::UpdateWeapon( void ) {
 		weapon.GetEntity()->LowerWeapon();
 		tearManager.Mouse( this );
 	// End of Code Modification - Deep Cuts
+	// Code Modification - Drivable Vehicles
+	} else if ( idAFEntity_Vehicle::DrivenBy( this ) || ( focusVehicle && focusVehicle->IsDrivable() ) ) {
+		Weapon_Vehicle();
+	// End of Code Modification - Drivable Vehicles
 	} else if ( ActiveGui() ) {
 		// gui handling overrides weapon use
 		Weapon_GUI();
@@ -4279,6 +4402,10 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 			if ( entityGui->GetRenderEntity() && entityGui->GetRenderEntity()->gui[ 0 ] ) {
 				entityGui->GetRenderEntity()->gui[ 0 ]->SetStateInt( "gui_parm1", _health );
 			}
+			// Code Modification - Co-op
+			const idStr healthLeft = va( "%d", _health );
+			coop.GuiParm( entityGui, "gui_parm1", healthLeft );
+			// End of Code Modification - Co-op
 			health += amt;
 			if ( health > 100 ) {
 				health = 100;
@@ -4477,6 +4604,7 @@ void idPlayer::UpdateFocus( void ) {
 	oldUI			= focusUI;
 	oldChar			= focusCharacter;
 	oldTalkCursor	= talkCursor;
+	idAFEntity_Vehicle *oldVehicle = focusVehicle;	// Code Modification - Drivable Vehicles
 
 	if ( focusTime <= gameLocal.time ) {
 		ClearFocus();
@@ -4672,6 +4800,7 @@ void idPlayer::UpdateFocus( void ) {
 	if ( cursor && ( oldTalkCursor != talkCursor ) ) {
 		cursor->SetStateInt( "talkcursor", talkCursor );
 	}
+	FocusVehicle( oldVehicle );	// Code Modification - Drivable Vehicles
 
 	if ( oldChar != focusCharacter && hud ) {
 		if ( focusCharacter ) {
@@ -4728,7 +4857,7 @@ void idPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity ) {
 	}
 
 	// no falling damage if touching a nodamage surface
-	noDamage = false;
+	noDamage = !g_fallDamage.GetBool() && !gameLocal.isMultiplayer;	// Code Modification - Gameplay Options
 	for ( int i = 0; i < physicsObj.GetNumContacts(); i++ ) {
 		const contactInfo_t &contact = physicsObj.GetContact( i );
 		if ( contact.material->GetSurfaceFlags() & SURF_NODAMAGE ) {
@@ -4867,7 +4996,11 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
 
 		// check for footstep / splash sounds
 		old = bobCycle;
-		bobCycle = (int)( old + bobmove * gameLocal.msecPrecise ) & 255;
+		// Code Modification - Game Steps: whole numbers for a 60 Hz tic, shared out over its steps
+		const int bobTic = (int)( bobmove * gameLocal.msecPrecise / gameLocal.ticScale );
+		const int bobRest = (int)( bobTic * ( 1.0f - gameLocal.ticScale ) );
+		bobCycle = ( old + ( gameLocal.newTic60 ? bobTic - bobRest : bobRest ) ) & 255;
+		// End of Code Modification - Game Steps
 		bobFoot = ( bobCycle & 128 ) >> 7;
 		bobfracsin = idMath::Fabs( sin( ( bobCycle & 127 ) / 127.0 * idMath::PI ) );
 	}
@@ -5072,8 +5205,8 @@ void idPlayer::UpdateViewAngles( void ) {
 	// orient the model towards the direction we're looking
 	SetAngles( idAngles( 0, viewAngles.yaw, 0 ) );
 
-	// save in the log for analyzing weapon angle offsets
-	loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+	// save in the log for analyzing weapon angle offsets, which counts 60 Hz tics
+	loggedViewAngles[ gameLocal.framenum60 & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
 }
 
 /*
@@ -5224,7 +5357,9 @@ void idPlayer::UpdateAir( void ) {
 				hud->HandleNamedEvent( "noAir" );
 			}
 		}
-		airTics--;
+		if ( gameLocal.newTic60 ) {	// Code Modification - Game Steps
+			airTics--;
+		}
 		if ( airTics < 0 ) {
 			airTics = 0;
 			// check for damage
@@ -5244,7 +5379,7 @@ void idPlayer::UpdateAir( void ) {
 				hud->HandleNamedEvent( "Air" );
 			}
 		}
-		airTics+=2;	// regain twice as fast as lose
+		airTics += gameLocal.newTic60 ? 2 : 0;	// Code Modification - Game Steps: newTic60. regain twice as fast as lose
 		if ( airTics > pm_airTics.GetInteger() ) {
 			airTics = pm_airTics.GetInteger();
 		}
@@ -5507,6 +5642,12 @@ idPlayer::TogglePDA
 */
 void idPlayer::TogglePDA( void ) {
 	if ( objectiveSystem == NULL ) {
+		// Code Modification - Co-op: the screen is on the computer of the player, here it only counts that they stand still
+		if ( coop.IsServer() && inventory.pdas.Num() ) {
+			objectiveSystemOpen = !objectiveSystemOpen;
+			coop.Share( this, COOP_CALL_SET_PDA, objectiveSystemOpen ? "1" : "0" );
+		}
+		// End of Code Modification - Co-op
 		return;
 	}
 
@@ -5571,15 +5712,7 @@ void idPlayer::TogglePDA( void ) {
 		objectiveSystem->Activate( false, gameLocal.time );
 	}
 	objectiveSystemOpen ^= 1;
-}
-
-/*
-==============
-idPlayer::ToggleScoreboard
-==============
-*/
-void idPlayer::ToggleScoreboard( void ) {
-	scoreBoardOpen ^= 1;
+	coop.PDAToggled( this );	// Code Modification - Co-op
 }
 
 /*
@@ -5670,8 +5803,9 @@ void idPlayer::UseVehicle( void ) {
 	idEntity *ent;
 
 	if ( GetBindMaster() && GetBindMaster()->IsType( idAFEntity_Vehicle::Type ) ) {
-		Show();
+		// Code Modification - Drivable Vehicles: shown again by GetOut, if there is room for that
 		static_cast<idAFEntity_Vehicle*>(GetBindMaster())->Use( this );
+		// End of Code Modification - Drivable Vehicles
 	} else {
 		start = GetEyePosition();
 		end = start + viewAngles.ToForward() * 80.0f;
@@ -5693,7 +5827,7 @@ idPlayer::PerformImpulse
 */
 void idPlayer::PerformImpulse( int impulse ) {
 
-	if ( gameLocal.isClient ) {
+	if ( gameLocal.isClient && !( gameLocal.isCoop && objectiveSystemOpen && impulse == IMPULSE_19 ) ) {	// Code Modification - Co-op: PDAToggled tells the server
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
 
@@ -5776,7 +5910,7 @@ void idPlayer::PerformImpulse( int impulse ) {
 }
 
 bool idPlayer::HandleESC( void ) {
-	if ( gameLocal.inCinematic ) {
+	if ( gameLocal.inCinematic && !gameLocal.isCoop ) {	// Code Modification - Co-op: the menu instead
 		return SkipCinematic();
 	}
 
@@ -5809,7 +5943,7 @@ void idPlayer::EvaluateControls( void ) {
 	}
 
 	// in MP, idMultiplayerGame decides spawns
-	if ( forceRespawn && !gameLocal.isMultiplayer && !g_testDeath.GetBool() ) {
+	if ( forceRespawn && !gameLocal.isMultiplayer && !gameLocal.isCoop && !g_testDeath.GetBool() ) {	// Code Modification - Co-op: see idCoop::RunFrame
 		// in single player, we let the session handle restarting the level or loading a game
 		gameLocal.sessionCommand = "died";
 	}
@@ -5850,6 +5984,15 @@ void idPlayer::AdjustSpeed( void ) {
 		if ( stamina < 0 ) {
 			stamina = 0;
 		}
+		// Code Modification - Gameplay Options
+		float runSpeed = pm_runspeed.GetFloat();
+		if ( !gameLocal.isMultiplayer ) {
+			runSpeed *= g_runSpeedScale.GetFloat();
+			if ( g_unlimitedSprint.GetBool() ) {
+				stamina = pm_stamina.GetFloat();	// full, so the breathing and the heart rate stay calm too
+			}
+		}
+		// End of Code Modification - Gameplay Options
 		if ( ( !pm_stamina.GetFloat() ) || ( stamina > pm_staminathreshold.GetFloat() ) ) {
 			bobFrac = 1.0f;
 		} else if ( pm_staminathreshold.GetFloat() <= 0.0001f ) {
@@ -5857,7 +6000,7 @@ void idPlayer::AdjustSpeed( void ) {
 		} else {
 			bobFrac = stamina / pm_staminathreshold.GetFloat();
 		}
-		speed = pm_walkspeed.GetFloat() * ( 1.0f - bobFrac ) + pm_runspeed.GetFloat() * bobFrac;
+		speed = pm_walkspeed.GetFloat() * ( 1.0f - bobFrac ) + runSpeed * bobFrac;	// Code Modification - Gameplay Options
 	} else {
 		rate = pm_staminarate.GetFloat();
 
@@ -5951,7 +6094,8 @@ void idPlayer::AdjustBodyAngles( void ) {
 	}
 
 	if ( blend ) {
-		legsYaw = legsYaw * 0.9f + idealLegsYaw * 0.1f;
+		const float legsKeep = gameLocal.StepFactor( 0.9f );	// Code Modification - Game Steps: was 0.9f
+		legsYaw = legsYaw * legsKeep + idealLegsYaw * ( 1.0f - legsKeep );
 	}
 	legsAxis = idAngles( 0.0f, legsYaw, 0.0f ).ToMat3();
 	animator.SetJointAxis( hipJoint, JOINTMOD_WORLD, legsAxis );
@@ -6086,7 +6230,7 @@ void idPlayer::Move( void ) {
 
 	// set physics variables
 	physicsObj.SetMaxStepHeight( pm_stepsize.GetFloat() );
-	physicsObj.SetMaxJumpHeight( pm_jumpheight.GetFloat() );
+	physicsObj.SetMaxJumpHeight( pm_jumpheight.GetFloat() * ( gameLocal.isMultiplayer ? 1.0f : g_jumpScale.GetFloat() ) );	// Code Modification - Gameplay Options
 
 	if ( noclip ) {
 		physicsObj.SetContents( 0 );
@@ -6140,7 +6284,8 @@ void idPlayer::Move( void ) {
 			SetEyeHeight( newEyeOffset );
 		} else {
 			// smooth out duck height changes
-			SetEyeHeight( EyeHeight() * pm_crouchrate.GetFloat() + newEyeOffset * ( 1.0f - pm_crouchrate.GetFloat() ) );
+			const float eyeKeep = gameLocal.StepFactor( pm_crouchrate.GetFloat() );	// Code Modification - Game Steps
+			SetEyeHeight( EyeHeight() * eyeKeep + newEyeOffset * ( 1.0f - eyeKeep ) );
 		}
 	}
 
@@ -6165,7 +6310,7 @@ void idPlayer::Move( void ) {
 				vel.ToVec2() *= pm_walkspeed.GetFloat();
 			} else {
 				// give em a push in the direction they're going
-				vel *= 1.1f;
+				vel *= gameLocal.StepFactor( 1.1f );	// Code Modification - Game Steps: was 1.1f
 			}
 			physicsObj.SetLinearVelocity( vel );
 		}
@@ -6330,13 +6475,33 @@ void idPlayer::StartFxOnBone( const char *fx, const char *bone ) {
 
 /*
 ==============
+idPlayer::UpdateHeadAndShadows
+
+The player's own view shows neither the shadow of the body nor shadows from the muzzle flash.
+==============
+*/
+void idPlayer::UpdateHeadAndShadows( void ) {
+	const int hideShadowIn = ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) ? 0 : entityNumber + 1;
+
+	renderEntity.suppressShadowInViewID = hideShadowIn;
+	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+
+	if ( head.GetEntity() ) {
+		renderEntity_t *headRenderEnt = head.GetEntity()->GetRenderEntity();
+		headRenderEnt->customSkin = influenceSkin;
+		headRenderEnt->suppressShadowInViewID = hideShadowIn;
+		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+	}
+}
+
+/*
+==============
 idPlayer::Think
 
 Called every tic for each player
 ==============
 */
 void idPlayer::Think( void ) {
-	renderEntity_t *headRenderEnt;
 
 	UpdatePlayerIcons();
 
@@ -6348,6 +6513,7 @@ void idPlayer::Think( void ) {
 	// grab out usercmd
 	usercmd_t oldCmd = usercmd;
 	usercmd = gameLocal.usercmds[ entityNumber ];
+	idPlayBot::Think( this );	// Code Modification - Play Bot: g_playBot holds the controls instead of the player
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
 
@@ -6370,6 +6536,11 @@ void idPlayer::Think( void ) {
 		if ( objectiveSystemOpen && AI_PAIN ) {
 			TogglePDA();
 		}
+		// Code Modification - Co-op: a click in the PDA on another computer is no shot
+		if ( objectiveSystemOpen && objectiveSystem == NULL ) {
+			usercmd.buttons &= ~BUTTON_ATTACK;
+		}
+		// End of Code Modification - Co-op
 		usercmd.forwardmove = 0;
 		usercmd.rightmove = 0;
 		usercmd.upmove = 0;
@@ -6429,17 +6600,19 @@ void idPlayer::Think( void ) {
 
 	if ( !g_stopTime.GetBool() ) {
 
-		if ( !noclip && !spectating && ( health > 0 ) && !IsHidden() ) {
+		if ( !noclip && !spectating && ( health > 0 ) && !IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			TouchTriggers();
 		}
 
 		// not done on clients for various reasons. don't do it on server and save the sound channel for other things
 		if ( !gameLocal.isMultiplayer ) {
-			SetCurrentHeartRate();
+			if ( !coop.IsRemote( this ) ) {	// Code Modification - Co-op: the heart of another player is not to be heard here
+				SetCurrentHeartRate();
+			}
 			float scale = g_damageScale.GetFloat();
 			if ( g_useDynamicProtection.GetBool() && scale < 1.0f && gameLocal.time - lastDmgTime > 500 ) {
 				if ( scale < 1.0f ) {
-					scale += 0.05f;
+					scale += 0.05f * gameLocal.ticScale;	// Code Modification - Game Steps: ticScale
 				}
 				if ( scale > 1.0f ) {
 					scale = 1.0f;
@@ -6494,36 +6667,7 @@ void idPlayer::Think( void ) {
 		DrawPlayerIcons();
 	}
 
-	if ( head.GetEntity() ) {
-		headRenderEnt = head.GetEntity()->GetRenderEntity();
-	} else {
-		headRenderEnt = NULL;
-	}
-
-	if ( headRenderEnt ) {
-		if ( influenceSkin ) {
-			headRenderEnt->customSkin = influenceSkin;
-		} else {
-			headRenderEnt->customSkin = NULL;
-		}
-	}
-
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
-		renderEntity.suppressShadowInViewID	= 0;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = 0;
-		}
-	} else {
-		renderEntity.suppressShadowInViewID	= entityNumber+1;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = entityNumber+1;
-		}
-	}
-	// never cast shadows from our first-person muzzle flashes
-	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	if ( headRenderEnt ) {
-		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	}
+	UpdateHeadAndShadows();
 
 	if ( !g_stopTime.GetBool() ) {
 		UpdateAnimation();
@@ -6667,11 +6811,15 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 
 	fl.takedamage = true;		// can still be gibbed
 
+	coop.Died( this );	// Code Modification - Co-op
+
 	// get rid of weapon
 	weapon.GetEntity()->OwnerDied();
 
 	// drop the weapon as an item
-	DropWeapon( true );
+	if ( !gameLocal.isCoop ) {	// Code Modification - Co-op: they come back with it
+		DropWeapon( true );
+	}
 
 	if ( !g_testDeath.GetBool() ) {
 		LookAtKiller( inflictor, attacker );
@@ -6757,6 +6905,11 @@ void idPlayer::CalcDamagePoints( idEntity *inflictor, idEntity *attacker, const 
 
 	damageDef->GetInt( "damage", "20", damage );
 	damage = GetDamageForLocation( damage, location );
+	// Code Modification - Drivable Vehicles
+	if ( idAFEntity_Vehicle::DrivenBy( this ) ) {
+		damage = idMath::FtoiFast( damage * idAFEntity_Vehicle::DrivenBy( this )->GetDamageShare() );
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	idPlayer *player = attacker->IsType( idPlayer::Type ) ? static_cast<idPlayer*>(attacker) : NULL;
 	if ( !gameLocal.isMultiplayer ) {
@@ -6886,6 +7039,12 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	if ( !attacker ) {
 		attacker = gameLocal.world;
 	}
+
+	// Code Modification - Co-op
+	if ( !coop.AllowsDamage( this, attacker ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 
 	if ( attacker->IsType( idAI::Type ) ) {
 		if ( PowerUpActive( BERSERK ) ) {
@@ -7164,11 +7323,11 @@ idAngles idPlayer::GunTurningOffset( void ) {
 
 	a.Zero();
 
-	if ( gameLocal.framenum < NUM_LOGGED_VIEW_ANGLES ) {
+	if ( gameLocal.framenum60 < NUM_LOGGED_VIEW_ANGLES ) {
 		return a;
 	}
 
-	idAngles current = loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ];
+	idAngles current = loggedViewAngles[ gameLocal.framenum60 & (NUM_LOGGED_VIEW_ANGLES-1) ];
 
 	idAngles	av, base;
 	int weaponAngleOffsetAverages;
@@ -7180,7 +7339,7 @@ idAngles idPlayer::GunTurningOffset( void ) {
 
 	// calcualte this so the wrap arounds work properly
 	for ( int j = 1 ; j < weaponAngleOffsetAverages ; j++ ) {
-		idAngles a2 = loggedViewAngles[ ( gameLocal.framenum - j ) & (NUM_LOGGED_VIEW_ANGLES-1) ];
+		idAngles a2 = loggedViewAngles[ ( gameLocal.framenum60 - j ) & (NUM_LOGGED_VIEW_ANGLES-1) ];
 
 		idAngles delta = a2 - current;
 
@@ -7447,10 +7606,6 @@ void idPlayer::CalculateFirstPersonView( void ) {
 	} else {
 		// offset for local bobbing and kicks
 		GetViewPos( firstPersonViewOrigin, firstPersonViewAxis );
-#if 0
-		// shakefrom sound stuff only happens in first person
-		firstPersonViewAxis = firstPersonViewAxis * playerView.ShakeAxis();
-#endif
 	}
 }
 
@@ -7513,6 +7668,10 @@ void idPlayer::CalculateRenderView( void ) {
 				// allow the right player view weapons
 				renderView->viewID = entityNumber + 1;
 			}
+		// Code Modification - Drivable Vehicles
+		} else if ( idAFEntity_Vehicle::DrivenBy( this ) && idAFEntity_Vehicle::DrivenBy( this )->HasChaseCamera() ) {
+			idAFEntity_Vehicle::DrivenBy( this )->GetChaseView( viewAngles, renderView->vieworg, renderView->viewaxis );
+		// End of Code Modification - Drivable Vehicles
 		} else if ( pm_thirdPerson.GetBool() ) {
 			OffsetThirdPersonView( pm_thirdPersonAngle.GetFloat(), pm_thirdPersonRange.GetFloat(), pm_thirdPersonHeight.GetFloat(), pm_thirdPersonClip.GetBool() );
 		} else if ( pm_thirdPersonDeath.GetBool() ) {
@@ -7654,6 +7813,11 @@ idPlayer::SetInfluenceLevel
 =============
 */
 void idPlayer::SetInfluenceLevel( int level ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_INFLUENCE_LEVEL, va( "%d", level ) ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( level != influenceActive ) {
 		if ( level ) {
 			for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
@@ -7681,6 +7845,11 @@ idPlayer::SetInfluenceView
 =============
 */
 void idPlayer::SetInfluenceView( const char *mtr, const char *skinname, float radius, idEntity *ent ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_INFLUENCE_VIEW, mtr ? mtr : "", skinname ? skinname : "", va( "%f %d", radius, ent ? ent->entityNumber : ENTITYNUM_NONE ) ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	influenceMaterial = NULL;
 	influenceEntity = NULL;
 	influenceSkin = NULL;
@@ -7757,16 +7926,6 @@ void idPlayer::Event_StopFxFov( void ) {
 
 /*
 ==================
-idPlayer::StartFxFov
-==================
-*/
-void idPlayer::StartFxFov( float duration ) {
-	fxFov = true;
-	PostEventSec( &EV_Player_StopFxFov, duration );
-}
-
-/*
-==================
 idPlayer::Event_EnableWeapon
 ==================
 */
@@ -7833,6 +7992,10 @@ void idPlayer::Event_SelectWeapon( const char *weaponName ) {
 	int i;
 	int weaponNum;
 
+	if ( coop.IsClient() ) {	// Code Modification - Co-op
+		return;
+	}
+
 	if ( gameLocal.isClient ) {
 		gameLocal.Warning( "Cannot switch weapons from script in multiplayer" );
 		return;
@@ -7881,7 +8044,7 @@ idPlayer::Event_OpenPDA
 ==================
 */
 void idPlayer::Event_OpenPDA( void ) {
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer && !coop.IsClient() ) {	// Code Modification - Co-op: the server's weapon script opens it, once
 		TogglePDA();
 	}
 }
@@ -7959,7 +8122,6 @@ idPlayer::ClientPredictionThink
 ================
 */
 void idPlayer::ClientPredictionThink( void ) {
-	renderEntity_t *headRenderEnt;
 
 	oldFlags = usercmd.flags;
 	oldButtons = usercmd.buttons;
@@ -7974,7 +8136,16 @@ void idPlayer::ClientPredictionThink( void ) {
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
 
-	if ( objectiveSystemOpen ) {
+	// Code Modification - Co-op: the PDA of the campaign, as in Think
+	if ( gameLocal.isCoop && objectiveSystemOpen && gameLocal.isNewFrame && objectiveSystem ) {
+		if ( AI_PAIN ) {
+			TogglePDA();
+		} else {
+			RouteGuiMouse( objectiveSystem );
+		}
+	}
+	if ( objectiveSystemOpen || ( gameLocal.isCoop && gameLocal.inCinematic ) ) {
+	// End of Code Modification - Co-op
 		usercmd.forwardmove = 0;
 		usercmd.rightmove = 0;
 		usercmd.upmove = 0;
@@ -7996,7 +8167,7 @@ void idPlayer::ClientPredictionThink( void ) {
 	UpdateViewAngles();
 
 	// update the smoothed view angles
-	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum ) {
+	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum && !netView.IsActive() ) {	// Code Modification - Modern Multiplayer
 		idAngles anglesDiff = viewAngles - smoothedAngles;
 		anglesDiff.Normalize180();
 		if ( idMath::Fabs( anglesDiff.yaw ) < 90.0f && idMath::Fabs( anglesDiff.pitch ) < 90.0f ) {
@@ -8008,17 +8179,39 @@ void idPlayer::ClientPredictionThink( void ) {
 	}
 	smoothedOriginUpdated = false;
 
+	// Code Modification - Modern Multiplayer: move with the real angles, then show the others where they were a moment ago.
+	// The commands of the others that came with the snapshot are real, the repeated ones after them are a guess.
+	const bool interpolate = entityNumber != gameLocal.localClientNum && netView.IsActive();
+	if ( interpolate ) {
+		if ( !isLagged ) {
+			Move();
+		}
+		AddNetPlace( usercmd.duplicateCount == 0 && netTrack.GetKnownTime() == gameLocal.previousTime );
+		if ( gameLocal.isNewFrame ) {
+			netView.Observe( gameLocal.time - netTrack.GetKnownTime() );
+			netTrack.Draw( gameLocal.time - netView.GetDelay() );
+		}
+		viewAngles = netTrack.GetDrawAngles();
+		smoothedAngles = viewAngles;
+	}
+	// End of Code Modification - Modern Multiplayer
+
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
 	}
 
-	if ( !isLagged ) {
+	if ( !isLagged && !interpolate ) {
 		// don't allow client to move when lagged
 		Move();
 	}
 
 	// update GUIs, Items, and character interactions
 	UpdateFocus();
+	// Code Modification - Co-op
+	if ( gameLocal.isCoop && gameLocal.isNewFrame ) {
+		UpdateLocation();
+	}
+	// End of Code Modification - Co-op
 
 	// service animations
 	if ( !spectating && !af.IsActive() ) {
@@ -8049,36 +8242,7 @@ void idPlayer::ClientPredictionThink( void ) {
 
 	UpdateDeathSkin( false );
 
-	if ( head.GetEntity() ) {
-		headRenderEnt = head.GetEntity()->GetRenderEntity();
-	} else {
-		headRenderEnt = NULL;
-	}
-
-	if ( headRenderEnt ) {
-		if ( influenceSkin ) {
-			headRenderEnt->customSkin = influenceSkin;
-		} else {
-			headRenderEnt->customSkin = NULL;
-		}
-	}
-
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
-		renderEntity.suppressShadowInViewID	= 0;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = 0;
-		}
-	} else {
-		renderEntity.suppressShadowInViewID	= entityNumber+1;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = entityNumber+1;
-		}
-	}
-	// never cast shadows from our first-person muzzle flashes
-	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	if ( headRenderEnt ) {
-		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	}
+	UpdateHeadAndShadows();
 
 	if ( !gameLocal.inCinematic ) {
 		UpdateAnimation();
@@ -8101,6 +8265,18 @@ void idPlayer::ClientPredictionThink( void ) {
 
 /*
 ================
+idPlayer::AddNetPlace
+================
+*/
+// Code Modification - Modern Multiplayer
+void idPlayer::AddNetPlace( bool known ) {
+	const idEntity *ground = physicsObj.GetGroundEntity();
+	netTrack.Add( gameLocal.time, known, physicsObj.GetOrigin(), viewAngles, ground && !ground->IsType( idActor::Type ) ? ground : NULL );
+}
+// End of Code Modification - Modern Multiplayer
+
+/*
+================
 idPlayer::GetPhysicsToVisualTransform
 ================
 */
@@ -8109,6 +8285,15 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 		af.GetPhysicsToVisualTransform( origin, axis );
 		return true;
 	}
+
+	// Code Modification - Modern Multiplayer
+	if ( entityNumber != gameLocal.localClientNum && netView.IsActive() ) {
+		axis = idAngles( 0.0f, netTrack.GetDrawAngles().yaw, 0.0f ).ToMat3();
+		smoothedOrigin = netTrack.GetDrawOrigin() + modelOffset * axis;
+		origin = ( smoothedOrigin - GetPhysics()->GetOrigin() ) * axis.Transpose();
+		return true;
+	}
+	// End of Code Modification - Modern Multiplayer
 
 	// smoothen the rendered origin and angles of other clients
 	// smooth self origin if snapshots are telling us prediction is off
@@ -8196,6 +8381,10 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteBits( weaponGone, 1 );
 	msg.WriteBits( isLagged, 1 );
 	msg.WriteBits( isChatting, 1 );
+	// Code Modification - Modern Multiplayer: the clients only got the angles with later commands, if there were any
+	msg.WriteShort( (short)ANGLE2SHORT( viewAngles.pitch ) );
+	msg.WriteShort( (short)ANGLE2SHORT( viewAngles.yaw ) );
+	// End of Code Modification - Modern Multiplayer
 }
 
 /*
@@ -8242,6 +8431,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	weaponGone = msg.ReadBits( 1 ) != 0;
 	isLagged = msg.ReadBits( 1 ) != 0;
 	isChatting = msg.ReadBits( 1 ) != 0;
+	// Code Modification - Modern Multiplayer
+	const float snapshotPitch = idMath::AngleNormalize180( SHORT2ANGLE( msg.ReadShort() ) );
+	const float snapshotYaw = idMath::AngleNormalize180( SHORT2ANGLE( msg.ReadShort() ) );
+	if ( entityNumber != gameLocal.localClientNum ) {
+		viewAngles.Set( snapshotPitch, snapshotYaw, viewAngles.roll );
+		AddNetPlace( true );
+	}
+	// End of Code Modification - Modern Multiplayer
 
 	// no msg reading below this
 
@@ -8284,6 +8481,9 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		}
 	} else if ( oldHealth <= 0 && health > 0 ) {
 		// respawn
+		if ( gameLocal.isCoop ) {	// Code Modification - Co-op: Init takes the inventory from there
+			SavePersistantInfo();
+		}
 		Init();
 		StopRagdoll();
 		SetPhysics( &physicsObj );
@@ -8512,12 +8712,19 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
+	// Code Modification - Co-op
+	if ( coop.Share( this, COOP_CALL_SHOW_TIP, title, tip, autoHide ? "1" : "0" ) ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( tipUp ) {
 		return;
 	}
-	hud->SetStateString( "tip", tip );
-	hud->SetStateString( "tiptitle", title );
-	hud->HandleNamedEvent( "tipWindowUp" );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->SetStateString( "tip", tip );
+		hud->SetStateString( "tiptitle", title );
+		hud->HandleNamedEvent( "tipWindowUp" );
+	}
 	if ( autoHide ) {
 		PostEventSec( &EV_Player_HideTip, 5.0f );
 	}
@@ -8530,7 +8737,9 @@ idPlayer::HideTip
 ===============
 */
 void idPlayer::HideTip( void ) {
-	hud->HandleNamedEvent( "tipWindowDown" );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->HandleNamedEvent( "tipWindowDown" );
+	}
 	tipUp = false;
 }
 
@@ -8549,7 +8758,9 @@ idPlayer::ShowObjective
 ===============
 */
 void idPlayer::ShowObjective( const char *obj ) {
-	hud->HandleNamedEvent( obj );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->HandleNamedEvent( obj );
+	}
 	objectiveUp = true;
 }
 
@@ -8559,7 +8770,9 @@ idPlayer::HideObjective
 ===============
 */
 void idPlayer::HideObjective( void ) {
-	hud->HandleNamedEvent( "closeObjective" );
+	if ( hud ) {	// Code Modification - Co-op
+		hud->HandleNamedEvent( "closeObjective" );
+	}
 	objectiveUp = false;
 }
 

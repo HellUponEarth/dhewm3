@@ -1,6 +1,8 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas: carries the original smoke and flame pictures with the gas. Each particle follows its
+// carries the original smoke and flame pictures with the gas. Each particle follows its
 // script until the gas around it goes another way; what adds up is its drift, which the front end reads back and moves
 // the quad by. Walls stop a particle as they stop the gas.
 #define GAS_SIM
@@ -18,7 +20,13 @@ layout( std430, set = 0, binding = 48 ) readonly buffer Sprites { Sprite sprites
 layout( std430, set = 0, binding = 384 ) buffer Offsets { vec4 offsets[]; };		// drift, id
 layout( push_constant ) uniform Parms { uvec4 count; } pc;
 
-// goes from one point to another one axis at a time, and leaves out the axes that a wall is across
+/*
+====================
+Slide
+
+	Goes from one point to another one axis at a time, and leaves out the axes that a wall is across
+====================
+*/
 vec3 Slide( int level, vec3 from, vec3 to ) {
 	float h = gas.cell[level];
 	ivec3 cell = ivec3( floor( from / h ) );
@@ -79,4 +87,3 @@ void main() {
 	}
 	offsets[s.slot] = vec4( drift, uintBitsToFloat( s.id ) );
 }
-// End of Code Modification - Volumetric Gas

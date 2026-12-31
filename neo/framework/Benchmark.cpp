@@ -1,35 +1,26 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
 
-// Code Modification - Benchmark: this whole file is new.
 // Frame rate problems were found by playing until something felt slow and then guessing at the cause. This runs the
 // same views of a level the same way every time and writes down what each drawing step costs, so that the most
 // expensive one gets fixed first and a change can be compared with the build before it.
 //
 // GPU times come from the timers that dynamic resolution takes anyway. The resolution is held at its maximum during
 // a run, otherwise a slow view would hide by dropping it.
+//
+// vrTest looks at a few of the views once more the way a headset would need them: two pictures, side by side in the
+// window. It answers whether the frame rate is within reach before any work goes into headset support.
 
 #include <time.h>
 
@@ -42,10 +33,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/Console.h"
 #include "framework/FileSystem.h"
 #include "framework/Game.h"
+#include "framework/KeyInput.h"
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/Benchmark.h"
-#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/FrameTimes.h"
 
 bool GLimp_SetSwapInterval( int swapInterval );	// sys/glimp.cpp
 
@@ -71,6 +63,25 @@ static const int	BENCHMARK_CINEMATIC_SECONDS = 120;
 static const float	BENCHMARK_EYE_HEIGHT = 68.0f;
 static const float	BENCHMARK_TARGET_MS = 1000.0f / 60.0f;
 
+static const char *	VR_MAP = "game/mars_city1";
+static const int	VR_SPOTS = 3;
+static const int	VR_MAX_VIEWS = 12;
+
+typedef struct {
+	const char *	name;
+	int				eyes;		// R_Stats_SetEyes
+	float			scale;
+} benchmarkPicture_t;
+
+// each one is measured over all views before the next, because a new size makes all render targets anew
+static const benchmarkPicture_t vrPictures[] = {
+	{ "normal picture", 0, 1.0f },
+	{ "one eye, half resolution", 1, 0.5f },
+	{ "both eyes, half resolution", 2, 0.5f },
+	{ "both eyes, two thirds", 2, 2.0f / 3.0f }
+};
+static const int	VR_PICTURES = sizeof( vrPictures ) / sizeof( vrPictures[0] );
+
 typedef enum {
 	BENCHMARK_OFF,
 	BENCHMARK_LOADING,
@@ -92,8 +103,8 @@ typedef struct {
 	renderStats_t				stats;
 	idList<renderPassTime_t>	passes;
 	float						frameMs;	// real time from frame to frame
-	float						times[FRAMETIME_COUNT];	// per frame	// Code Modification - Slow Frame Log
-	float						tics;		// per frame	// Code Modification - Slow Frame Log
+	float						times[FRAMETIME_COUNT];	// per frame
+	float						tics;		// per frame
 	float						steps[RENDERSTEP_COUNT];	// per frame, of the recording
 	float						memoryRequests, memoryMs;	// per frame
 	int							memoryHeld;
@@ -104,14 +115,16 @@ typedef struct {
 	benchmarkState_t			state;
 	idStr						map;
 	int							monsters;
+	bool						vr;				// the views are there once per vrPictures
+	bool						showConsole;	// once the menu is back, which closes it
 	idList<benchmarkView_t>		views;
 	idList<benchmarkResult_t>	results;
 	int							current;
 	int							frames;			// in the current state
 	int							stateTime;		// Sys_Milliseconds() when it began
 	double						measureStart;
-	double						startTimes[FRAMETIME_COUNT];	// Code Modification - Slow Frame Log
-	int							startTics;		// Code Modification - Slow Frame Log
+	double						startTimes[FRAMETIME_COUNT];
+	int							startTics;
 	double						startSteps[RENDERSTEP_COUNT];
 	int							startRequests;
 	double						startMemoryMs;
@@ -121,16 +134,31 @@ typedef struct {
 
 static benchmark_t	bench;
 
+/*
+====================
+Benchmark_Active
+====================
+*/
 bool Benchmark_Active( void ) {
 	return bench.state != BENCHMARK_OFF;
 }
 
+/*
+====================
+SetState
+====================
+*/
 static void SetState( benchmarkState_t state ) {
 	bench.state = state;
 	bench.frames = 0;
 	bench.stateTime = Sys_Milliseconds();
 }
 
+/*
+====================
+ViewFileName
+====================
+*/
 static idStr ViewFileName( const char *map ) {
 	idStr name = map;
 	name.StripFileExtension();
@@ -138,11 +166,11 @@ static idStr ViewFileName( const char *map ) {
 }
 
 /*
-=================
+====================
 ReadViews
 
-One view per line: x y z pitch yaw roll "name" ["console commands"]
-=================
+	One view per line: x y z pitch yaw roll "name" ["console commands"]
+====================
 */
 static void ReadViews( void ) {
 	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT );
@@ -177,14 +205,14 @@ static void ReadViews( void ) {
 }
 
 /*
-=================
+====================
 MakeViews
 
-A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each
-other as possible, looking in four directions.
-=================
+	A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each
+	other as possible, looking in four directions.
+====================
 */
-static void MakeViews( void ) {
+static void MakeViews( int maxSpots ) {
 	idMapFile map;
 	if ( !map.Parse( va( "maps/%s", bench.map.c_str() ), true ) ) {
 		return;
@@ -211,7 +239,7 @@ static void MakeViews( void ) {
 	for ( int i = 0; i < distances.Num(); i++ ) {
 		distances[i] = idMath::INFINITY;
 	}
-	const int spots = Min( com_benchmarkSpots.GetInteger(), places.Num() );
+	const int spots = Min( maxSpots, places.Num() );
 	int next = 0;
 	for ( int i = 0; i < spots; i++ ) {
 		const idVec3 place = places[next];
@@ -235,9 +263,63 @@ static void MakeViews( void ) {
 }
 
 /*
-=================
+====================
+WriteVrResults
+
+	The averages of each picture, over the views that were measured in all of them
+====================
+*/
+static void WriteVrResults( idFile *file ) {
+	const int numViews = bench.views.Num() / VR_PICTURES;
+	double frameMs[VR_PICTURES] = {}, worstMs[VR_PICTURES] = {}, gpuMs[VR_PICTURES] = {}, buildMs[VR_PICTURES] = {}, recordMs[VR_PICTURES] = {};
+	int memoryMB[VR_PICTURES] = {}, size[VR_PICTURES][2] = {}, counted = 0;
+	for ( int i = 0; i < numViews; i++ ) {
+		bool all = true;
+		for ( int p = 0; p < VR_PICTURES; p++ ) {
+			const int at = p * numViews + i;
+			all &= at < bench.results.Num() && bench.results[at].valid;
+		}
+		if ( !all ) {
+			continue;
+		}
+		counted++;
+		for ( int p = 0; p < VR_PICTURES; p++ ) {
+			const benchmarkResult_t &r = bench.results[p * numViews + i];
+			frameMs[p] += r.frameMs;
+			worstMs[p] = Max( worstMs[p], (double)r.frameMs );
+			gpuMs[p] += r.stats.gpuMs;
+			buildMs[p] += r.stats.frontEndMs;
+			recordMs[p] += r.stats.backEndMs;
+			memoryMB[p] = Max( memoryMB[p], r.stats.memoryUsedMB );
+			// the target always has room for both
+			size[p][0] = vrPictures[p].eyes ? r.stats.renderWidth / 2 : r.stats.renderWidth;
+			size[p][1] = r.stats.renderHeight;
+		}
+	}
+	idStr text = va( "Two-eye test: %d views, the size of a Quest 3 (%dx%d per eye), no headset involved\n", counted, EYE_WIDTH, EYE_HEIGHT );
+	if ( counted == 0 ) {
+		text += "It was stopped before every picture was measured.\n";
+	}
+	for ( int p = 0; p < VR_PICTURES && counted > 0; p++ ) {
+		text += va( "  %-27s %5.1f FPS on average, %5.1f in the slowest view\n", vrPictures[p].name, 1000.0 * counted / Max( frameMs[p], 0.001 ), 1000.0 / Max( worstMs[p], 0.001 ) );
+		text += va( "  %-27s graphics card %.1f ms; processor: building the view %.1f, recording it %.1f ms; %dx%d%s, %d MB\n", "", gpuMs[p] / counted,
+			buildMs[p] / counted, recordMs[p] / counted, size[p][0], size[p][1], vrPictures[p].eyes ? " per eye" : "", memoryMB[p] );
+	}
+	if ( counted > 0 ) {
+		text += "A headset needs 72 or 90 FPS, or 36 or 45 when its software fills in every second frame.\n";
+		text += "Both eyes build the whole view here. Finished support would build most of it once, so of the\n";
+		text += va( "second eye's %.1f ms of building, much would go away. The headset's own software (about 1 ms or more) is not in here.\n", ( buildMs[2] - buildMs[1] ) / counted );
+	}
+	common->Printf( "%s", text.c_str() );
+	if ( file ) {
+		file->Printf( "%s\n", text.c_str() );
+	}
+}
+
+/*
+====================
 WriteResults
-=================
+====================
 */
 static void WriteResults( void ) {
 	int numValid = 0, numSlow = 0;
@@ -261,7 +343,7 @@ static void WriteResults( void ) {
 		return;
 	}
 
-	idStr name = bench.map;
+	idStr name = bench.vr ? "vr_" + bench.map : bench.map;
 	name.Replace( "/", "_" );
 	idStr fileName;
 	for ( int i = 1; i < 1000; i++ ) {
@@ -277,8 +359,13 @@ static void WriteResults( void ) {
 		const renderStats_t &first = bench.results[order[0]].stats;
 		file->Printf( "Benchmark of %s, %s\n%s\n%s, driver %s, video memory %d MB\n", bench.map.c_str(),
 			Sys_TimeStampToStr( time( NULL ) ), cvarSystem->GetCVarString( "si_version" ), first.gpuName, first.driver, first.memoryCardMB );
-		file->Printf( "output %dx%d, drawn at %dx%d, %d monsters added\n\n", first.outputWidth, first.outputHeight,
-			first.renderWidth, first.renderHeight, bench.monsters );
+		if ( bench.vr ) {
+			file->Printf( "\n" );
+			WriteVrResults( file );
+		} else {
+			file->Printf( "output %dx%d, drawn at %dx%d, %d monsters added\n\n", first.outputWidth, first.outputHeight,
+				first.renderWidth, first.renderHeight, bench.monsters );
+		}
 		file->Printf( "%d of %d views take the graphics card longer than %.1f ms.\n", numSlow, numValid, BENCHMARK_TARGET_MS );
 		file->Printf( "Lines in brackets are a part of another line or run beside it, they are not in the total.\n" );
 		for ( int i = 0; i < order.Num(); i++ ) {
@@ -288,12 +375,10 @@ static void WriteResults( void ) {
 			file->Printf( "  at setviewpos %.0f %.0f %.0f %.0f %.0f 0\n", view.origin.x, view.origin.y, view.origin.z, view.angles.pitch, view.angles.yaw );
 			file->Printf( "  processor per frame: building the view %.2f ms, recording it %.2f ms; frame to frame %.2f ms\n",
 				r.stats.frontEndMs, r.stats.backEndMs, r.frameMs );
-			// Code Modification - Slow Frame Log
 			file->Printf( "  game logic per frame: %.2f ms in %.2f tics; waiting for the render thread %.2f ms, for the graphics card %.2f ms, for the display %.2f ms\n",
 				r.times[FRAMETIME_GAME], r.tics, r.times[FRAMETIME_SYNC], r.times[FRAMETIME_GPUWAIT], r.times[FRAMETIME_DISPLAY] );
-			// End of Code Modification - Slow Frame Log
 			file->Printf( "  recording:" );
-			for ( int j = 0; j < RENDERSTEP_COUNT; j++ ) {
+			for ( int j = 0; j < RENDERSTEP_FIRST_VIEW; j++ ) {
 				file->Printf( "%s %s %.2f", j ? "," : "", RenderStep_Name( (renderStep_t)j ), r.steps[j] );
 			}
 			file->Printf( " ms; %.2f memory requests taking %.2f ms, %d held\n", r.memoryRequests, r.memoryMs, r.memoryHeld );
@@ -314,6 +399,10 @@ static void WriteResults( void ) {
 		fileSystem->CloseFile( file );
 	}
 
+	if ( bench.vr ) {
+		common->Printf( "Everything is in %s\n", fileName.c_str() );
+		return;
+	}
 	common->Printf( "---- benchmark of %s ----\n", bench.map.c_str() );
 	for ( int i = 0; i < Min( 5, order.Num() ); i++ ) {
 		const benchmarkResult_t &r = bench.results[order[i]];
@@ -322,6 +411,11 @@ static void WriteResults( void ) {
 	common->Printf( "%d of %d views are over %.1f ms. Everything is in %s\n", numSlow, numValid, BENCHMARK_TARGET_MS, fileName.c_str() );
 }
 
+/*
+====================
+Finish
+====================
+*/
 static void Finish( const char *why ) {
 	if ( bench.state == BENCHMARK_MEASURE ) {
 		renderStats_t stats;
@@ -330,6 +424,7 @@ static void Finish( const char *why ) {
 	}
 	bench.state = BENCHMARK_OFF;
 	R_Stats_HoldResolution( false );
+	R_Stats_SetEyes( 0, 1.0f );
 	GLimp_SetSwapInterval( cvarSystem->GetCVarInteger( "r_swapInterval" ) );
 	if ( why ) {
 		common->Printf( "benchmark: %s\n", why );
@@ -339,15 +434,65 @@ static void Finish( const char *why ) {
 	bench.results.Clear();
 	// back to the menu: the player has been moved around and can fly
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
+	bench.showConsole = bench.vr;
 	if ( com_benchmarkQuit.GetBool() ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
 	}
 }
 
 /*
-=================
+====================
+Start
+====================
+*/
+static void Start( void ) {
+	bench.tries = 0;
+	bench.current = 0;
+	bench.results.Clear();
+	SetState( BENCHMARK_LOADING );
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "devmap %s\n", bench.map.c_str() ) );
+}
+
+/*
+====================
+VrTest_f
+====================
+*/
+static void VrTest_f( const idCmdArgs &args ) {
+	if ( bench.state != BENCHMARK_OFF ) {
+		common->Printf( "vrTest: a benchmark is already running\n" );
+		return;
+	}
+	bench.map = args.Argc() > 1 ? args.Argv( 1 ) : VR_MAP;
+	bench.map.StripFileExtension();
+	bench.monsters = 0;
+	bench.vr = true;
+	bench.views.Clear();
+	ReadViews();
+	if ( bench.views.Num() == 0 ) {
+		MakeViews( VR_SPOTS );
+	}
+	const int numViews = Min( bench.views.Num(), VR_MAX_VIEWS );
+	if ( numViews == 0 ) {
+		common->Printf( "vrTest: can't find anything to look at in map '%s'\n", bench.map.c_str() );
+		return;
+	}
+	bench.views.SetNum( numViews );
+	for ( int p = 1; p < VR_PICTURES; p++ ) {
+		for ( int i = 0; i < numViews; i++ ) {
+			benchmarkView_t view = bench.views[i];
+			view.name = va( "%s, %s", vrPictures[p].name, view.name.c_str() );
+			view.commands = "";		// a second trigger would switch the effect off again
+			bench.views.Append( view );
+		}
+	}
+	Start();
+}
+
+/*
+====================
 Benchmark_f
-=================
+====================
 */
 static void Benchmark_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 2 ) {
@@ -361,14 +506,13 @@ static void Benchmark_f( const idCmdArgs &args ) {
 	bench.map = args.Argv( 1 );
 	bench.map.StripFileExtension();
 	bench.monsters = args.Argc() > 2 ? idMath::ClampInt( 0, 200, atoi( args.Argv( 2 ) ) ) : 0;
+	bench.vr = false;
 	bench.views.Clear();
-	bench.results.Clear();
-	bench.current = 0;
 
 	ReadViews();
 	const bool listed = bench.views.Num() > 0;
 	if ( !listed ) {
-		MakeViews();
+		MakeViews( com_benchmarkSpots.GetInteger() );
 	}
 	if ( bench.views.Num() == 0 ) {
 		common->Printf( "benchmark: can't find anything to look at in map '%s'\n", bench.map.c_str() );
@@ -382,17 +526,25 @@ static void Benchmark_f( const idCmdArgs &args ) {
 		view.commands = "";		// a second trigger would switch the effect off again
 		bench.views.Append( view );
 	}
-	bench.tries = 0;
-	SetState( BENCHMARK_LOADING );
-	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "devmap %s\n", bench.map.c_str() ) );
+	Start();
 }
 
+/*
+====================
+BenchmarkStop_f
+====================
+*/
 static void BenchmarkStop_f( const idCmdArgs &args ) {
 	if ( bench.state != BENCHMARK_OFF ) {
 		Finish( "stopped" );
 	}
 }
 
+/*
+====================
+BenchmarkAdd_f
+====================
+*/
 static void BenchmarkAdd_f( const idCmdArgs &args ) {
 	idVec3 origin;
 	idMat3 axis;
@@ -416,18 +568,35 @@ static void BenchmarkAdd_f( const idCmdArgs &args ) {
 	common->Printf( "benchmarkAdd: '%s' is in %s\n", name.c_str(), fileName.c_str() );
 }
 
+/*
+====================
+Benchmark_Init
+====================
+*/
 void Benchmark_Init( void ) {
 	cmdSystem->AddCommand( "benchmark", Benchmark_f, CMD_FL_SYSTEM, "measures what each drawing step costs in a level: benchmark <map> [number of monsters]", idCmdSystem::ArgCompletion_MapName );
+	cmdSystem->AddCommand( "vrTest", VrTest_f, CMD_FL_SYSTEM, "measures the frame rate with both eyes of a headset drawn into the window, takes a few minutes: vrTest [map]", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "benchmarkAdd", BenchmarkAdd_f, CMD_FL_SYSTEM, "adds the current view to the level's benchmark" );
 	cmdSystem->AddCommand( "benchmarkStop", BenchmarkStop_f, CMD_FL_SYSTEM, "ends the benchmark and writes down what it has" );
 }
 
+/*
+====================
+GoToView
+====================
+*/
 static void GoToView( const benchmarkView_t &view ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "setviewpos %f %f %f %f %f 0\n", view.origin.x, view.origin.y, view.origin.z,
 		view.angles.pitch, view.angles.yaw ) );
 }
 
-// cutscenes and scripted cameras show something else than the player's view
+/*
+====================
+ShowsView
+
+	Cutscenes and scripted cameras show something else than the player's view
+====================
+*/
 static bool ShowsView( const benchmarkView_t &view ) {
 	idVec3 origin;
 	idMat3 axis;
@@ -439,6 +608,11 @@ static bool ShowsView( const benchmarkView_t &view ) {
 	return off.ToVec2().LengthSqr() < Square( 32.0f ) && idMath::Fabs( off.z ) < 80.0f;
 }
 
+/*
+====================
+SpawnMonsters
+====================
+*/
 static void SpawnMonsters( const benchmarkView_t &view ) {
 	const idAngles yaw( 0.0f, view.angles.yaw, 0.0f );
 	const idVec3 forward = yaw.ToForward();
@@ -451,14 +625,40 @@ static void SpawnMonsters( const benchmarkView_t &view ) {
 	}
 }
 
+/*
+====================
+ShowConsole
+
+	The player started vrTest from a menu button, and the console is where the numbers are
+====================
+*/
+static void ShowConsole( void ) {
+	if ( !console->Active() ) {
+		sysEvent_t event = {};
+		event.evType = SE_KEY;
+		event.evValue = K_CONSOLE;
+		event.evValue2 = 1;
+		console->ProcessEvent( &event, false );
+	}
+}
+
+/*
+====================
+Benchmark_Frame
+====================
+*/
 void Benchmark_Frame( void ) {
 	if ( bench.state == BENCHMARK_OFF ) {
+		if ( bench.showConsole && sessLocal.GetActiveMenu() ) {
+			bench.showConsole = false;
+			ShowConsole();
+		}
 		return;
 	}
 	bench.frames++;
 	const int seconds = ( Sys_Milliseconds() - bench.stateTime ) / 1000;
 
-	// Code Modification - Monster Crowds: com_fixedTic 1 gives every frame one step of the game, so a slow test machine
+	// com_fixedTic 1 gives every frame one step of the game, so a slow test machine
 	// animates and updates the monsters like a game at 60 FPS
 	if ( !sessLocal.IsPlayingSinglePlayer( true ) ) {
 		// the level is loading, or the player left it
@@ -480,6 +680,10 @@ void Benchmark_Frame( void ) {
 			SetState( BENCHMARK_GO );
 			break;
 		case BENCHMARK_GO:
+			if ( bench.vr ) {
+				const benchmarkPicture_t &picture = vrPictures[bench.current / ( bench.views.Num() / VR_PICTURES )];
+				R_Stats_SetEyes( picture.eyes, picture.scale );
+			}
 			GoToView( view );
 			if ( bench.tries == 0 && view.commands.Length() ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "%s\n", view.commands.c_str() ) );
@@ -516,7 +720,6 @@ void Benchmark_Frame( void ) {
 			} else {
 				R_Stats_Begin();
 				bench.measureStart = Sys_MillisecondsPrecise();
-				// Code Modification - Slow Frame Log
 				for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 					bench.startTimes[i] = FrameTimes_Ms( (frameTime_t)i );
 				}
@@ -526,7 +729,6 @@ void Benchmark_Frame( void ) {
 				}
 				int held;
 				VK_MemoryRequests( bench.startRequests, bench.startMemoryMs, held );
-				// End of Code Modification - Slow Frame Log
 				SetState( BENCHMARK_MEASURE );
 				break;
 			}
@@ -552,7 +754,6 @@ void Benchmark_Frame( void ) {
 			benchmarkResult_t result;
 			result.name = view.name;
 			result.frameMs = (float)( ( Sys_MillisecondsPrecise() - bench.measureStart ) / Max( 1, bench.frames ) );
-			// Code Modification - Slow Frame Log
 			for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 				result.times[i] = (float)( ( FrameTimes_Ms( (frameTime_t)i ) - bench.startTimes[i] ) / Max( 1, bench.frames ) );
 			}
@@ -565,11 +766,10 @@ void Benchmark_Frame( void ) {
 			VK_MemoryRequests( requests, memoryMs, result.memoryHeld );
 			result.memoryRequests = (float)( requests - bench.startRequests ) / Max( 1, bench.frames );
 			result.memoryMs = (float)( memoryMs - bench.startMemoryMs ) / Max( 1, bench.frames );
-			// End of Code Modification - Slow Frame Log
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;
 			bench.results.Append( result );
-			if ( com_benchmarkShots.GetBool() ) {
+			if ( com_benchmarkShots.GetBool() && !bench.vr ) {	// screenshots only take a part as large as the window
 				idStr shot = bench.map;
 				shot.Replace( "/", "_" );
 				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "screenshot benchmarks/pictures/%s_view%02d.tga\n", shot.c_str(), bench.current + 1 ) );
@@ -586,4 +786,3 @@ void Benchmark_Frame( void ) {
 			break;
 	}
 }
-// End of Code Modification - Benchmark

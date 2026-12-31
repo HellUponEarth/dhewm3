@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The few network functions the game library may call. Each one passes on to the client or the server.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/async/AsyncNetwork.h"
 

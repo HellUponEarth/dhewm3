@@ -71,6 +71,8 @@ public:
 						// setup for the current map
 	void				Init( void );
 	void				Shutdown( void );
+						// Code Modification - Wall Holes: somebody can look from one area into the other one from now on
+	void				JoinAreas( int area1, int area2 );
 						// get the area(s) the source is in
 	int					GetPVSArea( const idVec3 &point ) const;		// returns the area number
 	int					GetPVSAreas( const idBounds &bounds, int *areas, int maxAreas ) const;	// returns number of areas
@@ -103,6 +105,7 @@ private:
 	bool *				connectedAreas;
 	int *				areaQueue;
 	byte *				areaPVS;
+	idList<int>			joined;		// Code Modification - Wall Holes: pairs of areas
 						// current PVS for a specific source possibly taking portal states (open/closed) into account
 	mutable pvsCurrent_t currentPVS[MAX_CURRENT_PVS];
 						// used to create PVS
@@ -127,6 +130,7 @@ private:
 	void				DestroyPassages( void ) const;
 	int					AreaPVSFromPortalPVS( void ) const;
 	void				GetConnectedAreas( int srcArea, bool *connectedAreas ) const;
+	void				DrawAreas( const pvsHandle_t handle, const int *sourceAreas, int numSourceAreas ) const;
 	pvsHandle_t			AllocCurrentPVS( unsigned int h ) const;
 };
 

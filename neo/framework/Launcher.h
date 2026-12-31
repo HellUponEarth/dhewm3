@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Game Launcher
 #ifndef __LAUNCHER_H__
 #define __LAUNCHER_H__
 
@@ -53,26 +41,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // Returns false if the player chose to quit.
 bool	Com_RunStartupLauncher( bool commandLineSelectsGame );
 
-// Code Modification - Launcher Graphics
 // Sets the graphics/performance cvars chosen in the launcher. Must run after the config files were
 // executed (they would overwrite the archived cvars otherwise) and before the command line is re-applied.
 // Returns true if anything was set. Does nothing after the first call.
 bool	Com_ApplyLauncherGraphics( void );
-// End of Code Modification - Launcher Graphics
 
-// Code Modification - Launcher Editor
-// True when the player chose "Editor" in the launcher: start the chosen game in the level editor,
-// like "+editor" on the command line (Radiant), or in Studio (see Com_LauncherStartsStudio).
-bool	Com_LauncherStartsEditor( void );
-// Code Modification - Studio Editor
+// Puts a preset of GraphicsPresets.h, picked in the game, into the launcher's saved rows. Without it the launcher would
+// bring its former ones back at the next start. Does nothing if the launcher leaves the graphics alone.
+void	Com_SaveLauncherPreset( int preset );
+
 // True when the editor to start is Studio (the in-engine editor, all builds) rather than Radiant.
 bool	Com_LauncherStartsStudio( void );
-// End of Code Modification - Studio Editor
-// End of Code Modification - Launcher Editor
 
 // Mods that are built on top of Resurrection of Evil and need fs_game_base d3xp.
 // Shared by the launcher and the main menu's mods list.
 bool	Com_ModNeedsD3XP( const char *modDir );
 
 #endif /* !__LAUNCHER_H__ */
-// End of Code Modification - Game Launcher

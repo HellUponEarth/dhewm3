@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Builds the high detail Mars City props: python3 build.py WORKDIR [scale] [prop ...]
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Builds the high detail Mars City props: python3 build.py WORKDIR [scale] [prop ...] [--game DIR]
 
 WORKDIR must lie outside the repository; scale divides the texture sizes (4 = quick test). Without props it builds all.
-Needs Python packages bpy, numpy, scipy and pillow. No game data is read. The files end up in WORKDIR/mod.
+Needs Python packages bpy, numpy, scipy and pillow. The files end up in WORKDIR/mod.
+Props that move with the game's animations (chair2, pda, the weapons, swinglight_long, storagecabinet) take their joints from the player's own
+copy of Doom 3: DIR is the folder that holds base. Nothing else of the game is read.
 """
 import importlib, os, subprocess, sys
 import numpy as np
@@ -38,6 +42,9 @@ DRUM, ITEM = 'models/mapobjects/fuel_barrel/exp_barrel', 'models/items/'
 JAR1 = 'models/mapobjects/lab/plasticjar1/plasticjar1'; DELSOLID = [((-2, -40, 0), (2, 48, 128)), ([(-48, 32), (-40, 16), (-40, 104), (-48, 96)], -2, 2)]
 Y1, K1, BLK = (214, 196, 40), (22, 22, 22), '\u2588'
 PANEL = 'models/mapobjects/d3r/'
+JUMBO = D+'jumbodoor/jumbodoor'
+HANGAR = dict(size=2048, turn=True, rusty=1.6, skins={'': None}, old=None, paint={'': (50, 68, 84)}, frame=(84, 88, 88), lamp=(206, 210, 206), look=dict(accent=(168, 172, 168)))
+DESK = dict(skins={'': None}, old=None, paint={'': (84, 86, 90)}, frame=(108, 110, 110), lamp=(176, 180, 168), look=dict(accent=(206, 118, 32), plain=3))
 WALL = dict(rusty=1.1, solid=[((-1, 1, 1), (0, 2, 2))], skins={'': None}, old=None)
 STRIP = ['textures/base_light/striplight2'+x for x in ('_ed', '_ed_noshadow', '_break', '_dirty', '_dirty_break')]
 ALARMS = (('BUS A/UNDERVOLT', 'BUS B/UNDERVOLT', 'XFMR 1/TEMP HIGH', 'XFMR 2/TEMP HIGH', 'BKR 52-1/TRIP', 'BKR 52-2/TRIP', 'GROUND/FAULT'), ('BUS C/UNDERVOLT', 'BUS D/UNDERVOLT', 'BATTERY/LOW', 'CHARGER/FAIL', 'FAN 1/STOPPED', 'FAN 2/STOPPED', 'SPARE/-'), ('PUMP/PRESSURE', 'COOLANT/LOW', 'FEEDER 3/OVERLOAD', 'FEEDER 4/OVERLOAD', 'DOOR/OPEN', 'TEST/LAMPS', '/'))
@@ -64,18 +71,14 @@ def phone_print():
     for r, row in enumerate(('123', '456', '789', '*0#')): yield from ((c, '+z', -6.25+i*1.55, -.36-r*1.42, .62, INK) for i, c in enumerate(row))
     yield from ((t, '+z', -.15, .06-r*1.27, .4, INK) for r, t in ((0, 'HOLD'), (4, 'MUTE')))
     yield from (('MARS CITY', '+z', -6.0, -6.85, .4, PALE), ('EXT 4117', '+z', 5.9, -6.9, .42, PALE))
-# where the game's own animated versions of two things have their joints and lie: joints (name, parent, place, turn), turn, move, scale
-HELD_CHAIR = ('models/md5/props/soft_desk_chair2.md5mesh', [('origin', -1, (0, 0, 0), (0, 0, 0))], [[1, 0, 0], [0, 0, 1], [0, -1, 0]], (-.1601, .8, -1.2411), 1.04134, None)
-HELD_PDA = [('models/md5/items/pda_world/worldpda.md5mesh', [('origin', -1, (0, 0, 0), (0, 0, 0)), ('body', 0, (.7002664208, -2.53317976, 3.1468992233), (0, 0, 0))], [[-.60832, .37545, .69928], [.72757, .61585, .30228], [-.31716, .69265, -.6478]], (2.5021, -1.7128, 6.8392), .61626, GUI2),
-            ('models/md5/chars/receptionist/marscity/receptioncin1_smallpda.md5mesh', [('origin', -1, (0, 0, 0), (-.7071067095, 0, 0)), ('pda', 0, (109.2047119141, -14.3112783432, -5.586607933), (.6606329679, .3466621935, -.4100313485))], [[.36367, .90552, .21859], [.88543, -.40893, .22088], [.2894, .11322, -.95049]], (109.2047, -14.3113, -5.5866), .8, GUI2)]
-
-O4 = (0, 0, -.7071067691)
-HELD_MG = ('models/md5/weapons/machinegun_world/worldmachinegun.md5mesh', [('origin', -1, (0, 0, 0), O4), ('body', 0, (9.2633256912, -15.5994157791, 54.1487922668), (-.5130521059, -.0769693479, .275292933)), ('barrel', 1, (22.9452285767, -20.6002254486, 49.507144928), (-.5130521059, -.076969333, .2752929032)), ('eject', 0, (0, 0, 0), O4), ('flash', 0, (0, 0, 0), O4), ('guilight', 0, (0, 0, 0), O4)],
-    [[.14803, -.83894, .52371], [.87401, .35878, .32769], [-.46281, .40922, .78635]], (9.0539, -19.5152, 46.7469), .84949, None, (1,), [('models/weapons/machinegun/machinegun_mflash', (24.75, -22.02, 54.79), (19.61, -25.35, 47.8), (20.54, -17.29, 43.28), 2), ('models/weapons/machinegun/machinegun_mflashb', (24.6, -23.31, 55.51), (19.46, -26.63, 48.52), (20.39, -18.57, 44.0), 2), ('models/weapons/machinegun/machinegun_mflash2', (32.95, -24.77, 42.09), (20.95, -19.76, 48.54), (22.41, -18.82, 50.52), 2), ('models/weapons/machinegun/machinegun_mflash2b', (32.8, -26.05, 42.81), (20.8, -21.04, 49.26), (22.26, -20.1, 51.24), 2)])
-HELD_PISTOL = ('models/md5/weapons/pistol_world/worldpistol.md5mesh', [('origin', -1, (0, 0, 0), O4), ('barrel', 0, (0, 0, 0), O4), ('pbody', 0, (11.8824691772, -17.0425338745, 50.5086936951), (-.5466870666, -.2287020087, .0914246067)), ('eject', 2, (0, 0, 0), O4), ('flash', 2, (0, 0, 0), O4), ('pistolclip', 2, (6.6361603737, -19.3789138794, 48.197883606), (-.509352386, -.3028725088, .2023856491))],
-    [[.89079, -.23152, .39102], [.07237, .92178, .38091], [-.44862, -.31101, .83786]], (9.9384, -19.1448, 45.8507), .90115, None, (2,), [('models/weapons/pistol/pistol_mflash', (23.11, -18.32, 53.17), (19.22, -22.13, 45.5), (16.82, -13.55, 42.47), 2), ('models/weapons/pistol/pistol_mflash2', (28.39, -15.85, 41.46), (17.01, -16.82, 47.71), (18.37, -15.49, 50.4), 2)])
-HELD_SHOTGUN = ('models/md5/weapons/shotgun_world/worldshotgun.md5mesh', [('origin', -1, (0, 0, 0), O4), ('sgbody', 0, (10.1028652191, -18.4183330536, 53.7806053162), (-.3153202534, .4407764673, .5721646547)), ('barrel', 1, (33.4614524841, -19.3869762421, 45.355632782), (-.6102618575, -.2069386095, .1209820136)), ('eject', 1, (0, 0, 0), O4), ('flash', 1, (0, 0, 0), O4), ('sgtoob', 1, (25.4315433502, -19.9530315399, 45.5055885315), (-.3153202534, .4407764673, .5721646547))],
-    [[.00754, .92628, .37676], [-.95848, -.1007, .26677], [.28505, -.36313, .88706]], (16.3211, -20.8872, 45.8331), 1.1025, None, (1, 5, ((-2, 4.2, 3.2), (2, 10.9, 6.94))), [('models/weapons/shotgun/shotgun_mflash', (39.45, -29.21, 51.29), (31.87, -27.22, 35.79), (33.86, -10.01, 37.03), 2), ('models/weapons/shotgun/shotgun_mflashb', (35.56, -25.04, 49.72), (31.1, -23.87, 40.6), (32.27, -13.74, 41.33), 2), ('models/weapons/shotgun/shotgun_mflash2', (50.95, -20.58, 34.46), (30.96, -18.99, 44.43), (32.84, -19.49, 48.27), 2)])
+# things that people hold or sit on: the game's file whose joints they take, then how our model fits on them: turn, move, scale, gui, joints of the parts.
+# Move None: on the last joint. Joints and muzzle flashes come from the player's copy of the game, game.py
+HELD_CHAIR = ('models/md5/props/soft_desk_chair2.md5mesh', [[1, 0, 0], [0, 0, 1], [0, -1, 0]], (-.1601, .8, -1.2411), 1.04134, None)
+HELD_PDA = [('models/md5/items/pda_world/worldpda.md5mesh', [[-.60832, .37545, .69928], [.72757, .61585, .30228], [-.31716, .69265, -.6478]], (2.5021, -1.7128, 6.8392), .61626, GUI2),
+            ('models/md5/chars/receptionist/marscity/receptioncin1_smallpda.md5mesh', [[.36367, .90552, .21859], [.88543, -.40893, .22088], [.2894, .11322, -.95049]], None, .8, GUI2)]
+HELD_MG = ('models/md5/weapons/machinegun_world/worldmachinegun.md5mesh', [[.14803, -.83894, .52371], [.87401, .35878, .32769], [-.46281, .40922, .78635]], (9.0539, -19.5152, 46.7469), .84949, None, (1,))
+HELD_PISTOL = ('models/md5/weapons/pistol_world/worldpistol.md5mesh', [[.89079, -.23152, .39102], [.07237, .92178, .38091], [-.44862, -.31101, .83786]], (9.9384, -19.1448, 45.8507), .90115, None, (2,))
+HELD_SHOTGUN = ('models/md5/weapons/shotgun_world/worldshotgun.md5mesh', [[.00754, .92628, .37676], [-.95848, -.1007, .26677], [.28505, -.36313, .88706]], (16.3211, -20.8872, 45.8331), 1.1025, None, (1, 5, ((-2, 4.2, 3.2), (2, 10.9, 6.94))))
 
 # file: module, function, argument, texture size, how rusty, collision boxes, extra panels, materials {variant: original names}, colours
 COM = 'models/mapobjects/com/modconsole'
@@ -106,7 +109,7 @@ PROPS = {
         paint={'': (138, 78, 30), '_red': (104, 34, 24), '_green': (52, 74, 52)}, frame=(84, 88, 92), decals=[(t, s, a, z, h, (206, 198, 178)) for s in ('+x', '-x') for t, a, z, h in (('UAC', 0, 25.6, 2.2), ('FRAGILE', 0, 9.2, 1.3))]),
     'diamondbox_sm': dict(zoom=1.4, path=DSM+'.lwo', make=('small', 'box_small'), size=1024, rusty=1.3, solid=[((-12, -17.8, 0), (12, 17.8, 24))], skins={'': None, '_red': 'skins/diamondbox_sm_red', '_grn': 'skins/diamondbox_sm_grn', '_dirt': 'skins/diamondbox_sm_dirt'}, old=DSM,
         paint={'': (112, 86, 28), '_red': (104, 34, 24), '_grn': (52, 74, 52), '_dirt': (92, 60, 26)}, frame=(84, 88, 92), decals=[(t, s, a, z, h, (206, 198, 178)) for s in ('+x', '-x') for t, a, z, h in (('UAC', 0, 17.7, 1.5), ('FRAGILE', 0, 6.4, .9))]),
-    'plasticjar2': dict(zoom=4, path=JAR+'.lwo', make=('small', 'jar'), size=1024, rusty=.6, plastic=True, solid=[(4, 1, 0, 9), (3.1, .9, 9, 12)], old=JAR, skins={'': None, 'b': 'skins/plasticjar2b', 'c': 'skins/plasticjar2c', 'o': 'skins/plasticjar2o', 'r': 'skins/plasticjar2r', 'w': 'skins/plasticjar2w'},
+    'plasticjar2': dict(zoom=4, path=JAR+'.lwo', make=('small', 'jar'), size=1024, rusty=.6, plastic=True, solid=[(4, 1, 0, 12)], old=JAR, skins={'': None, 'b': 'skins/plasticjar2b', 'c': 'skins/plasticjar2c', 'o': 'skins/plasticjar2o', 'r': 'skins/plasticjar2r', 'w': 'skins/plasticjar2w'},
         paint={'': (166, 166, 159), 'b': (81, 62, 35), 'c': (184, 104, 35), 'o': (168, 168, 160), 'r': (138, 143, 143), 'w': (42, 77, 138)}, frame={'': (190, 190, 190), 'b': (56, 56, 57), 'c': (58, 57, 57), 'o': (190, 96, 47), 'r': (190, 46, 47), 'w': (32, 34, 126)}, decals=label(4.2)),
     'mkeyboard': dict(zoom=3, path=FILL+'mkeyboard.lwo', make=('small', 'keyboard'), size=2048, rusty=.9, plastic=True, solid=[([(-7, 0), (5.8, 0), (5.4, 3.4), (-7, .7)], -12.9, 12.9)], old=FILL+'mkeyboard', skins={'': None, '2': 'skins/mkeyboard2'}, paint={'': (90, 88, 70), '2': (30, 30, 31)}, frame={'': (24, 78, 82), '2': (96, 98, 100)}, lamp=(70, 190, 80), decals=[]),
     'cola1': dict(zoom=5, path=FILL+'cola1.lwo', make=('small', 'can'), size=1024, rusty=.25, solid=[(1.88, .6, 0, 6.6)], skins={'': None}, old=None, paint={'': (150, 14, 12)}, frame=(150, 150, 150), decals=[(t, s, 0, z, h, c) for s in ('+x', '-x', '+y', '-y') for t, z, h, c in (('ROBO', 3.9, .6, (232, 228, 220)), ('diet', 4.75, .42, (232, 214, 170)), (BLK*6, 3.05, .16, (232, 228, 220)), ('10 OZ', 1.6, .3, (232, 228, 220)))]),
@@ -170,7 +173,7 @@ PROPS = {
     'flatmonitor': dict(zoom=1.2, path='models/mapobjects/guiobjects/flatmonitor/flatmonitor.lwo', make=('furniture', 'flat_monitor'), size=2048, rusty=1.1, solid=[((-32, -4.1, -24), (32, 4.1, 24))], skins={'': None}, old=None, paint={'': (74, 80, 84)}, frame=(100, 104, 106), lamp=(120, 190, 120), look=dict(accent=(176, 82, 24)), quads=('furniture', 'flat_screen')),
     'gunrackcomp': dict(path='models/mapobjects/storagecab/gunrack/gunrackcomp.lwo', make=('furniture', 'rack'), size=2048, rusty=1.5, solid=[((-31, -8, 0), (-27, 8, 74)), ((27, -8, 0), (31, 8, 74)), ((-27, -7.8, 0), (27, 2, 5.7)), ([(-1.5, 4.4), (0, 2), (7.6, 35.1), (5.7, 35.6)], -27, 27), ((-27, -7.8, 38), (27, 2, 41.7)), ([(-1.5, 40.4), (0, 38), (4, 55.5), (2.1, 56)], -27, 27), ((-27, -7.8, 56), (27, 2, 59.7)), ([(-1.5, 58.4), (0, 56), (4, 73.5), (2.1, 74)], -27, 27)], skins={'': None}, old=None, paint={'': (70, 76, 62)}, frame=(80, 84, 84), look=dict(accent=(186, 134, 40))),
     'kitchenchair': dict(zoom=1.6, path='models/mapobjects/chairs/kitchenchair/kitchenchair.lwo', make=('furniture', 'kitchen_chair'), size=2048, rusty=.8, solid=[((-12.1, -14.6, 0), (12.1, 14.8, 44))], skins={'': None}, old=None, paint={'': (158, 160, 154)}, frame=(112, 114, 116), soft=True, look=dict(gloss=.55)),
-    'ktable': dict(path=FILL+'ktable.lwo', make=('furniture', 'table'), size=2048, rusty=1.0, plastic=True, solid=[((-30, -29.6, 32.7), (30, 29.6, 35)), ((-3, -3, 5.7), (3, 3, 32.7)), ((-13, -13, 0), (13, 13, 5.7))], skins={'': None}, old=None, paint={'': (142, 138, 124)}, frame=(88, 90, 92), look=dict(gloss=.38, stains=[((-14, -12, 35), (3.2, 3.2, 1), (96, 66, 36), .35), ((12, 9, 35), (5, 3.6, 1), (88, 62, 36), .25)])),
+    'ktable': dict(path=FILL+'ktable.lwo', make=('furniture', 'table'), size=2048, rusty=1.0, plastic=True, solid=[('tapered', [(13, 13, 0), (30, 29.6, 32.7), (30, 29.6, 35)])], skins={'': None}, old=None, paint={'': (142, 138, 124)}, frame=(88, 90, 92), look=dict(gloss=.38, stains=[((-14, -12, 35), (3.2, 3.2, 1), (96, 66, 36), .35), ((12, 9, 35), (5, 3.6, 1), (88, 62, 36), .25)])),
     'ceilingturret1a': dict(path='models/mapobjects/turrets/ceilingturret1a.lwo', make=('furniture', 'turret_gun'), size=2048, rusty=1.2, solid=[((-30, -10, -32), (27.2, 10, 7.2)), ((-88, -5, -20), (-30, 5, -10))], skins={'': None}, old=None, paint={'': (84, 90, 96)}, frame=(66, 68, 72), lamp=(200, 206, 210), look=dict(accent=(196, 92, 18))),
     'ceilingturret1b': dict(zoom=1.6, path='models/mapobjects/turrets/ceilingturret1b.lwo', make=('furniture', 'turret_mount'), size=1024, rusty=1.2, solid=[((-19.7, -11.2, 3), (16.7, 11.2, 15.3))], skins={'': None}, old=None, paint={'': (84, 90, 96)}, frame=(66, 68, 72), look=dict(accent=(196, 92, 18))),
     'storagecabinet': dict(path='models/md5/environments/storagecabinet.md5mesh', make=('furniture', 'locker'), rig=('furniture', 'shutter'), size=2048, rusty=1.5, skins={'': None}, old=None, paint={'': (62, 68, 60)}, frame=(78, 82, 82), lamp=(210, 150, 40), look=dict(accent=(176, 118, 30)), decals=[('UAC', '-y', 34, 88.2, 1.6, PALE), ('ARMS LOCKER', '+y', 0, 70, 3.2, (96, 98, 88))]),
@@ -223,7 +226,7 @@ PROPS = {
     'airlockdoor': dict(path='models/mapobjects/airlock/airlockdoor.lwo', make=('airlock', 'leaf'), size=4096, rusty=1.9, skins={'': None}, old=None, paint={'': (168, 118, 26)}, frame=(84, 84, 72), lamp=(196, 132, 30), look=dict(accent=(44, 52, 40)), zones=hazard, decals=[(t, '@-89.6', -53, z, h, (10, 10, 10)) for t, z, h in (('AIRLOCK', 4.2, 8.0), ('PRESSURIZATION HAZARD', -4.2, 2.55), ('CHECK SEALS AND GAUGES', -8.6, 2.45))], solid=[('column', [(-r*np.sin(a), r*np.cos(a)) for r, a in ((78.4, u), (89.6, u), (89.6, v), (78.4, v))], -64, 64) for k in range(5) for u, v in ((k*.2864, (k+1)*.2864),)]+[((-19, 68, -64), (0, 79, 64))]),
     'airlockbrace': dict(AIRLOCK, path='models/mapobjects/airlock/airlockbrace.lwo', make=('airlock', 'brace'), solid=[((0, -76, -15.6), (3, -14, 15.6)), ((0, -14, -17), (5.5, 0, 17))]),
     'airlockvertlock': dict(AIRLOCK, path='models/mapobjects/airlock/airlockvertlock.lwo', make=('airlock', 'bolt_lock'), size=1024, solid=[((-6, 68, 0), (6, 77, 18))]),
-    'airlockdoorgui': dict(AIRLOCK, path='models/mapobjects/airlock/airlockdoorgui.lwo', make=('airlock', 'door_panel'), paint={'': (134, 131, 104)}, look=dict(accent=(128, 34, 22)), solid=[('column', [(-24, -3), (-1, -3), (-1, 5), (-24, 4)], -21, 21), ('column', [(-45, -12), (-24, -3), (-24, 4), (-45, -6)], -21, 21), ('column', [(-66, -31), (-45, -12), (-45, -6), (-67, -24)], -15, 15)], quads=[(GUI, (-4.67, 4.12, -7.36), (-20.04, 4.12, -7.36), (-20.04, 4.12, 7.59), (-4.67, 4.12, 7.59))]),
+    'airlockdoorgui': dict(AIRLOCK, path='models/mapobjects/airlock/airlockdoorgui.lwo', make=('airlock', 'door_panel'), paint={'': (134, 131, 104)}, look=dict(accent=(128, 34, 22)), solid=[('column', [(-24, -3), (-1, -3), (-1, 5), (-24, 4)], -21, 21), ('column', [(-45, -12), (-24, -3), (-24, 4), (-45, -6)], -21, 21), ('column', [(-66, -31), (-45, -12), (-45, -6), (-67, -24)], -15, 15)], quads=[(GUI, (-4.67, 4.24, -7.36), (-20.04, 4.24, -7.36), (-20.04, 4.24, 7.59), (-4.67, 4.24, 7.59))]),
     'airlockhallgui': dict(AIRLOCK, path='models/mapobjects/airlock/airlockhallgui.lwo', make=('airlock', 'wall_panel'), size=1024, paint={'': (134, 131, 104)}, look=dict(accent=(128, 34, 22)), solid=[((-5, -13, -13), (4.4, 13, 13))], quads=[(GUI, (4.72, -9.01, -8.69), (4.72, 9.48, -8.69), (4.72, 9.48, 5.38), (4.72, -9.01, 5.38))]),
     'techdr2lft': dict(DR2, path=D+'techdoor2/techdr2lft.lwo', make=('underground', 'left_leaf'), solid=[([(-64, 0), (-10, 0), (-10, 39), (10, 69), (10, 119.9), (-64, 119.9)], -2, 2)]),
     'techdr2rt': dict(DR2, path=D+'techdoor2/techdr2rt.lwo', make=('underground', 'right_leaf'), solid=[([(-10, 0), (64, 0), (64, 119.9), (10, 119.9), (10, 69), (-10, 39)], -2, 2)]),
@@ -234,16 +237,52 @@ PROPS = {
     'elec_box3': dict(WALL, zoom=1.3, path=PANEL+'elec_box3.lwo', make=('boxes', 'alarm_box'), size=2048, panel=(['textures/object/elec_box3'], 64, 64), paint={'': (132, 122, 112)}, frame=(116, 110, 104), lamp=(202, 198, 182), glow=(.022, .021, .017),
         look=dict(accent=(140, 22, 14), print=1, lamps=[((0, 0, 33), (9, 64, 43), (190, 24, 12), (.95, .08, .03)), ((0, 0, 24), (9, 64, 31), (30, 150, 80), (.05, .75, .30)), ((0, 22, 44.5), (9, 34.8, 49.6), (214, 140, 80), (.30, .14, .05))]),
         decals=[(t, '+x', 12.55+k*6.35, 57.2-r*4.75+o, .72, (34, 32, 30)) for r, row in enumerate(ALARMS) for k, tile in enumerate(row) for o, t in zip((.6, -.6), tile.split('/'))]+[('UAC', '+x', 51.8, 7.6, 4.2, (150, 146, 138)), ('POWER DISTRIBUTION', '+x', 51.8, 4.3, .8, (150, 146, 138)), ('MAINS', '+x', 31.6, 61.5, .8, (220, 216, 206))]+[('%d KV' % v, '+x', y, 32.3, .7, (28, 28, 28)) for v, y in zip((4, 4, 12, 12, 33, 33), (6.4, 16.0, 25.9, 37.4, 47.4, 57.1))]+[('BUS %s' % c, '+x', y, 16.15, .7, (28, 28, 28)) for c, y in zip('ABCD', (6.6, 16.6, 26.5, 37.8))]),
+    # Hangar doors: four leaves and their frame. The leaves must be baked first, the frame carries copies of them
+    'jumbodoortop': dict(HANGAR, path=JUMBO+'top.lwo', make=('hangar', 'top'), mirror='turned', solid=('hangar', 'SOLID_TOP'), decals=[('MAINTENANCE', '+x', 0, 4.4, 1.5, (40, 44, 46))]),
+    'jumbodoorbottom': dict(HANGAR, path=JUMBO+'bottom.lwo', make=('hangar', 'bottom'), mirror='turned', solid=('hangar', 'SOLID_BOTTOM'), decals=[('UAC TM 433', '+x', 0, -3.6, 3.4, (186, 190, 190)), ('REGULATIONS REQUIRE', '+x', 0, -7.0, 1.5, (170, 174, 174)), ('USE OF CODE 3 CLEARANCE', '+x', 0, -9.2, 1.5, (170, 174, 174))]),
+    'jumbodoorside': dict(HANGAR, path=JUMBO+'side1.lwo', twin=JUMBO+'side2.lwo', make=('hangar', 'side'), mirror=True, solid=('hangar', 'SOLID_SIDE')),
+    'jumbodoorfrm': dict(HANGAR, path=JUMBO+'frm.lwo', make=('hangar', 'frame'), size=4096, mirror='quarter', solid=('hangar', 'SOLID_FRAME'), quads=('hangar', 'tubes'), more=('hangar', 'closed_doors'), old='textures/base_door/jumbofrm', skins={'': None, '_hangar': 'skins/jumbofrm_hangar'}, paint={'': (96, 96, 92), '_hangar': (164, 76, 26)}, frame={'': (70, 72, 72), '_hangar': (84, 62, 48)}, look=dict(accent=(150, 154, 152), plain=6)),
+    # closed: nothing is removed, light shines through from behind. The fourth panel value turns it, in degrees per second
+    'fan_housing': dict(WALL, late=True, path=PANEL+'fan_housing.lwo', make=('fans', 'housing'), size=1024, closed=True, panel=(['textures/decals/fanvent'], 26, 26), rusty=1.5, paint={'': (92, 84, 58)}, frame=(78, 80, 78), look={}),
+    'fan_blades': dict(WALL, path=PANEL+'fan_blades.lwo', make=('fans', 'blades'), size=1024, closed=True, panel=(['textures/object/fanspin'], 22, 22, 45), rusty=1.5, paint={'': (88, 90, 84)}, frame=(78, 80, 78), look={}),
+    'hangarlamp1': dict(path='models/mapobjects/hangar/hangarlamp1.lwo', make=('hangar', 'lamp'), size=2048, rusty=1.7, solid=[((-48, -17, -10), (48, 17, 0)), ((-28, -1, 0), (29.4, 1, 56.6))], skins={'': None}, old=None, quads=('hangar', 'lamp_tube'), paint={'': (74, 86, 92)}, frame=(122, 122, 114), lamp=(214, 214, 204), look=dict(accent=(178, 104, 28))),
+    # the security checkpoint, the reception and the common area
+    'bioscanner': dict(path='models/mapobjects/mcity/bioscanner/bioscanner.lwo', make=('checkpoint', 'scanner'), size=4096, rusty=.8, mirror=True, skins={'': None}, old=None, quads=('checkpoint', 'screens'), solid=('checkpoint', 'SOLID'), paint={'': (182, 176, 148)}, frame=(62, 60, 58), lamp=(190, 26, 18), glow=(.6, .035, .02), look=dict(accent=(92, 106, 74), plain=6)),
+    'gendesk1': dict(path='models/mapobjects/tables/gendesk/gendesk1.lwo', make=('lounge', 'desk_wide'), size=2048, rusty=.9, mirror=True, solid=('lounge', 'SOLID_WIDE'), **DESK),
+    'gendesk2': dict(path='models/mapobjects/tables/gendesk/gendesk2.lwo', make=('lounge', 'desk_small'), size=2048, rusty=.9, mirror=True, solid=('lounge', 'SOLID_SMALL'), **DESK),
+    # bodies of the reception's desks. They are part of the levels, so they are placed by hand: level, origin, angle, cleared box, entity
+    'desk_front': dict(path=PANEL+'desk_front.lwo', make=('lounge', 'reception'), size=2048, rusty=.9, mirror=True, solid=[((-1, -1, 1), (1, 1, 2))], place=[('mars_city1', (-924, -1344, 132), -90, (-948, -1408, 132, -900, -1280, 168)), ('mars_city2', (0, 0, -20), -90, (-24, -64, -20, 24, 64, 16), 'func_static_52975')], **DESK),
+    'desk_wide': dict(path=PANEL+'desk_wide.lwo', make=('lounge', 'body_wide'), size=2048, rusty=.9, mirror=True, solid=[((-1, -1, 1), (1, 1, 2))], place=[(m, (-1058, -1200, 132), 0, (-1120, -1222, 132, -996, -1178, 166)) for m in ('mars_city1', 'mars_city2')], **DESK),
+    'desk_small': dict(path=PANEL+'desk_small.lwo', make=('lounge', 'body_small'), size=2048, rusty=.9, mirror=True, solid=[((-1, -1, 1), (1, 1, 2))], place=[(m, (-982, -1428, 132), 180, (-1012, -1450, 132, -952, -1406, 166)) for m in ('mars_city1', 'mars_city2')], **DESK),
+    'bubbler2': dict(zoom=2.5, path='models/mapobjects/lab/bubbler2/bubbler2.lwo', make=('lounge', 'fountain'), size=2048, rusty=1.1, solid=[((-8.5, 3.7, .5), (8.5, 5.6, 19.4)), ((-9, -6.2, -12.5), (9, 5.6, .6)), ((-7.4, -4.8, -19), (7.4, 5.6, -12.5))], skins={'': None}, old=None, paint={'': (38, 50, 74)}, frame=(96, 98, 98), look=dict(accent=(150, 152, 148)), decals=[('PUSH', '-y', 0, -3.05, .5, (176, 178, 176))]),
+    'skoverhang': dict(path=SKM+'skoverhang.lwo', unlit=SKM+'skoverhang2.lwo', make=('service', 'arm'), turn=-1, size=4096, rusty=1.7, mirror=True, skins={'': None}, old=None, quads=('service', 'tubes'), solid=('service', 'SOLID'), paint={'': (34, 70, 76)}, frame=(82, 88, 94), lamp=(196, 194, 182), look=dict(accent=(196, 92, 34), plain=2)),
+    'pipe_joint': dict(WALL, path=PANEL+'pipe_joint.lwo', make=('pipework', 'joint'), size=1024, closed=True, pipe=(['textures/object/tecpipe3grn'], 10, 4, 24), rusty=2.0, solid=[((-1, -1, -1), (1, 1, 1))], paint={'': (72, 82, 78)}, frame=(82, 74, 70), look=dict(accent=(150, 132, 60))),
+    'pipe_cap': dict(WALL, path=PANEL+'pipe_cap.lwo', make=('pipework', 'cap'), size=1024, closed=True, panel=(['textures/decals/pipecap2a'], 28, 28), rusty=1.8, paint={'': (72, 82, 78)}, frame=(80, 82, 82), look=dict(accent=(150, 132, 60))),
     'striplight2': dict(WALL, path=PANEL+'striplight2.lwo', make=('boxes', 'ceiling_light'), size=1024, panel=(STRIP, 64, 24), rusty=1.25, paint={'': (52, 62, 58)}, frame=(74, 80, 78), lamp=(214, 208, 188), glow=(.92, .90, .80), look=dict(broken=(1, 1, 1), hole=(31, 12.5, 11)), decals=[('TK 107', '+x', 25, 22.0, 1.1, (150, 152, 144)), ('NO.', '+x', 54, 22.0, 1.0, (150, 152, 144))]),
 }
 
+# props that some level or item of Doom 3 or Resurrection of Evil uses as a thing that falls and rolls (idMoveable, idBarrel, idMoveableItem ...)
+MOVEABLE = """medkit_large pda_world chair2 kitchenchair mcitydoor cola1 cone foamcup ktable laptop mkeyboard monitor monitorflip phone exp_barrel compcart diamondbox diamondbox_sm
+filecabinet1 plasticjar1 plasticjar2 tablecart2 deskcomp hangingmonitor mop mopbucket trashcan01 w_machinegun w_pistol w_shotgun2""".split()
+
+def check_moveables():
+    """stops the build when a moveable prop has a collision shape that the engine refuses, which keeps the whole level from loading"""
+    import lwo
+    paths = {os.path.splitext(os.path.basename(p['path']))[0]: p for p in PROPS.values()}; missing = [n for n in MOVEABLE if n not in paths]; assert not missing, missing
+    for n in MOVEABLE:
+        size = lwo.hull_size(paths[n]['solid']); assert all(a <= b for a, b in zip(size, (32, 32, 16))), '%s: collision shape has %d points, %d edges, %d faces; a moveable may have 32, 32 and 16' % ((n,)+size)
+
+def solids(p):
+    """collision shapes, or (module, name of the list) for long ones"""
+    q = p['solid']; return getattr(importlib.import_module(q[0]), q[1]) if isinstance(q[0], str) and len(q) == 2 else q
+
 def bake(name, scale):
-    from kit import bpy, reset, cull_hidden, unwrap, finish_normals, tris, link, Matrix, MATS
+    from kit import bpy, reset, cull_hidden, unwrap, finish_normals, set_normals, tris, link, Matrix, MATS
     import ase, lwo
     p = PROPS[name]; res = p['size']//scale; mod, fn, *arg = p['make']; mirror = p.get('mirror'); reset(); o = getattr(importlib.import_module(mod), fn)(*arg)
-    dead = cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
+    dead = 0 if p.get('closed') else cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, max(3, res//512), p.get('cuts', ())); finish_normals(o, p.get('sharp')); p.get('normals') and set_normals(o, p['normals']); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
     print('INFO', name, tris(o)*(4 if mirror == 'quarter' else 2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
-    for x, y in ([(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
+    for x, y in ([(-1, -1)] if mirror == 'turned' else [(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
         m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix.Diagonal((x, y, 1, 1))); objs.append(m)
         if x*y < 0: m.data.flip_normals()
     for x in S.objects: x.hide_render = x not in objs; x.select_set(x is o)
@@ -264,10 +303,12 @@ def bake(name, scale):
     uv = np.empty(L*2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); no = np.empty(L*3, 'f4'); me.corner_normals.foreach_get('vector', no); t = np.empty(len(me.loop_triangles)*3, 'i4'); me.loop_triangles.foreach_get('loops', t); t = t.reshape(-1, 3)
     K = np.concatenate([co.reshape(-1, 3)[vi], uv.reshape(-1, 2), no.reshape(-1, 3)], 1); _, first, inv = np.unique(np.round(K*np.array([2000]*3+[16384]*2+[200]*3)).astype('i8'), axis=0, return_index=True, return_inverse=True); K = K[first]; T = inv.ravel()[t]
     T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
-    if mirror: M = K.copy(); M[:, [0, 5]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
+    np.savez_compressed('maps/%s_mesh.npz' % name, K=K, T=T)
+    if mirror == 'turned': M = K.copy(); M[:, [0, 1, 5, 6]] *= -1; T = np.concatenate([T, T+len(K)]); K = np.concatenate([K, M])   # the back is the front turned round, so lettering reads right on both sides
+    elif mirror: M = K.copy(); M[:, [0, 5]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
     if mirror == 'quarter': M = K.copy(); M[:, [1, 6]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
     P, N = K[:, :3], K[:, 5:]
-    if p.get('turn'): P, N = (np.stack([v[:, 1], -v[:, 0], v[:, 2]], 1) for v in (P, N))   # modelled facing +x, the game's doors face -y
+    if p.get('turn'): t = p['turn']; P, N = (np.stack([v[:, 1]*t, v[:, 0]*-t, v[:, 2]], 1) for v in (P, N))   # modelled facing +x, the game's doors face -y; -1 = the other way round
     out = [('d3r_models/city/'+name, P, N, K[:, 3:5], T)]
     for mat, x0, x1, y, z0, z1, v0 in p.get('panels', ()):
         c = [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]; w = [(0, v0), (1, v0), (1, 1), (0, 1)]
@@ -276,35 +317,37 @@ def bake(name, scale):
         out.append(lwo.quad(mat, *c, uv=w))
     q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1])() if len(q) == 2 and isinstance(q[0], str) else q   # (module, function) that lists them
     out += [lwo.quad(*x) for x in q]
+    if p.get('more'): out += getattr(importlib.import_module(p['more'][0]), p['more'][1])()
     if p.get('rig'):
         r = getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out)
         for path, J, surfs in [(p['path'],)+r] if isinstance(r, tuple) else r: os.makedirs(os.path.dirname('mod/'+path), exist_ok=True); rigged('mod/'+path, J, surfs)
         return
     f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES)
-    (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(p['solid'])])
-    for file, joints, R, t, k, gui, *more in p.get('held', ()): held('mod/'+file, joints, np.array(R), np.array(t), k, gui, out, *more)
+    (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(solids(p))])
+    if p.get('unlit'): lwo.write('mod/'+p['unlit'], out[:1]+[lwo.collision(solids(p))])   # the same model without its glowing parts
+    if p.get('twin'):   # a mirror image that shares the textures
+        c = out+[lwo.collision(solids(p))]; lwo.write('mod/'+p['twin'], [(m, a*np.array([-1, 1, 1]), b*np.array([-1, 1, 1]), u, np.asarray(t)[:, ::-1]) for m, a, b, u, t in c])
+    for x in p.get('held', ()): held(x, out)
 
 def rigged(path, joints, surfs):
     """writes a .md5mesh whose parts move on their own joints"""
     import md5
     m = md5.Mesh.__new__(md5.Mesh); m.names, m.parents, m.pos, q = [list(x) for x in zip(*joints)]; m.pos = np.array(m.pos, 'f8'); m.quat = md5.full_quat(np.array(q, 'f8')); m.write(path, surfs, 'tools/models/props/build.py')
 
-def held(path, joints, R, t, k, gui, parts, own=None, sprites=()):
-    """the same model as .md5mesh, for things that people hold or sit on: turned by R, scaled by k, moved by t, all of it on the last joint, or on joint own[0] and the vertexes inside the box own[2] on joint own[1]. sprites are muzzle flashes: material, three corners, joint. joints and place are the game's own, its animations need them"""
-    import md5
-    m = md5.Mesh.__new__(md5.Mesh); m.names, m.parents, m.pos, q = [list(x) for x in zip(*joints)]; m.pos = np.array(m.pos, 'f8'); m.quat = md5.full_quat(np.array(q, 'f8')); surfs = []
+def held(place, parts):
+    """the same model as .md5mesh on the joints of the game's own, which its animations need. place is one of HELD_ above: turned by R, scaled by k, moved by t, all of it on the last joint, or on joint own[0] and the vertexes inside the box own[2] on joint own[1]"""
+    import game
+    file, R, t, k, gui, *own = place; own = own[0] if own else None; m = game.mesh(file); t = m.pos[-1] if t is None else np.array(t); surfs = []; path = 'mod/'+file
     for mat, P, N, U, T in parts:
-        W = np.zeros((len(P), len(joints))); W[:, own[0] if own else -1] = 1
+        W = np.zeros((len(P), len(m.names))); W[:, own[0] if own else -1] = 1
         if own and len(own) > 1: q = np.asarray(P); q = ((q > own[2][0]) & (q < own[2][1])).all(1); W[q] = 0; W[q, own[1]] = 1
-        surfs.append((gui or mat if 'gui' in mat.lower() else mat, np.asarray(P)@R.T*k+t, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))   # this format wants clockwise triangles and v pointing down
-    for mat, a, b, c, j in sprites:   # a = picture's top left, b = bottom left, c = bottom right
-        a, b, c = (np.array(v, 'f8') for v in (a, b, c)); W = np.zeros((4, len(joints))); W[:, j] = 1; surfs.append((mat, np.array([a, b, c, a+c-b]), np.array([(0., 0), (0, 1), (1, 1), (1, 0)]), np.array([(2, 1, 0), (2, 0, 3)]), W))
-    os.makedirs(os.path.dirname(path), exist_ok=True); m.write(path, surfs, 'tools/models/props/build.py')
+        surfs.append((gui or mat if 'gui' in mat.lower() else mat, np.asarray(P)@np.array(R).T*k+t, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))   # this format wants clockwise triangles and v pointing down
+    os.makedirs(os.path.dirname(path), exist_ok=True); m.write(path, surfs+game.flashes(m), 'tools/models/props/build.py')
 
 def texture(name, scale):
     import dds, skin
     from PIL import Image
-    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look'), p.get('zones')); size = 0
+    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look'), p.get('zones'), p.get('tile')); size = 0
     for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_broken_d', dds.TD_DIFFUSE)] if (p.get('look') or {}).get('broken') else [])+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
     print('INFO', name, '%.0f MB of video memory' % (size/2**20))
 
@@ -312,6 +355,7 @@ def decls():
     """materials and skins of all props. The first definition of a skin wins, so the game's pairs are repeated."""
     game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')], 'skins/sodamachinesq': [(FILL+'sodamachine'+x, FILL+'sodamachinesq'+x) for x in ('', '_add', '_add2')]}
     for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard', 'plasticjar1', 'heater', 'heater2'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
+    game['skins/jumbofrm_hangar'] = [('textures/base_door/jumbofrm', 'textures/base_door/jumbofrm_hangar')]+[('d3r_models/city/hangardoor'+x, 'd3r_models/city/jumbodoor'+x) for x in ('top', 'bottom', 'side')]
     game.update({'skins/exp_barrel'+c: [(DRUM+k, DRUM+k+c) for k in ('', '2', '2a')] for c in ('_red', '_blue', '_white')})
     game.update({'skins/'+k: [(SKM+'skcube', SKM+k), (SKM+'skcube2', SKM+(k+'2' if 'dirt' in k else 'skcube2'))] for k in (s[6:] for s in PROPS['skcube']['skins'].values() if s)})
     for n in ('techdr2lft', 'techdr2frame'): game.update({s: [(D+'techdoor2/'+n, D+'techdoor2/'+s[6:])] for s in PROPS[n]['skins'].values() if s})
@@ -321,18 +365,33 @@ def decls():
         for v, s in p['skins'].items():
             t += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n%s}\n\n' % (n, v, n, n, v, n, '\t{\n\t\tblend\tadd\n\t\tmap\td3r_models/city/%s_glow.tga\n\t\tcolored\n\t}\n' % n if p.get('glow') else '')
             if s: game.setdefault(s, []).append(('d3r_models/city/'+n, 'd3r_models/city/'+n+v))
+    # The closed leaves in the hangar's door frame, and the flat picture that they replace: invisible unless a skin says otherwise
+    # A skin only swaps materials that draw something, so the hidden doors have a stage that is never on
+    t += ''.join('%s\n{\n\ttranslucent\n\tnoShadows\n\tnoImpact\n\tnonsolid\n\t{\n\t\tif ( 0 )\n\t\tblend\tadd\n\t\tmap\t_black\n\t}\n}\n\n' % ('d3r_models/city/hangardoor'+x) for x in ('top', 'bottom', 'side'))+'textures/base_door/jumbodoor_hangar\n{\n\tnoShadows\n}\n\n'
     # Lights that can be shot: shader parameter 7 is set once they are broken
     for n in [n for n, p in PROPS.items() if (p.get('look') or {}).get('broken')]:
         a = 'd3r_models/city/'+n; t = t.replace('\tdiffusemap\t%s_d.tga\n' % a, '\t{\n\t\tif ( parm7 == 0 )\n\t\tblend\tdiffusemap\n\t\tmap\t%s_d.tga\n\t}\n\t{\n\t\tif ( parm7 != 0 )\n\t\tblend\tdiffusemap\n\t\tmap\t%s_broken_d.tga\n\t}\n' % (a, a)).replace('\t\tblend\tadd\n\t\tmap\t%s_glow' % a, '\t\tif ( parm7 == 0 )\n\t\tblend\tadd\n\t\tmap\t%s_glow' % a)
-    os.makedirs('mod/wallpanels', exist_ok=True); open('mod/wallpanels/d3r_props.txt', 'w', newline='\n').write('// D3R models: models in place of flat wall pictures, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tentities\t1\n}\n' % (m, p['path'], *p['panel'][1:]) for p in PROPS.values() if p.get('panel') for m in p['panel'][0]))
+    os.makedirs('mod/wallpanels', exist_ok=True); open('mod/wallpanels/d3r_props.txt', 'w', newline='\n').write('// D3R models: models in place of flat wall pictures, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tentities\t1\n}\n' % (m, p['path'], *p['panel'][1:3]) for p in PROPS.values() if len(p.get('panel') or ()) == 3 and not p.get('late') for m in p['panel'][0]))
+    # So do joints on pipes, with the word pipe
+    open('mod/wallpanels/d3r_pipes.txt', 'w', newline='\n').write('// D3R models: joints on the pipes of the levels, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tpipe\t%g %g %g\n\tentities\t1\n}\n' % (m, p['path'], *p['pipe'][1:]) for p in PROPS.values() if p.get('pipe') for m in p['pipe'][0]))
+    # and furniture that is part of a level
+    open('mod/wallpanels/d3r_placed.txt', 'w', newline='\n').write('// D3R models: models in place of furniture that is part of a level, written by tools/models/props/build.py\n'+''.join('maps/game/%s {\n\tmodel\t%s\n\torigin\t%g %g %g\n\tangle\t%g\n\tclear\t%g %g %g  %g %g %g\n%s}\n' % (l[0], p['path'], *l[1], l[2], *l[3], '\tentity\t%s\n' % l[4] if len(l) > 4 else '') for p in PROPS.values() for l in p.get('place', ())))
+    # Turning panels need an engine that knows these words, so they have a file of their own. The level's lamp above them gets a
+    # plain round picture, because the blades cast the shadows themselves.
+    open('mod/wallpanels/d3r_fans.txt', 'w', newline='\n').write('// D3R models: turning fans, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tspin\t%g\n\tlight\tlights/d3r/fan_light\n\tshafts\t0.010\n}\n' % (m, p['path'], *p['panel'][1:]) for p in PROPS.values() if len(p.get('panel') or ()) == 4 for m in p['panel'][0])+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n\tentities\t1\n}\n' % (m, p['path'], *p['panel'][1:3]) for p in PROPS.values() if p.get('late') for m in p['panel'][0]))
+    t = t.replace('d3r_models/city/fan_housing\n{\n', 'd3r_models/city/fan_housing\n{\n\tnoShadows\n')+'lights/d3r/fan_light\n{\n\t{\n\t\tforceHighQuality\n\t\tmap\tlights/round.tga\n\t\tred\tparm0 * 2\n\t\tgreen\tparm1 * 2\n\t\tblue\tparm2 * 2\n\t\tzeroClamp\n\t}\n}\n\n'
     open('mod/materials/00_d3r_props.mtr', 'w', newline='\n').write('// D3R models: Mars City props, written by tools/models/props/build.py\n\n'+t)
     open('mod/skins/00_d3r_props.skin', 'w', newline='\n').write(''.join('skin %s\n{\n%s%s}\n\n' % (s, model.get(s, ''), ''.join('\t%s\t%s\n' % x for x in l)) for s, l in game.items()))
 
 def main():
+    check_moveables()
     if len(sys.argv) < 2: sys.exit(__doc__)
     if sys.argv[1] == '--step': return globals()[sys.argv[2]](sys.argv[3], int(sys.argv[4]))
+    if '--game' in sys.argv: i = sys.argv.index('--game'); os.environ['D3R_GAME'] = os.path.abspath(''.join(sys.argv[i+1:i+2])); del sys.argv[i:i+2]   # the steps inherit it
+    if len(sys.argv) < 2: sys.exit(__doc__)
     work = os.path.abspath(sys.argv[1]); scale = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     if work.startswith(os.path.dirname(HERE)): sys.exit('choose a work folder outside the repository')
+    if any(PROPS[n].get('held') or PROPS[n].get('rig') for n in sys.argv[3:] or PROPS): import game; game.packs()   # stops here, not after an hour, without the game
     os.makedirs(work, exist_ok=True); os.chdir(work)
     for n in sys.argv[3:] or PROPS:
         for step in ('bake', 'texture'): subprocess.run([sys.executable, os.path.abspath(__file__), '--step', step, n, str(scale)], check=True)

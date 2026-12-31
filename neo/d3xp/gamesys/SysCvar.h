@@ -50,6 +50,8 @@ extern idCVar	g_projectileLights;
 extern idCVar	g_doubleVision;
 extern idCVar	g_hitEffect;
 extern idCVar	g_muzzleFlash;
+extern idCVar	g_muzzleFlashReach;	// Code Modification - Muzzle Flash Light
+extern idCVar	g_muzzleFlashBrightness;	// Code Modification - Muzzle Flash Light
 
 extern idCVar	g_disasm;
 extern idCVar	g_debugBounds;
@@ -242,7 +244,6 @@ extern idCVar	g_testHelltimeFX;
 extern idCVar	g_testMultiplayerFX;
 extern idCVar	g_lowresFullscreenFX;
 extern idCVar	g_moveableDamageScale;
-extern idCVar	g_testBloomSpeed;
 extern idCVar	g_testBloomIntensity;
 extern idCVar	g_testBloomNumPasses;
 #endif
@@ -280,6 +281,7 @@ extern idCVar	si_timeLimit;
 extern idCVar	si_fragLimit;
 extern idCVar	si_gameType;
 extern idCVar	si_map;
+extern idCVar	si_skill;	// Code Modification - Co-op
 extern idCVar	si_spectators;
 
 #ifdef CTF

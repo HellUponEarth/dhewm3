@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Base64 text to bytes and back, for data that has to pass through text.
+
+===============================================================================
+*/
+
 #ifndef __BASE64_H__
 #define __BASE64_H__
 

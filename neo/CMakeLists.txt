@@ -51,10 +51,6 @@ include(TestBigEndian)
 option(CORE			"Build the core" ON)
 option(BASE			"Build the base game code" ON)
 option(D3XP			"Build the d3xp game code" ON)
-# Code Modification - Vulkan Renderer Stage 12: the old MFC editors (TOOLS) drew with OpenGL and were removed
-# with the OpenGL renderer; the in-engine Studio editor replaces them.
-set(TOOLS OFF)
-# End of Code Modification - Vulkan Renderer Stage 12
 option(DEDICATED	"Build the dedicated server" OFF)
 option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
@@ -70,6 +66,10 @@ option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPh
 # Code Modification - Whole Program Optimization: off by default. Switching it compiles every file again, and each link takes longer.
 option(WHOLE_PROGRAM_OPT "Optimize the engine across source files (/GL and /LTCG, -flto): slower to build" OFF)
 # End of Code Modification - Whole Program Optimization
+# Code Modification - Profile Guided Optimization: docs/ProfileGuidedOptimization.md
+set(PGO OFF CACHE STRING "Visual C++: LEARN builds a game that counts what runs often, USE builds one arranged for it")
+set_property(CACHE PGO PROPERTY STRINGS OFF LEARN USE)
+# End of Code Modification - Profile Guided Optimization
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
@@ -577,7 +577,7 @@ if(WIN32)
 	set(sys_libs ${sys_libs}
 		winmm
 		iphlpapi
-		wsock32
+		ws2_32 # Code Modification - Modern Multiplayer: IPv6, was wsock32
 		ole32
 	)
 endif()
@@ -645,6 +645,7 @@ endif()
 
 set(src_renderer
 	renderer/Cinematic.cpp
+	renderer/CinematicHD.cpp		# Code Modification - HD Videos
 	renderer/GuiModel.cpp
 	renderer/Image_files.cpp
 	renderer/Image_init.cpp
@@ -665,13 +666,18 @@ set(src_renderer
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
 	renderer/GlassReflections.cpp	# Code Modification - Glass Reflections
+	renderer/MeshesAhead.cpp	# Code Modification - Meshes Ahead
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/Model_iqm.cpp		# Code Modification - IQM Models
+	renderer/Hair.cpp		# Code Modification - Real Hair
 	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
+	renderer/CarveRim.cpp	# Code Modification - Weapon Wounds
+	renderer/CarveTetra.cpp
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -682,6 +688,7 @@ set(src_renderer
 	renderer/FrameInterpolation.cpp	# Code Modification - Uncapped Frame Rate
 	renderer/FrameInterpolation.h	# Code Modification - Uncapped Frame Rate
 	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
+	renderer/ImageCacheFile.cpp		# Code Modification - KTX2 Textures
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
 	renderer/RenderWorld_load.cpp
@@ -694,19 +701,19 @@ set(src_renderer
 	renderer/tr_light.cpp
 	renderer/tr_lightrun.cpp
 	renderer/tr_main.cpp
-	renderer/tr_orderIndexes.cpp
 	renderer/tr_polytope.cpp
 	renderer/tr_rendertools.cpp
 	renderer/tr_shadowbounds.cpp
 	renderer/tr_stencilshadow.cpp
 	renderer/VirtualTexture.cpp
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
+	renderer/MarsSky.cpp # Code Modification - Mars Sky
+	renderer/WallHoles.cpp # Code Modification - Wall Holes
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp
 	renderer/SmoothCurves.cpp # Code Modification - Smooth Curves
-	renderer/tr_turboshadow.cpp
 
 	renderer/stblib_impls.c
 )
@@ -727,6 +734,7 @@ add_globbed_headers(src_renderer "renderer")
 # Code Modification - Vulkan Renderer: compiled into the engine executable only (not the dedicated server)
 set(src_vulkan
 	renderer/Vulkan/vk_backend.cpp
+	renderer/Vulkan/vk_common.cpp
 	renderer/Vulkan/vk_graph.cpp
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
@@ -735,17 +743,20 @@ set(src_vulkan
 	renderer/Vulkan/vk_micromap.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
+	renderer/Vulkan/vk_rtao.cpp	# Code Modification - Ray Traced Ambient Occlusion
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
 	renderer/Vulkan/vk_gi.cpp			# Code Modification - Vulkan Renderer Stage 7
 	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b
 	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
+	renderer/Vulkan/vk_spark_lights.cpp	# Code Modification - Spark Lights
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_fluid.cpp	# Code Modification - GPU Blood Fluid
 	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
+	renderer/Vulkan/vk_sky.cpp	# Code Modification - Mars Sky
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
@@ -808,6 +819,8 @@ set(src_framework
 	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/CrashReport.cpp # Code Modification - Crash Reports
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
+	framework/SafeFile.cpp # Code Modification - Safe Files
+	framework/SettingsBackup.cpp # Code Modification - Safe Files
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp
@@ -820,6 +833,7 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
+	framework/GraphicsPresets.cpp # Code Modification - Graphics Presets
 	framework/GameProfile.cpp # Code Modification - Game Profiles
 	framework/OriginalDoom3.cpp # Code Modification - Original Doom 3
 	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
@@ -827,6 +841,7 @@ set(src_framework
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
 	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
 	framework/Automation.cpp # Code Modification - DarkRadiant Link
+	framework/EffectPreview.cpp # Code Modification - Effect Preview
 	framework/Benchmark.cpp # Code Modification - Benchmark
 	framework/FrameTimes.cpp # Code Modification - Slow Frame Log
 	# Code Modification - Studio Editor: the in-engine level editor
@@ -854,6 +869,8 @@ set(src_framework
 	framework/async/AsyncClient.cpp
 	framework/async/AsyncNetwork.cpp
 	framework/async/AsyncServer.cpp
+	framework/async/Introduction.cpp # Code Modification - Modern Multiplayer
+	framework/async/RouterPort.cpp # Code Modification - Modern Multiplayer
 	framework/async/MsgChannel.cpp
 	framework/async/NetworkSystem.cpp
 	framework/async/ServerScan.cpp
@@ -884,8 +901,6 @@ add_globbed_headers(src_cm "cm")
 set(src_dmap
 	tools/compilers/dmap/dmap.cpp
 	tools/compilers/dmap/facebsp.cpp
-	tools/compilers/dmap/gldraw.cpp
-	tools/compilers/dmap/glfile.cpp
 	tools/compilers/dmap/leakfile.cpp
 	tools/compilers/dmap/map.cpp
 	tools/compilers/dmap/optimize.cpp
@@ -937,16 +952,24 @@ set(src_snd
 	sound/snd_acoustics.cpp # Code Modification - Ray Traced Sound
 	sound/snd_cache.cpp
 	sound/snd_decoder.cpp
+	sound/snd_doppler.cpp
 	sound/snd_efxfile.cpp
 	sound/snd_emitter.cpp
 	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
+	sound/snd_speech.cpp
 	sound/snd_system.cpp
+	sound/snd_wavebake.cpp
 	sound/snd_wavefile.cpp
+	sound/snd_waves.cpp
 	sound/snd_world.cpp
 
 	sound/stbvorbis_impl.c
 )
+
+# baking takes minutes even with optimizations
+always_optimize_sourcefile(sound/snd_waves.cpp)
+always_optimize_sourcefile(sound/snd_acoustics.cpp)
 
 always_optimize_sourcefile(sound/stbvorbis_impl.c)
 
@@ -962,11 +985,13 @@ set(src_ui
 	ui/GameBustOutWindow.cpp
 	ui/GameSSDWindow.cpp
 	ui/GuiScript.cpp
+	ui/GuiTargets.cpp # Code Modification - Voice Controls
 	ui/ListGUI.cpp
 	ui/ListWindow.cpp
 	ui/MarkerWindow.cpp
 	ui/RegExp.cpp
 	ui/RenderWindow.cpp
+	ui/ScreenButtons.cpp
 	ui/SimpleWindow.cpp
 	ui/SliderWindow.cpp
 	ui/UserInterface.cpp
@@ -1047,6 +1072,15 @@ endif()
 
 add_globbed_headers(src_idlib "idlib")
 
+# Code Modification - Voice Controls: not for the dedicated server
+set(src_voice
+	framework/VoiceControl.cpp
+	framework/VoiceControl.h
+	framework/VoiceRecognizer.cpp
+	framework/VoiceRecognizer.h
+)
+# End of Code Modification - Voice Controls
+
 if(IMGUI)
 
 	if(SDL3)
@@ -1075,12 +1109,68 @@ set(src_imgui sys/sys_imgui.h)
 endif()
 
 
+# game code that is ours and the same for Doom 3 and Resurrection of Evil: compiled into both libraries, each time
+# against that library's own Entity.h, Player.h and so on
+set(src_game_shared
+	game_shared/BendDoor.cpp
+	game_shared/BendLattice.cpp
+	game_shared/Bleeding.cpp
+	game_shared/BloodFluid.cpp
+	game_shared/BloodTracks.cpp
+	game_shared/Cloth.cpp
+	game_shared/Coop.cpp
+	game_shared/DeathThroes.cpp
+	game_shared/ecs/AISystems.cpp
+	game_shared/ecs/Ecs.cpp
+	game_shared/FaceAnim.cpp
+	game_shared/FireSpread.cpp
+	game_shared/Flesh.cpp
+	game_shared/GameSteps.cpp
+	game_shared/GlassBits.cpp
+	game_shared/GlassPane.cpp
+	game_shared/MapGlass.cpp
+	game_shared/NetSmooth.cpp
+	game_shared/GlassSheet.cpp
+	game_shared/Gore.cpp
+	game_shared/GoreLevel.cpp
+	game_shared/GoreSounds.cpp
+	game_shared/Guts.cpp
+	game_shared/Horror.cpp
+	game_shared/Organs.cpp
+	game_shared/physics/JoltRagdoll.cpp
+	game_shared/physics/JoltWorld.cpp
+	game_shared/PlayBot.cpp
+	game_shared/PlayBotGrid.cpp
+	game_shared/PoseInertia.cpp
+	game_shared/PrecacheSpawns.cpp
+	game_shared/ProcAnim.cpp
+	game_shared/PropMaterial.cpp
+	game_shared/RemasterExplore.cpp
+	game_shared/RemasterHud.cpp
+	game_shared/Scares.cpp
+	game_shared/Sinew.cpp
+	game_shared/Slash.cpp
+	game_shared/SoftTets.cpp
+	game_shared/SteamLeaks.cpp
+	game_shared/Tear.cpp
+	game_shared/TetFlesh.cpp
+	game_shared/Vehicle.cpp
+	game_shared/PropBreak.cpp
+	game_shared/PropPiece.cpp
+	game_shared/WallDamage.cpp
+	game_shared/Watchers.cpp
+	game_shared/WoundReact.cpp
+	game_shared/Wounds.cpp
+)
+
+add_globbed_headers(src_game_shared "game_shared")
+
 set(src_game
+	${src_game_shared}
 	game/AF.cpp
 	game/AFEntity.cpp
 	game/Actor.cpp
 	game/Camera.cpp
-	game/Cloth.cpp
 	game/Entity.cpp
 	game/BrittleFracture.cpp
 	game/Fx.cpp
@@ -1098,19 +1188,6 @@ set(src_game
 	game/PlayerIcon.cpp
 	game/PlayerView.cpp
 	game/Projectile.cpp
-	game/ProcAnim.cpp
-	game/Horror.cpp
-	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
-	game/ecs/Ecs.cpp
-	game/Gore.cpp	# Code Modification - Gore
-	game/BloodFluid.cpp	# Code Modification - Blood Fluid
-	game/Tear.cpp	# Code Modification - Flesh Tearing
-	game/Slash.cpp	# Code Modification - Deep Cuts
-	game/Flesh.cpp	# Code Modification - Flesh Tearing
-	game/Guts.cpp	# Code Modification - Guts
-	game/Bleeding.cpp	# Code Modification - Bleed Damage
-	game/RemasterHud.cpp	# Code Modification - Remaster HUD
-	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1127,7 +1204,6 @@ set(src_game
 	game/ai/AI_events.cpp
 	game/ai/AI_pathing.cpp
 	game/ai/AI_Vagary.cpp
-	game/gamesys/DebugGraph.cpp
 	game/gamesys/Class.cpp
 	game/gamesys/Event.cpp
 	game/gamesys/SaveGame.cpp
@@ -1156,7 +1232,6 @@ set(src_game
 	game/physics/Physics_Parametric.cpp
 	game/physics/Physics_Player.cpp
 	game/physics/Physics_RigidBody.cpp
-	game/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	game/physics/Physics_Static.cpp
 	game/physics/Physics_StaticMulti.cpp
 	game/physics/Push.cpp
@@ -1165,11 +1240,11 @@ set(src_game
 add_globbed_headers(src_game "game")
 
 set(src_d3xp
+	${src_game_shared}
 	d3xp/AF.cpp
 	d3xp/AFEntity.cpp
 	d3xp/Actor.cpp
 	d3xp/Camera.cpp
-	d3xp/Cloth.cpp
 	d3xp/Entity.cpp
 	d3xp/BrittleFracture.cpp
 	d3xp/Fx.cpp
@@ -1187,19 +1262,6 @@ set(src_d3xp
 	d3xp/PlayerIcon.cpp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
-	d3xp/ProcAnim.cpp
-	d3xp/Horror.cpp
-	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
-	d3xp/ecs/Ecs.cpp
-	d3xp/Gore.cpp	# Code Modification - Gore
-	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
-	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
-	d3xp/Slash.cpp	# Code Modification - Deep Cuts
-	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
-	d3xp/Guts.cpp	# Code Modification - Guts
-	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
-	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
-	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
@@ -1216,7 +1278,6 @@ set(src_d3xp
 	d3xp/ai/AI_events.cpp
 	d3xp/ai/AI_pathing.cpp
 	d3xp/ai/AI_Vagary.cpp
-	d3xp/gamesys/DebugGraph.cpp
 	d3xp/gamesys/Class.cpp
 	d3xp/gamesys/Event.cpp
 	d3xp/gamesys/SaveGame.cpp
@@ -1245,7 +1306,6 @@ set(src_d3xp
 	d3xp/physics/Physics_Parametric.cpp
 	d3xp/physics/Physics_Player.cpp
 	d3xp/physics/Physics_RigidBody.cpp
-	d3xp/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	d3xp/physics/Physics_Static.cpp
 	d3xp/physics/Physics_StaticMulti.cpp
 	d3xp/physics/Push.cpp
@@ -1260,8 +1320,6 @@ set(src_debuggerServer
 	tools/debugger/DebuggerBreakpoint.cpp
 	tools/debugger/DebuggerServer.h
 	tools/debugger/DebuggerServer.cpp
-	tools/debugger/DebuggerScript.h
-	tools/debugger/DebuggerScript.cpp
 	tools/debugger/DebuggerMessages.h
 	tools/debugger/debugger.cpp
 )
@@ -1276,21 +1334,14 @@ set(src_core
 	${src_renderbump}
 	${src_snd}
 	${src_ui}
-	${src_tools}
 )
 
 set(src_stub_openal		sys/stub/openal_stub.cpp)
 set(src_stub_gl			sys/stub/stub_gl.cpp sys/stub/stub_render.cpp)
 
 
-set(src_tools
-	tools/guied/GEWindowWrapper_stub.cpp
-)
-
-# TODO: add_globbed_headers(src_tools "tools/guied")
-
-# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the engine only has the stubs
-set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
+# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the server side of the script debugger stays
+set(src_editor_tools "tools/edit_public.h" "tools/debugger/debugger_common.h")
 list(APPEND src_editor_tools
 	${src_debuggerServer}
 )
@@ -1331,7 +1382,9 @@ elseif(APPLE)
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/posix/posix_main.cpp
+		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 	)
 
@@ -1350,9 +1403,12 @@ elseif(WIN32)
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/win32/win_crash.cpp # Code Modification - Crash Reports
+		sys/LogFile.cpp # Code Modification - Background Log
 		sys/win32/win_input.cpp
 		sys/win32/win_main.cpp
+		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/win32/win_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/win32/win_shared.cpp
 		sys/win32/win_syscon.cpp
 	)
@@ -1374,13 +1430,7 @@ elseif(WIN32)
 		sys/glimp.cpp
 	)
 
-	if(TOOLS)
-		set(src_sys_core ${src_sys_core} "sys/win32/rc/doom.rc")
-	else()
-		# adding both .rc files breaks the build, but I think it only contains the icon
-		# and doom.rc also contains that (+icons for editor etc, AFAIK), so this is fine
-		set(src_sys_core ${src_sys_core} "${CMAKE_SOURCE_DIR}/sys/win32/rc/dhewm3.rc" )
-	endif()
+	set(src_sys_core ${src_sys_core} "${CMAKE_SOURCE_DIR}/sys/win32/rc/dhewm3.rc" )
 
 else()
 	set(src_sys_base
@@ -1389,7 +1439,9 @@ else()
 		sys/events.cpp
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
+		sys/net_address.cpp # Code Modification - Modern Multiplayer
 		sys/posix/posix_main.cpp
+		sys/OldLogs.cpp # Code Modification - Slow Frame Log
 		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 		sys/linux/main.cpp
 	)
@@ -1423,14 +1475,14 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_idlib})
 if(HARDLINK_GAME)
 	if(BASE)
 		set(src_core ${src_core} ${src_game})
-		set(game_includes "${CMAKE_SOURCE_DIR}/game")
+		set(game_includes "${CMAKE_SOURCE_DIR}/game" "${CMAKE_SOURCE_DIR}/game_shared")
 		if(D3XP)
 			message(WARNING "hardlinking the base game, d3xp will not be supported (disable BASE for D3XP support with HARDLINK_GAME)")
 		endif()
 		
 	elseif(D3XP)
 		set(src_core ${src_core} ${src_d3xp})
-		set(game_includes "${CMAKE_SOURCE_DIR}/d3xp")
+		set(game_includes "${CMAKE_SOURCE_DIR}/d3xp" "${CMAKE_SOURCE_DIR}/game_shared")
 	endif()
 endif()# HARDLINK_GAME
 
@@ -1494,6 +1546,38 @@ function(d3_add_jolt target)
 endfunction()
 # End of Code Modification - Jolt Physics
 
+# Code Modification - KTX2 Textures: Zstandard (BSD) packs the levels of the image cache files
+add_library(zstd STATIC libs/zstd/zstd.c)
+# End of Code Modification - KTX2 Textures
+
+# Code Modification - Modern Multiplayer: miniupnpc (BSD) asks home routers for an open port
+set(src_miniupnpc
+	libs/miniupnpc/src/addr_is_reserved.c
+	libs/miniupnpc/src/connecthostport.c
+	libs/miniupnpc/src/igd_desc_parse.c
+	libs/miniupnpc/src/minisoap.c
+	libs/miniupnpc/src/minissdpc.c
+	libs/miniupnpc/src/miniupnpc.c
+	libs/miniupnpc/src/miniwget.c
+	libs/miniupnpc/src/minixml.c
+	libs/miniupnpc/src/portlistingparse.c
+	libs/miniupnpc/src/receivedata.c
+	libs/miniupnpc/src/upnpcommands.c
+	libs/miniupnpc/src/upnpdev.c
+	libs/miniupnpc/src/upnperrors.c
+	libs/miniupnpc/src/upnpreplyparse.c
+)
+add_library(miniupnpc STATIC ${src_miniupnpc})
+target_include_directories(miniupnpc PRIVATE libs/miniupnpc libs/miniupnpc/include)
+target_compile_definitions(miniupnpc PRIVATE MINIUPNP_STATICLIB)
+if(MSVC)
+	target_compile_definitions(miniupnpc PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+endif()
+if(NOT WIN32)
+	target_compile_definitions(miniupnpc PRIVATE _GNU_SOURCE _DEFAULT_SOURCE MINIUPNPC_SET_SOCKET_TIMEOUT MINIUPNPC_GET_SRC_ADDR)
+endif()
+# End of Code Modification - Modern Multiplayer
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
@@ -1501,6 +1585,7 @@ if(CORE)
 		${src_sys_base}
 		${src_sys_core}
 		${src_imgui}
+		${src_voice} # Code Modification - Voice Controls
 		${src_editor_tools}
 	)
 	
@@ -1509,7 +1594,7 @@ if(CORE)
 		set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT ${DHEWM3BINARY})
 	endif()
 
-	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_editor_tools})
+	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_core} ${src_sys_base} ${src_sys_core} ${src_imgui} ${src_voice} ${src_editor_tools})
 
 	target_include_directories(${DHEWM3BINARY} PRIVATE "${CMAKE_SOURCE_DIR}/libs/imgui")
 
@@ -1550,10 +1635,9 @@ if(CORE)
 	# End of Code Modification - Vulkan Renderer
 
 if(HARDLINK_GAME)
-	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "${TOOLS_DEFINES}")
 	target_include_directories(${DHEWM3BINARY} PRIVATE ${game_includes})
 else()
-	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__;${TOOLS_DEFINES}")
+	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__")
 endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES LINK_FLAGS "${ldflags}")
 	# Code Modification - Vulkan Renderer: after COMPILE_DEFINITIONS was set above
@@ -1567,13 +1651,15 @@ endif()
 	endif()
 	# End of Code Modification - Jolt Physics
 	# Code Modification - Whole Program Optimization: Release only
-	if(WHOLE_PROGRAM_OPT)
+	if(WHOLE_PROGRAM_OPT AND NOT PGO) # PGO brings its own
 		set_target_properties(${DHEWM3BINARY} idlib PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 	endif()
 	# End of Code Modification - Whole Program Optimization
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
+		zstd # Code Modification - KTX2 Textures
+		miniupnpc # Code Modification - Modern Multiplayer
 		idlib
 		${OPENAL_LIBRARY}
 		${CURL_LIBRARY}
@@ -1615,6 +1701,8 @@ endif()
 	endif()
 	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
+		zstd # Code Modification - KTX2 Textures
+		miniupnpc # Code Modification - Modern Multiplayer
 		idlib
 		${CURL_LIBRARY}
 		${SDLx_LIBRARY}
@@ -1643,7 +1731,7 @@ if(BASE AND NOT HARDLINK_GAME)
 	
 	set_target_properties(base PROPERTIES PREFIX "")
 	set_target_properties(base PROPERTIES COMPILE_DEFINITIONS "GAME_DLL")
-	target_include_directories(base PRIVATE "${CMAKE_SOURCE_DIR}/game")
+	target_include_directories(base PRIVATE "${CMAKE_SOURCE_DIR}/game" "${CMAKE_SOURCE_DIR}/game_shared")
 	set_target_properties(base PROPERTIES LINK_FLAGS "${ldflags}")
 	set_target_properties(base PROPERTIES INSTALL_NAME_DIR "@executable_path")
 	if (AROS)
@@ -1672,7 +1760,7 @@ if(D3XP AND NOT HARDLINK_GAME)
 	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_d3xp})
 	set_target_properties(d3xp PROPERTIES PREFIX "")
 	set_target_properties(d3xp PROPERTIES COMPILE_DEFINITIONS "GAME_DLL;_D3XP;CTF")
-	target_include_directories(d3xp PRIVATE "${CMAKE_SOURCE_DIR}/d3xp")
+	target_include_directories(d3xp PRIVATE "${CMAKE_SOURCE_DIR}/d3xp" "${CMAKE_SOURCE_DIR}/game_shared")
 	set_target_properties(d3xp PROPERTIES LINK_FLAGS "${ldflags}")
 	set_target_properties(d3xp PROPERTIES INSTALL_NAME_DIR "@executable_path")
 	if (AROS)
@@ -1689,6 +1777,23 @@ if(D3XP AND NOT HARDLINK_GAME)
 		)
 	endif()
 endif()
+
+# Code Modification - Profile Guided Optimization: not Jolt, whose results must not depend on the build, and not Quake 4
+if(PGO)
+	include(ProfileGuided)
+	d3_profile_guided_code(idlib)
+	if(CORE)
+		d3_profile_guided_code(nvrhi)
+		d3_profile_guided(${DHEWM3BINARY})
+	endif()
+	if(BASE AND NOT HARDLINK_GAME)
+		d3_profile_guided(base)
+	endif()
+	if(D3XP AND NOT HARDLINK_GAME)
+		d3_profile_guided(d3xp)
+	endif()
+endif()
+# End of Code Modification - Profile Guided Optimization
 
 # Code Modification - Quake 4 Support: build the private Quake 4 game library (q4game) when its folder is
 # given. The folder's CMakeLists.txt defines the target; it can use the idlib target and the engine source

@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 2: the bokeh. A scatter as
+// depth of field, step 2: the bokeh. A scatter as
 // gather over a golden angle spiral (the single pass idea Dennis Gustafsson described in 2018): every sample
 // whose own circle of confusion reaches this pixel adds to it, so a blurred foreground spills over what is
 // behind it while a sharp foreground stays sharp. A sample behind the pixel may not spread further than the
@@ -25,6 +27,11 @@ layout( push_constant ) uniform HalfParms {
 const float GOLDEN_ANGLE = 2.39996323;
 const float RADIUS_STEP = 0.75;		// half resolution pixels; smaller = more samples
 
+/*
+====================
+HighlightWeight
+====================
+*/
 float HighlightWeight( vec3 c ) {
 	return 1.0 + pc.dof2.y * max( Luminance( c ) - pc.dof2.z, 0.0 );
 }
@@ -69,4 +76,3 @@ void main() {
 	}
 	imageStore( blurOut, h, vec4( sum / weights, nearCover ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads the game's source and writes down every class, member and enum. gamesys/TypeInfo.cpp uses the result.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "TypeInfo/TypeInfoGen.h"
@@ -298,8 +306,6 @@ idEnumTypeInfo *idTypeInfoGen::ParseEnumType( const char *scope, bool isTemplate
 		src.ExpectTokenString( ";" );
 	}
 
-	//common->Printf( "enum %s%s\n", typeInfo->scope.c_str(), typeInfo->typeName.c_str() );
-
 	return typeInfo;
 }
 
@@ -388,8 +394,6 @@ idClassTypeInfo *idTypeInfoGen::ParseClassType( const char *scope, const char *t
 		}
 		src.ExpectTokenString( ";" );
 	}
-
-	//common->Printf( "class %s%s : %s\n", typeInfo->scope.c_str(), typeInfo->typeName.c_str(), typeInfo->superType.c_str() );
 
 	return typeInfo;
 }

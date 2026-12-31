@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Actor: what idPhysics_Player and idPhysics_Monster share: one clip model that stands upright, and the ground.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Entity.h"
 

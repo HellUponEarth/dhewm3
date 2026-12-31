@@ -1,34 +1,21 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // Vulkan instance, device and swapchain, the NVRHI device on top of them, and the frame loop.
 //
 // The engine requires hardware ray tracing (VK_KHR_ray_query + VK_KHR_acceleration_structure), mesh
 // shaders (VK_EXT_mesh_shader) and bindless descriptors on Vulkan 1.3: NVIDIA RTX 20, AMD RX 6000,
-// Intel Arc or newer. Devices without them are rejected with a message, the engine then falls back to
-// the old OpenGL renderer while it still exists.
+// Intel Arc or newer. Devices without them are rejected with a message.
 //
 // Vulkan entry points come from Vulkan-Hpp's dynamic dispatcher (the one NVRHI uses too), loaded
 // through SDL so both use the same Vulkan loader. Nothing links against the Vulkan SDK.
@@ -51,13 +38,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #endif
 
 #include "sys/platform.h"
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
-#include "sys/crash_public.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
+#include "sys/crash_public.h"
 #include "framework/Licensee.h"
 #include "renderer/tr_local.h"
-#include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "renderer/RenderStats.h"
 
-#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/FrameTimes.h"
 #include "renderer/Vulkan/vk_local.h"
 
 // the storage of Vulkan-Hpp's default dispatcher, shared with NVRHI (its static library doesn't define it)
@@ -65,12 +52,10 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 vkState_t vkr;
 
-// Code Modification - HDR Output
 idCVar r_vkHDROutput( "r_vkHDROutput", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"send HDR to the monitor when it is in HDR mode: lamps, fire and sparks shine brighter than white, the rest of the picture stays as dark as it is" );
 idCVar r_vkHDRPaperWhite( "r_vkHDRPaperWhite", "200", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits", 80, 500 );
 idCVar r_vkHDRPeak( "r_vkHDRPeak", "800", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: the brightest the monitor can show, in nits", 200, 4000 );
-// End of Code Modification - HDR Output
 idCVar r_vkMemoryBlocks( "r_vkMemoryBlocks", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_INIT,
 	"Vulkan renderer: ray tracing structures share large blocks of video memory; 0 = each asks the driver for memory of its own, "
 	"which can take milliseconds in a frame with many new ones" );
@@ -79,6 +64,9 @@ idCVar r_vkValidation( "r_vkValidation", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_A
 idCVar r_vkAsyncCompute( "r_vkAsyncCompute", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: run the async passes (TLAS, light grid, GI, particles) on a compute-only queue so they "
 	"overlap the graphics passes; 0 runs them on the graphics queue (needs vid_restart)" );
+idCVar r_vkCopyQueue( "r_vkCopyQueue", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: new meshes and textures are copied to the graphics card by its copy queue, while it goes on drawing; "
+	"0, or a card without one: between two pieces of drawing (needs vid_restart)" );
 idCVar r_vkDevice( "r_vkDevice", "-1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: index of the physical device to use, -1 picks the best one (needs vid_restart)" );
 
@@ -94,7 +82,10 @@ static struct {
 	// a queue family that computes but doesn't draw (AMD, NVIDIA, Intel all have one): async compute
 	int							computeFamily;	// -1 = none, async passes run on the graphics queue
 	vk::Queue					computeQueue;
+	int							copyFamily;		// one that only copies, -1 = none
+	vk::Queue					copyQueue;
 	vk::PipelineCache			pipelineCache;	// loaded from / saved to VK_PIPELINE_CACHE_FILE
+	size_t						pipelineCacheBytes;	// of the file; the cache only ever grows
 	nvrhi::vulkan::DeviceHandle	nvrhiDevice;	// unwrapped, for the semaphore functions
 
 	vk::SwapchainKHR			swapchain;
@@ -110,12 +101,11 @@ static struct {
 	idStrList					deviceExtensions;
 	idStrList					instanceExtensions;
 
-	// Code Modification - Crash Reports: optional extensions
+	// optional extensions
 	bool						checkpoints;	// VK_NV_device_diagnostic_checkpoints
 	bool						deviceFault;	// VK_EXT_device_fault
 	bool						memoryBudget;	// VK_EXT_memory_budget
 	bool						lost;
-	// End of Code Modification - Crash Reports
 } native;
 
 /*
@@ -126,7 +116,7 @@ static struct {
 ================================================================================================
 */
 
-// Code Modification - Vulkan Renderer Validation Fix: the validation layer and NVRHI call these while they hold their own locks,
+// the validation layer and NVRHI call these while they hold their own locks,
 // often on worker threads. Printing from there is unsafe: during a level load common->Printf updates the
 // loading screen, which renders a whole frame and re-enters the layer (it threw std::system_error from its
 // mutex). So the callbacks only queue the text, VK_FlushMessages() prints it from the main thread.
@@ -139,7 +129,12 @@ static std::vector<vkQueuedMessage_t>	vkMessageQueue;
 static int								vkMessagesDropped;
 static const size_t						VK_MAX_QUEUED_MESSAGES = 256;
 
-static void VK_QueueMessage( bool warning, const char *prefix, const char *text ) {
+/*
+====================
+VK_QueueMessage
+====================
+*/
+void VK_QueueMessage( bool warning, const char *prefix, const char *text ) {
 	std::lock_guard<std::mutex> lock( vkMessageLock );
 	if ( vkMessageQueue.size() >= VK_MAX_QUEUED_MESSAGES ) {
 		vkMessagesDropped++;
@@ -152,6 +147,11 @@ static void VK_QueueMessage( bool warning, const char *prefix, const char *text 
 	vkMessageQueue.push_back( std::move( msg ) );
 }
 
+/*
+====================
+VK_FlushMessages
+====================
+*/
 void VK_FlushMessages( void ) {
 	static bool flushing = false;
 	if ( flushing ) {
@@ -182,7 +182,17 @@ void VK_FlushMessages( void ) {
 	flushing = false;
 }
 
-class vkMessageCallback : public nvrhi::IMessageCallback {
+/*
+===============================================================================
+
+	idVkMessageCallback
+
+	Passes the messages of the graphics library on to the console.
+
+===============================================================================
+*/
+
+class idVkMessageCallback : public nvrhi::IMessageCallback {
 public:
 	void message( nvrhi::MessageSeverity severity, const char *messageText ) override {
 		switch ( severity ) {
@@ -200,8 +210,13 @@ public:
 		}
 	}
 };
-static vkMessageCallback vkMessages;
+static idVkMessageCallback vkMessages;
 
+/*
+====================
+VK_DebugCallback
+====================
+*/
 static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 		VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *data, void * ) {
 	if ( severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) {
@@ -211,7 +226,6 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSever
 	}
 	return VK_FALSE;
 }
-// End of Code Modification - Vulkan Renderer Validation Fix
 
 /*
 ================================================================================================
@@ -221,12 +235,22 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSever
 ================================================================================================
 */
 
-void vkStreamBuffer::Init( uint64_t size ) {
+/*
+====================
+idVkStreamBuffer::Init
+====================
+*/
+void idVkStreamBuffer::Init( uint64_t size ) {
 	chunkSize = size;
 	current = 0;
 }
 
-void vkStreamBuffer::Shutdown() {
+/*
+====================
+idVkStreamBuffer::Shutdown
+====================
+*/
+void idVkStreamBuffer::Shutdown() {
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		if ( chunks[i]->mapped ) {
 			vkr.device->unmapBuffer( chunks[i]->buffer );
@@ -237,14 +261,24 @@ void vkStreamBuffer::Shutdown() {
 	current = 0;
 }
 
-void vkStreamBuffer::Reset() {
+/*
+====================
+idVkStreamBuffer::Reset
+====================
+*/
+void idVkStreamBuffer::Reset() {
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		chunks[i]->used = 0;
 	}
 	current = 0;
 }
 
-uint64_t vkStreamBuffer::BytesUsed() const {
+/*
+====================
+idVkStreamBuffer::BytesUsed
+====================
+*/
+uint64_t idVkStreamBuffer::BytesUsed() const {
 	uint64_t total = 0;
 	for ( int i = 0; i < chunks.Num(); i++ ) {
 		total += chunks[i]->used;
@@ -252,7 +286,12 @@ uint64_t vkStreamBuffer::BytesUsed() const {
 	return total;
 }
 
-nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset ) {
+/*
+====================
+idVkStreamBuffer::Alloc
+====================
+*/
+nvrhi::IBuffer *idVkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset ) {
 	while ( 1 ) {
 		if ( current < chunks.Num() ) {
 			vkStreamChunk_t *c = chunks[current];
@@ -274,7 +313,7 @@ nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t
 		c->used = 0;
 		nvrhi::BufferDesc desc;
 		desc.byteSize = c->size;
-		desc.debugName = "vkStreamBuffer";
+		desc.debugName = "idVkStreamBuffer";
 		desc.isVertexBuffer = true;
 		desc.isIndexBuffer = true;
 		desc.cpuAccess = nvrhi::CpuAccessMode::Write;
@@ -283,7 +322,7 @@ nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t
 		c->buffer = vkr.device->createBuffer( desc );
 		c->mapped = c->buffer ? (byte *)vkr.device->mapBuffer( c->buffer, nvrhi::CpuAccessMode::Write ) : NULL;
 		if ( !c->mapped ) {
-			common->Warning( "vkStreamBuffer: couldn't create a %u KB buffer", (unsigned int)( c->size >> 10 ) );
+			common->Warning( "idVkStreamBuffer: couldn't create a %u KB buffer", (unsigned int)( c->size >> 10 ) );
 			delete c;
 			return NULL;
 		}
@@ -300,6 +339,11 @@ nvrhi::IBuffer *vkStreamBuffer::Alloc( const void *data, uint64_t size, uint64_t
 ================================================================================================
 */
 
+/*
+====================
+VK_HasExtension
+====================
+*/
 static bool VK_HasExtension( const std::vector<vk::ExtensionProperties> &list, const char *name ) {
 	for ( size_t i = 0; i < list.size(); i++ ) {
 		if ( !strcmp( list[i].extensionName, name ) ) {
@@ -309,6 +353,11 @@ static bool VK_HasExtension( const std::vector<vk::ExtensionProperties> &list, c
 	return false;
 }
 
+/*
+====================
+VK_CreateInstance
+====================
+*/
 static bool VK_CreateInstance( void ) {
 	PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
 	if ( !gipa ) {
@@ -349,17 +398,16 @@ static bool VK_CreateInstance( void ) {
 	}
 #endif
 
-	std::vector<vk::ExtensionProperties> available = vk::enumerateInstanceExtensionProperties();
-	bool debugUtils = r_vkValidation.GetBool() && VK_HasExtension( available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
+	const std::vector<vk::ExtensionProperties> available = vk::enumerateInstanceExtensionProperties();
+	const bool debugUtils = r_vkValidation.GetBool() && VK_HasExtension( available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
 	if ( debugUtils ) {
 		native.instanceExtensions.Append( VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
 	}
 
-	// Code Modification - HDR Output: without it the driver doesn't list the HDR formats
+	// without it the driver doesn't list the HDR formats
 	if ( VK_HasExtension( available, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME ) ) {
 		native.instanceExtensions.Append( VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME );
 	}
-	// End of Code Modification - HDR Output
 
 	idList<const char *> layers;
 	if ( r_vkValidation.GetBool() ) {
@@ -394,7 +442,7 @@ static bool VK_CreateInstance( void ) {
 	info.enabledLayerCount = layers.Num();
 	info.ppEnabledLayerNames = layers.Ptr();
 
-	vk::Result res = vk::createInstance( &info, NULL, &native.instance );
+	const vk::Result res = vk::createInstance( &info, NULL, &native.instance );
 	if ( res != vk::Result::eSuccess ) {
 		common->Warning( "Vulkan: vkCreateInstance() failed: %s", vk::to_string( res ).c_str() );
 		return false;
@@ -414,6 +462,11 @@ static bool VK_CreateInstance( void ) {
 	return true;
 }
 
+/*
+====================
+VK_CreateSurface
+====================
+*/
 static bool VK_CreateSurface( void ) {
 	VkSurfaceKHR surface = VK_NULL_HANDLE;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
@@ -437,16 +490,14 @@ static const char *vkRequiredDeviceExtensions[] = {
 	VK_EXT_MESH_SHADER_EXTENSION_NAME,
 };
 // extensions used when present
-extern idCVar r_vkOpacityMicromaps;	// Code Modification - Opacity Micromaps
+extern idCVar r_vkOpacityMicromaps;
 
 static const char *vkOptionalDeviceExtensions[] = {
 	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,		// path tracing mode (later stage)
 	VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME,
-	// Code Modification - Crash Reports
 	VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
 	VK_EXT_DEVICE_FAULT_EXTENSION_NAME,
 	VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME,
-	// End of Code Modification - Crash Reports
 };
 
 // the feature structs the renderer enables (also used to query support)
@@ -458,8 +509,14 @@ typedef vk::StructureChain<vk::PhysicalDeviceFeatures2,
 	vk::PhysicalDeviceRayQueryFeaturesKHR,
 	vk::PhysicalDeviceMeshShaderFeaturesEXT> vkFeatureChain_t;
 
-// returns NULL if the device qualifies, otherwise why not
-// a family that has compute but not graphics: work submitted there overlaps the graphics queue
+/*
+====================
+VK_FindAsyncComputeFamily
+
+	Returns NULL if the device qualifies, otherwise why not
+	a family that has compute but not graphics: work submitted there overlaps the graphics queue
+====================
+*/
 static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
 	std::vector<vk::QueueFamilyProperties> families = pd.getQueueFamilyProperties();
 	for ( uint32_t i = 0; i < families.size(); i++ ) {
@@ -471,13 +528,37 @@ static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
 	return -1;
 }
 
+/*
+====================
+VK_FindCopyFamily
+
+	The copy engine shows up as a family that can do nothing else. The video families can copy as well, but belong to the decoder.
+====================
+*/
+static int VK_FindCopyFamily( vk::PhysicalDevice pd ) {
+	const vk::QueueFlags allowed = vk::QueueFlagBits::eTransfer | vk::QueueFlagBits::eSparseBinding | vk::QueueFlagBits::eProtected;
+	const std::vector<vk::QueueFamilyProperties> families = pd.getQueueFamilyProperties();
+	for ( size_t i = 0; i < families.size(); i++ ) {
+		const vk::QueueFlags flags = families[i].queueFlags;
+		if ( ( flags & vk::QueueFlagBits::eTransfer ) && ( flags & allowed ) == flags && families[i].queueCount > 0 ) {
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
+/*
+====================
+VK_CheckDevice
+====================
+*/
 static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily ) {
-	vk::PhysicalDeviceProperties props = pd.getProperties();
+	const vk::PhysicalDeviceProperties props = pd.getProperties();
 	if ( props.apiVersion < VK_API_VERSION_1_3 ) {
 		return "Vulkan 1.3 is not supported";
 	}
 
-	std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
+	const std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
 	for ( size_t i = 0; i < sizeof( vkRequiredDeviceExtensions ) / sizeof( vkRequiredDeviceExtensions[0] ); i++ ) {
 		if ( !VK_HasExtension( exts, vkRequiredDeviceExtensions[i] ) ) {
 			if ( !strcmp( vkRequiredDeviceExtensions[i], VK_KHR_RAY_QUERY_EXTENSION_NAME )
@@ -511,21 +592,19 @@ static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily 
 	if ( !f13.synchronization2 ) {
 		return "no synchronization2";
 	}
-	// Code Modification - Vulkan Renderer Validation Fix: NVRHI records every graphics pass with vkCmdBeginRendering and creates
+	// NVRHI records every graphics pass with vkCmdBeginRendering and creates
 	// pipelines without a render pass, both need the dynamicRendering feature (core in Vulkan 1.3).
 	if ( !f13.dynamicRendering ) {
 		return "no dynamic rendering";
 	}
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.textureCompressionBC ) {
 		return "no BC texture compression";
 	}
-	// Code Modification - Vulkan Renderer Stage 4: the material pass writes RG16 / R11G11B10F / RG16F
+	// the material pass writes RG16 / R11G11B10F / RG16F
 	// G-buffer images (supported by every GPU of the minimum spec)
 	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.shaderStorageImageExtendedFormats ) {
 		return "no extended storage image formats";
 	}
-	// End of Code Modification - Vulkan Renderer Stage 4
 	// the stage shaders clip mirror and portal views with gl_ClipDistance
 	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.shaderClipDistance ) {
 		return "no shaderClipDistance";
@@ -544,6 +623,11 @@ static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily 
 	return "no queue that can draw and present to the window";
 }
 
+/*
+====================
+VK_PickPhysicalDevice
+====================
+*/
 static bool VK_PickPhysicalDevice( void ) {
 	std::vector<vk::PhysicalDevice> devices = native.instance.enumeratePhysicalDevices();
 	if ( devices.empty() ) {
@@ -605,9 +689,14 @@ static bool VK_PickPhysicalDevice( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_LoadPipelineCache
+====================
+*/
 static void VK_LoadPipelineCache( void ) {
 	void *data = NULL;
-	int len = fileSystem->ReadFile( VK_PIPELINE_CACHE_FILE, &data );
+	const int len = fileSystem->ReadFile( VK_PIPELINE_CACHE_FILE, &data );
 	vk::PipelineCacheCreateInfo info;
 	if ( len > 0 && data ) {
 		info.initialDataSize = (size_t)len;
@@ -623,31 +712,66 @@ static void VK_LoadPipelineCache( void ) {
 	if ( res != vk::Result::eSuccess ) {
 		native.pipelineCache = nullptr;
 	}
+	native.pipelineCacheBytes = 0;
 	if ( data ) {
+		native.pipelineCacheBytes = (size_t)len;
 		common->Printf( "Vulkan: pipeline cache %s, %d bytes\n", VK_PIPELINE_CACHE_FILE, len );
 		fileSystem->FreeFile( data );
 	}
 }
 
+/*
+====================
+VK_SavePipelineCache
+====================
+*/
 void VK_SavePipelineCache( void ) {
 	if ( !native.device || !native.pipelineCache ) {
 		return;
 	}
 	size_t size = 0;
-	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, NULL ) != vk::Result::eSuccess || size == 0 ) {
-		return;
+	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, NULL ) != vk::Result::eSuccess || size == 0
+		|| size == native.pipelineCacheBytes ) {
+		return;		// nothing new: tens of megabytes that needn't be written at every level load
 	}
 	idList<byte> bytes;
 	bytes.SetNum( (int)size );
 	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, bytes.Ptr() ) != vk::Result::eSuccess ) {
 		return;
 	}
-	fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" );
+	if ( fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" ) > 0 ) {
+		native.pipelineCacheBytes = size;
+	}
 }
 
+idCVar r_vkHalfFloats( "r_vkHalfFloats", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: 16-bit maths in the filters of shadows, reflections and bounce light. 0 = off, 1 = on RTX 2000 cards, 2 = on every card that can (needs vid_restart)", 0, 2 );
+
+/*
+====================
+VK_UseHalfFloats
+
+	The RTX 2000 cards issue 16-bit maths at twice the rate of 32-bit maths. The later ones don't, and the conversions cost extra.
+	The shaders need small numbers kept, or dark places lose their light (shaders/half.glsl).
+====================
+*/
+static bool VK_UseHalfFloats( const vk::PhysicalDeviceProperties &props, const vk::PhysicalDeviceVulkan12Properties &props12, bool shaderFloat16 ) {
+	if ( !shaderFloat16 || !props12.shaderDenormPreserveFloat16 || props12.denormBehaviorIndependence == vk::ShaderFloatControlsIndependence::eNone ) {
+		return false;
+	}
+	// the chips TU102, TU104 and TU106. The RTX 2050 is one of the next generation and has other numbers
+	const bool rtx2000 = props.vendorID == 0x10DE && props.deviceID >= 0x1E00 && props.deviceID <= 0x1F7F;
+	return r_vkHalfFloats.GetInteger() == 2 || ( r_vkHalfFloats.GetInteger() == 1 && rtx2000 );
+}
+
+/*
+====================
+VK_CreateDevice
+====================
+*/
 static bool VK_CreateDevice( void ) {
-	vk::PhysicalDevice pd = native.physicalDevice;
-	std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
+	const vk::PhysicalDevice pd = native.physicalDevice;
+	const std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
 
 	native.deviceExtensions.Clear();
 	for ( size_t i = 0; i < sizeof( vkRequiredDeviceExtensions ) / sizeof( vkRequiredDeviceExtensions[0] ); i++ ) {
@@ -687,7 +811,7 @@ static bool VK_CreateDevice( void ) {
 	ef.fragmentStoresAndAtomics = sf.fragmentStoresAndAtomics;
 	ef.vertexPipelineStoresAndAtomics = sf.vertexPipelineStoresAndAtomics;
 	ef.shaderStorageImageWriteWithoutFormat = sf.shaderStorageImageWriteWithoutFormat;
-	ef.shaderStorageImageExtendedFormats = VK_TRUE;	// Code Modification - Vulkan Renderer Stage 4: G-buffer formats
+	ef.shaderStorageImageExtendedFormats = VK_TRUE;	// G-buffer formats
 	ef.shaderStorageImageReadWithoutFormat = sf.shaderStorageImageReadWithoutFormat;
 	ef.wideLines = sf.wideLines;
 
@@ -720,9 +844,8 @@ static bool VK_CreateDevice( void ) {
 
 	vk::PhysicalDeviceVulkan13Features &e13 = enable.get<vk::PhysicalDeviceVulkan13Features>();
 	e13.synchronization2 = VK_TRUE;
-	// Code Modification - Vulkan Renderer Validation Fix: was never enabled although NVRHI depends on it (see VK_CheckDevice).
+	// was never enabled although NVRHI depends on it (see VK_CheckDevice).
 	e13.dynamicRendering = VK_TRUE;
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	e13.maintenance4 = s13.maintenance4;
 	e13.shaderDemoteToHelperInvocation = s13.shaderDemoteToHelperInvocation;
 	e13.subgroupSizeControl = s13.subgroupSizeControl;
@@ -734,8 +857,8 @@ static bool VK_CreateDevice( void ) {
 	emesh.meshShader = VK_TRUE;
 	emesh.taskShader = smesh.taskShader;
 
-	float priority = 1.0f;
-	vk::DeviceQueueCreateInfo qinfos[2];
+	const float priority = 1.0f;
+	vk::DeviceQueueCreateInfo qinfos[3];
 	qinfos[0].queueFamilyIndex = native.queueFamily;
 	qinfos[0].queueCount = 1;
 	qinfos[0].pQueuePriorities = &priority;
@@ -747,6 +870,13 @@ static bool VK_CreateDevice( void ) {
 		qinfos[1].pQueuePriorities = &priority;
 		numQueueInfos = 2;
 	}
+	native.copyFamily = r_vkCopyQueue.GetBool() ? VK_FindCopyFamily( pd ) : -1;
+	if ( native.copyFamily >= 0 ) {
+		qinfos[numQueueInfos].queueFamilyIndex = (uint32_t)native.copyFamily;
+		qinfos[numQueueInfos].queueCount = 1;
+		qinfos[numQueueInfos].pQueuePriorities = &priority;
+		numQueueInfos++;
+	}
 
 	idList<const char *> extNames;
 	for ( int i = 0; i < native.deviceExtensions.Num(); i++ ) {
@@ -755,7 +885,7 @@ static bool VK_CreateDevice( void ) {
 
 	vk::DeviceCreateInfo dinfo;
 	dinfo.pNext = &enable.get<vk::PhysicalDeviceFeatures2>();
-	// Code Modification - Crash Reports: the extensions that explain a lost device, where the driver has them
+	// the extensions that explain a lost device, where the driver has them
 	native.lost = false;
 	native.memoryBudget = VK_HasExtension( exts, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME );
 	native.checkpoints = VK_HasExtension( exts, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME );
@@ -772,8 +902,7 @@ static bool VK_CreateDevice( void ) {
 			dinfo.pNext = &fault;
 		}
 	}
-	// End of Code Modification - Crash Reports
-	// Code Modification - Opacity Micromaps: only asked for when wanted, a driver that has trouble with it is then left alone
+	// only asked for when wanted, a driver that has trouble with it is then left alone
 	vkr.maxMicromapLevel = 0;
 	vk::PhysicalDeviceOpacityMicromapFeaturesEXT micromaps;
 	if ( r_vkOpacityMicromaps.GetInteger() == 1 && VK_HasExtension( exts, VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME ) ) {
@@ -797,13 +926,12 @@ static bool VK_CreateDevice( void ) {
 			}
 		}
 	}
-	// End of Code Modification - Opacity Micromaps
 	dinfo.queueCreateInfoCount = numQueueInfos;
 	dinfo.pQueueCreateInfos = qinfos;
 	dinfo.enabledExtensionCount = extNames.Num();
 	dinfo.ppEnabledExtensionNames = extNames.Ptr();
 
-	vk::Result res = pd.createDevice( &dinfo, NULL, &native.device );
+	const vk::Result res = pd.createDevice( &dinfo, NULL, &native.device );
 	if ( res != vk::Result::eSuccess ) {
 		common->Warning( "Vulkan: vkCreateDevice() failed: %s", vk::to_string( res ).c_str() );
 		return false;
@@ -814,11 +942,14 @@ static bool VK_CreateDevice( void ) {
 		native.computeQueue = native.device.getQueue( (uint32_t)native.computeFamily, 0 );
 	}
 	vkr.asyncCompute = native.computeFamily >= 0;
+	if ( native.copyFamily >= 0 ) {
+		native.copyQueue = native.device.getQueue( (uint32_t)native.copyFamily, 0 );
+	}
+	vkr.copyQueue = native.copyFamily >= 0;
 	VK_LoadPipelineCache();
 
 	vk::PhysicalDeviceProperties props = pd.getProperties();
 	idStr::Copynz( vkr.deviceName, props.deviceName.data(), sizeof( vkr.deviceName ) );
-	// Code Modification - Shared Glass Rays
 	{
 		vk::PhysicalDeviceVulkan11Properties props11;
 		vk::PhysicalDeviceProperties2 props2;
@@ -827,12 +958,11 @@ static bool VK_CreateDevice( void ) {
 		vkr.quadOperations = ( props11.subgroupSupportedStages & vk::ShaderStageFlagBits::eFragment )
 			&& ( props11.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eQuad );
 	}
-	// End of Code Modification - Shared Glass Rays
 	idStr::snPrintf( vkr.apiVersion, sizeof( vkr.apiVersion ), "%u.%u.%u", VK_API_VERSION_MAJOR( props.apiVersion ),
 		VK_API_VERSION_MINOR( props.apiVersion ), VK_API_VERSION_PATCH( props.apiVersion ) );
 	idStr::snPrintf( vkr.driverVersion, sizeof( vkr.driverVersion ), "0x%08x", props.driverVersion );
 	vkr.maxAnisotropy = ef.samplerAnisotropy ? props.limits.maxSamplerAnisotropy : 1.0f;
-	// Code Modification - Vulkan Renderer Validation Fix: the bindless texture array shares the sampled image limits with the
+	// the bindless texture array shares the sampled image limits with the
 	// other textures of a pipeline layout, so it may not use the whole limit (NVIDIA reports exactly 2^20,
 	// which the old fixed size of 2^20 plus the pass textures exceeded). Keep room for VK_BINDLESS_RESERVE.
 	{
@@ -846,8 +976,8 @@ static bool VK_CreateDevice( void ) {
 			props12.maxPerStageDescriptorUpdateAfterBindSampledImages ) );
 		limit = limit > (uint32_t)VK_BINDLESS_RESERVE ? limit - (uint32_t)VK_BINDLESS_RESERVE : 0;
 		vkr.maxBindlessTextures = (int)Min( limit, (uint32_t)( 1 << 20 ) );
+		vkr.halfFloats = VK_UseHalfFloats( props, props12, s12.shaderFloat16 );
 	}
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	vkr.rayQuery = true;
 	vkr.meshShader = true;
 
@@ -867,6 +997,10 @@ static bool VK_CreateDevice( void ) {
 		ndesc.computeQueue = native.computeQueue;
 		ndesc.computeQueueIndex = native.computeFamily;
 	}
+	if ( native.copyFamily >= 0 ) {
+		ndesc.transferQueue = native.copyQueue;
+		ndesc.transferQueueIndex = native.copyFamily;
+	}
 	ndesc.pipelineCache = native.pipelineCache;
 	ndesc.instanceExtensions = instExtNames.Ptr();
 	ndesc.numInstanceExtensions = instExtNames.Num();
@@ -884,16 +1018,15 @@ static bool VK_CreateDevice( void ) {
 		vkr.device = nvrhi::validation::createValidationLayer( vkr.device );
 	}
 
-	// Code Modification - Crash Reports
 	if ( props.vendorID == 0x10DE ) {
 		CrashReport_GpuDevice( vkr.deviceName, va( "%u.%02u", props.driverVersion >> 22, ( props.driverVersion >> 14 ) & 0xff ) );
 	} else {
 		CrashReport_GpuDevice( vkr.deviceName, vkr.driverVersion );
 	}
-	// End of Code Modification - Crash Reports
 
-	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s\n", vkr.deviceName, vkr.apiVersion,
-		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)" );
+	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s, copy queue %s, 16-bit maths %s\n", vkr.deviceName, vkr.apiVersion,
+		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)",
+		vkr.copyQueue ? "on" : r_vkCopyQueue.GetBool() ? "off (no copy-only queue)" : "off", vkr.halfFloats ? "on" : "off" );
 	return true;
 }
 
@@ -905,15 +1038,19 @@ static bool VK_CreateDevice( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_DestroySwapchain
+====================
+*/
 static void VK_DestroySwapchain( void ) {
 	if ( native.device ) {
-		// Code Modification - Vulkan Device Lost: a lost device throws here too (crash on exit with
+		// a lost device throws here too (crash on exit with
 		// 0xC0000409 after heavy frames, 2026-12-23); the swapchain is destroyed anyway, as in VK_Cleanup
 		try {
 			native.device.waitIdle();
 		} catch ( ... ) {
 		}
-		// End of Code Modification - Vulkan Device Lost
 	}
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES; i++ ) {
 		vkr.swapFramebuffers[i] = nullptr;
@@ -927,8 +1064,13 @@ static void VK_DestroySwapchain( void ) {
 	}
 }
 
+/*
+====================
+VK_CreateSwapchain
+====================
+*/
 static bool VK_CreateSwapchain( void ) {
-	vk::SurfaceCapabilitiesKHR caps = native.physicalDevice.getSurfaceCapabilitiesKHR( native.surface );
+	const vk::SurfaceCapabilitiesKHR caps = native.physicalDevice.getSurfaceCapabilitiesKHR( native.surface );
 
 	int w = 0, h = 0;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
@@ -956,7 +1098,7 @@ static bool VK_CreateSwapchain( void ) {
 		}
 	}
 
-	// Code Modification - HDR Output: only offered while the monitor is in HDR mode (Windows display settings)
+	// only offered while the monitor is in HDR mode (Windows display settings)
 	vkr.hdrOutput = 0;
 	if ( r_vkHDROutput.GetBool() ) {
 		for ( size_t i = 0; i < formats.size(); i++ ) {
@@ -973,7 +1115,6 @@ static bool VK_CreateSwapchain( void ) {
 		common->Printf( vkr.hdrOutput ? "HDR output: %s\n" : "HDR output: the monitor isn't in HDR mode%s\n", vkr.hdrOutput == 1 ? "HDR10" : ( vkr.hdrOutput ? "scRGB" : "" ) );
 	}
 	r_vkHDROutput.ClearModified();
-	// End of Code Modification - HDR Output
 
 	std::vector<vk::PresentModeKHR> modes = native.physicalDevice.getSurfacePresentModesKHR( native.surface );
 	vk::PresentModeKHR mode = vk::PresentModeKHR::eFifo;
@@ -1011,7 +1152,7 @@ static bool VK_CreateSwapchain( void ) {
 	info.oldSwapchain = native.swapchain;
 
 	vk::SwapchainKHR newSwapchain;
-	vk::Result res = native.device.createSwapchainKHR( &info, NULL, &newSwapchain );
+	const vk::Result res = native.device.createSwapchainKHR( &info, NULL, &newSwapchain );
 	VK_DestroySwapchain();
 	if ( res != vk::Result::eSuccess ) {
 		common->Warning( "Vulkan: vkCreateSwapchainKHR() failed: %s", vk::to_string( res ).c_str() );
@@ -1025,11 +1166,9 @@ static bool VK_CreateSwapchain( void ) {
 	std::vector<vk::Image> images = native.device.getSwapchainImagesKHR( native.swapchain );
 	vkr.numSwapImages = Min( (int)images.size(), VK_MAX_SWAPCHAIN_IMAGES );
 	vkr.swapFormat = format.format == vk::Format::eB8G8R8A8Unorm ? nvrhi::Format::BGRA8_UNORM : nvrhi::Format::RGBA8_UNORM;
-	// Code Modification - HDR Output
 	if ( vkr.hdrOutput ) {
 		vkr.swapFormat = vkr.hdrOutput == 1 ? nvrhi::Format::R10G10B10A2_UNORM : nvrhi::Format::RGBA16_FLOAT;
 	}
-	// End of Code Modification - HDR Output
 	vkr.swapWidth = extent.width;
 	vkr.swapHeight = extent.height;
 	for ( int i = 0; i < vkr.numSwapImages; i++ ) {
@@ -1053,8 +1192,13 @@ static bool VK_CreateSwapchain( void ) {
 	return true;
 }
 
+/*
+====================
+VK_CreateSemaphores
+====================
+*/
 static void VK_CreateSemaphores( void ) {
-	vk::SemaphoreCreateInfo info;
+	const vk::SemaphoreCreateInfo info;
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES + 1; i++ ) {
 		native.acquireSemaphores[i] = native.device.createSemaphore( info );
 	}
@@ -1064,6 +1208,11 @@ static void VK_CreateSemaphores( void ) {
 	native.acquireIndex = 0;
 }
 
+/*
+====================
+VK_DestroySemaphores
+====================
+*/
 static void VK_DestroySemaphores( void ) {
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES + 1; i++ ) {
 		if ( native.acquireSemaphores[i] ) {
@@ -1087,9 +1236,16 @@ static void VK_DestroySemaphores( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_EnsureBackBuffer
+====================
+*/
 void VK_EnsureBackBuffer( void ) {
-	int w = Max( glConfig.vidWidth, 1 );
-	int h = Max( glConfig.vidHeight, 1 );
+	// glConfig has the window's size again when the render thread gets here
+	const bool eyes = R_Stats_Eyes() > 0;
+	const int w = eyes ? EYE_WIDTH * 2 : Max( glConfig.vidWidth, 1 );
+	const int h = eyes ? EYE_HEIGHT : Max( glConfig.vidHeight, 1 );
 	if ( vkr.backColor && vkr.width == w && vkr.height == h ) {
 		return;
 	}
@@ -1099,10 +1255,9 @@ void VK_EnsureBackBuffer( void ) {
 	nvrhi::TextureDesc cdesc;
 	cdesc.width = w;
 	cdesc.height = h;
-	// Code Modification - Vulkan Renderer Stage 9: half floats, so the lit image, additive surfaces and the
+	// half floats, so the lit image, additive surfaces and the
 	// post chain keep values above 1 (tone mapped by the post chain, clamped by present without it)
-	cdesc.format = nvrhi::Format::RGBA16_FLOAT;
-	// End of Code Modification - Vulkan Renderer Stage 9
+	cdesc.format = VK_BACK_COLOR_FORMAT;
 	cdesc.debugName = "backColor";
 	cdesc.isRenderTarget = true;
 	cdesc.setClearValue( nvrhi::Color( 0.0f, 0.0f, 0.0f, 1.0f ) );
@@ -1129,6 +1284,11 @@ void VK_EnsureBackBuffer( void ) {
 	cmd->clearDepthStencilTexture( vkr.backDepth, nvrhi::AllSubresources, true, 1.0f, true, 128 );
 }
 
+/*
+====================
+VK_GLRectToTopDown
+====================
+*/
 nvrhi::Rect VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight ) {
 	// nvrhi::Rect is minX, maxX, minY, maxY with exclusive maxima
 	return nvrhi::Rect( x, x + w, targetHeight - ( y + h ), targetHeight - y );
@@ -1142,14 +1302,24 @@ nvrhi::Rect VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_CurrentFrame
+====================
+*/
 vkFrame_t &VK_CurrentFrame( void ) {
 	return vkr.frames[vkr.frameIndex];
 }
 
-// Code Modification - Vulkan Device Lost: a lost device (GPU hang, driver timeout) used to leave the engine
-// waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for
-// the device to go idle, which reports a lost device, and quits with an error that says so.
-// Code Modification - Crash Reports
+/*
+====================
+VK_Checkpoint
+
+	A lost device (GPU hang, driver timeout) used to leave the engine
+	waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for
+	the device to go idle, which reports a lost device, and quits with an error that says so.
+====================
+*/
 void VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name ) {
 	if ( native.checkpoints && VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdSetCheckpointNV ) {
 		const VkCommandBuffer buffer = (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer );
@@ -1157,6 +1327,11 @@ void VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name ) {
 	}
 }
 
+/*
+====================
+VK_NoteCheckpoints
+====================
+*/
 static void VK_NoteCheckpoints( vk::Queue queue, const char *queueName ) {
 	if ( !queue || !VULKAN_HPP_DEFAULT_DISPATCHER.vkGetQueueCheckpointDataNV ) {
 		return;
@@ -1178,6 +1353,11 @@ static void VK_NoteCheckpoints( vk::Queue queue, const char *queueName ) {
 	}
 }
 
+/*
+====================
+VK_NoteFault
+====================
+*/
 static void VK_NoteFault( void ) {
 	if ( !native.deviceFault || !VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT ) {
 		return;
@@ -1212,6 +1392,11 @@ static void VK_NoteFault( void ) {
 	}
 }
 
+/*
+====================
+VK_DeviceLost
+====================
+*/
 void VK_DeviceLost( const char *where ) {
 	if ( !native.lost ) {		// shutting down after the first time comes here again
 		native.lost = true;
@@ -1226,11 +1411,32 @@ void VK_DeviceLost( const char *where ) {
 		"driver timeout; the GPU driver's own logs may say more.", where );
 }
 
-// Code Modification - Benchmark: also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+/*
+====================
+R_Stats_VideoMemory
+
+	Also used to keep the textures inside the card's memory (ImageStreaming.cpp).
+	The driver asks the operating system, which took almost half of the scene step when every view did it, so the
+	answer is kept for a while.  Main and render thread.
+====================
+*/
 bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
+	static const int KEEP_MS = 250;
+	static std::mutex lock;
+	static VkPhysicalDevice keptDevice;
+	static int keptTime, kept[3];
+
 	*usedMB = *budgetMB = *cardMB = 0;
 	if ( !vkr.active || !native.physicalDevice ) {
 		return false;
+	}
+	std::lock_guard<std::mutex> guard( lock );
+	const int now = Sys_Milliseconds();
+	if ( keptDevice == (VkPhysicalDevice)native.physicalDevice && now - keptTime < KEEP_MS ) {
+		*usedMB = kept[0];
+		*budgetMB = kept[1];
+		*cardMB = kept[2];
+		return native.memoryBudget;
 	}
 	vk::PhysicalDeviceMemoryBudgetPropertiesEXT budget;
 	vk::PhysicalDeviceMemoryProperties2 props;
@@ -1251,11 +1457,21 @@ bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
 	*usedMB = (int)( used >> 20 );
 	*budgetMB = (int)( ( native.memoryBudget ? allowed : card ) >> 20 );
 	*cardMB = (int)( card >> 20 );
+	keptDevice = (VkPhysicalDevice)native.physicalDevice;
+	keptTime = now;
+	kept[0] = *usedMB;
+	kept[1] = *budgetMB;
+	kept[2] = *cardMB;
 	return native.memoryBudget;
 }
-// End of Code Modification - Benchmark
 
-// once per second: how much graphics memory the game uses and how much Windows lets it use right now
+/*
+====================
+VK_NoteMemoryUse
+
+	Once per second: how much graphics memory the game uses and how much Windows lets it use right now
+====================
+*/
 static void VK_NoteMemoryUse( void ) {
 	static int nextTime = 0;
 	static int usedMB = 0, budgetMB = 0;
@@ -1278,16 +1494,26 @@ static void VK_NoteMemoryUse( void ) {
 	}
 	CrashReport_GpuState( vkr.gpuFrameMs, vkr.renderScale, usedMB, budgetMB, vkr.swapWidth, vkr.swapHeight, glConfig.isFullscreen );
 }
-// End of Code Modification - Crash Reports
 
+/*
+====================
+VK_WaitIdleChecked
+====================
+*/
 void VK_WaitIdleChecked( const char *where ) {
 	if ( !vkr.device->waitForIdle() ) {
-		VK_DeviceLost( where );	// Code Modification - Crash Reports: was the FatalError that is in there now
+		VK_DeviceLost( where );	// was the FatalError that is in there now
 	}
 }
 
-// Code Modification - Crash Reports: NVRHI asks the driver how far a queue is with a call that throws when the device is
-// lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
+/*
+====================
+VK_PollEventQuery
+
+	NVRHI asks the driver how far a queue is with a call that throws when the device is
+	lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
+====================
+*/
 bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost ) {
 	try {
 		return vkr.device->pollEventQuery( query );
@@ -1299,6 +1525,11 @@ bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost ) {
 	return false;
 }
 
+/*
+====================
+VK_CollectGarbageChecked
+====================
+*/
 static void VK_CollectGarbageChecked( const char *where ) {
 	try {
 		vkr.device->runGarbageCollection();
@@ -1307,18 +1538,20 @@ static void VK_CollectGarbageChecked( const char *where ) {
 	}
 	VK_DeviceLost( where );
 }
-// End of Code Modification - Crash Reports
 
+/*
+====================
+VK_WaitEventQueryChecked
+====================
+*/
 static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query ) {
 	const int start = Sys_Milliseconds();
-	bool lost = false;		// Code Modification - Crash Reports
+	bool lost = false;
 	while ( !VK_PollEventQuery( query, &lost ) ) {
-		// Code Modification - Crash Reports
 		if ( lost ) {
 			VK_DeviceLost( "while waiting for a frame" );
 			return;
 		}
-		// End of Code Modification - Crash Reports
 		if ( Sys_Milliseconds() - start > 10000 ) {
 			common->Warning( "Vulkan: a frame has not finished after 10 seconds, checking the device" );
 			VK_WaitIdleChecked( "while waiting for a frame" );
@@ -1327,9 +1560,7 @@ static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query ) {
 		Sys_Sleep( 0 );
 	}
 }
-// End of Code Modification - Vulkan Device Lost
 
-// Code Modification - Crash Reports ////////////////////////////////////////////////////////////////////
 // A few times per second the frame is also copied to a small picture that the CPU can read, fetched when the
 // frame slot is reused, so nothing ever waits for it. The GPU scales the frame down (a blit with linear filter), so the CPU copies only 2 MB.
 static struct vkCrashShot_t {
@@ -1338,6 +1569,11 @@ static struct vkCrashShot_t {
 	bool						pending[VK_MAX_FRAMES];
 } vkShot;
 
+/*
+====================
+VK_CrashShot
+====================
+*/
 static void VK_CrashShot( nvrhi::ICommandList *cmd ) {
 	const int slot = vkr.frameIndex;
 	if ( !vkr.backColor || vkShot.pending[slot] ) {
@@ -1375,13 +1611,18 @@ static void VK_CrashShot( nvrhi::ICommandList *cmd ) {
 	region.dstSubresource = region.srcSubresource;
 	region.srcOffsets[1] = vk::Offset3D( vkr.width, vkr.height, 1 );
 	region.dstOffsets[1] = vk::Offset3D( (int32_t)w, (int32_t)h, 1 );
-	vk::CommandBuffer buffer( (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer ) );
+	const vk::CommandBuffer buffer( (VkCommandBuffer)cmd->getNativeObject( nvrhi::ObjectTypes::VK_CommandBuffer ) );
 	buffer.blitImage( vk::Image( (VkImage)vkr.backColor->getNativeObject( nvrhi::ObjectTypes::VK_Image ) ), vk::ImageLayout::eTransferSrcOptimal,
 		vk::Image( (VkImage)vkShot.texture->getNativeObject( nvrhi::ObjectTypes::VK_Image ) ), vk::ImageLayout::eTransferDstOptimal, 1, &region, vk::Filter::eLinear );
 	cmd->copyTexture( staging, nvrhi::TextureSlice(), vkShot.texture, nvrhi::TextureSlice() );
 	vkShot.pending[slot] = true;
 }
 
+/*
+====================
+VK_FetchCrashShot
+====================
+*/
 static void VK_FetchCrashShot( int frameIndex ) {
 	if ( !vkShot.pending[frameIndex] ) {
 		return;
@@ -1395,8 +1636,12 @@ static void VK_FetchCrashShot( int frameIndex ) {
 		vkr.device->unmapStagingTexture( staging );
 	}
 }
-// End of Code Modification - Crash Reports ////////////////////////////////////////////////////////////////
 
+/*
+====================
+VK_MemoryRequests
+====================
+*/
 void VK_MemoryRequests( int &requests, double &ms, int &live ) {
 	const nvrhi::vulkan::MemoryStatistics s = nvrhi::vulkan::getMemoryStatistics();
 	requests = (int)s.requests;
@@ -1404,46 +1649,72 @@ void VK_MemoryRequests( int &requests, double &ms, int &live ) {
 	live = (int)( s.requests - s.releases );
 }
 
-// Code Modification - Benchmark: CPU time the back end spent waiting for the GPU since it was last asked
+// CPU time the back end spent waiting for the GPU since it was last asked
 static double vkGpuWaitMs;
 
+/*
+====================
+VK_GpuWaitMs
+====================
+*/
 double VK_GpuWaitMs( void ) {
 	return vkGpuWaitMs;
 }
 
+/*
+====================
+VK_TakeGpuWaitMs
+====================
+*/
 double VK_TakeGpuWaitMs( void ) {
 	const double ms = vkGpuWaitMs;
 	vkGpuWaitMs = 0.0;
 	return ms;
 }
-// End of Code Modification - Benchmark
 
+/*
+====================
+VK_WaitForFrame
+====================
+*/
 static void VK_WaitForFrame( vkFrame_t &frame ) {
 	if ( frame.submitted ) {
-		const double waitStart = Sys_MillisecondsPrecise();	// Code Modification - Benchmark
-		VK_WaitEventQueryChecked( frame.done );	// Code Modification - Vulkan Device Lost
-		vkGpuWaitMs += Sys_MillisecondsPrecise() - waitStart;	// Code Modification - Benchmark
+		const double waitStart = Sys_MillisecondsPrecise();
+		VK_WaitEventQueryChecked( frame.done );
+		vkGpuWaitMs += Sys_MillisecondsPrecise() - waitStart;
 		frame.submitted = false;
+		if ( frame.mouseRead > 0.0 ) {
+			MouseDelay_Finished( frame.mouseRead );
+		}
 		VK_Graph_FrameSlotReused( (int)( &frame - vkr.frames ) );
-		VK_FetchCrashShot( (int)( &frame - vkr.frames ) );	// Code Modification - Crash Reports
+		VK_FetchCrashShot( (int)( &frame - vkr.frames ) );
 	}
-	VK_Graph_AddCopiedBytes( frame.stream.BytesUsed() );	// Code Modification - Benchmark
+	VK_Graph_AddCopiedBytes( frame.stream.BytesUsed() );
 	frame.stream.Reset();
 }
 
+/*
+====================
+VK_FrameList
+====================
+*/
 nvrhi::ICommandList *VK_FrameList( void ) {
 	if ( !vkr.frameOpen ) {
 		vkr.frameList->open();
 		vkr.frameOpen = true;
-		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: each submission of the frame list is timed
+		// each submission of the frame list is timed
 		vkr.frameListSpan = VK_Graph_TakeSpan();
 		VK_Graph_BeginSpan( vkr.frameList, vkr.frameListSpan );
-		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
-		VK_Checkpoint( vkr.frameList, "2D, uploads and the end of the frame" );	// Code Modification - Crash Reports
+		VK_Checkpoint( vkr.frameList, "2D, uploads and the end of the frame" );
 	}
 	return vkr.frameList;
 }
 
+/*
+====================
+VK_UploadList
+====================
+*/
 nvrhi::ICommandList *VK_UploadList( void ) {
 	if ( vkr.frameOpen ) {
 		return vkr.frameList;
@@ -1451,20 +1722,102 @@ nvrhi::ICommandList *VK_UploadList( void ) {
 	if ( !vkr.uploadOpen ) {
 		vkr.uploadList->open();
 		vkr.uploadOpen = true;
-		vkr.uploadBytes = 0;
 	}
 	return vkr.uploadList;
 }
 
+/*
+====================
+VK_CopyList
+
+	What is recorded here runs on the copy queue while the graphics card draws, before the frame and upload lists recorded so far.
+	Only for new resources and for parts of buffers that no frame in flight reads, and everything that is written to such a buffer
+	has to come this way: the two queues know nothing of each other's order.
+====================
+*/
+nvrhi::ICommandList *VK_CopyList( void ) {
+	if ( !vkr.copyQueue ) {
+		return VK_FrameList();
+	}
+	if ( !vkr.copyOpen ) {
+		vkr.copyList->open();
+		vkr.copyOpen = true;
+	}
+	return vkr.copyList;
+}
+
+/*
+====================
+VK_SubmitCopies
+====================
+*/
+static uint64_t VK_SubmitCopies( void ) {
+	vkr.copyList->close();
+	vkr.copyOpen = false;
+	return vkr.device->executeCommandList( vkr.copyList, nvrhi::CommandQueue::Copy );
+}
+
+/*
+====================
+VK_ExecuteCopies
+
+	The next work for the graphics queue waits until the copies are done. The compute queue waits for the graphics queue's
+	scene upload in turn. Called as early as possible: the card is still busy with the frame before, so the wait is over
+	by the time it matters.
+====================
+*/
+void VK_ExecuteCopies( void ) {
+	if ( vkr.copyOpen ) {
+		vkr.device->queueWaitForCommandList( nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Copy, VK_SubmitCopies() );
+		vkr.copyAhead = 0;	// it was submitted earlier, so it is done as well
+	}
+}
+
+/*
+====================
+VK_ExecuteCopiesAhead
+
+	Nothing waits for these before VK_WaitForCopiesAhead()
+====================
+*/
+void VK_ExecuteCopiesAhead( void ) {
+	if ( vkr.copyOpen ) {
+		vkr.copyAhead = VK_SubmitCopies();
+	}
+}
+
+/*
+====================
+VK_WaitForCopiesAhead
+====================
+*/
+void VK_WaitForCopiesAhead( void ) {
+	if ( vkr.copyAhead ) {
+		vkr.device->queueWaitForCommandList( nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Copy, vkr.copyAhead );
+		vkr.copyAhead = 0;
+	}
+}
+
+/*
+====================
+VK_ExecuteUploads
+====================
+*/
 static void VK_ExecuteUploads( void ) {
+	VK_ExecuteCopies();
 	if ( vkr.uploadOpen ) {
 		vkr.uploadList->close();
 		vkr.device->executeCommandList( vkr.uploadList );
 		vkr.uploadOpen = false;
-		vkr.uploadBytes = 0;
 	}
+	vkr.uploadBytes = 0;
 }
 
+/*
+====================
+VK_NoteUpload
+====================
+*/
 void VK_NoteUpload( uint64_t bytes ) {
 	if ( vkr.frameOpen ) {
 		return;
@@ -1473,48 +1826,62 @@ void VK_NoteUpload( uint64_t bytes ) {
 	// level loads upload hundreds of MB; NVRHI keeps the staging memory until the list finished
 	if ( vkr.uploadBytes > 128ull * 1024 * 1024 ) {
 		VK_ExecuteUploads();
-		VK_WaitIdleChecked( "during texture uploads" );	// Code Modification - Vulkan Device Lost
-		// Code Modification - Texture Lifetime: all earlier frames are done, so the last level's textures make room now
+		VK_WaitIdleChecked( "during texture uploads" );
+		// all earlier frames are done, so the last level's textures make room now
 		VK_GLEmu_FrameFinished( vkr.frameSerial - 1 );
-		// End of Code Modification - Texture Lifetime
 		vkr.device->runGarbageCollection();
 	}
 }
 
+/*
+====================
+VK_SubmitAndWait
+====================
+*/
 void VK_SubmitAndWait( void ) {
 	if ( !vkr.active ) {
 		return;
 	}
 	VK_ExecuteUploads();
-	bool reopen = vkr.frameOpen;
+	const bool reopen = vkr.frameOpen;
 	if ( vkr.frameOpen ) {
-		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );
 		vkr.frameList->close();
 		vkr.device->executeCommandList( vkr.frameList );
 		vkr.frameOpen = false;
 	}
-	VK_WaitIdleChecked( "while waiting for submitted work" );	// Code Modification - Vulkan Device Lost
+	VK_WaitIdleChecked( "while waiting for submitted work" );
 	vkr.device->runGarbageCollection();
 	if ( reopen ) {
 		VK_FrameList();
 	}
 }
 
+/*
+====================
+VK_FlushFrameList
+====================
+*/
 void VK_FlushFrameList( void ) {
 	if ( !vkr.active ) {
 		return;
 	}
 	VK_ExecuteUploads();
 	if ( vkr.frameOpen ) {
-		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );
 		vkr.frameList->close();
 		vkr.device->executeCommandList( vkr.frameList );
 		vkr.frameOpen = false;
 	}
 }
 
+/*
+====================
+VK_AcquireImage
+====================
+*/
 static bool VK_AcquireImage( void ) {
-	if ( native.swapInterval != native.createdSwapInterval || r_vkHDROutput.IsModified() ) {	// Code Modification - HDR Output
+	if ( native.swapInterval != native.createdSwapInterval || r_vkHDROutput.IsModified() ) {
 		native.swapchainDirty = true;
 	}
 	int w = 0, h = 0;
@@ -1533,11 +1900,11 @@ static bool VK_AcquireImage( void ) {
 				return false;
 			}
 		}
-		vk::Semaphore sem = native.acquireSemaphores[native.acquireIndex];
+		const vk::Semaphore sem = native.acquireSemaphores[native.acquireIndex];
 		uint32_t index = 0;
-		const double acquireStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
-		vk::Result res = native.device.acquireNextImageKHR( native.swapchain, UINT64_MAX, sem, vk::Fence(), &index );
-		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - acquireStart );	// Code Modification - Slow Frame Log
+		const double acquireStart = Sys_MillisecondsPrecise();
+		const vk::Result res = native.device.acquireNextImageKHR( native.swapchain, UINT64_MAX, sem, vk::Fence(), &index );
+		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - acquireStart );
 		if ( res == vk::Result::eSuccess || res == vk::Result::eSuboptimalKHR ) {
 			if ( res == vk::Result::eSuboptimalKHR ) {
 				native.swapchainDirty = true;	// recreated next frame
@@ -1547,11 +1914,10 @@ static bool VK_AcquireImage( void ) {
 			native.nvrhiDevice->queueWaitForSemaphore( nvrhi::CommandQueue::Graphics, sem, 0 );
 			return true;
 		}
-		// Code Modification - Crash Reports: say so at once instead of after 10 seconds without a picture
+		// say so at once instead of after 10 seconds without a picture
 		if ( res == vk::Result::eErrorDeviceLost ) {
 			VK_DeviceLost( "while waiting for the screen" );
 		}
-		// End of Code Modification - Crash Reports
 		if ( res != vk::Result::eErrorOutOfDateKHR ) {
 			common->Warning( "Vulkan: vkAcquireNextImageKHR() failed: %s", vk::to_string( res ).c_str() );
 			return false;
@@ -1561,29 +1927,31 @@ static bool VK_AcquireImage( void ) {
 	return false;
 }
 
+/*
+====================
+VK_EndFrame
+====================
+*/
 void VK_EndFrame( void ) {
 	if ( !vkr.active ) {
 		return;
 	}
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the frame's work goes in a submission of its
+	// the frame's work goes in a submission of its
 	// own, before the swapchain image is acquired: the last submission waits on the acquire semaphore, and
 	// that list's timed span starts only after the wait, but keeping the frame's work apart keeps it so
 	VK_FlushFrameList();
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	nvrhi::ICommandList *cmd = VK_FrameList();
 
-	bool present = VK_AcquireImage();	// its wait counts as FRAMETIME_DISPLAY
+	const bool present = VK_AcquireImage();	// its wait counts as FRAMETIME_DISPLAY
 	if ( present ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}
-	// Code Modification - Crash Reports
 	if ( CrashReport_WantsShot() ) {
 		VK_CrashShot( cmd );
 	}
 	VK_NoteMemoryUse();
-	// End of Code Modification - Crash Reports
 
-	VK_Graph_EndSpan( cmd, vkr.frameListSpan );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	VK_Graph_EndSpan( cmd, vkr.frameListSpan );
 	cmd->close();
 	vkr.frameOpen = false;
 
@@ -1597,25 +1965,24 @@ void VK_EndFrame( void ) {
 	vkr.device->resetEventQuery( frame.done );
 	vkr.device->setEventQuery( frame.done, nvrhi::CommandQueue::Graphics );
 	frame.submitted = true;
+	frame.mouseRead = MouseDelay_TakeRead();
 
 	if ( present ) {
 		vk::PresentInfoKHR info;
-		vk::Semaphore wait = native.presentSemaphores[vkr.swapIndex];
+		const vk::Semaphore wait = native.presentSemaphores[vkr.swapIndex];
 		uint32_t index = (uint32_t)vkr.swapIndex;
 		info.waitSemaphoreCount = 1;
 		info.pWaitSemaphores = &wait;
 		info.swapchainCount = 1;
 		info.pSwapchains = &native.swapchain;
 		info.pImageIndices = &index;
-		const double presentStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
-		vk::Result res = native.queue.presentKHR( &info );
-		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - presentStart );	// Code Modification - Slow Frame Log
+		const double presentStart = Sys_MillisecondsPrecise();
+		const vk::Result res = native.queue.presentKHR( &info );
+		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - presentStart );
 		if ( res == vk::Result::eErrorOutOfDateKHR || res == vk::Result::eSuboptimalKHR ) {
 			native.swapchainDirty = true;
-		// Code Modification - Crash Reports
 		} else if ( res == vk::Result::eErrorDeviceLost ) {
 			VK_DeviceLost( "while showing a frame" );
-		// End of Code Modification - Crash Reports
 		} else if ( res != vk::Result::eSuccess ) {
 			common->Warning( "Vulkan: vkQueuePresentKHR() failed: %s", vk::to_string( res ).c_str() );
 		}
@@ -1631,7 +1998,7 @@ void VK_EndFrame( void ) {
 		vkr.completedSerial = vkr.frameSerial - VK_MAX_FRAMES;
 	}
 	VK_GLEmu_FrameFinished( vkr.completedSerial );
-	VK_CollectGarbageChecked( "at the end of a frame" );	// Code Modification - Crash Reports
+	VK_CollectGarbageChecked( "at the end of a frame" );
 }
 
 /*
@@ -1642,55 +2009,56 @@ void VK_EndFrame( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Cleanup
+====================
+*/
 static void VK_Cleanup( void ) {
 	if ( native.device ) {
-		// Code Modification - Vulkan Device Lost: a lost device throws here; shut down anyway
+		// a lost device throws here; shut down anyway
 		try {
 			native.device.waitIdle();
 		} catch ( ... ) {
 		}
-		// End of Code Modification - Vulkan Device Lost
 	}
 	if ( vkr.device ) {
 		vkr.device->waitForIdle();
 	}
 
-	VK_SSS_Shutdown();	// Code Modification - Vulkan Renderer Stage 12
-	VK_VT_Shutdown();	// Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming
+	VK_SSS_Shutdown();
+	VK_Sky_Shutdown();
+	VK_VT_Shutdown();
 	VK_Stream_Shutdown();
-	// End of Code Modification - Texture Streaming
-	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
-	VK_Fsr_Shutdown();	// Code Modification - FSR Upscaling
-	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
-	VK_Glass_Shutdown();	// Code Modification - Glass Reflections
-	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
-	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
-	VK_Embers_Shutdown();	// Code Modification - Vulkan Renderer Particles
-	VK_Sparks_Shutdown();	// Code Modification - Vulkan Renderer Particles
-	VK_Gas_Shutdown();	// Code Modification - Volumetric Gas
-	VK_Fluid_Shutdown();	// Code Modification - GPU Blood Fluid
-	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
-	VK_Skin_Shutdown();		// Code Modification - GPU Skinning
-	VK_Relief_Shutdown();	// Code Modification - Texture Relief
-	VK_PoseClusters_Shutdown();	// Code Modification - Posed Clusters
-	VK_ClusterLod_Shutdown();	// Code Modification - Cluster LOD
-	VK_Lod_Shutdown();		// Code Modification - Mesh LOD
-	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
-	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
-	VK_GI_Shutdown();	// Code Modification - Vulkan Renderer Stage 7
-	// Code Modification - Vulkan Renderer Stage 5: lighting reads the G-buffer and the ray tracing world.
+	VK_Post_Shutdown();
+	VK_Fsr_Shutdown();
+	VK_PT_Shutdown();
+	VK_Glass_Shutdown();
+	VK_Forward_Shutdown();
+	VK_Particles_Shutdown();
+	VK_Embers_Shutdown();
+	VK_Sparks_Shutdown();
+	VK_Gas_Shutdown();
+	VK_Fluid_Shutdown();
+	VK_Deform_Shutdown();
+	VK_Skin_Shutdown();
+	VK_Relief_Shutdown();
+	VK_PoseClusters_Shutdown();
+	VK_ClusterLod_Shutdown();
+	VK_Lod_Shutdown();
+	VK_RayQueries_Shutdown();
+	VK_Reflections_Shutdown();
+	VK_GI_Shutdown();
+	// lighting reads the G-buffer and the ray tracing world.
+	VK_RTAO_Shutdown();
 	VK_Lighting_Shutdown();
 	VK_RT_Shutdown();
-	// End of Code Modification - Vulkan Renderer Stage 5
-	// Code Modification - Vulkan Renderer Stage 4: the material passes use the visibility buffer's targets.
+	// the decals use the material passes' sets, and those the visibility buffer's targets.
 	VK_Decals_Shutdown();
 	VK_LevelDecals_Shutdown();
 	VK_Material_Shutdown();
-	// End of Code Modification - Vulkan Renderer Stage 4
-	// Code Modification - Vulkan Renderer Stage 3: the visibility buffer uses the scene's buffers.
+	// the visibility buffer uses the scene's buffers.
 	VK_VisBuffer_Shutdown();
-	// End of Code Modification - Vulkan Renderer Stage 3
 	VK_Scene_Shutdown();
 	VK_Backend_Shutdown();
 	VK_Graph_Shutdown();
@@ -1700,15 +2068,14 @@ static void VK_Cleanup( void ) {
 		vkr.frames[i].stream.Shutdown();
 		vkr.frames[i].done = nullptr;
 	}
-	// Code Modification - Crash Reports
 	vkShot.texture = nullptr;
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		vkShot.staging[i] = nullptr;
 		vkShot.pending[i] = false;
 	}
-	// End of Code Modification - Crash Reports
 	vkr.frameList = nullptr;
 	vkr.uploadList = nullptr;
+	vkr.copyList = nullptr;
 	vkr.backFramebuffer = nullptr;
 	vkr.backColor = nullptr;
 	vkr.backDepth = nullptr;
@@ -1716,12 +2083,11 @@ static void VK_Cleanup( void ) {
 	VK_DestroySemaphores();
 
 	if ( vkr.device ) {
-		// Code Modification - Crash Reports: throws on a lost device, which would replace the error message with an abort
+		// throws on a lost device, which would replace the error message with an abort
 		try {
 			vkr.device->runGarbageCollection();
 		} catch ( ... ) {
 		}
-		// End of Code Modification - Crash Reports
 	}
 	vkr.device = nullptr;
 	native.nvrhiDevice = nullptr;
@@ -1734,6 +2100,9 @@ static void VK_Cleanup( void ) {
 	native.computeQueue = nullptr;
 	native.computeFamily = -1;
 	vkr.asyncCompute = false;
+	native.copyQueue = nullptr;
+	native.copyFamily = -1;
+	vkr.copyQueue = false;
 
 	if ( native.device ) {
 		native.device.destroy();
@@ -1758,20 +2127,43 @@ static void VK_Cleanup( void ) {
 	vkr.window = nullptr;
 	vkr.frameOpen = false;
 	vkr.uploadOpen = false;
+	vkr.uploadBytes = 0;
+	vkr.copyOpen = false;
+	vkr.copyAhead = 0;
 }
 
+/*
+====================
+VK_IsActive
+====================
+*/
 bool VK_IsActive( void ) {
 	return vkr.active;
 }
 
+/*
+====================
+VK_SDLWindowFlag
+====================
+*/
 unsigned int VK_SDLWindowFlag( void ) {
 	return (unsigned int)SDL_WINDOW_VULKAN;
 }
 
+/*
+====================
+VK_SetSwapInterval
+====================
+*/
 void VK_SetSwapInterval( int interval ) {
 	native.swapInterval = interval;
 }
 
+/*
+====================
+VK_Init
+====================
+*/
 bool VK_Init( void *sdlWindow ) {
 	common->Printf( "----- Initializing Vulkan renderer -----\n" );
 
@@ -1787,7 +2179,7 @@ bool VK_Init( void *sdlWindow ) {
 	}
 
 	vkr.depthFormat = nvrhi::Format::D24S8;
-	nvrhi::FormatSupport need = nvrhi::FormatSupport::DepthStencil | nvrhi::FormatSupport::Texture;
+	const nvrhi::FormatSupport need = nvrhi::FormatSupport::DepthStencil | nvrhi::FormatSupport::Texture;
 	if ( ( vkr.device->queryFormatSupport( vkr.depthFormat ) & need ) != need ) {
 		vkr.depthFormat = nvrhi::Format::D32S8;
 	}
@@ -1795,6 +2187,9 @@ bool VK_Init( void *sdlWindow ) {
 	VK_CreateSemaphores();
 	vkr.frameList = vkr.device->createCommandList();
 	vkr.uploadList = vkr.device->createCommandList();
+	if ( vkr.copyQueue ) {
+		vkr.copyList = vkr.device->createCommandList( nvrhi::CommandListParameters().setQueueType( nvrhi::CommandQueue::Copy ) );
+	}
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		vkr.frames[i].done = vkr.device->createEventQuery();
 		vkr.frames[i].submitted = false;
@@ -1805,54 +2200,58 @@ bool VK_Init( void *sdlWindow ) {
 	vkr.completedSerial = 0;
 
 	VK_CreateSwapchain();	// may fail while the window is minimized, retried every frame
-	VK_LatchVertexFormat();	// Code Modification - Packed Vertexes
+	VK_LatchVertexFormat();
 	VK_GLEmu_Init();
 	VK_Graph_Init();
 	VK_Backend_Init();
 	VK_Scene_Init();
-	// Code Modification - Vulkan Renderer Stage 3: culling, mesh shader raster and HZB pipelines.
+	// culling, mesh shader raster and HZB pipelines.
 	VK_VisBuffer_Init();
-	// End of Code Modification - Vulkan Renderer Stage 3
-	// Code Modification - Vulkan Renderer Stage 4: material classification, evaluation, decals.
-	VK_VT_Init();	// Code Modification - Vulkan Renderer Stage 12: virtual texturing
-	// Code Modification - Texture Streaming: MIP feedback buffer
+	// material classification, evaluation, decals.
+	VK_VT_Init();	// virtual texturing
+	// MIP feedback buffer
 	VK_Stream_Init();
-	// End of Code Modification - Texture Streaming
 	VK_Material_Init();
 	VK_Decals_Init();
 	VK_LevelDecals_Init();
-	// End of Code Modification - Vulkan Renderer Stage 4
-	// Code Modification - Vulkan Renderer Stage 5: acceleration structures, light tiles, SSDO, lighting.
+	// acceleration structures, light tiles, SSDO, lighting.
 	VK_RT_Init();
-	// Code Modification - Vulkan Renderer Stage 7: GI before lighting, which binds its targets
+	VK_Sky_Init();		// the fog binds its air
+	// GI before lighting, which binds its targets
 	VK_GI_Init();
-	// Code Modification - Vulkan Renderer Stage 7b: particle collisions (after the scene and ray tracing)
+	// particle collisions (after the scene and ray tracing)
 	VK_Particles_Init();
-	VK_Embers_Init();	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
-	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
-	VK_Gas_Init();	// Code Modification - Volumetric Gas
-	VK_Fluid_Init();	// Code Modification - GPU Blood Fluid
-	VK_Deform_Init();	// Code Modification - GPU Deformation
-	VK_Skin_Init();		// Code Modification - GPU Skinning
-	VK_Micromap_Init();	// Code Modification - Opacity Micromaps
-	VK_Lod_Init();		// Code Modification - Mesh LOD
-	VK_PoseClusters_Init();		// Code Modification - Posed Clusters
-	VK_ClusterLod_Init();	// Code Modification - Cluster LOD
-	VK_Relief_Init();	// Code Modification - Texture Relief
-	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
-	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)
-	VK_PT_Init();	// Code Modification - Vulkan Renderer Stage 10: path tracer (after GI)
+	VK_Embers_Init();	// embers of burning bodies
+	VK_Sparks_Init();	// GPU sparks
+	VK_Gas_Init();
+	VK_Fluid_Init();
+	VK_Deform_Init();
+	VK_Skin_Init();
+	VK_Micromap_Init();
+	VK_Lod_Init();
+	VK_PoseClusters_Init();
+	VK_ClusterLod_Init();
+	VK_Relief_Init();
+	VK_RayQueries_Init();
+	VK_Reflections_Init();	// reflections (after GI)
+	VK_PT_Init();	// path tracer (after GI)
 	VK_Lighting_Init();
-	// End of Code Modification - Vulkan Renderer Stage 5
-	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions
-	VK_Glass_Init();	// Code Modification - Glass Reflections
-	VK_Post_Init();	// Code Modification - Vulkan Renderer Stage 9: resolve and post-processing
-	VK_SSS_Init();	// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
+	VK_RTAO_Init();
+	VK_Forward_Init();	// translucent interactions
+	VK_Glass_Init();
+	VK_Post_Init();	// resolve and post-processing
+	VK_SSS_Init();	// skin subsurface scattering
+	VK_PrepareMaterials();	// after vid_restart the level is still there
 
 	vkr.active = true;
 	return true;
 }
 
+/*
+====================
+VK_Shutdown
+====================
+*/
 void VK_Shutdown( void ) {
 	if ( !vkr.window && !native.instance ) {
 		return;
@@ -1861,4 +2260,3 @@ void VK_Shutdown( void ) {
 	VK_Cleanup();
 }
 
-// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

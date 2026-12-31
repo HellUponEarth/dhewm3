@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "script/Script_Thread.h"
 
 #include "WorldSpawn.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ================
@@ -76,7 +77,7 @@ void idWorldspawn::Spawn( void ) {
 
 		// call the main function by default
 		func = gameLocal.program.FindFunction( "main" );
-		if ( func != NULL ) {
+		if ( func != NULL && !coop.IsClient() ) {	// Code Modification - Co-op: IsClient
 			thread = new idThread( func );
 			thread->DelayedStart( 0 );
 		}
@@ -90,8 +91,10 @@ void idWorldspawn::Spawn( void ) {
 			gameLocal.Error( "Function '%s' not found in script for '%s' key on worldspawn", kv->GetValue().c_str(), kv->GetKey().c_str() );
 		}
 
-		thread = new idThread( func );
-		thread->DelayedStart( 0 );
+		if ( !coop.IsClient() ) {	// Code Modification - Co-op
+			thread = new idThread( func );
+			thread->DelayedStart( 0 );
+		}
 		kv = spawnArgs.MatchPrefix( "call", kv );
 	}
 }

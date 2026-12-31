@@ -1,9 +1,13 @@
-// Code Modification - Vulkan Renderer Stage 9: what the resolve and post-processing passes share: their
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// what the resolve and post-processing passes share: their
 // constants and color helpers. The 3D view was drawn at render resolution into the bottom left corner of its
 // area of the window framebuffer (sceneRect), with a sub pixel jitter; the passes write the view's full
 // area (outRect) at output resolution.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
+
+#include "math.glsl"
 
 struct PostConstants {
 	ivec4	sceneRect;		// x, y, width, height of the render resolution image in the window framebuffer (top down)
@@ -17,7 +21,6 @@ struct PostConstants {
 	vec4	lens;			// x: chromatic aberration, y: vignette, z: saturation, w: contrast
 	vec4	film;			// x: grain, y: sharpening, z: frame number, w: tone map (0 clamp, 1 ACES)
 	vec4	sizes;			// xy: history / output texture size, zw: render (window framebuffer) size
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA (vk_post.cpp)
 	vec4	dof;			// x: on, y: manual focus distance (0 = auto), z: in focus range, w: strength
 	vec4	dof2;			// x: largest blur radius (output pixels), y: highlight boost, z: highlight threshold, w: focus adaptation this frame
 	vec4	shafts;			// x: intensity, y: sources, z: threshold, w: decay
@@ -25,28 +28,49 @@ struct PostConstants {
 	vec4	shaftSource[4];	// xy: uv (top down), z: reach (uv), w: fade
 	vec4	shaftColor[4];	// rgb: tint (brightest channel 1)
 	vec4	edgeAA;			// x: on, y: contrast threshold, z: smallest contrast, w: sub pixel blend
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
-	vec4	mood;			// Code Modification - Mood: rgb: tint of the shadows, w: 1 = tint or fear on
-	vec4	fear;			// Code Modification - Mood: x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
+	vec4	mood;			// rgb: tint of the shadows, w: 1 = tint or fear on
+	vec4	fear;			// x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
 };
 
 layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; };
 
-float Luminance( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+/*
+====================
+RenderPixel
+
+	Render resolution pixel of an output uv of the view (the scene is in the corner at render resolution)
+====================
+*/
+ivec2 RenderPixel( vec2 u ) {
+	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
 }
 
+/*
+====================
+RGBToYCoCg
+====================
+*/
 vec3 RGBToYCoCg( vec3 c ) {
 	return vec3( 0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b );
 }
 
+/*
+====================
+YCoCgToRGB
+====================
+*/
 vec3 YCoCgToRGB( vec3 c ) {
 	return vec3( c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z );
 }
 
-// interleaved gradient noise (Jimenez 2014)
+/*
+====================
+PostNoise
+
+	Interleaved gradient noise (Jimenez 2014)
+====================
+*/
 float PostNoise( vec2 pixel, float frame ) {
 	pixel += mod( frame, 64.0 ) * 5.588238;
 	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

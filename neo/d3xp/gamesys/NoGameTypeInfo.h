@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Stands in for GameTypeInfo.h, which the TypeInfo tool generates, when the build has none.
+
+===============================================================================
+*/
+
 #ifndef __GAMETYPEINFO_H__
 #define __GAMETYPEINFO_H__
 

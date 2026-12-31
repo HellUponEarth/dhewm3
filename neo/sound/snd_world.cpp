@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	All emitters of one world and the listener. The game has one, the menu another.
+
+	How loud, from where:	ResolveOrigin (through portals), FindAmplitude, AddChannelContribution
+	What the player hears:	MixLoop. Listener: PlaceListener
+	Ray traced sound:		snd_raytrace.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/Session.h"
@@ -115,6 +127,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	for ( int i = 0 ; i < SOUND_MAX_CLASSES ; i++ ) {
 		soundClassFade[i].Clear();
 	}
+	hush.Clear();	// Code Modification - Horror Director
 
 	// fill in the 0 index spot
 	idSoundEmitterLocal	*placeHolder = new idSoundEmitterLocal;
@@ -130,6 +143,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	slowmoActive		= false;
 	slowmoSpeed			= 0;
 	enviroSuitActive	= false;
+	memset( (void *)&listenerMotion, 0, sizeof( listenerMotion ) );	// Code Modification - Doppler and Sound Waves
 }
 
 /*
@@ -236,6 +250,8 @@ void idSoundWorldLocal::ClearAllSoundEmitters() {
 		sound->Clear();
 	}
 	localSound = NULL;
+	hush.Clear();	// Code Modification - Horror Director
+	memset( (void *)&listenerMotion, 0, sizeof( listenerMotion ) );	// Code Modification - Doppler and Sound Waves
 
 	Sys_LeaveCriticalSection();
 }
@@ -863,7 +879,14 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		if ( fullDist < def->distance ) {
 			def->distance = fullDist;
 			def->spatializedOrigin = soundOrigin;
-			def->portalBlocked = prevStack && prevStack->blocked;	// Code Modification - Ray Traced Sound
+			// Code Modification - Ray Traced Sound
+			def->portalBlocked = prevStack && prevStack->blocked;
+			def->portalPoints.SetNum( stackDepth, false );
+			int i = stackDepth;
+			for ( const soundPortalTrace_t *stack = prevStack; stack; stack = stack->prevStack ) {
+				def->portalPoints[--i] = stack->point;
+			}
+			// End of Code Modification - Ray Traced Sound
 		}
 		return;
 	}
@@ -909,7 +932,6 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		}
 
 		// pick a point on the portal to serve as our virtual sound origin
-#if 1
 		idVec3	source;
 
 		idPlane	pl;
@@ -942,62 +964,11 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 				}
 			}
 		}
-#else
-		// clip the ray from the listener to the center of the portal by
-		// all the portal edge planes, then project that point (or the original if not clipped)
-		// onto the portal plane to get the spatialized origin
-
-		idVec3	start = listenerQU;
-		idVec3	mid = re.w->GetCenter();
-		bool	wasClipped = false;
-
-		for ( int i = 0 ; i < re.w->GetNumPoints() ; i++ ) {
-			int j = ( i + 1 ) % re.w->GetNumPoints();
-			idVec3	v1 = (*(re.w))[j].ToVec3() - soundOrigin;
-			idVec3	v2 = (*(re.w))[i].ToVec3() - soundOrigin;
-
-			v1.Normalize();
-			v2.Normalize();
-
-			idVec3	edgeNormal;
-
-			edgeNormal.Cross( v1, v2 );
-
-			idVec3	fromVert = start - soundOrigin;
-			float	d1 = edgeNormal * fromVert;
-
-			if ( d1 > 0.0f ) {
-				fromVert = mid - (*(re.w))[j].ToVec3();
-				float d2 = edgeNormal * fromVert;
-
-				// move it in
-				float	f = d1 / ( d1 - d2 );
-
-				idVec3	clipped = start * ( 1.0f - f ) + mid * f;
-				start = clipped;
-				wasClipped = true;
-			}
-		}
-
-		idVec3	source;
-		if ( wasClipped ) {
-			// now project it onto the portal plane
-			idPlane	pl;
-			re.w->GetPlane( pl );
-
-			float	f1 = pl.Distance( start );
-			float	f2 = pl.Distance( soundOrigin );
-
-			float	f = f1 / ( f1 - f2 );
-			source = start * ( 1.0f - f ) + soundOrigin * f;
-		} else {
-			source = soundOrigin;
-		}
-#endif
 
 		idVec3 tlen = source - soundOrigin;
 		float tlenLength = tlen.LengthFast();
 
+		newStack.point = source;	// Code Modification - Ray Traced Sound
 		ResolveOrigin( stackDepth+1, &newStack, otherArea, dist+tlenLength+occlusionDistance, source, def );
 	}
 }
@@ -1105,6 +1076,13 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 	}
 	// End of Code Modification - Ray Traced Sound
 
+	// Code Modification - Doppler and Sound Waves
+	const bool doppler = Doppler_Enabled() && listenerPrivateId > 0;
+	if ( doppler ) {
+		Doppler_UpdateMotion( listenerMotion, listenerQU, gameMsec );
+	}
+	// End of Code Modification - Doppler and Sound Waves
+
 	// if we are recording an AVI demo, don't use hardware time
 	if ( fpa[0] ) {
 		current44kHzTime = lastAVI44kHz;
@@ -1130,6 +1108,12 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 			def->acoustics.valid = false;	// Code Modification - Ray Traced Sound: outdated when it plays again
 			continue;
 		}
+
+		// Code Modification - Doppler and Sound Waves
+		if ( doppler ) {
+			Doppler_UpdateMotion( def->motion, def->origin, gameMsec );
+		}
+		// End of Code Modification - Doppler and Sound Waves
 
 		// update virtual origin / distance, etc
 		def->Spatialize( listenerPos, listenerArea, rw );
@@ -1191,6 +1175,9 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 	// Code Modification - Ray Traced Sound: outside of the critical section, copying models would hold up the mixer
 	if ( rayTraced ) {
 		tracer->StartUpdate( this );
+		tracer->ShowWaves( this );
+	} else if ( tracer ) {
+		tracer->HideWaves();
 	}
 	// End of Code Modification - Ray Traced Sound
 
@@ -1485,6 +1472,15 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 			// next command
 			savefile->ReadInt( channel );
 		}
+
+		// Code Modification - Silent Savegames: a game that was saved with sound off marks channels as playing but names no
+		// sound for them, and the first light that flickers with one crashed
+		for ( int k = 0; k < SOUND_MAX_CHANNELS; k++ ) {
+			if ( !def->channels[k].soundShader ) {
+				def->channels[k].triggerState = false;
+			}
+		}
+		// End of Code Modification - Silent Savegames
 	}
 
 	if ( session->GetSaveGameVersion() >= 17 ) {
@@ -1829,6 +1825,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 
 	fadeDb = soundClassFade[parms->soundClass].FadeDbAt44kHz( current44kHz );
 	volume *= soundSystemLocal.dB2Scale( fadeDb );
+	volume *= soundSystemLocal.dB2Scale( HushDb( sound, chan, current44kHz ) );	// Code Modification - Horror Director
 
 
 	//
@@ -1840,6 +1837,8 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	// Code Modification - Ray Traced Sound
 	channelAcoustics_t acoustics;
 	acoustics.gain = acoustics.gainHF = 1.0f;
+	acoustics.pitch = acoustics.echoPitch = 1.0f;
+	acoustics.waveGain = 0.0f;
 	// End of Code Modification - Ray Traced Sound
 	if ( !global ) {
 		float	dlen;
@@ -1885,6 +1884,19 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			// we tweak the spatialization bias when you are inside the minDistance
 			spatialize = dlen / mind;
 		}
+
+		// Code Modification - Doppler and Sound Waves: the same way as above, straight or over the portals
+		if ( ( !tracer || !sound->acoustics.valid || noOcclusion ) && listenerPrivateId > 0 && Doppler_Enabled() ) {
+			idVec3 arrive = spatializedOriginInMeters - listenerPos;
+			arrive.Normalize();
+			idVec3 leave = -arrive;
+			if ( !noOcclusion && sound->distance != sound->realDistance && sound->portalPoints.Num() ) {
+				leave = sound->portalPoints[0] - sound->origin;
+				leave.Normalize();
+			}
+			acoustics.pitch = acoustics.echoPitch = Doppler_Pitch( listenerMotion, arrive, sound->motion, leave );
+		}
+		// End of Code Modification - Doppler and Sound Waves
 	}
 
 	//
@@ -1977,13 +1989,25 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			//     because we need to switch from leadin to the looped sound.. see https://github.com/dhewm/dhewm3/issues/291
 			bool haveLeadin = chan->soundShader->numLeadins > 0;
 			alSourcei( chan->openalSource, AL_LOOPING, ( looping && chan->soundShader->entries[0]->hardwareBuffer && !haveLeadin ) ? AL_TRUE : AL_FALSE );
-#if 1
 			alSourcef( chan->openalSource, AL_REFERENCE_DISTANCE, mind );
 			alSourcef( chan->openalSource, AL_MAX_DISTANCE, maxd );
-#endif
 			// Code Modification - Game Profiles: Quake 4 pitch shift (q4Pitch is 1 for Doom 3)
-			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
+			const float basePitch = ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch;
+			alSourcef( chan->openalSource, AL_PITCH, basePitch * acoustics.pitch );	// Code Modification - Doppler and Sound Waves
 			// End of Code Modification - Game Profiles
+
+			// Code Modification - Doppler and Sound Waves: the echo of something fast gets a voice of its own, because it comes from
+			// the walls around it and not from the thing itself. Streamed sounds would need a second stream
+			const bool streamed = !( ( !looping && chan->leadinSample->hardwareBuffer )
+				|| ( looping && !haveLeadin && chan->soundShader->entries[0]->hardwareBuffer ) );
+			if ( chan->triggered ) {
+				soundSystemLocal.FreeEchoSource( chan );
+			}
+			if ( !chan->echoSource && !streamed && !global && tracedReverb && sound->acoustics.valid && volume >= SND_EPSILON
+					&& Doppler_Enabled() && sound->motion.velocity.LengthSqr() > Square( DOPPLER_ECHO_SPEED ) ) {
+				chan->echoSource = soundSystemLocal.AllocEchoSource( chan );
+			}
+			// End of Code Modification - Doppler and Sound Waves
 
 			// Code Modification - Ray Traced Sound: the filters of this channel, on top of the environment suit's
 			const bool filtered = acoustics.gain < 1.0f || acoustics.gainHF < 1.0f;
@@ -2004,6 +2028,12 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 						}
 					}
 					tracer->SetFilter( send * acoustics.gain * ( suit ? 0.370467f : 1.0f ), acoustics.gainHF * ( suit ? 0.137246f : 1.0f ) );
+					// Code Modification - Doppler and Sound Waves
+					if ( chan->echoSource ) {
+						alSource3i( chan->openalSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL );
+						alSource3i( chan->echoSource, AL_AUXILIARY_SEND_FILTER, listenerSlot, 0, tracer->GetFilter() );
+					} else
+					// End of Code Modification - Doppler and Sound Waves
 					alSource3i( chan->openalSource, AL_AUXILIARY_SEND_FILTER, listenerSlot, 0, tracer->GetFilter() );
 				}
 			} else if ( tracedFilters && !idSoundSystemLocal::useEFXReverb && idSoundSystemLocal::EFXAvailable > 0 ) {
@@ -2020,6 +2050,15 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 				}
 			}
 
+			// Code Modification - Doppler and Sound Waves
+			if ( chan->echoSource && !tracedReverb ) {
+				soundSystemLocal.FreeEchoSource( chan );	// the source has its echo back since a few lines
+			}
+			if ( tracer && ( acoustics.waveGain > 0.0f || chan->waveSend ) && idSoundSystemLocal::EFXAvailable > 0 ) {
+				const bool suit = idSoundSystemLocal::useEFXReverb && enviroSuitActive;
+				chan->waveSend = tracer->SendWaves( chan->openalSource, acoustics.waveGain * ( suit ? 0.718208f : 1.0f ) );
+			}
+			// End of Code Modification - Doppler and Sound Waves
 
 			if ( ( !looping && chan->leadinSample->hardwareBuffer )
 				|| ( looping && !haveLeadin && chan->soundShader->entries[0]->hardwareBuffer ) ) {
@@ -2072,6 +2111,32 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 				}
 			}
 
+			// Code Modification - Doppler and Sound Waves
+			if ( chan->echoSource ) {
+				const ALuint echo = chan->echoSource;
+				ALint buffer = 0;
+				alSourcei( echo, AL_SOURCE_RELATIVE, omni ? AL_TRUE : AL_FALSE );
+				if ( omni ) {
+					alSource3f( echo, AL_POSITION, 0.0f, 0.0f, 0.0f );
+				} else {
+					alSource3f( echo, AL_POSITION, -spatializedOriginInMeters.y, spatializedOriginInMeters.z, -spatializedOriginInMeters.x );
+				}
+				alSourcef( echo, AL_GAIN, Min( volume, 1.0f ) );
+				alSourcef( echo, AL_PITCH, basePitch * acoustics.echoPitch );
+				tracer->SetFilter( 0.0f, 0.0f );		// nothing but the echo
+				alSourcei( echo, AL_DIRECT_FILTER, tracer->GetFilter() );
+				alGetSourcei( echo, AL_BUFFER, &buffer );
+				if ( !buffer ) {
+					ALint position = 0;
+					alGetSourcei( chan->openalSource, AL_SAMPLE_OFFSET, &position );
+					alSourcei( echo, AL_LOOPING, looping ? AL_TRUE : AL_FALSE );
+					alSourcei( echo, AL_BUFFER, looping ? chan->soundShader->entries[0]->openalBuffer : chan->leadinSample->openalBuffer );
+					alSourcei( echo, AL_SAMPLE_OFFSET, position );
+					alSourcePlay( echo );
+				}
+			}
+			// End of Code Modification - Doppler and Sound Waves
+
 			// (re)start if needed..
 			if ( chan->triggered ) {
 				alSourcePlay( chan->openalSource );
@@ -2079,7 +2144,6 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			}
 		}
 	}
-#if 1 // DG: I /think/ this was only relevant for the old sound backends?
 	// FIXME: completely remove else branch, but for testing leave it in under com_asyncSound 2
 	//        (which also does the old 92-100ms updates)
 	else if( com_asyncSound.GetInteger() == 2 ) {
@@ -2177,7 +2241,6 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 		}
 
 	}
-#endif // 1/0
 
 	soundSystemLocal.soundStats.activeSounds++;
 

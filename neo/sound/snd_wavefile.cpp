@@ -124,22 +124,6 @@ int idWaveFile::Open( const char* strFileName, waveformatex_t* pwfx ) {
 }
 
 //-----------------------------------------------------------------------------
-// Name: idWaveFile::OpenFromMemory()
-// Desc: copy data to idWaveFile member variable from memory
-//-----------------------------------------------------------------------------
-int idWaveFile::OpenFromMemory( short* pbData, int ulDataSize, waveformatextensible_t* pwfx ) {
-	mpwfx       = *pwfx;
-	mulDataSize = ulDataSize;
-	mpbData     = pbData;
-	mpbDataCur  = mpbData;
-	mdwSize		= ulDataSize / sizeof( short );
-	mMemSize	= ulDataSize;
-	mbIsReadingFromMemory = true;
-
-	return 0;
-}
-
-//-----------------------------------------------------------------------------
 // Name: idWaveFile::ReadMMIO()
 // Desc: Support function for reading from a multimedia I/O stream.
 //       mhmmio must be valid before calling.  This function uses it to
@@ -202,20 +186,6 @@ int idWaveFile::ReadMMIO( void ) {
 		mpwfx.Format.cbSize = 0;
 	} else {
 		return -1;	// we don't handle these (32 bit wavefiles, etc)
-#if 0
-		// Read in length of extra bytes.
-		word cbExtraBytes = 0L;
-		if( mhmmio->Read( (char*)&cbExtraBytes, sizeof(word) ) != sizeof(word) )
-			return -1;
-
-		mpwfx.Format.cbSize = cbExtraBytes;
-
-		// Now, read those extra bytes into the structure, if cbExtraAlloc != 0.
-		if( mhmmio->Read( (char*)(((byte*)&(mpwfx.Format.cbSize))+sizeof(word)), cbExtraBytes ) != cbExtraBytes ) {
-			memset( &mpwfx, 0, sizeof( waveformatextensible_t ) );
-			return -1;
-		}
-#endif
 	}
 
 	return 0;

@@ -1,0 +1,540 @@
+# tools-compilers-dmap
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/tools/compilers/dmap/dmap.cpp
+
+- function `bool ProcessModel( uEntity_t *e, bool floodFill )`
+- function `bool ProcessModels( void )`
+- function `void Dmap( const idCmdArgs &args )`
+- function `void DmapHelp( void )`
+- function `void Dmap_f( const idCmdArgs &args )` map processing (also see SuperOptimizeOccluders in tr_local.h)
+- function `void ResetDmapGlobals( void )`
+
+## neo/tools/compilers/dmap/dmap.h
+
+- enum `enum shadowOptLevel_t`
+- typedef `typedef enum shadowOptLevel_t shadowOptLevel_t`
+- typedef `typedef struct bspbrush_s uBrush_t`
+- typedef `typedef struct bspface_s bspface_t`
+- typedef `typedef struct dmapGlobals_t dmapGlobals_t`
+- typedef `typedef struct drawSurfRef_s drawSurfRef_t`
+- typedef `typedef struct interAreaPortal_t interAreaPortal_t`
+- typedef `typedef struct mapLight_t mapLight_t`
+- typedef `typedef struct mapTri_s mapTri_t` chains of mapTri_t are the general unit of processing
+- typedef `typedef struct mesh_t mesh_t`
+- typedef `typedef struct node_s node_t`
+- typedef `typedef struct optEdge_s optEdge_t`
+- typedef `typedef struct optIsland_t optIsland_t`
+- typedef `typedef struct optTri_s optTri_t`
+- typedef `typedef struct optVertex_s optVertex_t`
+- typedef `typedef struct optimizeGroup_s optimizeGroup_t`
+- typedef `typedef struct parseMesh_s parseMesh_t`
+- typedef `typedef struct primitive_s primitive_t`
+- typedef `typedef struct side_s side_t`
+- typedef `typedef struct textureVectors_t textureVectors_t`
+- typedef `typedef struct tree_s tree_t` a tree_t is created by FaceBSP()
+- typedef `typedef struct uArea_t uArea_t`
+- typedef `typedef struct uEntity_t uEntity_t`
+- typedef `typedef struct uPortal_s uPortal_t`
+- function `mapTri_t *CullTrisInOpaqueLeafs( mapTri_t *triList, tree_t *tree )`
+- function `void CarveTriByBeamTree( const struct beamTree_s *beamTree, const mapTri_t *tri, mapTri_t **lit, mapTri_t **unLit )`
+- function `void FreeBeamTree( struct beamTree_s *beamTree )`
+- function `void SplitTrisToSurfaces( mapTri_t *triList, tree_t *tree )`
+- variable `dmapGlobals_t dmapGlobals`
+- variable `int numInterAreaPortals`
+- variable `interAreaPortal_t[1024] interAreaPortals`
+- constant `SO_CLIP_OCCLUDERS = 3` 3
+- constant `SO_CLIP_SILS = 4` 4
+- constant `SO_CULL_OCCLUDED = 2` 2
+- constant `SO_MERGE_SURFACES = 1` 1
+- constant `SO_NONE = 0` 0
+- constant `SO_SIL_OPTIMIZE = 5` 5
+- macro `#define CLIP_EPSILON`
+- macro `#define MAX_GROUP_LIGHTS`
+- macro `#define MAX_INTER_AREA_PORTALS`
+- macro `#define MAX_PATCH_SIZE`
+- macro `#define MAX_QPATH` max length of a game pathname
+- macro `#define PLANENUM_LEAF`
+- macro `#define PSIDE_BACK`
+- macro `#define PSIDE_BOTH`
+- macro `#define PSIDE_FACING`
+- macro `#define PSIDE_FRONT`
+- struct `struct bspbrush_s`
+- member `bool bspbrush_s::opaque`
+- member `const idMaterial *bspbrush_s::contentShader` one face's shader will determine the volume attributes
+- member `idBounds bspbrush_s::bounds`
+- member `int bspbrush_s::brushnum` editor numbering for messages
+- member `int bspbrush_s::contents`
+- member `int bspbrush_s::entitynum` editor numbering for messages
+- member `int bspbrush_s::numsides`
+- member `int bspbrush_s::outputNumber` set when the brush is written to the file list
+- member `side_t[6] bspbrush_s::sides` variably sized
+- member `struct bspbrush_s *bspbrush_s::next`
+- member `struct bspbrush_s *bspbrush_s::original` chopped up brushes will reference the originals
+- struct `struct bspface_s`
+- member `bool bspface_s::checked` any non-portals used by SelectSplitPlaneNum()
+- member `bool bspface_s::portal` all portals will be selected before
+- member `idWinding *bspface_s::w`
+- member `int bspface_s::planenum`
+- member `struct bspface_s *bspface_s::next`
+- struct `struct dmapGlobals_t`
+- member `bool dmapGlobals_t::fullCarve`
+- member `bool dmapGlobals_t::noClipSides` don't cut sides by solid leafs, use the entire thing
+- member `bool dmapGlobals_t::noCurves`
+- member `bool dmapGlobals_t::noFlood`
+- member `bool dmapGlobals_t::noLightCarve` extra triangle subdivision by light frustums
+- member `bool dmapGlobals_t::noModelBrushes`
+- member `bool dmapGlobals_t::noOptimize`
+- member `bool dmapGlobals_t::noShadow` don't create optimized shadow volumes
+- member `bool dmapGlobals_t::noTJunc`
+- member `bool dmapGlobals_t::nomerge`
+- member `bool dmapGlobals_t::verbose`
+- member `bool dmapGlobals_t::verboseentities`
+- member `char[1024] dmapGlobals_t::mapFileBase` will contain the qpath without any extension: "maps/test_box"
+- member `idBounds dmapGlobals_t::drawBounds`
+- member `idList<mapLight_t *> dmapGlobals_t::mapLights`
+- member `idMapFile *dmapGlobals_t::dmapFile`
+- member `idPlaneSet dmapGlobals_t::mapPlanes`
+- member `int dmapGlobals_t::entityNum`
+- member `int dmapGlobals_t::num_entities`
+- member `int dmapGlobals_t::totalShadowTriangles`
+- member `int dmapGlobals_t::totalShadowVerts`
+- member `shadowOptLevel_t dmapGlobals_t::shadowOptLevel`
+- member `uEntity_t *dmapGlobals_t::uEntities`
+- struct `struct drawSurfRef_s`
+- member `int drawSurfRef_s::outputNumber`
+- member `struct drawSurfRef_s *drawSurfRef_s::nextRef`
+- struct `struct interAreaPortal_t`
+- member `int interAreaPortal_t::area0`
+- member `int interAreaPortal_t::area1`
+- member `side_t *interAreaPortal_t::side`
+- struct `struct mapLight_t`
+- member `char[256] mapLight_t::name` for naming the shadow volume surface and interactions
+- member `idRenderLightLocal mapLight_t::def`
+- member `srfTriangles_t *mapLight_t::shadowTris`
+- struct `struct mapTri_s` chains of mapTri_t are the general unit of processing
+- member `const idMaterial *mapTri_s::material`
+- member `const struct hashVert_s *[3] mapTri_s::hashVert`
+- member `idDrawVert[3] mapTri_s::v`
+- member `int mapTri_s::planeNum` from different fixed groups, like guiSurfs and mirrors not set universally, just in some areas
+- member `struct mapTri_s *mapTri_s::next`
+- member `struct optVertex_s *[3] mapTri_s::optVert`
+- member `void *mapTri_s::mergeGroup` we want to avoid merging triangles
+- struct `struct mesh_t`
+- member `idDrawVert *mesh_t::verts`
+- member `int mesh_t::height`
+- member `int mesh_t::width`
+- struct `struct node_s`
+- member `bool node_s::opaque` leafs only view can never be inside
+- member `idBounds node_s::bounds` valid after portalization
+- member `int node_s::area` determined by flood filling up to areaportals
+- member `int node_s::nodeNumber` set after pruning
+- member `int node_s::occupied` 1 or greater can reach entity
+- member `int node_s::planenum` both leafs and nodes -1 = leaf node
+- member `side_t *node_s::side` nodes only the side that created the node
+- member `struct node_s *[2] node_s::children`
+- member `struct node_s *node_s::parent`
+- member `struct uPortal_s *node_s::portals` also on nodes during construction
+- member `uBrush_t *node_s::brushlist` fragments of all brushes in this leaf
+- member `uEntity_t *node_s::occupant` for leak file testing
+- struct `struct optEdge_s`
+- member `bool optEdge_s::addedToIsland`
+- member `bool optEdge_s::combined` combined from two or more colinear edges
+- member `bool optEdge_s::created` not one of the original edges
+- member `optVertex_t *optEdge_s::v1`
+- member `optVertex_t *optEdge_s::v2`
+- member `struct optEdge_s *optEdge_s::islandLink`
+- member `struct optEdge_s *optEdge_s::v1link`
+- member `struct optEdge_s *optEdge_s::v2link`
+- member `struct optTri_s *optEdge_s::backTri`
+- member `struct optTri_s *optEdge_s::frontTri`
+- struct `struct optIsland_t`
+- member `optEdge_t *optIsland_t::edges`
+- member `optTri_t *optIsland_t::tris`
+- member `optVertex_t *optIsland_t::verts`
+- member `optimizeGroup_t *optIsland_t::group`
+- struct `struct optTri_s`
+- member `bool optTri_s::filled`
+- member `idVec3 optTri_s::midpoint`
+- member `optVertex_t *[3] optTri_s::v`
+- member `struct optTri_s *optTri_s::next`
+- struct `struct optVertex_s`
+- member `bool optVertex_s::addedToIsland`
+- member `bool optVertex_s::emited` when regenerating triangles
+- member `idDrawVert optVertex_s::v`
+- member `idVec3 optVertex_s::pv` projected against planar axis, third value is 0
+- member `struct optEdge_s *optVertex_s::edges`
+- member `struct optVertex_s *optVertex_s::islandLink`
+- struct `struct optimizeGroup_s`
+- member `bool optimizeGroup_s::smoothed` all of these must match to add a triangle to the triList curves will never merge with brushes
+- member `bool optimizeGroup_s::surfaceEmited`
+- member `const idMaterial *optimizeGroup_s::material`
+- member `idBounds optimizeGroup_s::bounds` set in CarveGroupsByLight
+- member `idVec3[2] optimizeGroup_s::axis` orthogonal to the plane, so optimization can be 2D
+- member `int optimizeGroup_s::areaNum`
+- member `int optimizeGroup_s::numGroupLights`
+- member `int optimizeGroup_s::planeNum`
+- member `mapLight_t *[16] optimizeGroup_s::groupLights` lights effecting this list
+- member `mapTri_t *optimizeGroup_s::regeneratedTris` after each island optimization
+- member `mapTri_t *optimizeGroup_s::triList`
+- member `struct optimizeGroup_s *optimizeGroup_s::nextGroup`
+- member `textureVectors_t optimizeGroup_s::texVec` groups will not be combined into model surfaces after optimization
+- member `void *optimizeGroup_s::mergeGroup` if this differs (guiSurfs, mirrors, etc), the
+- struct `struct parseMesh_s`
+- member `const idMaterial *parseMesh_s::material`
+- member `mesh_t parseMesh_s::mesh`
+- member `struct parseMesh_s *parseMesh_s::next`
+- struct `struct primitive_s`
+- member `struct bspbrush_s *primitive_s::brush` only one of these will be non-NULL
+- member `struct mapTri_s *primitive_s::tris`
+- member `struct primitive_s *primitive_s::next`
+- struct `struct side_s`
+- member `const idMaterial *side_s::material`
+- member `idWinding *side_s::visibleHull` also clipped to the solid parts of the world
+- member `idWinding *side_s::winding` only clipped to the other sides of the brush
+- member `int side_s::planenum`
+- member `textureVectors_t side_s::texVec`
+- struct `struct textureVectors_t`
+- member `idVec4[2] textureVectors_t::v` the offset value will always be in the 0.0 to 1.0 range
+- struct `struct tree_s` a tree_t is created by FaceBSP()
+- member `idBounds tree_s::bounds`
+- member `node_t *tree_s::headnode`
+- member `node_t tree_s::outside_node`
+- struct `struct uArea_t`
+- member `struct optimizeGroup_s *uArea_t::groups`
+- struct `struct uEntity_t`
+- member `idMapEntity *uEntity_t::mapEntity` points into mapFile_t data
+- member `idVec3 uEntity_t::origin`
+- member `int uEntity_t::numAreas`
+- member `primitive_t *uEntity_t::primitives`
+- member `struct tree_s *uEntity_t::tree`
+- member `uArea_t *uEntity_t::areas`
+- struct `struct uPortal_s`
+- member `idPlane uPortal_s::plane`
+- member `idWinding *uPortal_s::winding`
+- member `node_t *[2] uPortal_s::nodes` [0] = front side of plane
+- member `node_t *uPortal_s::onnode` NULL = outside box
+- member `struct uPortal_s *[2] uPortal_s::next`
+
+## neo/tools/compilers/dmap/facebsp.cpp
+
+- function `bspface_t *AllocBspFace( void )`
+- function `bspface_t *MakeStructuralBspFaceList( primitive_t *list )`
+- function `int SelectSplitPlaneNum( node_t *node, bspface_t *list )`
+- function `tree_t *FaceBSP( bspface_t *list )` List will be freed before returning
+- function `void BuildFaceTree_r( node_t *node, bspface_t *list )`
+- function `void FreeBspFace( bspface_t *f )`
+- function `void FreeTree( tree_t *tree )`
+- function `void FreeTreePortals_r( node_t *node )`
+- function `void FreeTree_r( node_t *node )`
+- function `void PrintTree_r( node_t *node, int depth )`
+- variable `int c_faceLeafs`
+- variable `int c_nodes`
+- macro `#define BLOCK_SIZE` SelectSplitPlaneNum
+
+## neo/tools/compilers/dmap/leakfile.cpp
+
+- function `void LeakFile( tree_t *tree )` Finds the shortest possible chain of portals that leads from the outside leaf to a specifically occupied leaf
+
+## neo/tools/compilers/dmap/map.cpp
+
+- function `bool LoadDMapFile( const char *filename )`
+- function `int FindFloatPlane( const idPlane &plane, bool *fixedDegeneracies )`
+- function `static bool ProcessMapEntity( idMapEntity *mapEnt )`
+- function `static bool RemoveDuplicateBrushPlanes( uBrush_t *b )` Returns false if the brush has a mirrored set of planes, meaning it encloses no volume. Also removes planes without any normal
+- function `static uBrush_t *FinishBrush( void )` Produces a final brush based on the buildBrush->sides array and links it to the current entity
+- function `static void CreateMapLight( const idMapEntity *mapEnt )`
+- function `static void CreateMapLights( const idMapFile *dmapFile )`
+- function `static void FreeBuildBrush( void )`
+- function `static void ParseBrush( const idMapBrush *mapBrush, int primitiveNum )`
+- function `static void ParsePatch( const idMapPatch *patch, int primitiveNum )`
+- function `static void ParseSurface( const idMapPatch *patch, const idSurface *surface, const idMaterial *material )`
+- function `static void SetBrushContents( uBrush_t *b )` The contents on all sides of a brush should be the same Sets contentsShader, contents, opaque
+- function `void FreeDMapFile( void )`
+- function `void FreeOptimizeGroupList( optimizeGroup_t *groups )`
+- variable `static int c_areaportals`
+- variable `static int c_numMapPatches`
+- variable `static int entityPrimitive` to track editor brush numbers
+- variable `static uBrush_t *buildBrush` brushes are parsed into a temporary array of sides, which will have duplicates removed before the final brush is allocated
+- variable `static uEntity_t *uEntity`
+- macro `#define DIST_EPSILON`
+- macro `#define MAX_BUILD_SIDES`
+- macro `#define NORMAL_EPSILON`
+
+## neo/tools/compilers/dmap/optimize.cpp
+
+- typedef `typedef struct edgeCrossing_s edgeCrossing_t`
+- typedef `typedef struct edgeLength_t edgeLength_t`
+- typedef `typedef struct originalEdges_t originalEdges_t`
+- function `static bool EdgesCross( optVertex_t *a1, optVertex_t *a2, optVertex_t *b1, optVertex_t *b2 )`
+- function `static bool IsTriangleDegenerate( const optVertex_t *v1, const optVertex_t *v2, const optVertex_t *v3 )` Returns false if it is either front or back facing
+- function `static bool IsTriangleValid( const optVertex_t *v1, const optVertex_t *v2, const optVertex_t *v3 )` empty area will be considered invalid. Due to some truly aweful epsilon issues, a triangle can switch between valid and invalid depending on which order you look at the verts, so consider it invalid if any one of the possibilities is invalid.
+- function `static bool PointInTri( const idVec3 &p, const mapTri_t *tri, optIsland_t *island )` Tests if a 2D point is inside an original triangle
+- function `static bool PointsStraddleLine( optVertex_t *p1, optVertex_t *p2, optVertex_t *l1, optVertex_t *l2 )` Colinear is considdered crossing.
+- function `static bool TryAddNewEdge( optVertex_t *v1, optVertex_t *v2, optIsland_t *island )`
+- function `static bool VertexBetween( const optVertex_t *p1, const optVertex_t *v1, const optVertex_t *v2 )`
+- function `static int LengthSort( const void *a, const void *b )`
+- function `static optEdge_t *AllocEdge( void )`
+- function `static optVertex_t *EdgeIntersection( const optVertex_t *p1, const optVertex_t *p2, const optVertex_t *l1, const optVertex_t *l2, optimizeGroup_t *opt )` Creates a new optVertex_t where the line segments cross. This should only be called if PointsStraddleLine returned true Will return NULL if the lines are colinear
+- function `static optVertex_t *FindOptVertex( idDrawVert *v, optimizeGroup_t *opt )`
+- function `static void AddInteriorEdges( optIsland_t *island )` Add all possible edges between the verts
+- function `static void AddOriginalEdges( optimizeGroup_t *opt )`
+- function `static void AddOriginalTriangle( optVertex_t *[3] v )`
+- function `static void BuildOptTriangles( optIsland_t *island )` Generate a new list of triangles from the optEdeges
+- function `static void CombineColinearEdges( optIsland_t *island )`
+- function `static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optIsland_t *island )`
+- function `static void CullUnusedVerts( optIsland_t *island )` Unlink any verts with no edges, so they won't be used in the retriangulation
+- function `static void DontSeparateIslands( optimizeGroup_t *opt )` SeparateIslands While the algorithm should theoretically handle any collection of triangles, there are speed and stability benefits to making it work on as small a list as possible, so separate disconnected collections of edges and process separately. FIXME: we need to separate the source triangles before doing this, because PointInSourceTris() can give a bad answer if the source list has ...
+- function `static void FreeOptTriangles( optIsland_t *island )`
+- function `static void LinkEdge( optEdge_t *e )`
+- function `static void LinkTriToEdge( optTri_t *optTri, optEdge_t *edge )`
+- function `static void OptimizeIsland( optIsland_t *island )` At this point, all needed vertexes are already in the list, including any that were added at crossing points. Interior and colinear vertexes will be removed, and a new triangulation will be created.
+- function `static void OptimizeOptList( optimizeGroup_t *opt )`
+- function `static void RegenerateTriangles( optIsland_t *island )` Add new triangles to the group's regeneratedTris
+- function `static void RemoveEdgeFromVert( optEdge_t *e1, optVertex_t *vert )`
+- function `static void RemoveIfColinear( optVertex_t *ov, optIsland_t *island )`
+- function `static void RemoveInteriorEdges( optIsland_t *island )` Edges that have triangles of the same type (filled / empty) on both sides will be removed
+- function `static void UnlinkEdge( optEdge_t *e, optIsland_t *island )`
+- function `static void ValidateEdgeCounts( optIsland_t *island )`
+- function `void AddEdgeIfNotAlready( optVertex_t *v1, optVertex_t *v2 )`
+- function `void OptimizeEntity( uEntity_t *e )`
+- function `void OptimizeGroupList( optimizeGroup_t *groupList )` This will also fix tjunctions
+- function `void SetGroupTriPlaneNums( optimizeGroup_t *groups )` Copies the group planeNum to every triangle in each group
+- function `void SplitOriginalEdgesAtCrossings( optimizeGroup_t *opt )`
+- variable `idBounds optBounds` New vertexes will be created where edges cross. optimization requires an accurate t junction fixer.
+- variable `int numOptVerts`
+- variable `optVertex_t[65536] optVerts`
+- variable `static int numOptEdges`
+- variable `static int numOriginalEdges`
+- variable `static optEdge_t[262144] optEdges`
+- variable `static originalEdges_t *originalEdges`
+- macro `#define COLINEAR_EPSILON` RemoveIfColinear
+- macro `#define MAX_OPT_EDGES`
+- macro `#define MAX_OPT_VERTEXES`
+- struct `struct edgeCrossing_s`
+- member `optVertex_t *edgeCrossing_s::ov`
+- member `struct edgeCrossing_s *edgeCrossing_s::next`
+- struct `struct edgeLength_t`
+- member `float edgeLength_t::length`
+- member `optVertex_t *edgeLength_t::v1`
+- member `optVertex_t *edgeLength_t::v2`
+- struct `struct originalEdges_t`
+- member `optVertex_t *originalEdges_t::v1`
+- member `optVertex_t *originalEdges_t::v2`
+
+## neo/tools/compilers/dmap/output.cpp
+
+- function `int PruneNodes_r( node_t *node )` Any nodes that have all children with the same area can be combined into a single leaf node Returns the area number of all children, or AREANUM_DIFFERENT if not the same.
+- function `srfTriangles_t *ShareMapTriVerts( const mapTri_t *tris )` Converts independent triangles to shared vertex triangles
+- function `static bool GroupsAreSurfaceCompatible( const optimizeGroup_t *a, const optimizeGroup_t *b )` Planes, texcoords, and groupLights can differ, but the material and mergegroup must match
+- function `static bool MatchVert( const idDrawVert *a, const idDrawVert *b )`
+- function `static int CountUniqueShaders( optimizeGroup_t *groups )`
+- function `static int NumberNodes_r( node_t *node, int nextNumber )`
+- function `static void CleanupUTriangles( srfTriangles_t *tri )`
+- function `static void WriteFloat( idFile *f, float v )`
+- function `static void WriteNode_r( node_t *node )`
+- function `static void WriteOutputEntity( int entityNum )`
+- function `static void WriteOutputNodes( node_t *node )`
+- function `static void WriteOutputPortals( uEntity_t *e )`
+- function `static void WriteOutputSurfaces( int entityNum, int areaNum )`
+- function `static void WriteShadowTriangles( const srfTriangles_t *tri )` Writes text verts and indexes to procfile
+- function `static void WriteUTriangles( const srfTriangles_t *uTris )` Writes text verts and indexes to procfile
+- function `void Write1DMatrix( idFile *f, int x, float *m )`
+- function `void WriteOutputFile( void )`
+- variable `static idFile *procFile`
+- macro `#define AREANUM_DIFFERENT`
+- macro `#define COSINE_EPSILON` MatchVert
+- macro `#define ST_EPSILON` MatchVert
+- macro `#define XYZ_EPSILON` MatchVert
+
+## neo/tools/compilers/dmap/portals.cpp
+
+- function `bool FloodEntities( tree_t *tree )` Marks all nodes that can be reached by entites
+- function `bool PlaceOccupant( node_t *headnode, idVec3 origin, uEntity_t *occupant )`
+- function `idWinding *BaseWindingForNode( node_t *node )`
+- function `static bool Portal_Passable( uPortal_t *p )` Returns true if the portal has non-opaque leafs on both sides
+- function `static side_t *FindSideForPortal( uPortal_t *p )`
+- function `static void FindInterAreaPortals_r( node_t *node )`
+- function `static void MakeHeadnodePortals( tree_t *tree )` The created portals will face the global outside_node
+- function `static void MakeNodePortal( node_t *node )` create the new portal by taking the full plane winding for the cutting plane and clipping it by all of parents of this node
+- function `static void SplitNodePortals( node_t *node )` Move or split the portals that bound node so that the node's children have portals instead of node.
+- function `uPortal_t *AllocPortal( void )`
+- function `void AddPortalToNodes( uPortal_t *p, node_t *front, node_t *back )`
+- function `void CalcNodeBounds( node_t *node )`
+- function `void CheckAreas_r( node_t *node )`
+- function `void ClearAreas_r( node_t *node )` Set all the areas to -1 before filling
+- function `void FillOutside( uEntity_t *e )` Fill (set node->opaque = true) all nodes that can't be reached by entities
+- function `void FillOutside_r( node_t *node )`
+- function `void FindAreas_r( node_t *node )` Just decend the tree, and for each node that hasn't had an area set, flood fill out from there
+- function `void FloodAreas( uEntity_t *e )` Mark each leaf with an area, bounded by CONTENTS_AREAPORTAL Sets e->areas.numAreas
+- function `void FloodAreas_r( node_t *node )`
+- function `void FloodPortals_r( node_t *node, int dist )`
+- function `void FreePortal( uPortal_t *p )`
+- function `void MakeTreePortals( tree_t *tree )`
+- function `void MakeTreePortals_r( node_t *node )`
+- function `void RemovePortalFromNode( uPortal_t *portal, node_t *l )`
+- variable `int c_active_portals`
+- variable `int c_floodedleafs` FLOOD ENTITIES
+- variable `int c_peak_portals`
+- variable `int c_tinyportals`
+- variable `static int c_areaFloods`
+- variable `static int c_areas` FLOOD AREAS
+- variable `static int c_inside`
+- variable `static int c_outside` FILL OUTSIDE
+- variable `static int c_solid`
+- macro `#define BASE_WINDING_EPSILON` BaseWindingForNode
+- macro `#define SIDESPACE` MakeHeadnodePortals The created portals will face the global outside_node
+- macro `#define SPLIT_WINDING_EPSILON` BaseWindingForNode
+
+## neo/tools/compilers/dmap/shadowopt3.cpp
+
+- typedef `typedef struct shadowOptEdge_s shadowOptEdge_t`
+- typedef `typedef struct shadowTri_t shadowTri_t` given a set of faces that are clipped to the required frustum make 2D projection for each vertex for each edge add edge, generating new points at each edge intersection ?add all additional edges to make a full triangulation make full triangulation for each triangle find midpoint find original triangle with midpoint closest to view annotate triangle with that data project all vertexes to that ...
+- typedef `typedef struct silPlane_t silPlane_t`
+- typedef `typedef struct silQuad_s silQuad_t`
+- function `optimizedShadow_t SuperOptimizeOccluders( idVec4 *verts, glIndex_t *indexes, int numIndexes, idPlane projectionPlane, idVec3 projectionOrigin )` This is the callback from the renderer shadow generation routine, after verts have been culled against individual frustums of point lights
+- function `srfTriangles_t *CreateLightShadow( optimizeGroup_t *shadowerGroups, const mapLight_t *light )` This is called from dmap in util/surface.cpp shadowerGroups should be exactly clipped to the light frustum before calling. shadowerGroups is optimized by this function, but the contents can be freed, because the returned lightShadow_t list is a further culling and optimization of the data.
+- function `static bool TriBehindTri( const shadowTri_t *a, const shadowTri_t *b )`
+- function `static bool TriOutsideTri( const shadowTri_t *a, const shadowTri_t *b )`
+- function `static int EdgeSort( const void *a, const void *b )`
+- function `static int FindUniqueVert( idVec3 &v )`
+- function `static void ClipOccluders( idVec4 *verts, glIndex_t *indexes, int numIndexes, idVec3 projectionOrigin )` Generates outputTris by clipping all the triangles against each other, retaining only those closest to the projectionOrigin
+- function `static void ClipTriangle_r( const shadowTri_t *tri, int startTri, int skipTri, int numTris, const shadowTri_t *tris )`
+- function `static void CreateEdgesForTri( shadowTri_t *tri )`
+- function `static void EmitFragmentedSilQuads( void )`
+- function `static void EmitUnoptimizedSilEdges( void )`
+- function `static void FragmentSilQuad( silQuad_t quad, silPlane_t *silPlane, shadowOptEdge_t *startEdge, shadowOptEdge_t *skipEdge )` Clip quads, or reconstruct? Generate them T-junction free, or require another pass of fix-tjunc? Call optimizer on a per-sil-plane basis? will this ever introduce tjunctions with the front faces? removal of planes can allow the rear projection to be farther optimized For quad clipping PlaneThroughEdge quad clipping introduces new vertexes Cannot just fragment edges, must emit full indexes what ...
+- function `static void FragmentSilQuads( void )`
+- function `static void GenerateSilEdges( void )` Output tris must be tjunction fixed and vertex uniqued A edge that is not exactly matched is a silhouette edge We could skip this and rely completely on the matched quad removal for all sil edges, but this will avoid the bulk of the checks.
+- function `static void OptimizeOutputTris( void )`
+- function `static void ProjectUniqued( idVec3 projectionOrigin, idPlane projectionPlane )`
+- function `static void RemoveDegenerateTriangles( srfTriangles_t *tri )`
+- function `static void SaveQuad( silPlane_t *silPlane, silQuad_t &quad )`
+- function `static void UniqueVerts( void )` Snaps all triangle verts together, setting tri->index[] and generating numUniqued and uniqued. These are still in projection-centered space, not global space
+- function `void CleanupOptimizedShadowTris( srfTriangles_t *tri )` Uniques all verts across the frustums removes matched sil quads at frustum seams removes degenerate tris
+- function `void GenerateSilPlanes( void )` Groups the silEdges into common planes
+- variable `static float EDGE_PLANE_EPSILON`
+- variable `static float UNIQUE_EPSILON`
+- variable `static idVec3 *uniqued`
+- variable `static int c_removedFragments` ClipTriangle_r
+- variable `static int maxRetIndexes`
+- variable `static int maxUniqued`
+- variable `static int numOutputTris`
+- variable `static int numSilEdges`
+- variable `static int numSilPlanes`
+- variable `static int numSilQuads`
+- variable `static int numUniqued` the uniqued verts are still in projection centered space, not global space
+- variable `static int numUniquedBeforeProjection`
+- variable `static optimizedShadow_t ret`
+- variable `static shadowOptEdge_t[98304] silEdges`
+- variable `static shadowTri_t[32768] outputTris`
+- variable `static silPlane_t *silPlanes`
+- variable `static silQuad_t[98304] silQuads`
+- constant `static const float EDGE_EPSILON`
+- constant `static const int MAX_SHADOW_TRIS`
+- constant `static const int MAX_SIL_EDGES`
+- constant `static const int MAX_SIL_QUADS`
+- struct `struct shadowOptEdge_s`
+- member `glIndex_t[2] shadowOptEdge_s::index`
+- member `struct shadowOptEdge_s *shadowOptEdge_s::nextEdge`
+- struct `struct shadowTri_t` given a set of faces that are clipped to the required frustum make 2D projection for each vertex for each edge add edge, generating new points at each edge intersection ?add all additional edges to make a full triangulation make full triangulation for each triangle find midpoint find original triangle with midpoint closest to view annotate triangle with that data project all vertexes to that ...
+- member `glIndex_t[3] shadowTri_t::index`
+- member `idPlane shadowTri_t::plane` positive side is forward for the triangle, which is away from the light
+- member `idVec3[3] shadowTri_t::edge` positive side is inside the triangle
+- member `idVec3[3] shadowTri_t::v`
+- member `int shadowTri_t::planeNum` from original triangle, not calculated from the clipped verts
+- struct `struct silPlane_t`
+- member `idVec3 silPlane_t::normal` all sil planes go through the projection origin
+- member `shadowOptEdge_t *silPlane_t::edges`
+- member `silQuad_t *silPlane_t::fragmentedQuads`
+- struct `struct silQuad_s`
+- member `int[2] silQuad_s::farV` will always be a projection of near[]
+- member `int[2] silQuad_s::nearV`
+- member `struct silQuad_s *silQuad_s::nextQuad`
+
+## neo/tools/compilers/dmap/tritjunction.cpp
+
+- typedef `typedef struct hashVert_s hashVert_t`
+- function `int CountGroupListTris( const optimizeGroup_t *groupList )`
+- function `static mapTri_t *FixTriangleAgainstHash( const mapTri_t *tri )` Potentially splits a triangle into a list of triangles based on tjunctions
+- function `static mapTri_t *FixTriangleAgainstHashVert( const mapTri_t *a, const hashVert_t *hv )` Returns a list of two new mapTri if the hashVert is on an edge of the given mapTri, otherwise returns NULL.
+- function `static void HashBlocksForTri( const mapTri_t *tri, int[2][3] blocks )` Returns an inclusive bounding box of hash bins that should hold the triangle
+- function `struct hashVert_s *GetHashVert( idVec3 &v )` Also modifies the original vert to the snapped value
+- function `void FixAreaGroupsTjunctions( optimizeGroup_t *groupList )`
+- function `void FixEntityTjunctions( uEntity_t *e )`
+- function `void FixGlobalTjunctions( uEntity_t *e )`
+- function `void FreeTJunctionHash( void )` The optimizer may add some more crossing verts after t junction processing
+- function `void HashTriangles( optimizeGroup_t *groupList )` Removes triangles that are degenerated or flipped backwards
+- variable `static hashVert_t *[16][16][16] hashVerts`
+- variable `static idBounds hashBounds`
+- variable `static idVec3 hashScale`
+- variable `static int numHashVerts`
+- variable `static int numTotalVerts`
+- variable `static int[3] hashIntMins`
+- variable `static int[3] hashIntScale`
+- macro `#define COLINEAR_EPSILON`
+- macro `#define HASH_BINS`
+- macro `#define SNAP_FRACTIONS` T junction fixing never creates more xyz points, but new vertexes will be created when different surfaces cause a fix The vertex cleaning accomplishes two goals: removing extranious low order bits to avoid numbers like 1.000001233, and grouping nearby vertexes together. Straight truncation accomplishes the first foal, but two vertexes only a tiny epsilon apart could still be spread to ...
+- macro `#define VERTEX_EPSILON`
+- struct `struct hashVert_s`
+- member `idVec3 hashVert_s::v`
+- member `int[3] hashVert_s::iv`
+- member `struct hashVert_s *hashVert_s::next`
+
+## neo/tools/compilers/dmap/tritools.cpp
+
+- function `float MapTriArea( const mapTri_t *tri )`
+- function `idWinding *WindingForTri( const mapTri_t *tri )`
+- function `int CountTriList( const mapTri_t *list )`
+- function `mapTri_t *AllocTri( void )`
+- function `mapTri_t *CopyMapTri( const mapTri_t *tri )`
+- function `mapTri_t *CopyTriList( const mapTri_t *a )`
+- function `mapTri_t *MergeTriLists( mapTri_t *a, mapTri_t *b )` This does not copy any tris, it just relinks them
+- function `mapTri_t *WindingToTriList( const idWinding *w, const mapTri_t *originalTri )` Generates a new list of triangles with proper texcoords from a winding created by clipping the originalTri OriginalTri can be NULL if you don't care about texCoords
+- function `void FreeTri( mapTri_t *tri )`
+- function `void FreeTriList( mapTri_t *a )`
+- function `void PlaneForTri( const mapTri_t *tri, idPlane &plane )`
+- function `void TriVertsFromOriginal( mapTri_t *tri, const mapTri_t *original )` Regenerate the texcoords and colors on a fragmented tri from the plane equations
+
+## neo/tools/compilers/dmap/ubrush.cpp
+
+- function `bool BoundBrush( uBrush_t *brush )` Sets the mins/maxs based on the windings returns false if the brush doesn't enclose a valid volume
+- function `bool CreateBrushWindings( uBrush_t *brush )` makes basewindigs for sides and mins / maxs for the brush returns false if the brush doesn't enclose a valid volume
+- function `float BrushVolume( uBrush_t *brush )`
+- function `int BrushMostlyOnSide( uBrush_t *brush, idPlane &plane )`
+- function `int BrushSizeForSides( int numsides )`
+- function `int FilterBrushIntoTree_r( uBrush_t *b, node_t *node )`
+- function `node_t *AllocNode( void )`
+- function `tree_t *AllocTree( void )`
+- function `uBrush_t *AllocBrush( int numsides )`
+- function `uBrush_t *CopyBrush( uBrush_t *brush )` Duplicates the brush, the sides, and the windings
+- function `void FilterBrushesIntoTree( uEntity_t *e )` Mark the leafs as opaque and areaportals and put brush fragments in each leaf so portal surfaces can be matched to materials
+- function `void FreeBrush( uBrush_t *brushes )`
+- function `void FreeBrushList( uBrush_t *brushes )`
+- function `void SplitBrush( uBrush_t *brush, int planenum, uBrush_t **front, uBrush_t **back )` Generates two new brushes, leaving the original unchanged
+- variable `int c_active_brushes`
+- macro `#define PLANESIDE_EPSILON` if a brush just barely pokes onto the other side, let it slide by without chopping
+
+## neo/tools/compilers/dmap/usurface.cpp
+
+- function `idMat3 EntityAxis( const idDict &epairs )` The rotation of an inlined model, in either full form, or single angle form.
+- function `mapTri_t *TriListForSide( const side_t *s, const idWinding *w )`
+- function `static int CheckWindingInAreas_r( const idWinding *w, node_t *node )` Returns the area number that the winding is in, or -2 if it crosses multiple areas.
+- function `static void AddTriListToArea( uEntity_t *e, mapTri_t *triList, int planeNum, int areaNum, textureVectors_t *texVec )` The triList is appended to the apropriate optimzeGroup_t, creating a new one if needed. The entire list is assumed to come from the same planar primitive
+- function `static void BoundOptimizeGroup( optimizeGroup_t *group )`
+- function `static void BuildLightShadows( uEntity_t *e, mapLight_t *light )` Build the beam tree and shadow volume surface for a light
+- function `static void CarveGroupsByLight( uEntity_t *e, mapLight_t *light )` Divide each group into an inside group and an outside group, based on which fragments are illuminated by the light's beam tree
+- function `static void ClipSideByTree_r( idWinding *w, side_t *side, node_t *node )` Adds non-opaque leaf fragments to the convex hull
+- function `static void ClipTriByLight( const mapLight_t *light, const mapTri_t *tri, mapTri_t **in, mapTri_t **out )` Carves a triangle by the frustom planes of a light, producing a (possibly empty) list of triangles on the inside and outside. The original triangle is not modified. If no clipping is required, the result will be a copy of the original. If clipping was required, the outside fragments will be planar clips, which will benefit from re-optimization.
+- function `static void PutWindingIntoAreas_r( uEntity_t *e, const idWinding *w, side_t *side, node_t *node )` Clips a winding down into the bsp tree, then converts the fragments to triangles and adds them to the area lists
+- function `static void TexVecForTri( textureVectors_t *texVec, mapTri_t *tri )`
+- function `void AddMapTriToAreas( mapTri_t *tri, uEntity_t *e )` Used for curves and inlined models
+- function `void ClipSidesByTree( uEntity_t *e )` Creates side->visibleHull for all visible sides The visible hull for a side will consist of the convex hull of all points in non-opaque clusters, which allows overlaps to be trimmed off automatically.
+- function `void ClipTriIntoTree_r( idWinding *w, mapTri_t *originalTri, uEntity_t *e, node_t *node )` This is used for adding curve triangles The winding will be freed before it returns
+- function `void Prelight( uEntity_t *e )` Break optimize groups up into additional groups at light boundaries, so optimization won't cross light bounds
+- function `void PutPrimitivesInAreas( uEntity_t *e )`
+- macro `#define SNAP_FLOAT_TO_INT` #define SNAP_FLOAT_TO_INT 8
+- macro `#define SNAP_INT_TO_FLOAT`
+- macro `#define TEXTURE_OFFSET_EQUAL_EPSILON`
+- macro `#define TEXTURE_VECTOR_EQUAL_EPSILON`

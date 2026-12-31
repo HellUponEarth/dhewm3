@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // The level's own decals as numbers, one byte per pixel and layer (../vk_level_decals.cpp). Reads no textures: where the decal is
 // transparent decals_level.comp finds out, and decals that lie on top of each other are in different layers (LevelDecals.cpp).

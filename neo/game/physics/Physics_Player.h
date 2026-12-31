@@ -92,7 +92,6 @@ public:
 	void					SetDebugLevel( bool set );
 							// feed back from last physics frame
 	waterLevel_t			GetWaterLevel( void ) const;
-	int						GetWaterType( void ) const;
 	bool					HasJumped( void ) const;
 	bool					HasSteppedUp( void ) const;
 	float					GetStepUp( void ) const;

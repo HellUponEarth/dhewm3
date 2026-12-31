@@ -1,32 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. What the engine notes down for a crash report,
+// What the engine notes down for a crash report,
 // see sys/crash_public.h. All of these are cheap, return at once where crash reports aren't supported or
 // com_crashReport is 0, and may be called from any thread unless noted.
 
@@ -53,10 +38,22 @@ void	CrashReport_View( const float origin[3], const float forward[3] );
 // Names what this thread works on until the end of the block. The name must outlive the block; it is only read
 // if the game crashes meanwhile.
 unsigned long long	CrashReport_Note( crashNote_t note, unsigned long long name );
+
+/*
+===============================================================================
+
+	idCrashNote
+
+	Marks what the current thread is doing for as long as it is in scope, so that a crash
+	report can say it.
+
+===============================================================================
+*/
+
 class idCrashNote {
 public:
-	idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }
-	~idCrashNote() { CrashReport_Note( kind, old ); }
+						idCrashNote( crashNote_t note, const char *name ) : kind( note ) { old = CrashReport_Note( note, (unsigned long long)(size_t)name ); }
+						~idCrashNote() { CrashReport_Note( kind, old ); }
 private:
 	crashNote_t			kind;
 	unsigned long long	old;
@@ -73,6 +70,5 @@ bool	CrashReport_WantsShot( void );
 // top row first, RGBA, at most CRASH_SHOT_WIDTH x CRASH_SHOT_HEIGHT
 void	CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int height );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__FRAMEWORK_CRASHREPORT_H__ */

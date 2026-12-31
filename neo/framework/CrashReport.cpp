@@ -1,32 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The game's half of the crash reports, see
+// The game's half of the crash reports, see
 // sys/crash_public.h for the design and sys/win32/win_crash.cpp for the watcher that writes them.
 
 #include "sys/platform.h"
@@ -58,6 +43,12 @@ static idCVar com_crashReportDialog( "com_crashReportDialog", "1", CVAR_SYSTEM |
 	"show where the report was saved after a crash" );
 
 static crashShared_t *	crs = NULL;			// never goes away again once set: other threads use it
+
+/*
+====================
+CrashReport_Active
+====================
+*/
 static inline bool CrashReport_Active( void ) {
 	return crs != NULL && crs->enabled;
 }
@@ -65,10 +56,13 @@ static inline bool CrashReport_Active( void ) {
 static unsigned int		crsLastShot = 0;
 static double			crsFrameStart = 0.0;
 static bool				crsFrameValid = false;
-static bool				crsLogDirty = false;
-static unsigned int		crsLastFlush = 0;
 static unsigned int		crsLastSettings = 0;
 
+/*
+====================
+CrashReport_f
+====================
+*/
 static void CrashReport_f( const idCmdArgs &args ) {
 	if ( !CrashReport_Active() ) {
 		common->Printf( "crash reports are off or not supported on this system\n" );
@@ -84,6 +78,11 @@ static void CrashReport_f( const idCmdArgs &args ) {
 	crsFrameValid = false;		// not a hitch of the game
 }
 
+/*
+====================
+CrashReport_Settings
+====================
+*/
 static void CrashReport_Settings( void ) {
 	crs->dialog = com_crashReportDialog.GetBool();
 	crs->keep = com_crashReportKeep.GetInteger();
@@ -93,7 +92,7 @@ static void CrashReport_Settings( void ) {
 		return;
 	}
 	// the switches that matter most when a crash has to be told from its settings
-	static const char *names[] = { "com_jobs", "r_renderThread", "r_vkParallelRecording", "r_vkAsyncCompute", "com_uncapFPS",
+	static const char *names[] = { "com_jobs", "r_renderThread", "r_vkParallelRecording", "r_vkAsyncCompute", "r_vkCopyQueue", "com_uncapFPS",
 		"r_swapInterval", "r_vkPathTracing", "r_vkGI", "image_streamMode", "s_rayTracing", "g_carve", "g_guts", "g_gore" };
 	idStr notes = va( "mod: %s\n", cvarSystem->GetCVarString( "fs_game" )[0] ? cvarSystem->GetCVarString( "fs_game" ) : "none" );
 	if ( cvarSystem->GetCVarString( "fs_addons" )[0] ) {
@@ -107,6 +106,11 @@ static void CrashReport_Settings( void ) {
 	idStr::Copynz( crs->notes, notes.c_str(), sizeof( crs->notes ) );
 }
 
+/*
+====================
+CrashReport_Init
+====================
+*/
 void CrashReport_Init( void ) {
 	cmdSystem->AddCommand( "crashReport", CrashReport_f, CMD_FL_SYSTEM,
 		"writes a report of the running game (picture, log, hardware, background apps), with an optional note" );
@@ -115,7 +119,7 @@ void CrashReport_Init( void ) {
 		return;
 	}
 	idStr::Copynz( crs->version, cvarSystem->GetCVarString( "si_version" ), sizeof( crs->version ) );
-	idStr config = fileSystem->RelativePathToOSPath( CONFIG_FILE, "fs_configpath" );
+	const idStr config = fileSystem->RelativePathToOSPath( CONFIG_FILE, "fs_configpath" );
 	idStr::Copynz( crs->configPath, config.c_str(), sizeof( crs->configPath ) );
 	CrashReport_InitThread( "main" );
 	CrashReport_Settings();
@@ -128,10 +132,20 @@ void CrashReport_Init( void ) {
 	static __thread crashThread_t *				crsThread = NULL;
 #endif
 
+/*
+====================
+CrashReport_InitThread
+====================
+*/
 void CrashReport_InitThread( const char *name ) {
 	crsThread = Sys_CrashInitThread( name );
 }
 
+/*
+====================
+CrashReport_Note
+====================
+*/
 unsigned long long CrashReport_Note( crashNote_t note, unsigned long long name ) {
 	if ( !crsThread ) {
 		return 0;
@@ -141,12 +155,22 @@ unsigned long long CrashReport_Note( crashNote_t note, unsigned long long name )
 	return old;
 }
 
+/*
+====================
+CrashReport_Heartbeat
+====================
+*/
 void CrashReport_Heartbeat( void ) {
 	if ( CrashReport_Active() && crs->heartbeat ) {
 		crs->heartbeat = Sys_CrashTime() | 1;	// 0 means not watched
 	}
 }
 
+/*
+====================
+CrashReport_StopWatching
+====================
+*/
 void CrashReport_StopWatching( void ) {
 	if ( crs ) {
 		crs->heartbeat = 0;
@@ -159,6 +183,11 @@ static double		crsPhaseStart = 0.0;
 static const char *	crsLongestPhase = "starting";
 static double		crsLongestMsec = 0.0;
 
+/*
+====================
+CrashReport_Phase
+====================
+*/
 const char *CrashReport_Phase( const char *phase ) {
 	const char *old = crsPhase;
 	crsPhase = phase;
@@ -174,6 +203,11 @@ const char *CrashReport_Phase( const char *phase ) {
 	return old;
 }
 
+/*
+====================
+CrashReport_Frame
+====================
+*/
 void CrashReport_Frame( void ) {
 	if ( !CrashReport_Active() ) {
 		return;
@@ -203,13 +237,6 @@ void CrashReport_Frame( void ) {
 	crsLongestMsec = 0.0;
 	crsFrameValid = !crs->loading;
 
-	// stdout is fully buffered on Windows (its line buffered mode doesn't exist there), so the log file used to
-	// end long before the crash
-	if ( crsLogDirty && now - crsLastFlush > 250 ) {
-		crsLogDirty = false;
-		crsLastFlush = now;
-		fflush( stdout );
-	}
 	if ( now - crsLastSettings > 1000 ) {
 		crsLastSettings = now;
 		CrashReport_Settings();
@@ -218,10 +245,20 @@ void CrashReport_Frame( void ) {
 
 static bool crsSkipLog = false;
 
+/*
+====================
+CrashReport_SkipLog
+====================
+*/
 void CrashReport_SkipLog( bool skip ) {
 	crsSkipLog = skip;
 }
 
+/*
+====================
+CrashReport_Log
+====================
+*/
 void CrashReport_Log( const char *text ) {
 	if ( crsSkipLog && Sys_IsMainThread() ) {
 		return;
@@ -236,31 +273,50 @@ void CrashReport_Log( const char *text ) {
 		return;
 	}
 	// each writer owns the bytes it reserved, no lock is needed
-	const unsigned int start = (unsigned int)idAtomic_Add( (idAtomicInt_t *)&s->logPos, len );
+	const unsigned int start = (unsigned int)ATOMIC_ADD( (idAtomicInt_t *)&s->logPos, len );
 	const unsigned int at = start & ( CRASH_LOG_SIZE - 1 );
 	const int first = Min( len, CRASH_LOG_SIZE - (int)at );
 	memcpy( s->log + at, text, first );
 	memcpy( s->log, text + first, len - first );
-	crsLogDirty = true;
 }
 
+/*
+====================
+CrashReport_Recent
+====================
+*/
 static void CrashReport_Recent( char list[][128], volatile int *count, const char *text ) {
-	const unsigned int slot = (unsigned int)idAtomic_Add( (idAtomicInt_t *)count, 1 ) % CRASH_NUM_RECENT;
+	const unsigned int slot = (unsigned int)ATOMIC_ADD( (idAtomicInt_t *)count, 1 ) % CRASH_NUM_RECENT;
 	idStr::Copynz( list[slot], text, 128 );
 }
 
+/*
+====================
+CrashReport_File
+====================
+*/
 void CrashReport_File( const char *name ) {
 	if ( CrashReport_Active() && name ) {
 		CrashReport_Recent( crs->files, &crs->fileCount, name );
 	}
 }
 
+/*
+====================
+CrashReport_Command
+====================
+*/
 void CrashReport_Command( const char *text ) {
 	if ( CrashReport_Active() && text ) {
 		CrashReport_Recent( crs->commands, &crs->commandCount, text );
 	}
 }
 
+/*
+====================
+CrashReport_Map
+====================
+*/
 void CrashReport_Map( const char *name, bool loading ) {
 	if ( !crs ) {
 		return;
@@ -272,6 +328,11 @@ void CrashReport_Map( const char *name, bool loading ) {
 	CrashReport_Heartbeat();
 }
 
+/*
+====================
+CrashReport_View
+====================
+*/
 void CrashReport_View( const float origin[3], const float forward[3] ) {
 	if ( crs ) {
 		memcpy( crs->viewOrigin, origin, sizeof( crs->viewOrigin ) );
@@ -279,6 +340,11 @@ void CrashReport_View( const float origin[3], const float forward[3] ) {
 	}
 }
 
+/*
+====================
+CrashReport_Fatal
+====================
+*/
 void CrashReport_Fatal( const char *message ) {
 	// also before CrashReport_Init(), a renderer that doesn't start is worth a report
 	if ( Sys_CrashShared() ) {
@@ -286,6 +352,11 @@ void CrashReport_Fatal( const char *message ) {
 	}
 }
 
+/*
+====================
+CrashReport_GpuDevice
+====================
+*/
 void CrashReport_GpuDevice( const char *name, const char *driver ) {
 	crashShared_t *s = Sys_CrashShared();
 	if ( s ) {
@@ -294,6 +365,11 @@ void CrashReport_GpuDevice( const char *name, const char *driver ) {
 	}
 }
 
+/*
+====================
+CrashReport_GpuState
+====================
+*/
 void CrashReport_GpuState( float frameMs, float renderScale, int usedMB, int budgetMB, int width, int height, bool fullscreen ) {
 	if ( crs ) {
 		crs->gpuFrameMs = frameMs;
@@ -306,12 +382,22 @@ void CrashReport_GpuState( float frameMs, float renderScale, int usedMB, int bud
 	}
 }
 
+/*
+====================
+CrashReport_GpuNote
+====================
+*/
 void CrashReport_GpuNote( const char *text ) {
 	if ( crs ) {
 		idStr::Append( crs->gpuNotes, sizeof( crs->gpuNotes ), text );
 	}
 }
 
+/*
+====================
+CrashReport_WantsShot
+====================
+*/
 bool CrashReport_WantsShot( void ) {
 	const int perSecond = com_crashReportShots.GetInteger();
 	if ( !CrashReport_Active() || perSecond <= 0 ) {
@@ -325,20 +411,24 @@ bool CrashReport_WantsShot( void ) {
 	return true;
 }
 
+/*
+====================
+CrashReport_Shot
+====================
+*/
 void CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int height ) {
 	if ( !CrashReport_Active() || width <= 0 || height <= 0 || width > CRASH_SHOT_WIDTH || height > CRASH_SHOT_HEIGHT ) {
 		return;
 	}
 	crashShot_t &shot = crs->shots[(unsigned int)crs->shotCount % CRASH_NUM_SHOTS];
-	idAtomic_Add( (idAtomicInt_t *)&shot.sequence, 1 );
+	ATOMIC_ADD( (idAtomicInt_t *)&shot.sequence, 1 );
 	shot.time = Sys_CrashTime();
 	shot.width = width;
 	shot.height = height;
 	for ( int y = 0; y < height; y++ ) {
 		memcpy( shot.rgba + y * width * 4, rgba + y * rowPitch, width * 4 );
 	}
-	idAtomic_Add( (idAtomicInt_t *)&shot.sequence, 1 );
+	ATOMIC_ADD( (idAtomicInt_t *)&shot.sequence, 1 );
 	crs->shotCount = crs->shotCount + 1;
 }
 
-// End of Code Modification - Crash Reports

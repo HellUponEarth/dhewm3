@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Finds the blocks each decal's box touches. One invocation per decal: a bullet hole touches a handful.
 #extension GL_GOOGLE_include_directive : require
@@ -10,6 +12,11 @@ vec3 center;
 vec3 axes[3];		// half the sides of the box
 vec3 toSide[3];		// dot( p - center, toSide ) is 1 at the side
 
+/*
+====================
+AddPair
+====================
+*/
 void AddPair( uint block, uint decal ) {
 	uint index = atomicAdd( numPairs, 1u );
 	if ( index < dc.counts.y ) {
@@ -18,7 +25,13 @@ void AddPair( uint block, uint decal ) {
 	}
 }
 
-// Is one of the box's sides between it and all of the corners?
+/*
+====================
+Separates
+
+	Is one of the box's sides between it and all of the corners?
+====================
+*/
 bool Separates( vec3 corners[8] ) {
 	for ( int i = 0; i < 3; i++ ) {
 		float least = 1e30, most = -1e30;
@@ -34,6 +47,11 @@ bool Separates( vec3 corners[8] ) {
 	return false;
 }
 
+/*
+====================
+CullToView
+====================
+*/
 void CullToView( uint decal, vec3 extents ) {
 	for ( int i = 0; i < 5; i++ ) {
 		vec4 p = view.frustum[i];
@@ -41,7 +59,8 @@ void CullToView( uint decal, vec3 extents ) {
 			return;
 		}
 	}
-	if ( ( dc.counts.w & DECALS_HZB ) != 0u && OccludedByHZB( center, extents ) ) {
+	// the gun is drawn in front of everything, so in the pyramid it would hide what is on itself
+	if ( ( dc.counts.w & DECALS_HZB ) != 0u && ( volumes[decal].info & DECAL_WEAPON ) == 0u && OccludedByHZB( center, extents ) ) {
 		return;
 	}
 	// the box in clip space without z: center and half sides
@@ -108,6 +127,11 @@ void CullToView( uint decal, vec3 extents ) {
 	}
 }
 
+/*
+====================
+CullToWorld
+====================
+*/
 void CullToWorld( uint decal, vec3 extents ) {
 	int side = int( dc.worldSize.x );
 	float size = dc.worldGrid.w;

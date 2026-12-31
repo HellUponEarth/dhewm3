@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Volumetric Gas: the light inside the gas, one sample per 2x2x2 cells: the level's lights with ray
+// the light inside the gas, one sample per 2x2x2 cells: the level's lights with ray
 // traced shadows and the smoke's own shadow, and the irradiance volumes. A block is lit again every few frames.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
@@ -13,7 +15,7 @@ layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 prob
 #define NUM_SAMPLERS 36
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
-// Code Modification - Volumetric Gas: the gas is drawn over the finished picture, so its light stays in display
+// the gas is drawn over the finished picture, so its light stays in display
 // values. Does nothing until the linear light change is merged, after which the volumes hold linear light.
 #define GI_VOLUMES_FOR_DISPLAY
 #include "gi_common.glsl"
@@ -28,13 +30,24 @@ layout( set = 0, binding = 411, rgba16f ) uniform writeonly image3D lightOut;
 
 int level;
 
+/*
+====================
+ExtinctionAt
+====================
+*/
 float ExtinctionAt( vec3 world, int l ) {
 	ivec3 cell = ivec3( floor( world / gas.cell[l] ) );
 	uint slot = GasPage( l, cell >> 3 );
 	return slot == GAS_NONE ? 0.0 : texelFetch( densityIn, GasBrick( slot ) * 8 + ( cell & 7 ), 0 ).a;
 }
 
-// how much light the smoke lets through on its first 100 units towards the light: further away it hardly matters
+/*
+====================
+SmokeShadow
+
+	How much light the smoke lets through on its first 100 units towards the light: further away it hardly matters
+====================
+*/
 float SmokeShadow( vec3 p, vec3 dir, float dist ) {
 	float depth = 0.0;
 	float t = gas.cell[level] * 1.5;
@@ -55,21 +68,22 @@ void main() {
 	}
 	level = b.coord.w;
 	ivec3 sample4 = ivec3( gl_LocalInvocationID );
-	// the first of the eight cells that isn't inside a wall stands for them
+	// the thickest of the eight cells that isn't inside a wall stands for them. An empty one can lie behind the wall, in the dark
 	ivec3 cell = sample4 * 2;
 	bool found = false;
 	float ext = 0.0;
 	for ( int i = 0; i < 8; i++ ) {
 		ivec3 c = sample4 * 2 + ivec3( i & 1, ( i >> 1 ) & 1, i >> 2 );
-		ext = max( ext, texelFetch( densityIn, GasBrick( b.slot ) * 8 + c, 0 ).a );
-		if ( !found && ( GasCellBits( b.slot, c ) & GAS_SOLID ) == 0u ) {
+		float e = texelFetch( densityIn, GasBrick( b.slot ) * 8 + c, 0 ).a;
+		if ( ( !found || e > ext ) && ( GasCellBits( b.slot, c ) & GAS_SOLID ) == 0u ) {
 			cell = c;
+			ext = e;
 			found = true;
 		}
 	}
 	ivec3 texel = GasBrick( b.slot ) * 4 + sample4;
 	if ( !found ) {
-		imageStore( lightOut, texel, vec4( gas.look.w ) );
+		imageStore( lightOut, texel, vec4( vec3( gas.look.w ), GAS_LIGHT_UNSURE ) );
 		return;
 	}
 	vec3 p = ( vec3( b.coord.xyz * 8 + cell ) + 0.5 ) * gas.cell[level];
@@ -94,7 +108,7 @@ void main() {
 							continue;	// unshadowed it would light smoke behind walls
 						}
 						traced++;
-						light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );
+						light *= TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );
 					}
 					if ( ext > 1e-5 && max( light.r, max( light.g, light.b ) ) > 0.004 ) {
 						vec3 to = l.origin.xyz - p;
@@ -111,6 +125,5 @@ void main() {
 		vec3 toEye = normalize( lc.viewOrigin.xyz - p );
 		total += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.gatherParams2.y;
 	}
-	imageStore( lightOut, texel, vec4( clamp( total, vec3( gas.look.w ), vec3( 16.0 ) ), 1.0 ) );
+	imageStore( lightOut, texel, vec4( clamp( total, vec3( gas.look.w ), vec3( 16.0 ) ), ext > 1e-5 ? 1.0 : GAS_LIGHT_UNSURE ) );
 }
-// End of Code Modification - Volumetric Gas

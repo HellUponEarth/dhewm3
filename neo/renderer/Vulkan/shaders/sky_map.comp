@@ -1,0 +1,47 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// A small map of the sky for rays that leave through a window (SceneHitTextures in gi_trace.glsl), made every frame.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#define SKY_NO_DERIVATIVES
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+#include "sky_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D map;
+
+layout( push_constant ) uniform SkyMapParms {
+	vec4	sun;			// w: storm
+	vec4	front;			// time, front, its yaw, overcast
+	vec4	flash;			// flash, its yaw, wind
+	ivec4	noiseLand;		// slot and sampler of each
+	ivec4	landDepth;
+} parms;
+
+void main() {
+	ivec2 size = imageSize( map );
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	SkyState s;
+	s.sun = parms.sun.xyz;
+	s.storm = parms.sun.w;
+	s.time = parms.front.x;
+	s.front = parms.front.y;
+	s.frontYaw = parms.front.z;
+	s.overcast = parms.front.w;
+	s.flash = parms.flash.x;
+	s.flashYaw = parms.flash.y;
+	s.wind = parms.flash.zw;
+	s.noise = parms.noiseLand.xy;
+	s.land = parms.noiseLand.zw;
+	s.landDepth = parms.landDepth.xy;
+	vec2 uv = ( vec2( p ) + 0.5 ) / vec2( size );
+	float yaw = ( uv.x - 0.5 ) * 2.0 * SKY_PI;
+	float up = ( 0.5 - uv.y ) * SKY_PI;
+	vec3 dir = vec3( cos( yaw ) * cos( up ), sin( yaw ) * cos( up ), sin( up ) );
+	// the sun shines as a light, its disc would only make some rays far too bright
+	imageStore( map, p, vec4( min( SkyLight( s, dir ), vec3( 2.0 ) ), 1.0 ) );
+}

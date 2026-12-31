@@ -1,10 +1,12 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 6: forward interaction of a translucent surface with one light
+// forward interaction of a translucent surface with one light
 // stage (the old renderer's interaction vertex program): object space position, tangent frame and
 // texture coordinates for the fragment shader.
 #extension GL_GOOGLE_include_directive : require
 #include "forward_common.glsl"
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 layout( location = 0 ) in vec3 inPosition;
 layout( location = 1 ) in vec2 inTexCoord;
@@ -38,4 +40,3 @@ void main() {
 	outBinormal = InputDirection( inBinormal );
 	outColor = inColor;
 }
-// End of Code Modification - Vulkan Renderer Stage 6

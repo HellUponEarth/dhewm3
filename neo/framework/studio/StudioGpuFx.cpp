@@ -1,32 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Studio GPU Effects //////////////////////////////////////////////////////////////////
 //
 // The "GPU Embers & Sparks" page of Studio's FX editor. The Vulkan renderer's embers (burning bodies) and
 // sparks (continuous spark emitters) aren't particle decls: they are tuned with r_vkEmber* / r_vkSpark* cvars
@@ -39,11 +23,10 @@ If you have questions concerning this license or the applicable additional terms
 // the values the page had when it was opened (or last kept), Defaults to the renderer's defaults, Export
 // writes the values as "seta" lines to a .cfg file, for example for a mod's default.cfg.
 //
-// Code Modification - Studio GPU Effects Keep: the cvars are archived, so the game writes every change to
+// the cvars are archived, so the game writes every change to
 // its config at once. Edits on this page are therefore a trial: leaving Studio, or quitting the program,
 // puts back the values from when the page was opened unless the user chose "Keep in game settings" and
 // confirmed it. Opening the page or placing a test effect never changes a value.
-// End of Code Modification - Studio GPU Effects Keep
 //
 // Cost: nothing while the page is closed and no test effect is placed. A burning test monster costs what a
 // burning monster in the game costs (its embers and its light); it is re-lit every few seconds.
@@ -93,8 +76,8 @@ static const gpuFxCvar_t gpuFxEmbers[] = {
 	{ "r_vkEmberLifetime",			"Ember life (s)",			GPUFX_FLOAT,	0.1f, 20.0f,	0.02f },
 	{ "r_vkEmberRise",				"Rise speed",				GPUFX_FLOAT,	0.0f, 400.0f,	0.5f },
 	{ "r_vkEmberScatter",			"Scatter speed",				GPUFX_FLOAT,	0.0f, 200.0f,	0.25f },
-	{ "r_vkEmberSwirl",				"Swirl",					GPUFX_FLOAT,	0.0f, 4.0f,		0.01f },	// Code Modification - Studio GPU Effects: renderer PR 90
-	{ "r_vkEmberSmoulder",			"Smoulder on kept corpses",	GPUFX_BOOL,		0.0f, 1.0f,		0.0f },	// Code Modification - Studio GPU Effects: renderer PR 90 (shaderParm 9)
+	{ "r_vkEmberSwirl",				"Swirl",					GPUFX_FLOAT,	0.0f, 4.0f,		0.01f },	// renderer PR 90
+	{ "r_vkEmberSmoulder",			"Smoulder on kept corpses",	GPUFX_BOOL,		0.0f, 1.0f,		0.0f },	// renderer PR 90 (shaderParm 9)
 	{ "r_vkEmberWidth",				"Core half width",			GPUFX_FLOAT,	0.01f, 4.0f,	0.005f },
 	{ "r_vkEmberTrail",				"Trail (s of travel)",		GPUFX_FLOAT,	0.0f, 0.5f,		0.001f },
 	{ "r_vkEmberIntensity",			"Brightness",				GPUFX_FLOAT,	0.0f, 50.0f,	0.05f },
@@ -134,10 +117,18 @@ struct gpuFxTest_t {
 	int				burnStart;		// com_frameTime the burn was lit
 };
 
-class studioGpuFx {
-public:
-					studioGpuFx( void );
+/*
+===============================================================================
 
+	idStudioGpuFx
+
+	The page that tunes the renderer's embers and sparks, see the top of this file.
+
+===============================================================================
+*/
+
+class idStudioGpuFx {
+public:
 	bool			snapshotTaken;
 	idStrList		snapshotNames;
 	idStrList		snapshotValues;
@@ -152,11 +143,18 @@ public:
 	gpuFxTest_t		burn;
 	gpuFxTest_t		spark;
 	bool			loopBurn;
+
+					idStudioGpuFx( void );
 };
 
-static studioGpuFx *gfx = NULL;
+static idStudioGpuFx *gfx = NULL;
 
-studioGpuFx::studioGpuFx( void ) {
+/*
+====================
+idStudioGpuFx::idStudioGpuFx
+====================
+*/
+idStudioGpuFx::idStudioGpuFx( void ) {
 	snapshotTaken = false;
 	monsterSelected = 0;
 	sparkSelected = 0;
@@ -168,9 +166,14 @@ studioGpuFx::studioGpuFx( void ) {
 	loopBurn = true;
 }
 
+/*
+====================
+EnsureGpuFx
+====================
+*/
 static void EnsureGpuFx( void ) {
 	if ( !gfx ) {
-		gfx = new studioGpuFx;
+		gfx = new idStudioGpuFx;
 	}
 }
 
@@ -182,6 +185,11 @@ static void EnsureGpuFx( void ) {
 ===============================================================================
 */
 
+/*
+====================
+TakeSnapshot
+====================
+*/
 static void TakeSnapshot( void ) {
 	gfx->snapshotNames.Clear();
 	gfx->snapshotValues.Clear();
@@ -196,8 +204,14 @@ static void TakeSnapshot( void ) {
 	gfx->snapshotTaken = true;
 }
 
-// Code Modification - Studio GPU Effects Keep: only cvars that differ are set, so a revert with nothing to
-// undo doesn't mark the config as modified
+/*
+====================
+RevertToSnapshot
+
+	Only cvars that differ are set, so a revert with nothing to
+	undo doesn't mark the config as modified
+====================
+*/
 static int RevertToSnapshot( bool report ) {
 	int changed = 0;
 	for ( int i = 0; i < gfx->snapshotNames.Num(); i++ ) {
@@ -213,6 +227,11 @@ static int RevertToSnapshot( bool report ) {
 	return changed;
 }
 
+/*
+====================
+UnkeptChanges
+====================
+*/
 static int UnkeptChanges( void ) {
 	int changed = 0;
 	for ( int i = 0; gfx && gfx->snapshotTaken && i < gfx->snapshotNames.Num(); i++ ) {
@@ -224,7 +243,13 @@ static int UnkeptChanges( void ) {
 	return changed;
 }
 
-// leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
+/*
+====================
+DiscardUnkept
+
+	Leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
+====================
+*/
 static int DiscardUnkept( void ) {
 	if ( !gfx || !gfx->snapshotTaken ) {
 		return 0;
@@ -236,8 +261,12 @@ static int DiscardUnkept( void ) {
 	}
 	return changed;
 }
-// End of Code Modification - Studio GPU Effects Keep
 
+/*
+====================
+ResetToDefaults
+====================
+*/
 static void ResetToDefaults( void ) {
 	// "reset" is the cvar system's own command: it knows each cvar's default
 	for ( int i = 0; i < GPUFX_NUM_EMBERS + GPUFX_NUM_SPARKS; i++ ) {
@@ -249,6 +278,11 @@ static void ResetToDefaults( void ) {
 	Studio_Message( false, "GPU embers and sparks: renderer defaults" );
 }
 
+/*
+====================
+ExportCfg
+====================
+*/
 static void ExportCfg( void ) {
 	const char *fileName = studio_gpuFxFile.GetString();
 	idFile *f = fileSystem->OpenFileWrite( fileName );
@@ -268,7 +302,13 @@ static void ExportCfg( void ) {
 	Studio_Message( false, "wrote %s", fileName );
 }
 
-// one control; returns false when the cvar doesn't exist (the control is then hidden)
+/*
+====================
+DrawCvar
+
+	One control; returns false when the cvar doesn't exist (the control is then hidden)
+====================
+*/
 static bool DrawCvar( const gpuFxCvar_t &c ) {
 	idCVar *cv = cvarSystem->Find( c.name );
 	if ( !cv ) {
@@ -312,6 +352,11 @@ static bool DrawCvar( const gpuFxCvar_t &c ) {
 	return true;
 }
 
+/*
+====================
+DrawCvarGroup
+====================
+*/
 static int DrawCvarGroup( const gpuFxCvar_t *list, int count ) {
 	int shown = 0;
 	for ( int i = 0; i < count; i++ ) {
@@ -330,6 +375,11 @@ static int DrawCvarGroup( const gpuFxCvar_t *list, int count ) {
 ===============================================================================
 */
 
+/*
+====================
+FreeTest
+====================
+*/
 static void FreeTest( gpuFxTest_t &t ) {
 	if ( t.handle >= 0 && gfx->world ) {
 		gfx->world->FreeEntityDef( t.handle );
@@ -342,6 +392,11 @@ static void FreeTest( gpuFxTest_t &t ) {
 	memset( &t.rent, 0, sizeof( t.rent ) );
 }
 
+/*
+====================
+FreeTests
+====================
+*/
 static void FreeTests( void ) {
 	if ( !gfx ) {
 		return;
@@ -351,8 +406,14 @@ static void FreeTests( void ) {
 	gfx->world = NULL;
 }
 
-// names only for the monsters (parsing every entityDef would precache their media); the particle decls
-// are parsed to find the stages the renderer turns into GPU sparks (cycles 0, standard path, a spark material)
+/*
+====================
+BuildLists
+
+	Names only for the monsters (parsing every entityDef would precache their media); the particle decls
+	are parsed to find the stages the renderer turns into GPU sparks (cycles 0, standard path, a spark material)
+====================
+*/
 static void BuildLists( void ) {
 	gfx->listsBuilt = true;
 	gfx->monsterClasses.Clear();
@@ -390,6 +451,11 @@ static void BuildLists( void ) {
 	gfx->sparkSelected = 0;
 }
 
+/*
+====================
+SameWorld
+====================
+*/
 static bool SameWorld( void ) {
 	idRenderWorld *world = Studio_SceneWorld();
 	if ( !world ) {
@@ -402,6 +468,11 @@ static bool SameWorld( void ) {
 	return true;
 }
 
+/*
+====================
+PlaceBurningMonster
+====================
+*/
 static void PlaceBurningMonster( const char *classname ) {
 	if ( !gameEdit || !SameWorld() ) {
 		return;
@@ -443,6 +514,11 @@ static void PlaceBurningMonster( const char *classname ) {
 	Studio_Message( false, "burning %s in front of the camera", classname );
 }
 
+/*
+====================
+PlaceSparkEmitter
+====================
+*/
 static void PlaceSparkEmitter( const char *particle ) {
 	if ( !SameWorld() ) {
 		return;
@@ -476,7 +552,13 @@ static void PlaceSparkEmitter( const char *particle ) {
 	Studio_Message( false, "spark emitter %s in front of the camera", particle );
 }
 
-// keeps the test monster burning: it is lit again once its embers have died out
+/*
+====================
+UpdateTests
+
+	Keeps the test monster burning: it is lit again once its embers have died out
+====================
+*/
 static void UpdateTests( void ) {
 	if ( !gfx || !gfx->world ) {
 		return;
@@ -508,6 +590,11 @@ static void UpdateTests( void ) {
 ===============================================================================
 */
 
+/*
+====================
+DrawTests
+====================
+*/
 static void DrawTests( void ) {
 	if ( !gfx->listsBuilt ) {
 		if ( ImGui::Button( "Find test monsters and spark effects" ) ) {
@@ -581,6 +668,11 @@ static void DrawTests( void ) {
 	ImGui::TextDisabled( "Test effects show in the 3D view (Vulkan with ray tracing) and aren't saved with the map." );
 }
 
+/*
+====================
+StudioGpuFx_DrawPage
+====================
+*/
 void StudioGpuFx_DrawPage( void ) {
 	EnsureGpuFx();
 	if ( !gfx->snapshotTaken ) {
@@ -591,7 +683,7 @@ void StudioGpuFx_DrawPage( void ) {
 	}
 	ImGui::SetItemTooltip( "Back to the values from when this page was opened, or last kept" );
 	ImGui::SameLine();
-	// Code Modification - Studio GPU Effects Keep: keeping is an explicit, confirmed choice
+	// keeping is an explicit, confirmed choice
 	const int unkept = UnkeptChanges();
 	ImGui::BeginDisabled( unkept == 0 );
 	if ( ImGui::Button( "Keep in game settings..." ) ) {
@@ -613,7 +705,6 @@ void StudioGpuFx_DrawPage( void ) {
 		}
 		ImGui::EndPopup();
 	}
-	// End of Code Modification - Studio GPU Effects Keep
 	ImGui::SameLine();
 	if ( ImGui::Button( "Defaults" ) ) {
 		ResetToDefaults();
@@ -623,11 +714,9 @@ void StudioGpuFx_DrawPage( void ) {
 		ExportCfg();
 	}
 	ImGui::SetItemTooltip( "Writes the values as seta lines to %s", studio_gpuFxFile.GetString() );
-	// Code Modification - Studio GPU Effects Keep
 	if ( unkept ) {
 		ImGui::TextColored( ImVec4( 1.0f, 0.75f, 0.35f, 1.0f ), "%d trial change(s): undone when you leave Studio unless kept.", unkept );
 	}
-	// End of Code Modification - Studio GPU Effects Keep
 	ImGui::Separator();
 
 	DrawTests();
@@ -648,27 +737,40 @@ void StudioGpuFx_DrawPage( void ) {
 	ImGui::EndChild();
 }
 
+/*
+====================
+StudioGpuFx_Frame
+====================
+*/
 void StudioGpuFx_Frame( void ) {
 	UpdateTests();
 }
 
+/*
+====================
+StudioGpuFx_Release
+====================
+*/
 void StudioGpuFx_Release( void ) {
 	FreeTests();
-	DiscardUnkept();	// Code Modification - Studio GPU Effects Keep: the next frame writes the config back
+	DiscardUnkept();	// the next frame writes the config back
 }
 
+/*
+====================
+StudioGpuFx_Shutdown
+====================
+*/
 void StudioGpuFx_Shutdown( void ) {
 	FreeTests();
-	// Code Modification - Studio GPU Effects Keep: when the program quits, the last frame has already written
+	// when the program quits, the last frame has already written
 	// the config with the trial values, so it is written once more after putting the kept ones back
 	if ( DiscardUnkept() ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "writeConfig " CONFIG_FILE "\n" );
 	}
-	// End of Code Modification - Studio GPU Effects Keep
 	delete gfx;
 	gfx = NULL;
 }
 
 #endif // ImGui available
 
-// End of Code Modification - Studio GPU Effects ///////////////////////////////////////////////////////////

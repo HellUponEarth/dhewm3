@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A script thread, and the functions of "sys." that belong to no entity.
+
+	New sys function:		an idEventDef at the top, an EVENT line, the Event_ function, and its name in
+							script/doom_events.script
+	Waiting:				WaitMS, WaitFrame, Event_WaitFor
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "gamesys/SysCvar.h"
@@ -34,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "script/Script_Thread.h"
 #include "ai/AI.h"	// Code Modification - Entity Component System
+#include "Coop.h"	// Code Modification - Co-op
 
 const idEventDef EV_Thread_Execute( "<execute>", NULL );
 const idEventDef EV_Thread_SetCallback( "<script_setcallback>", NULL );
@@ -220,6 +233,7 @@ END_CLASS
 
 idThread			*idThread::currentThread = NULL;
 int					idThread::threadIndex = 0;
+int					idThread::frameSteps = 1;	// Code Modification - Game Steps
 idList<idThread *>	idThread::threadList;
 trace_t				idThread::trace;
 
@@ -525,7 +539,6 @@ void idThread::ListThreads_f( const idCmdArgs &args ) {
 
 	n = threadList.Num();
 	for( i = 0; i < n; i++ ) {
-		//threadList[ i ]->DisplayInfo();
 		gameLocal.Printf( "%3i: %-20s : %s(%d)\n", threadList[ i ]->threadNum, threadList[ i ]->threadName.c_str(), threadList[ i ]->interpreter.CurrentFile(), threadList[ i ]->interpreter.CurrentLine() );
 	}
 	gameLocal.Printf( "%d active threads\n\n", n );
@@ -890,6 +903,17 @@ idThread::Event_Execute
 ================
 */
 void idThread::Event_Execute( void ) {
+	// Code Modification - Game Steps: scripts count their frames and wait for as little as one, "for ( i = 0; i < 60; i++ )
+	// sys.waitFrame();" is a second. So a script stays in the 60 Hz tics it was written for, those of mods as well, and all its
+	// waits are as long as ever. Only a function that asks for sys.getFrameTime() or sys.getTicsPerSecond() goes on in every step.
+	if ( !gameLocal.newTic60 ) {
+		const function_t *func = interpreter.GetCurrentFunction();
+		if ( func == NULL || !func->everyStep ) {
+			PostEventMS( &EV_Thread_Execute, 1 );	// the next step
+			return;
+		}
+	}
+	// End of Code Modification - Game Steps
 	Execute();
 }
 
@@ -1612,6 +1636,7 @@ void idThread::Event_FadeIn( idVec3 &color, float time ) {
 	player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		fadeColor.Set( color[ 0 ], color[ 1 ], color[ 2 ], 0.0f );
+		coop.Fade( fadeColor, SEC2MS( time ) );	// Code Modification - Co-op
 		player->playerView.Fade(fadeColor, SEC2MS( time ) );
 	}
 }
@@ -1628,6 +1653,7 @@ void idThread::Event_FadeOut( idVec3 &color, float time ) {
 	player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		fadeColor.Set( color[ 0 ], color[ 1 ], color[ 2 ], 1.0f );
+		coop.Fade( fadeColor, SEC2MS( time ) );	// Code Modification - Co-op
 		player->playerView.Fade(fadeColor, SEC2MS( time ) );
 	}
 }
@@ -1644,6 +1670,7 @@ void idThread::Event_FadeTo( idVec3 &color, float alpha, float time ) {
 	player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 		fadeColor.Set( color[ 0 ], color[ 1 ], color[ 2 ], alpha );
+		coop.Fade( fadeColor, SEC2MS( time ) );	// Code Modification - Co-op
 		player->playerView.Fade(fadeColor, SEC2MS( time ) );
 	}
 }
@@ -1668,6 +1695,7 @@ idThread::Event_StartMusic
 */
 void idThread::Event_StartMusic( const char *text ) {
 	gameSoundWorld->PlayShaderDirectly( text );
+	coop.Music( text );	// Code Modification - Co-op
 }
 
 /*
@@ -1842,7 +1870,7 @@ idThread::Event_GetFrameTime
 */
 void idThread::Event_GetFrameTime( void ) {
 	// Code Modification - Entity Component System: scripts wait "one frame" with it, which is longer for a monster that decides in turns
-	idThread::ReturnFloat( MS2SEC( gameLocal.msec * idAI::ScriptFrameTics() ) );
+	idThread::ReturnFloat( MS2SEC( gameLocal.msec * ( manualControl ? frameSteps : 1 ) ) );
 	// End of Code Modification - Entity Component System
 }
 
@@ -1852,7 +1880,7 @@ idThread::Event_GetTicsPerSecond
 ================
 */
 void idThread::Event_GetTicsPerSecond( void ) {
-	idThread::ReturnFloat( USERCMD_HZ );
+	idThread::ReturnFloat( (float)gameLocal.gameHz / ( manualControl ? frameSteps : 1 ) );	// Code Modification - Game Steps: was USERCMD_HZ
 }
 
 /*

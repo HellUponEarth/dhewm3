@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What the editors ask of the game (idGameEdit), and dragging things with the mouse (idDragEntity, g_dragEntity).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "physics/Physics_Monster.h"

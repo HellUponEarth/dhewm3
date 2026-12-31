@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Traces a trace model that turns around an axis. Edges and vertices move on circles, the angle is solved with
+	r = tan( angle / 2 ), and turns over 180 degrees are split up in Rotation180.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================
@@ -1369,6 +1378,7 @@ void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &
 		tw.maxDistFromHeartPlane1 = CM_BOX_EPSILON;
 
 		// trace through the model
+		SetupWideTrace( &tw );	// Code Modification - Wide Collision
 		idCollisionModelManagerLocal::TraceThroughModel( &tw );
 
 		// store results
@@ -1579,6 +1589,7 @@ void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &
 	tw.modelVertexRotation.Set( tw.origin, tw.axis, -tw.angle );
 
 	// trace through the model
+	SetupWideTrace( &tw );	// Code Modification - Wide Collision
 	idCollisionModelManagerLocal::TraceThroughModel( &tw );
 
 	// store results

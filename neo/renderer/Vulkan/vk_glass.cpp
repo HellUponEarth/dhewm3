@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Glass Reflections //////////////////////////////////////////////////////////////
 // Real-time reflections on glass (r_vkGlassReflections).
 //
 // Glass is translucent, so the deferred reflections (vk_reflections.cpp) never see it: windows, booths and
@@ -57,6 +45,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 idCVar r_vkGlassReflectBase( "r_vkGlassReflectBase", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of the light that glass reflects when seen straight on (real window glass: 0.08); it rises to 1 at grazing angles", 0.0f, 1.0f );
 idCVar r_vkGlassReflectIntensity( "r_vkGlassReflectIntensity", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the reflections on glass", 0.0f, 8.0f );
+idCVar r_vkGlassClean( "r_vkGlassClean", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much clean glass reflects: 0 = only the smudges on a pane, as in 2004, 1 = the whole pane", 0.0f, 1.0f );
 idCVar r_vkGlassReflectScreen( "r_vkGlassReflectScreen", "1", CVAR_RENDERER | CVAR_BOOL,
 	"glass reflections take what is on screen from the lit picture, 0 = always from the radiance cache" );
 
@@ -67,7 +57,7 @@ idCVar r_vkGlassDirtSize( "r_vkGlassDirtSize", "20", CVAR_RENDERER | CVAR_FLOAT 
 idCVar r_vkGlassFrost( "r_vkGlassFrost", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "strength of the frosted edges of windows", 0.0f, 1.0f );
 idCVar r_vkGlassFrostWidth( "r_vkGlassFrostWidth", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "width of the frosted edges of windows (world units)", 0.5f, 32.0f );
 
-// Code Modification - Shared Glass Rays: a mirror ray and four frame rays per pixel make a window that fills the screen
+// a mirror ray and four frame rays per pixel make a window that fills the screen
 // one of the most expensive things to look at
 idCVar r_vkGlassSharedRays( "r_vkGlassSharedRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"glass: every 2x2 pixels share the rays of one (mirror image at half resolution, everything else stays sharp), 0 = rays for every pixel" );
@@ -93,6 +83,7 @@ typedef struct {
 	uint32_t	options[4];
 	float		window[4];
 	float		copyRect[4];
+	float		shine[4];
 	float		sceneOffset[4];
 	float		dirtScale[4];
 } vkGlassUniforms_t;
@@ -104,17 +95,16 @@ const uint32_t VK_GLASS_SCREEN	= 8;
 const uint32_t VK_GLASS_WINDOW	= 16;
 const uint32_t VK_GLASS_MASKED	= 32;
 const uint32_t VK_GLASS_DIRTMAP	= 64;
-const uint32_t VK_GLASS_SHARED	= 128;	// Code Modification - Shared Glass Rays
+const uint32_t VK_GLASS_SHARED	= 128;
 
 static struct {
 	bool							initialized;
 	nvrhi::ShaderHandle				vs;
-	nvrhi::ShaderHandle				packedVS;	// Code Modification - Packed Vertexes
+	nvrhi::ShaderHandle				packedVS;
 	nvrhi::ShaderHandle				ps;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
-	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle> pipelines;	// by cull mode, depth bias and source blend
-	nvrhi::IFramebuffer *			pipelinesFor;
+	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>	pipelines;	// by cull mode, depth bias and source blend
 
 	nvrhi::BindingSetHandle			set;
 	nvrhi::BindingSetDesc			setDesc;
@@ -137,7 +127,13 @@ static struct {
 ================================================================================================
 */
 
-// everything the shader reads; returns whether the reflection probes are valid for the view
+/*
+====================
+VK_Glass_FillSet
+
+	Everything the shader reads; returns whether the reflection probes are valid for the view
+====================
+*/
 static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lightingConstants, nvrhi::ITexture *litImage,
 							  nvrhi::ITexture *viewDepth, nvrhi::rt::IAccelStruct *tlas ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, lightingConstants ) );
@@ -147,33 +143,25 @@ static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lighting
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, viewDepth ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 24, litImage ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 25, vkgl.behind ) );
-	nvrhi::IBuffer *buffers[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	for ( int i = 0; i < 6; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-	}
-	d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
 	return probes;
 }
 
+/*
+====================
+VK_Glass_Layout
+====================
+*/
 static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::All;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc( nvrhi::ShaderType::All );
 	for ( int i = 0; i <= 2; i++ ) {
 		layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( i ) );	// lighting, GI, reflections
 	}
 	layout.addItem( nvrhi::BindingLayoutItem::VolatileConstantBuffer( 3 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
-	for ( int i = 11; i <= 16; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	VK_AddSceneLayout( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 19 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 20 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 22 ) );
@@ -196,27 +184,22 @@ static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_Glass_Shader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
+/*
+====================
+VK_Glass_Init
+====================
+*/
 void VK_Glass_Init( void ) {
 	vkgl.initialized = false;
-	vkgl.pipelinesFor = NULL;
 	vkgl.view = NULL;
 	vkgl.draws = 0;
 	vkgl.drawsSerial = 0;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	vkgl.vs = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex );
-	vkgl.packedVS = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );	// Code Modification - Packed Vertexes
-	vkgl.ps = VK_Glass_Shader( "glass_reflect.frag", nvrhi::ShaderType::Pixel );
+	vkgl.vs = VK_LoadShader( "glass_reflect.vert", nvrhi::ShaderType::Vertex );
+	vkgl.packedVS = VK_LoadShader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );
+	vkgl.ps = VK_LoadShader( "glass_reflect.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkgl.vs || !vkgl.ps ) {
 		return;
 	}
@@ -228,6 +211,11 @@ void VK_Glass_Init( void ) {
 	vkgl.initialized = vkgl.layout && vkgl.cb;
 }
 
+/*
+====================
+VK_Glass_Shutdown
+====================
+*/
 void VK_Glass_Shutdown( void ) {
 	vkgl.initialized = false;
 	vkgl.view = NULL;
@@ -235,12 +223,11 @@ void VK_Glass_Shutdown( void ) {
 	vkgl.behind = nullptr;
 	vkgl.setDesc = nvrhi::BindingSetDesc();
 	vkgl.pipelines.clear();
-	vkgl.pipelinesFor = NULL;
 	vkgl.cb = nullptr;
 	vkgl.layout = nullptr;
 	vkgl.ps = nullptr;
 	vkgl.vs = nullptr;
-	vkgl.packedVS = nullptr;	// Code Modification - Packed Vertexes
+	vkgl.packedVS = nullptr;
 }
 
 /*
@@ -251,57 +238,69 @@ void VK_Glass_Shutdown( void ) {
 ================================================================================================
 */
 
-// added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
-// reflection with the destination alpha that an earlier stage wrote
-static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// Code Modification - Packed Vertexes: + packed
-	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 ) | ( packed ? 0x80000000u : 0u );
-	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkgl.pipelines.find( key );
-	if ( it != vkgl.pipelines.end() ) {
-		return it->second;
-	}
-	nvrhi::GraphicsPipelineDesc desc;
-	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setInputLayout( VK_Backend_StageInput( packed ) );
-	desc.setVertexShader( packed ? vkgl.packedVS : vkgl.vs );
-	desc.setPixelShader( vkgl.ps );
-	desc.addBindingLayout( vkgl.layout );
-	desc.addBindingLayout( VK_BindlessLayout() );
+/*
+====================
+VK_Glass_Pipeline
 
-	nvrhi::RenderState &rs = desc.renderState;
-	rs.blendState.targets[0].enableBlend().setSrcBlend( src ).setDestBlend( window ? nvrhi::BlendFactor::Zero : nvrhi::BlendFactor::One )
-		.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
-	rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( false ).setDepthFunc( nvrhi::ComparisonFunc::LessOrEqual )
-		.setStencilEnable( false );
-	rs.rasterState.setCullMode( cull ).setFrontCounterClockwise( true ).setDepthClipEnable( true ).setScissorEnable( true );
-	if ( biasIndex > 0 ) {
-		float factor, units;
-		VK_Backend_GetDepthBias( biasIndex, &factor, &units );
-		rs.rasterState.setSlopeScaleDepthBias( factor );
-		rs.rasterState.setDepthBias( (int)units );
+	Added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
+	reflection with the destination alpha that an earlier stage wrote
+====================
+*/
+static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// + packed
+	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 ) | ( packed ? 0x80000000u : 0u );
+	const bool made = vkgl.pipelines.find( key ) != vkgl.pipelines.end();
+	nvrhi::GraphicsPipelineHandle &pipeline = vkgl.pipelines[key];
+	if ( !made ) {
+		VK_Backend_OrderSurfacePipeline( pipeline, packed ? vkgl.packedVS : vkgl.vs, vkgl.ps, vkgl.layout, packed, cull, biasIndex,
+			nvrhi::ComparisonFunc::LessOrEqual, src, window ? nvrhi::BlendFactor::Zero : nvrhi::BlendFactor::One );
 	}
-	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-	if ( !pipeline ) {
-		common->Warning( "Vulkan: creating a glass pipeline failed" );
-	}
-	vkgl.pipelines[key] = pipeline;
 	return pipeline;
 }
 
+/*
+====================
+VK_Glass_SrcBlend
+
+	stage NULL: the reflection goes on top of the material's own stages
+====================
+*/
+static nvrhi::BlendFactor VK_Glass_SrcBlend( const shaderStage_t *stage ) {
+	switch ( stage ? stage->drawStateBits & GLS_SRCBLEND_BITS : GLS_SRCBLEND_ONE ) {
+		case GLS_SRCBLEND_DST_ALPHA:	return nvrhi::BlendFactor::DstAlpha;
+		case GLS_SRCBLEND_SRC_ALPHA:	return nvrhi::BlendFactor::SrcAlpha;
+		default:						return nvrhi::BlendFactor::One;
+	}
+}
+
+/*
+====================
+VK_Glass_PrepareMaterial
+
+	What VK_Glass_Draw can ask for
+====================
+*/
+void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed ) {
+	const int stageNum = R_GlassReflectStage( material );
+	if ( !vkgl.initialized || stageNum == GLASS_NONE ) {
+		return;
+	}
+	const shaderStage_t *stage = stageNum >= 0 ? material->GetStage( stageNum ) : NULL;
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	const int biasIndex = VK_Backend_DepthBiasIndex( stage && stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset );
+	VK_Glass_Pipeline( cull, biasIndex, VK_Glass_SrcBlend( stage ), false, packed );
+	VK_Glass_Pipeline( cull, biasIndex, nvrhi::BlendFactor::One, false, packed );	// r_vkGlassClean
+	VK_Glass_Pipeline( cull, biasIndex, nvrhi::BlendFactor::One, true, packed );
+}
+
+/*
+====================
+VK_Glass_BeginView
+====================
+*/
 void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	vkgl.view = NULL;
 	if ( !vkgl.initialized || !lit || !r_vkGlassReflections.GetBool() || !vkr.backFramebuffer || !VK_GI_Active() ) {
 		return;
-	}
-	// the first view, not the first window, compiles the shader: that would be a hitch in the game
-	if ( vkgl.pipelinesFor != vkr.backFramebuffer.Get() ) {
-		vkgl.pipelines.clear();
-		vkgl.pipelinesFor = vkr.backFramebuffer.Get();
-		const bool packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes: glass is mostly part of the level
-		for ( int window = 0; window < 2; window++ ) {
-			VK_Glass_Pipeline( nvrhi::RasterCullMode::Front, 0, nvrhi::BlendFactor::One, window != 0, packed );
-			VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::One, window != 0, packed );
-		}
-		VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::DstAlpha, false, packed );
 	}
 	bool haveTlas;
 	nvrhi::rt::IAccelStruct *tlas = VK_Lighting_FrameTlas( &haveTlas );
@@ -321,16 +320,7 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	}
 	nvrhi::BindingSetDesc desc;
 	const bool probes = VK_Glass_FillSet( desc, VK_Lighting_Constants(), VK_Lighting_LitImage(), VK_Material_ViewDepth(), tlas );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( !item.resourceHandle ) {
-			return;
-		}
-	}
-	if ( !vkgl.set || vkgl.setDesc != desc ) {
-		vkgl.set = vkr.device->createBindingSet( desc, vkgl.layout );
-		vkgl.setDesc = desc;
-	}
-	if ( !vkgl.set ) {
+	if ( !VK_KeepSet( vkgl.set, vkgl.setDesc, desc, vkgl.layout ) ) {
 		return;
 	}
 	if ( vkgl.drawsSerial != vkr.frameSerial ) {
@@ -350,7 +340,13 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						   idImage **image, idVec4 matrix[2], float color[4] );
 
-// the framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
+/*
+====================
+VK_Glass_CoveredRect
+
+	The framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
+====================
+*/
 static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 	if ( !VK_Backend_SurfaceRect( surf, rect ) ) {
 		return false;
@@ -392,12 +388,22 @@ static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 	return rect.maxX > rect.minX && rect.maxY > rect.minY;
 }
 
+/*
+====================
+VK_Glass_WindowReady
+====================
+*/
 bool VK_Glass_WindowReady( const drawSurf_t *surf ) {
 	nvrhi::Rect rect;
 	return vkgl.view && vkgl.view == VK_Backend_View() && vkgl.draws < VK_MAX_GLASS_DRAWS && VK_Glass_CoveredRect( surf, rect )
 		&& (float)( rect.maxX - rect.minX ) * ( rect.maxY - rect.minY ) <= vkgl.copyBudget;
 }
 
+/*
+====================
+VK_Glass_Draw
+====================
+*/
 bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window ) {
 	const viewDef_t *view = VK_Backend_View();
 	if ( !vkgl.view || vkgl.view != view || vkgl.draws >= VK_MAX_GLASS_DRAWS ) {
@@ -425,17 +431,12 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		}
 	}
 
-	nvrhi::BlendFactor src = nvrhi::BlendFactor::One;
+	nvrhi::BlendFactor src = VK_Glass_SrcBlend( stage );
 	for ( int i = 0; i < 4; i++ ) {
 		u.color[i] = stage ? regs[ stage->color.registers[i] ] : 1.0f;
 		u.vertexColorAdd[i] = 1.0f;
 	}
 	if ( stage ) {
-		switch ( stage->drawStateBits & GLS_SRCBLEND_BITS ) {
-			case GLS_SRCBLEND_DST_ALPHA:	src = nvrhi::BlendFactor::DstAlpha; break;
-			case GLS_SRCBLEND_SRC_ALPHA:	src = nvrhi::BlendFactor::SrcAlpha; break;
-			default:						break;
-		}
 		// VK_SetVertexColor
 		for ( int i = 0; i < 4; i++ ) {
 			if ( stage->vertexColor == SVC_MODULATE || ( stage->vertexColor == SVC_INVERSE_MODULATE && i == 3 ) ) {
@@ -455,12 +456,10 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 	u.params[2] = Max( r_vkReflRayLength.GetFloat(), 64.0f );
 	u.params[3] = vkgl.pixelAngle;
 	u.options[1] = vkgl.viewFlags;
-	// Code Modification - Shared Glass Rays
 	if ( r_vkGlassSharedRays.GetBool() && vkr.quadOperations ) {
 		u.options[1] |= VK_GLASS_SHARED;
 		u.options[3] = (uint32_t)( vkr.frameSerial & 3 );
 	}
-	// End of Code Modification - Shared Glass Rays
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
 		const shaderStage_t *bumpStage = material->GetStage( i );
 		if ( bumpStage->lighting != SL_BUMP || !regs[ bumpStage->conditionRegister ] || r_skipBump.GetBool() ) {
@@ -471,7 +470,7 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		R_SetDrawInteraction( bumpStage, regs, &image, matrix, NULL );
 		if ( image && image != globalImages->flatNormalMap ) {
 			image->Bind();	// loads it and puts it into the bindless table
-			vkTextureRef_t ref = VK_GetTexture( image->texnum );
+			const vkTextureRef_t ref = VK_GetTexture( image->texnum );
 			if ( !ref.cube && !ref.is3D ) {
 				u.options[0] = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
 				u.options[1] |= VK_GLASS_BUMP;
@@ -482,11 +481,29 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		break;
 	}
 
+	VK_Look_Shine( vkgl.view, u.shine );
+	// id's panes show their cube map through a picture of smudges and in a dark color (textures/glass/outdoor_glass1: 0.3),
+	// because the cube map is far brighter than the room. Of a true mirror image that leaves next to nothing. In broken panes
+	// the same mask is the shape of the shards; those have vertex colors.
+	const bool wholePane = src == nvrhi::BlendFactor::DstAlpha && stage->vertexColor == SVC_IGNORE;
+	const float brightest = Max( u.color[0], Max( u.color[1], u.color[2] ) );
+	if ( wholePane && r_vkGlassClean.GetFloat() > 0.0f && brightest > 0.0f ) {
+		const float clean = r_vkGlassClean.GetFloat();
+		const float scale = 1.0f + ( Max( 1.0f, 1.0f / brightest ) - 1.0f ) * clean;
+		for ( int i = 0; i < 3; i++ ) {
+			u.color[i] *= window ? scale : scale * clean;
+		}
+		u.shine[3] = clean;
+		if ( !window ) {
+			src = nvrhi::BlendFactor::One;
+		}
+	}
+	VK_Backend_SceneViewport( &u.sceneOffset[0], &u.sceneOffset[1] );
 	if ( window && src == nvrhi::BlendFactor::DstAlpha ) {
 		u.options[1] |= VK_GLASS_MASKED;	// the shader reads the mask from the copy
 	}
 	nvrhi::IGraphicsPipeline *pipeline = VK_Glass_Pipeline( VK_Backend_CullMode( material->GetCullType() ),
-		VK_Backend_DepthBiasIndex( polygonOffset ), window ? nvrhi::BlendFactor::One : src, window, VK_Backend_PackedSurface( surf, false ) );	// Code Modification - Packed Vertexes
+		VK_Backend_DepthBiasIndex( polygonOffset ), window ? nvrhi::BlendFactor::One : src, window, VK_Backend_PackedSurface( surf, false ) );
 	if ( !pipeline ) {
 		return false;
 	}
@@ -518,7 +535,6 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		u.copyRect[1] = rect.minY + 0.5f;
 		u.copyRect[2] = rect.maxX - 0.5f;
 		u.copyRect[3] = rect.maxY - 0.5f;
-		VK_Backend_SceneViewport( &u.sceneOffset[0], &u.sceneOffset[1] );
 		u.sceneOffset[2] = 1.0f / vkgl.behind->getDesc().width;
 		u.sceneOffset[3] = 1.0f / vkgl.behind->getDesc().height;
 	}
@@ -527,4 +543,3 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 	}
 	return true;
 }
-// End of Code Modification - Glass Reflections ///////////////////////////////////////////////////////

@@ -1,6 +1,8 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: puts the meshes of the bricks (op 0, one work group each) and the balls of single
+// puts the meshes of the bricks (op 0, one work group each) and the balls of single
 // drops (op 1) in the order of their regions, as vertexes of the scene. op 2: where each region ended up.
 #include "fluid_common.glsl"
 #include "vertex_format.glsl"
@@ -9,10 +11,20 @@ layout( local_size_x = 64 ) in;
 const int RINGS = 4;		// two tips and three rings: a drop is a few pixels
 const int SEGMENTS = 6;
 
+/*
+====================
+MeshStart
+====================
+*/
 uvec2 MeshStart( uint place ) {
 	return place < MAX_REGIONS * REGION_SLOTS ? meshSums[place >> 8u] + meshCounts[place] : uvec2( counters[C_TOTAL], counters[C_TOTAL2] );
 }
 
+/*
+====================
+WriteVertex
+====================
+*/
 void WriteVertex( uint at, vec3 p, vec3 n ) {
 	if ( at >= fp.limits.x ) {
 		return;
@@ -40,13 +52,24 @@ void WriteVertex( uint at, vec3 p, vec3 n ) {
 	outVertexes[o + SCENE_COLOR_WORD] = uintBitsToFloat( 0xffffffffu );
 }
 
+/*
+====================
+WriteIndex
+====================
+*/
 void WriteIndex( uint at, uint index ) {
 	if ( at < fp.limits.y ) {
 		outIndexes[at] = index;
 	}
 }
 
-// Sim::AddDrop: the ball of a single drop, stretched along its flight
+/*
+====================
+Ball
+
+	Sim::AddDrop: the ball of a single drop, stretched along its flight
+====================
+*/
 void Ball( uint i ) {
 	uvec2 mesh = dropMeshes[i];
 	if ( i >= counters[C_DROPS] || mesh.x == NONE ) {
@@ -56,12 +79,13 @@ void Ball( uint i ) {
 	uvec2 start = MeshStart( mesh.x ) + mesh.y * uvec2( 20u, 108u );
 	uint base = start.x - MeshStart( r * REGION_SLOTS ).x;
 	vec3 axis;
-	float k, reach;
-	BlobShape( drops[i].vel.xyz, false, axis, k, reach );
+	float k, reach, width;
+	BlobShape( drops[i].vel.xyz, false, axis, k, reach, width );
 	float size = fp.surface.z;
 	vec3 p = drops[i].pos.xyz * size;
 	float ball = BLOB_RADIUS * sqrt( 1.0 - pow( BLOB_ISO, 1.0 / 3.0 ) ) * size;
 	float len = ball * reach / BLOB_RADIUS;
+	ball *= width;
 	vec3 u = SafeNormal( abs( axis.z ) < 0.9 ? cross( axis, vec3( 0.0, 0.0, 1.0 ) ) : cross( axis, vec3( 1.0, 0.0, 0.0 ) ) );
 	vec3 w = cross( axis, u );
 	float big = max( ball, len );
@@ -135,4 +159,3 @@ void main() {
 		WriteIndex( start.y + i, base + scratchIndexes[mesh.w + i] );
 	}
 }
-// End of Code Modification - GPU Blood Fluid

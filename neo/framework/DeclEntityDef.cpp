@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	entityDef and model blocks of the .def files: a dictionary of key/value pairs, with "inherit" resolved here.
+	What a key means is up to the entity class that reads it from spawnArgs.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 #include "framework/Game.h"

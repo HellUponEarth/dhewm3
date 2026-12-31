@@ -1,16 +1,28 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Texture maker: turns the geometry maps of bake.py into colour, normal and ORM (R occlusion, G roughness, B metal) maps
 import numpy as np, sys, os
 from scipy.ndimage import distance_transform_edt
 from PIL import Image, ImageDraw, ImageFont
 FONT = 'DejaVuSans-Bold.ttf'
 G = np.random.default_rng(7).random((32, 32, 32)).astype('f4'); G = np.pad(G, ((0, 1),)*3, mode='wrap')
+TILE = None   # (width, height) of a wall that repeats: the wear then runs on from one copy to the next
 def noise(p, f, off=0.0):
+    if TILE: return noise_tiled(p, f, off)
     q = p*np.asarray(f, 'f4')+off; i = np.floor(q); t = q-i; t = t*t*(3-2*t); i = i.astype('i4') & 31
     x, y, z = i[:, 0], i[:, 1], i[:, 2]; a, b, c = t[:, 0], t[:, 1], t[:, 2]
     r = 0
     for dx in (0, 1):
         for dy in (0, 1):
             w = (a if dx else 1-a)*(b if dy else 1-b); r = r + w*(G[x+dx, y+dy, z]*(1-c)+G[x+dx, y+dy, z+1]*c)
+    return r
+def noise_tiled(p, f, off):
+    f = np.broadcast_to(np.asarray(f, 'f4'), 3); r = 0; axes = []
+    for k, size in enumerate((None,)+TILE):
+        n = size and max(1, int(round(f[k]*size))); q = p[:, k]*(n/size if n else f[k]); i = np.floor(q).astype('i4'); t = q-i; o = int(off*(3+k))
+        axes.append((((i % n if n else i)+o) & 31, (((i+1) % n if n else i+1)+o) & 31, t*t*(3-2*t)))
+    for a, wa in ((axes[0][0], 1-axes[0][2]), (axes[0][1], axes[0][2])):
+        for b, wb in ((axes[1][0], 1-axes[1][2]), (axes[1][1], axes[1][2])): r = r+wa*wb*(G[a, b, axes[2][0]]*(1-axes[2][2])+G[a, b, axes[2][1]]*axes[2][2])
     return r
 def fbm(p, f, n=4, off=0.0, gain=.5):
     r = 0; a = 1; s = 0
@@ -23,34 +35,35 @@ def lin(*c): c = np.array(c, 'f4')/255; return np.where(c <= .04045, c/12.92, ((
 
 PAINT = {'': (142, 106, 46), '_blu': (72, 90, 104), '_red': (108, 28, 22), '_grn': (58, 82, 48), '_mcu': (68, 72, 38), '_cop': (64, 66, 68), 'so': (118, 112, 100)}
 
-def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=(), plastic=False, lamp=(236, 222, 190), zoom=1, glow=(.8, .64, .4), soft=False, look=None, zones=None):
-    """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y, '@radius' for a curved wall, or +z with z = the place along y; rusty: amount of rust and dirt, 1 = the tech door's leaf; plastic: no rust and no bare metal; zoom: above 1 for small things, makes the wear finer; soft: the paint slot is woven cloth, the lamp slot moulded plastic"""
+def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=(), plastic=False, lamp=(236, 222, 190), zoom=1, glow=(.8, .64, .4), soft=False, look=None, zones=None, tile=None):
+    """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y, or +z with z = the place along y; rusty: amount of rust and dirt, 1 = the tech door's leaf; plastic: no rust and no bare metal; zoom: above 1 for small things, makes the wear finer; soft: the paint slot is woven cloth, the lamp slot moulded plastic"""
+    global TILE
     d = src or 'maps%d' % res; L = lambda k: np.load('%s/%s_%s.npy' % (d, name, k))
     ID = L('id'); ok = ID > .5; idx = np.flatnonzero(ok.ravel()); g = lambda a: a.reshape(-1, *a.shape[2:])[idx]
     mid = np.rint(g(ID)).astype('i4')-1; P = g(L('pos')).astype('f4'); N = g(L('nrm')).astype('f4'); ao = g(L('ao')).astype('f4'); cav = g(L('cav')).astype('f4'); edge = g(L('edge')).astype('f4')
-    x, y, z = P.T
+    x, y, z = P.T; TILE = tile
     leaf = name == 'techdr1rt'
     real = P; P = P*zoom; x, y, z = P.T   # the wear below is made for things the size of a door
     big = fbm(P, .06, 4, 3); mid_n = fbm(P, .35, 4, 11); fine = fbm(P, 1.6, 3, 23); grain = noise(P, 9., 31)*.6+noise(P, 17., 5)*.4
-    streak = fbm(P, (.9, .9, .035), 4, 41); blot = fbm(P, .16, 5, 57)
+    streak = fbm(P, .4 if (look or {}).get('floor') else (.9, .9, .035), 4, 41)   # nothing runs down on a floor
+    blot = fbm(P, .16, 5, 57)
     # scratches: ridges of strongly stretched noise in turned directions
-    scr = 0
+    scr = 0; TILE = None   # their directions are turned, so they cannot repeat
     for k, (a, f) in enumerate(((.35, 3.2), (-.5, 2.6), (1.25, 3.0))):
         c, s = np.cos(a), np.sin(a); q = np.stack([x*.3, (y*c+z*s)*.09, (-y*s+z*c)*f], 1); n = fbm(q, 1., 2, 70+9*k); gate = ss(.56, .68, fbm(P, .22, 2, 90+k)); scr = np.maximum(scr, gate*(1-ss(.0, .022, np.abs(n-.5))))
-    convex = ss(.02, .5, 1-edge)                       # 1 on outer edges
+    convex = ss(.02, .5, 1-edge)*(look or {}).get('edges', 1)                       # 1 on outer edges
     crev = 1-ss(.35, .95, cav)                         # 1 in corners
-    low = ss(34, 2, z); hand = np.exp(-((z-52)/14)**2)
+    low = ss(34, 2, z)*(not tile); hand = np.exp(-((z-52)/14)**2)*(not tile)
     is_ = {n: mid == i for i, n in enumerate(('paint', 'frame', 'dark', 'steel', 'rubber', 'lamp', 'accent', 'screen'))}
     painted = is_['frame'] | is_['dark'] | is_['accent'] | (is_['paint'] & (not soft))
     # chips: edges first, then impacts, more near the floor and at hand height
-    wear = convex*(.62+.5*mid_n+.25*low+.12*hand)+ss(.64, .80, blot+.10*low)*.5*ss(.45, .6, fine)
+    wear = convex*(.62+.5*mid_n+.25*low+.12*hand)+ss(.64, .80, blot+.10*low)*.5*ss(.45, .6, fine)*(look or {}).get('impacts', 1)   # impacts=0: only the edges are chipped
     wear = wear-.22*is_['accent']   # small coloured signs must stay readable
     chip = ss(.60, .68, wear+(fine-.5)*.62)*painted; halo = ss(.50, .68, wear+(fine-.5)*.5)*painted
     rust = ss(.57, .80, blot*.62+streak*.38+.10*low+.10*crev+(ss(28, 42, y)*.16 if leaf else 0))*(.35+.65*ss(.4, .6, fine))
     k = rusty if rusty is not None else 1 if leaf else .55; rust = np.clip(rust*k, 0, 1)
     grime = np.clip(crev*.75+(1-ss(.25, .9, ao))*.45+ss(.5, .8, streak)*.35+low*.25*ss(.4, .6, mid_n), 0, 1)*(.55+.45*mid_n*2*.8)
     grime = np.clip(grime*(1 if rusty is None else .75+.35*rusty), 0, .92)
-    if 'plain' in look: rust = rust*np.min([ss(0, look['plain'], np.abs(c)) for c in (x, y)], axis=0)   # mirrored parts: no rust along the mirror planes, it would show as an ink-blot pattern
     if plastic: chip, halo, rust = chip*0, halo*0, rust*0; scr = scr*.3; grime = grime*.8   # nothing to rust, and no metal under the paint
     F = np.zeros((len(idx), 3), 'f4')
     # base materials
@@ -59,10 +72,9 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(168, 168, 166), .34, 1); put('rubber', lin(27, 27, 28), .72, 0)
     put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
     if plastic: metal[~is_['steel']] = 0
-    look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; stains: (centre, radii, colour, strength) on paint and lamp parts
-    lampglow = np.broadcast_to(np.array(glow, 'f4'), base.shape).copy()
-    for lo, hi, col, gl in look.get('lamps', ()): k = is_['lamp'] & (real > lo).all(1) & (real < hi).all(1); base[k] = lin(*col); lampglow[k] = gl   # lamps of several colours: lower and upper corner of the box they are in, colour, light
+    look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; floor: the piece lies flat; edges: how worn the edges are; stains: (centre, radii, colour, strength) on paint and lamp parts
     if 'accent' in look: base[is_['accent']] = lin(*look['accent'])
+    if 'bare' in look: metal[is_['paint']] = look['bare']; rough[is_['paint']] = .40   # rolled steel with a thin worn coat: how much of it shines like metal
     if 'gloss' in look: rough[is_['paint']] = look['gloss']; grime = grime*np.where(is_['paint'], .6, 1)
     if 'lamprough' in look: rough[is_['lamp']] = look['lamprough']
     stain = [(np.clip(ss(1.15, .3, np.linalg.norm((real-np.array(o, 'f4'))/np.array(q, 'f4'), axis=1)+(blot-.5)*1.3+(streak-.5)*.5)*a*(is_['paint'] | is_['lamp'] & (not look.get('cleanlamp'))), 0, 1), lin(*col)) for o, q, col, a in look.get('stains', ())]
@@ -81,6 +93,9 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         scrl = np.where(w < .45, bars, on)*k*1.0
     metalc = mix(np.broadcast_to(lin(120, 119, 117), F.shape).copy(), lin(70, 66, 62), ss(.4, .7, mid_n)); rustc = mix(np.broadcast_to(lin(92, 48, 24), F.shape).copy(), lin(48, 28, 19), ss(.35, .65, fine)); dirt = lin(24, 21, 18)
     tone = (.84+.34*big)*(.93+.14*grain)
+    if 'stain' in look:   # old walls: cloudy patches, runs down from the edges, a darker film where dirt settles
+        tone = tone*(1+look['stain']*((big-.5)*1.5+(mid_n-.5)*1.1+(fine-.5)*.55-.55*ss(.5, .72, streak)-.4*ss(.52, .7, blot)))
+        rough = rough+look['stain']*((mid_n-.5)*.35+.2*ss(.5, .72, streak)); tone = np.maximum(tone, .15)
     res_ = {}
     def full(a, fill):
         o = np.empty((res*res,)+a.shape[1:], 'f4'); o[:] = fill; o[idx] = a; return o.reshape(res, res, *a.shape[1:])
@@ -96,16 +111,15 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     save(spread(full(np.stack([aom, np.clip(r, .08, 1), np.clip(m, 0, 1)], 1), 0)), name+'_orm.png')
     # height in game units: paint film, chips, scratches, cast grain
     h = (grain-.5)*np.where(is_['dark'], .018, np.where(is_['rubber'], .012, .006))+(fine-.5)*.02*painted - chip*.045 - scr*.02 + rust*(fine-.5)*.09*painted - ss(.60, .8, blot)*.05*painted + weave*.035*zoom
+    if 'relief' in look: h = h+np.where(is_['paint'], look['relief'](real), 0)*zoom   # own fine relief in units, for what is too small to model
     P = real; x, y, z = P.T; H = spread(full(h/zoom, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
     dc = np.zeros_like(H); dr = np.zeros_like(H); dc[:, 1:-1] = (H[:, 2:]-H[:, :-2])/2/px; dr[1:-1] = (H[2:]-H[:-2])/2/px
     n = np.stack([-dc, -dr, np.ones_like(H)], -1); n[..., :2] = np.clip(n[..., :2]*.8, -.9, .9); n /= np.linalg.norm(n, axis=-1, keepdims=True); save(n*.5+.5, name+'_n.png')   # green points down the image, as the engine reads it
-    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
+    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*(glow(real) if callable(glow) else np.array(glow, 'f4'))+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     prints = []
     for text, side, at, zc, high, colour in decals:   # screen printed lettering, read from the outside
-        wrap = side[0] == '@'; k = 0 if wrap else 'xyz'.index(side[1]); s = 1 if side[0] != '-' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; face = N[:, k]*s
-        if wrap: rad = float(side[1:]); run = rad*np.arctan2(-x, y); up = z if rad > 0 else -z; face = np.where(np.hypot(x, y) > abs(rad)-.6, (N[:, 0]*x+N[:, 1]*y)/np.maximum(np.hypot(x, y), 1e-3), 0)   # '@radius' = round the outside of an upright cylinder, 'at' measured along the curve from +y; '@-radius' = the same turned upside down, 'at' and z as on the turned part
-        on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
-        a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (face > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
+        k = 'xyz'.index(side[1]); s = 1 if side[0] == '+' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
+        a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (N[:, k]*s > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
     for v in variants:
         c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], pc)   # zones(variant, points, paint colour): several paint areas on one part, linear colours
         if isinstance(frame, dict): c[is_['frame']] = lin(*frame[v])
@@ -117,7 +131,4 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
         dust = ss(.55, 1, N[:, 2])*.25+low*.10; c = mix(c, lin(72, 62, 50), dust*ss(.35, .65, mid_n))
         save(srgb(spread(full(c, 0))), name+v+'_d.png')
-        if look.get('broken'):   # the same lamp shot to pieces: a few grey splinters round a dark hole, for materials that change with a shader parameter
-            q = real*np.array(look['broken'], 'f4'); w = (fbm(q, .22, 3, 201)-.5)*7; rad = np.hypot(q[:, 1]-look['hole'][0]*look['broken'][1]+w, q[:, 2]-look['hole'][1]*look['broken'][2]+w*.6); ang = np.arctan2(q[:, 2]-look['hole'][1]*look['broken'][2], q[:, 1]-look['hole'][0]*look['broken'][1]); teeth = np.abs(np.modf(np.abs(ang*2.7+np.sin(ang*5)*.6)+9)[0]-.5)*2
-            left = ss(-.3, .3, rad-look['hole'][2]*(.55+.9*teeth)); crack = ss(.05, .0, np.abs(teeth-.06))*left; glass = mix(lin(52, 52, 48)*(.6+.6*mid_n[:, None]), lin(150, 150, 142)[None, :], crack*.7); b = np.where(is_['lamp'][:, None], mix(np.broadcast_to(lin(14, 13, 12), c.shape).copy(), glass, left), c); save(srgb(spread(full(b, 0))), name+v+'_broken_d.png')
 if __name__ == '__main__': make(sys.argv[1], int(sys.argv[2]), variants=sys.argv[3].split(',') if len(sys.argv) > 3 else ('',))

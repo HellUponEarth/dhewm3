@@ -1,0 +1,175 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Path reuse, second half: a pixel chooses among its own path and those of pt.reuse.y neighbors that show a similar surface,
+// and adds the light of the chosen one to the direct light that pt_reuse_trace.comp left in the images.
+// The choice is fair only if every pixel that could have found the path is counted, and only those: a neighbor behind a
+// corner could not (REUSE_ASK asks with a ray). Skipping the rays darkens corners a little.
+// The result isn't kept for the next frame. Neighbors that feed on each other's choice frame after frame end up with
+// the same few paths, which shows as blotches that the denoiser takes for light.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+#include "wet_surface.glsl"
+#include "hair_surface.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+#include "ggx_vndf.glsl"
+#include "pt_path.glsl"
+#include "pt_reuse_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral normal, view distance
+layout( std430, set = 0, binding = 34 ) readonly buffer Paths { PackedPath paths[]; };
+layout( set = 0, binding = 396, rgba16f ) uniform image2D ioDiffuse;	// illumination / diffuse albedo
+layout( set = 0, binding = 397, rgba16f ) uniform image2D ioSpecular;	// radiance, a: hit distance
+
+const int MAX_NEIGHBORS = 8;
+
+/*
+====================
+PixelIndex
+====================
+*/
+uint PixelIndex( ivec2 pixel ) {
+	return uint( pixel.y ) * uint( lc.renderSize.x ) + uint( pixel.x );
+}
+
+/*
+====================
+Neighbor
+
+	A random pixel around this one that shows a similar surface
+====================
+*/
+bool Neighbor( ivec2 pixel, PTSurface s, inout uint state, out ivec2 q ) {
+	float a = Rand( state ) * 6.28318531;
+	float d = sqrt( Rand( state ) ) * pt.reuse2.z;
+	q = pixel + ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
+	if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, ivec2( lc.renderSize.xy ) ) ) || q == pixel ) {
+		return false;
+	}
+	vec4 g = texelFetch( curGuide, q, 0 );
+	return g.z > 0.0 && abs( g.z - s.w ) <= 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) >= 0.9;
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
+	// pixels have fetched gc before: this makes all of them fetch it.
+	if ( gc.probeParams.x > 1024u ) {
+		return;
+	}
+	if ( any( greaterThanEqual( pixel, ivec2( lc.renderSize.xy ) ) ) || !HasSurface( pixel ) ) {
+		return;
+	}
+	PTSurface s = LoadSurface( pixel );
+	if ( s.unlit ) {
+		return;
+	}
+	vec3 origin = PathOrigin( s );
+	uint state = RngSeed( pixel, pt.params.x, 6u );
+
+	Path own = UnpackPath( paths[PixelIndex( pixel )] );
+	Path chosen = own;
+	Shifted light;
+	light.light = vec3( 0.0 );
+	light.target = 0.0;
+	light.jacobian = 1.0;
+	light.specular = false;
+	int from = -1;				// the neighbor that found the chosen path, -1: this pixel
+	float fromTarget = 0.0;		// how much it wanted it, in this pixel's measure
+	float weightSum = 0.0;
+	if ( ( own.flags & PATH_LIGHT ) != 0u ) {
+		light = OwnPath( s, origin, own );
+		fromTarget = light.target;
+		ReservoirMerge( weightSum, light, own.weight, own.samples, state );
+	}
+
+	ivec2 neighbors[MAX_NEIGHBORS];
+	int count = 0;
+	if ( ( pt.reuse.x & REUSE_SPATIAL ) != 0u ) {
+		int wanted = min( int( pt.reuse.y ), MAX_NEIGHBORS );
+		for ( int i = 0; i < wanted; i++ ) {
+			ivec2 q;
+			if ( !Neighbor( pixel, s, state, q ) ) {
+				continue;
+			}
+			neighbors[count] = q;
+			count++;
+			Path path = UnpackPath( paths[PixelIndex( q )] );
+			if ( ( path.flags & PATH_LIGHT ) == 0u ) {
+				continue;	// it found nothing, which counts below
+			}
+			PTSurface there = LoadSurface( q );
+			vec3 thereOrigin = PathOrigin( there );
+			path.flags &= ~PATH_SEEN;
+			Path before = path;
+			Shifted shifted;
+			if ( ShiftPath( s, origin, path, thereOrigin, shifted ) && ReservoirMerge( weightSum, shifted, path.weight, path.samples, state ) ) {
+				chosen = path;
+				light = shifted;
+				from = count - 1;
+				fromTarget = OwnPath( there, thereOrigin, before ).target / shifted.jacobian;
+			}
+		}
+	}
+	if ( light.target <= 0.0 || weightSum <= 0.0 ) {
+		return;
+	}
+
+	// everybody who could have found the chosen path
+	float all = own.samples * light.target;
+	bool replayed = ( chosen.flags & PATH_REPLAY ) != 0u;
+	for ( int i = 0; i < count; i++ ) {
+		float samples = float( ( paths[PixelIndex( neighbors[i] )].data.z >> 16u ) & 0xffu );
+		if ( i == from ) {
+			all += samples * fromTarget;
+			continue;
+		}
+		if ( replayed && ( pt.reuse.x & REUSE_ASK ) == 0u ) {
+			all += ( pt.reuse.x & REUSE_REPLAY ) != 0u ? samples * light.target : 0.0;
+			continue;
+		}
+		PTSurface there = LoadSurface( neighbors[i] );
+		vec3 thereOrigin = PathOrigin( there );
+		Path path = chosen;
+		Shifted theirs;
+		if ( ShiftPath( there, thereOrigin, path, origin, theirs )
+			&& ( replayed || ( pt.reuse.x & REUSE_ASK ) == 0u || PathArrives( thereOrigin, chosen.hit ) ) ) {
+			all += samples * theirs.target * theirs.jacobian;
+		}
+	}
+	// a replayed path was traced from here, a reconnected one may be hidden or gone
+	if ( all <= 0.0 || ( !replayed && ( chosen.flags & PATH_SEEN ) == 0u && !PathArrives( origin, chosen.hit ) ) ) {
+		return;
+	}
+	vec3 arrived = ClampRadiance( light.light * ( weightSum * fromTarget / ( all * light.target ) ) );
+	if ( Broken( arrived ) ) {
+		return;
+	}
+	if ( light.specular ) {
+		vec4 c = imageLoad( ioSpecular, pixel );
+		imageStore( ioSpecular, pixel, vec4( c.rgb + arrived, length( chosen.hit - origin ) ) );
+	} else {
+		vec4 c = imageLoad( ioDiffuse, pixel );
+		imageStore( ioDiffuse, pixel, vec4( c.rgb + arrived, c.a ) );
+	}
+}

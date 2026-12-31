@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Smoke and other particles that belong to no entity: gun smoke, blood puffs, footsteps. EmitSmoke starts one each tic,
+	the result is one render entity per view.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 #include "Game_local.h"
@@ -221,7 +230,7 @@ bool idSmokeParticles::EmitSmoke( const idDeclParticle *smoke, const int systemS
 			if ( nowCount >= stage->totalParticles ) {
 				nowCount = stage->totalParticles-1;
 			}
-			prevCount = floor( ((float)( deltaMsec - USERCMD_MSEC ) / finalParticleTime) * stage->totalParticles );
+			prevCount = floor( ((float)( deltaMsec - gameLocal.msec ) / finalParticleTime) * stage->totalParticles );
 			if ( prevCount < -1 ) {
 				prevCount = -1;
 			}

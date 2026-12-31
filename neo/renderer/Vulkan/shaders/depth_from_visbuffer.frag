@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Depth Reuse: the visibility buffer's depth into the view's depth buffer, so that walls, props and
+// the visibility buffer's depth into the view's depth buffer, so that walls, props and
 // monsters aren't rasterized a second time for the passes that follow (smoke, glass, decals, particles).
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -30,7 +32,13 @@ void main() {
 	// Surfaces that a later pass draws over with an equal depth test are still rasterized after this, with the same vertex
 	// shader as that pass. Their depth goes 5% further away here so that they win, yet a pixel that only the simplified
 	// mesh of the visibility buffer covers isn't left open.
-	if ( ( instances[clusters[id >> VIS_TRI_BITS].instance].flags & INSTANCE_OWN_DEPTH ) != 0u ) {
+	uint flags = instances[clusters[id >> VIS_TRI_BITS].instance].flags;
+	if ( ( flags & INSTANCE_WEAPON ) != 0u ) {
+		// The visibility buffer and the later passes squeeze the weapon's depth in different ways, so its values can't be
+		// compared: copied, they lie in front of the gun, and its ammo counter and muzzle flash fail the depth test. The far
+		// end of the weapon's range (see VK_DrawSurface) is behind the whole gun and still in front of the world.
+		d = 0.5;
+	} else if ( ( flags & INSTANCE_OWN_DEPTH ) != 0u ) {
 		d = 1.0 - ( 1.0 - d ) * 0.95;
 	} else {
 		// Signs lie in the plane of their wall without a polygon offset and pass on equal depth, which only holds when both
@@ -41,4 +49,3 @@ void main() {
 	}
 	gl_FragDepth = d;
 }
-// End of Code Modification - Depth Reuse

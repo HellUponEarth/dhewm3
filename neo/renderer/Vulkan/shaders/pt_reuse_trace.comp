@@ -1,0 +1,202 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Path reuse, first half; with r_vkPTReuse it takes the place of pt_trace.comp. The direct light is the same. The one path of
+// indirect light goes into a reservoir instead of the picture, together with the path the same surface kept last frame.
+// What stays from last frame is brought up to date: its light is read again from the radiance cache, and every
+// pt.reuse.w-th pixel sends a ray to see if the hit is still there.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+#include "wet_surface.glsl"
+#include "hair_surface.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+#include "ggx_vndf.glsl"
+#include "pt_path.glsl"
+#include "pt_reuse_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 18 ) uniform texture2D motion;		// uv now - uv last frame
+layout( set = 0, binding = 23 ) uniform texture2D prevGuide;	// last frame: octahedral normal, view distance
+layout( std430, set = 0, binding = 34 ) readonly buffer PrevPaths { PackedPath prevPaths[]; };
+layout( std430, set = 0, binding = 404 ) writeonly buffer OutPaths { PackedPath outPaths[]; };
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;		// direct light / diffuse albedo
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;
+
+/*
+====================
+PrevOrigin
+
+	Where last frame's paths of a pixel started
+====================
+*/
+vec3 PrevOrigin( ivec2 pixel, vec4 g ) {
+	vec2 ndc = PixelToNdc( pixel );
+	vec3 r = vec3( ndc.x * g.z - pt.prevW0.x, ndc.y * g.z - pt.prevW0.y, g.z - pt.prevW0.z );
+	vec3 p = vec3( dot( pt.prevInvRows[0].xyz, r ), dot( pt.prevInvRows[1].xyz, r ), dot( pt.prevInvRows[2].xyz, r ) );
+	return p + ( OctDecode( g.xy ) + normalize( pt.prevViewOrigin.xyz - p ) ) * ( lc.shadow.x + lc.shadow.y * g.z );
+}
+
+/*
+====================
+RefreshRadiance
+
+	The light that leaves a hit now, when the radiance cache knows the place
+====================
+*/
+void RefreshRadiance( inout Path path ) {
+	uint key, bucket;
+	float size;
+	CacheCell( path.hit, path.normal, key, bucket, size );
+	uint frame = gc.cacheParams.z;
+	for ( uint i = 0u; i < GI_CACHE_BUCKET; i++ ) {
+		uint slot = bucket + i;
+		if ( cacheKeys[slot] != key ) {
+			continue;
+		}
+		uint shaded = cacheEntries[slot].lastShaded;
+		if ( shaded == GI_NEVER ) {
+			return;
+		}
+		if ( ( path.flags & PATH_SPECULAR ) != 0u && MonitorCell( slot ) ) {
+			return;
+		}
+		// reused paths send no ray that would ask for the place to be lit again
+		cacheEntries[slot].lastUsed = frame;
+		uint age = frame - shaded;
+		if ( ( age >= gc.cacheParams.w || ( age >= 2u && NearChangedLight( path.hit ) ) )
+			&& atomicExchange( cacheEntries[slot].requested, frame ) != frame ) {
+			uint at = atomicAdd( cacheCounter[0], 1u );
+			if ( at < gc.cacheParams.y ) {
+				cacheRequests[at] = slot;
+			}
+		}
+		vec3 radiance = ClampRadiance( cacheEntries[slot].radiance.rgb );
+		if ( !Broken( radiance ) ) {
+			path.radiance = radiance;
+		}
+		return;
+	}
+}
+
+/*
+====================
+PreviousPath
+
+	Last frame's path of the same surface
+====================
+*/
+bool PreviousPath( ivec2 pixel, ivec2 size, PTSurface s, out Path path, out vec3 origin ) {
+	vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
+	ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
+	if ( any( lessThan( prev, ivec2( 0 ) ) ) || any( greaterThanEqual( prev, size ) ) ) {
+		return false;
+	}
+	vec4 g = texelFetch( prevGuide, prev, 0 );
+	if ( g.z <= 0.0 || abs( g.z - s.w ) >= 0.1 * s.w || dot( OctDecode( g.xy ), s.n ) <= 0.9 ) {
+		return false;
+	}
+	path = UnpackPath( prevPaths[uint( prev.y ) * uint( size.x ) + uint( prev.x )] );
+	path.samples = min( path.samples, float( pt.reuse.z ) );
+	path.flags &= ~PATH_SEEN;
+	origin = PrevOrigin( prev, g );
+	return path.samples > 0.0;
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
+	// pixels have fetched gc before: this makes all of them fetch it.
+	if ( gc.probeParams.x > 1024u ) {
+		return;
+	}
+	ivec2 size = ivec2( lc.renderSize.xy );
+	if ( any( greaterThanEqual( pixel, size ) ) ) {
+		return;
+	}
+	uint index = uint( pixel.y ) * uint( size.x ) + uint( pixel.x );
+	PackedPath none;
+	none.hitWeight = vec4( 0.0 );
+	none.data = uvec4( 0u );
+	PTSurface s;
+	bool lit = HasSurface( pixel );
+	if ( lit ) {
+		s = LoadSurface( pixel );
+		lit = !s.unlit;
+	}
+	if ( !lit ) {
+		outPaths[index] = none;
+		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
+		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		return;
+	}
+	uint state = RngSeed( pixel, pt.params.x, 2u );
+	vec3 origin = PathOrigin( s );
+	vec3 diffuse, specular;
+	ReservoirLight( pixel, s, origin, max( DiffuseAlbedo( s ), vec3( 0.01 ) ), state, diffuse, specular );
+	imageStore( outDiffuse, pixel, vec4( diffuse, 0.0 ) );
+	imageStore( outSpecular, pixel, vec4( specular, 0.0 ) );
+
+	// this frame's path
+	Path chosen;
+	Shifted shifted;
+	float weightSum = 0.0;
+	float target = 0.0;
+	if ( TracePath( s, origin, RngSeed( pixel, pt.params.x, 5u ), chosen, shifted ) && ReservoirMerge( weightSum, shifted, chosen.weight, 1.0, state ) ) {
+		target = shifted.target;
+	}
+
+	// last frame's
+	float samples = 1.0;
+	bool both = false;		// last frame's reservoir could have held the chosen path as well
+	Path prev;
+	vec3 prevOrigin;
+	if ( ( pt.params.z & PT_HISTORY ) != 0u && ( pt.reuse.x & REUSE_TEMPORAL ) != 0u && PreviousPath( pixel, size, s, prev, prevOrigin ) ) {
+		bool replay = ( prev.flags & PATH_REPLAY ) != 0u;
+		bool alive = true;
+		if ( ( prev.flags & PATH_LIGHT ) != 0u && !replay ) {
+			if ( ( pt.params.z & PT_CACHE ) != 0u && ( prev.flags & PATH_SCREEN ) == 0u ) {
+				RefreshRadiance( prev );
+			}
+			if ( ( PcgHash( index ) + pt.params.x ) % max( pt.reuse.w, 1u ) == 0u ) {
+				alive = PathArrives( origin, prev.hit );
+				prev.flags |= alive ? PATH_SEEN : 0u;
+			}
+		}
+		if ( alive ) {
+			if ( ( prev.flags & PATH_LIGHT ) != 0u && ShiftPath( s, origin, prev, prevOrigin, shifted )
+				&& ReservoirMerge( weightSum, shifted, prev.weight, prev.samples, state ) ) {
+				chosen = prev;
+				target = shifted.target;
+			}
+			// replayed paths don't come from last frame when they aren't shared: this frame's stands alone then
+			both = ( chosen.flags & PATH_REPLAY ) == 0u || ( pt.reuse.x & REUSE_REPLAY ) != 0u;
+			samples += prev.samples;
+		}
+	}
+	chosen.weight = target > 0.0 ? weightSum / ( target * ( both ? samples : 1.0 ) ) : 0.0;
+	if ( chosen.weight <= 0.0 || Broken( vec3( chosen.weight ) ) ) {
+		chosen.weight = 0.0;
+		chosen.flags = 0u;
+	}
+	chosen.samples = samples;
+	outPaths[index] = PackPath( chosen );
+}

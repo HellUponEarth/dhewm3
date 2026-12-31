@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loose objects with rigid body physics: idMoveable, idBarrel, idExplodingBarrel.
+
+	How it reacts:			Collide. Weight and bounce: "density", "friction" and "bouncyness" keys in its def
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 
@@ -394,15 +404,6 @@ void idMoveable::Killed( idEntity *inflictor, idEntity *attacker, int damage, co
 
 /*
 ================
-idMoveable::AllowStep
-================
-*/
-bool idMoveable::AllowStep( void ) const {
-	return allowStep;
-}
-
-/*
-================
 idMoveable::BecomeNonSolid
 ================
 */
@@ -460,14 +461,14 @@ bool idMoveable::FollowInitialSplinePath( void ) {
 	if ( initialSpline != NULL ) {
 		if ( gameLocal.time < initialSpline->GetTime( initialSpline->GetNumValues() - 1 ) ) {
 			idVec3 splinePos = initialSpline->GetCurrentValue( gameLocal.time );
-			idVec3 linearVelocity = ( splinePos - physicsObj.GetOrigin() ) * USERCMD_HZ;
+			idVec3 linearVelocity = ( splinePos - physicsObj.GetOrigin() ) * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 			physicsObj.SetLinearVelocity( linearVelocity );
 
 			idVec3 splineDir = initialSpline->GetCurrentFirstDerivative( gameLocal.time );
 			idVec3 dir = initialSplineDir * physicsObj.GetAxis();
 			idVec3 angularVelocity = dir.Cross( splineDir );
 			angularVelocity.Normalize();
-			angularVelocity *= idMath::ACos16( dir * splineDir / splineDir.Length() ) * USERCMD_HZ;
+			angularVelocity *= idMath::ACos16( dir * splineDir / splineDir.Length() ) * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 			physicsObj.SetAngularVelocity( angularVelocity );
 			return true;
 		} else {
@@ -1182,14 +1183,9 @@ void idExplodingBarrel::Killed( idEntity *inflictor, idEntity *attacker, int dam
 			idEntity *ent;
 			idVec3 dir;
 			idDebris *debris;
-			//if ( first ) {
 				dir = physicsObj.GetAxis()[1];
-			//	first = false;
-			//} else {
 				dir.x += gameLocal.random.CRandomFloat() * 4.0f;
 				dir.y += gameLocal.random.CRandomFloat() * 4.0f;
-				//dir.z = gameLocal.random.RandomFloat() * 8.0f;
-			//}
 			dir.Normalize();
 
 			gameLocal.SpawnEntityDef( *debris_args, &ent, false );

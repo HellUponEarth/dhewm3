@@ -70,6 +70,7 @@ public:
 	const idTypeDef		*type;
 	int					firstStatement;
 	int					numStatements;
+	bool				everyStep;		// Code Modification - Game Steps: knows how long a frame is, see idThread::Event_Execute
 	int					parmTotal;
 	int					locals;			// total ints of parms + locals
 	int					filenum;			// source file defined in
@@ -444,6 +445,8 @@ single idProgram.
 
 ***********************************************************************/
 
+class idMapFile;	// Code Modification - Precache Spawns
+
 class idProgram {
 private:
 	idStrList									fileList;
@@ -488,7 +491,6 @@ public:
 	void										Startup( const char *defaultScript );
 	void										Restart( void );
 	bool										CompileText( const char *source, const char *text, bool console );
-	const function_t							*CompileFunction( const char *functionName, const char *text );
 	void										CompileFile( const char *filename );
 	void										BeginCompilation( void );
 	void										FinishCompilation( void );
@@ -534,6 +536,10 @@ public:
 	void										ReturnEntity( idEntity *ent );
 
 	int											NumFilenames( void ) { return fileList.Num( ); }
+
+	// Code Modification - Precache Spawns: what the scripts of this level can spawn (PrecacheSpawns.cpp)
+	void										PrecacheSpawns( const idMapFile *map );
+	// End of Code Modification - Precache Spawns
 };
 
 /*

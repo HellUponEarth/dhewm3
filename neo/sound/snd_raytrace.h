@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -26,8 +15,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #define __SND_RAYTRACE_H__
 
 #include "sound/snd_acoustics.h"
+#include "sound/snd_doppler.h"
+#include "sound/snd_wavebake.h"
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 /*
 ===============================================================================
 
@@ -57,6 +47,9 @@ typedef struct {
 	int						lastUpdate;		// update that traced it last
 	acousticPath_t			target;
 	acousticPath_t			path;			// follows the target, used by the mixer
+	bool					window;			// the way through the portals is closed by glass
+	wavePath_t				waveTarget;		// low sounds by the baked waves, weight 0 = none
+	wavePath_t				wave;			// follows the target, used by the mixer
 } emitterAcoustics_t;
 
 // what the mixer does with a channel
@@ -66,16 +59,34 @@ typedef struct {
 	float					gainHF;			// low pass filter: high frequencies, on top of gain
 	idVec3					dir;			// unit, where the sound comes from
 	bool					useDir;			// false: from its real origin
+	float					waveGain;		// what the baked waves add to the low sounds that the filter lets through
+	float					pitch;			// Doppler effect of the sound
+	float					echoPitch;		// ... and of its echo
 } channelAcoustics_t;
+
+const int RT_MAX_PORTALS = 10;				// the most that idSoundWorldLocal::ResolveOrigin follows
+
+/*
+===============================================================================
+
+	idSoundTracer
+
+	The tracer thread and what it found out, see above.
+
+===============================================================================
+*/
 
 class idSoundTracer {
 public:
 							idSoundTracer( void );
 							~idSoundTracer( void );
 
+	static void				UpdateConfig( void );
 	static bool				IsEnabled( void );
 	static bool				OcclusionEnabled( void );
 	static bool				ReverbEnabled( void );
+	static bool				WavesEnabled( void );
+	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
 
 	// main thread
 	void					Reset( void );		// a new level; waits for the thread
@@ -83,6 +94,9 @@ public:
 	void					EmitterUpdate( idSoundEmitterLocal *emitter );
 	void					StartUpdate( idSoundWorldLocal *world );
 	void					PrintInfo( const idSoundWorldLocal *world );
+	void					ShowWaves( idSoundWorldLocal *world );
+	void					HideWaves( void ) { waves.Hide(); }
+	void					BakeWaves( const idSoundWorldLocal *world, bool stop );
 
 	// mixer
 	bool					HasRoom( void ) const { return roomValid; }
@@ -91,6 +105,7 @@ public:
 	void					UpdateReverb( ALuint slot, const idMat3 &listenerAxis );
 	void					SetFilter( float gain, float gainHF );
 	ALuint					GetFilter( void ) const { return filter; }
+	bool					SendWaves( ALuint source, float gain );		// gain 0 takes it away
 	void					DetachReverb( void ) { effectSet = false; }
 	void					FreeAL( void );
 
@@ -99,46 +114,41 @@ private:
 		int					emitter;
 		int					serial;
 		idVec3				origin;
+		idVec3				portalPoints[RT_MAX_PORTALS];
+		int					numPortalPoints;
 		acousticPath_t		path;
+		bool				window;
+		bool				echoInSight;
+		wavePath_t			wave;
 	} source_t;
 
 	// one half is read by the main thread while the tracer thread fills the other one
 	typedef struct {
-		idAcousticScene		scene;
-		idAcousticListener	listener;
+		idAcousticScene				scene;
+		idAcousticListener			listener;
 		idAcousticArray<source_t>	sources;
-		bool				ready;				// the scene and the listener are complete
+		bool						ready;	// the scene and the listener are complete
+		bool						hasWaves;
+		waveListener_t				waveListener;
 	} half_t;
 
 	typedef struct {
 		const idRenderModel *	model;
-		const void *		signature;			// changes when the model is reloaded or its memory is reused
-		int					numIndexes;
-		int					changes;			// how often it was copied again
-		int					lastUsed;			// update
-		idAcousticMesh *	mesh;
+		const void *			signature;	// changes when the model is reloaded or its memory is reused
+		int						numIndexes;
+		int						changes;	// how often it was copied again
+		int						lastUsed;	// update
+		idAcousticMesh *		mesh;
 	} meshEntry_t;
-
-	static int				ThreadMain( void *data );
-	void					RunUpdate( void );
-	bool					IsBusy( void );
-	void					WaitUntilIdle( void );
-	void					StartThread( void );
-	void					StopThread( void );
-	void					FreeMeshes( void );
-	void					FreeUnusedMeshes( void );
-
-	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
-	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
-
-	half_t					halves[2];
-	int						front;				// the main thread's half
 
 	typedef struct {
 		const idAcousticMesh *	mesh;
-		idVec3				origin;
-		idMat3				axis;
+		idVec3					origin;
+		idMat3					axis;
 	} jobInstance_t;
+
+	half_t					halves[2];
+	int						front;				// the main thread's half
 
 	// the job of the tracer thread, written while it is idle
 	bool					jobReady;			// every part of the level is in it
@@ -148,6 +158,7 @@ private:
 	int						jobBounces;
 	float					jobAbsorption;
 	int						jobSeed;
+	bool					jobWaves;
 	idList<idAcousticMesh *>	jobMeshes;		// to build
 	double					jobMsec;			// how long it took
 
@@ -164,6 +175,7 @@ private:
 	idList<meshEntry_t>		meshes;
 	idList<idAcousticMesh *>	oldMeshes;		// replaced ones, in use by a scene until the next update
 	idStr					mapName;
+	idSoundWaves			waves;
 	const idRenderModel *	firstModel;
 	int						lastUpdateTime;
 	int						lastFrameTime;
@@ -183,8 +195,25 @@ private:
 	bool					effectSet;
 	int						lastEffectTime;
 	float					lastEffect[16];
+	ALuint					waveSlot;
+	ALuint					waveEffect;
+	ALuint					waveCenterSlot;		// waveSlot plays into this one, 0 = straight to the speakers
+	ALuint					waveCenterEffect;
+	bool					waveFailed;
+
+	void					FreeWaveEffect( void );
+	static int				ThreadMain( void *data );
+	void					RunUpdate( void );
+	bool					IsBusy( void );
+	void					WaitUntilIdle( void );
+	void					StartThread( void );
+	void					StopThread( void );
+	void					FreeMeshes( void );
+	void					FreeUnusedMeshes( void );
+
+	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
+	static bool				WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener );
 };
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////
 
 #endif /* !__SND_RAYTRACE_H__ */

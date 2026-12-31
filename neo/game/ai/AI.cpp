@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAI: a monster's senses, movement and attacks. What it decides is in its script (script/ai_monster_*.script), what
+	the script can ask and do is in AI_events.cpp.
+
+	Every tic:				idAI::Think
+	Walking:				AnimMove, SlideMove, FlyMove, MoveToEnemy. Turning: Turn
+	Finding the way:		PathToGoal, and FindPathAroundObstacles in AI_pathing.cpp
+	Attacks:				LaunchProjectile, AttackMelee, DirectDamage. Hurt and killed: Pain, Killed
+	New monster:			mostly def and script. A class only if idAI can't do it, see AI_Vagary.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -34,7 +49,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "ai/AI.h"
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "GoreSounds.h"	// Code Modification - Gore Sounds
+#include "WallDamage.h"	// Code Modification - Wall Holes
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
 	"MOVE_NONE",
@@ -704,6 +722,7 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	// Code Modification - Procedural Animation: The layer's state isn't saved, so savegames keep their format.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+	woundReact.Init( this );	// Code Modification - Wound Reactions
 
 	AddComponents();	// Code Modification - Entity Component System
 }
@@ -944,8 +963,9 @@ void idAI::Spawn( void ) {
 	// Code Modification - Procedural Animation: Find the spine / head joints of the procedural layer.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+	woundReact.Init( this );	// Code Modification - Wound Reactions
 
-	idRemasterExplore::ScaleBossHealth( this );	// Code Modification - Remaster Exploration
+	idRemasterExplore::ScaleMonsterHealth( this );	// Code Modification - Remaster Exploration
 
 	AddComponents();	// Code Modification - Entity Component System
 }
@@ -962,6 +982,13 @@ void idAI::InitMuzzleFlash( void ) {
 	spawnArgs.GetString( "mtr_flashShader", "muzzleflash", &shader );
 	spawnArgs.GetVector( "flashColor", "0 0 0", flashColor );
 	float flashRadius = spawnArgs.GetFloat( "flashRadius" );
+	// Code Modification - Muzzle Flash Light: the launchers of these two show a flame, but id gave it no light
+	const char *className = spawnArgs.GetString( "classname" );
+	if ( flashRadius <= 0.0f && ( !idStr::Icmpn( className, "monster_demon_revenant", 22 ) || !idStr::Icmpn( className, "monster_boss_cyberdemon", 23 ) ) ) {
+		flashRadius = 120.0f;
+		flashColor.Set( 1.0f, 0.8f, 0.4f );
+	}
+	// End of Code Modification - Muzzle Flash Light
 	flashTime = SEC2MS( spawnArgs.GetFloat( "flashTime", "0.25" ) );
 
 	memset( &worldMuzzleFlash, 0, sizeof ( worldMuzzleFlash ) );
@@ -976,6 +1003,11 @@ void idAI::InitMuzzleFlash( void ) {
 	worldMuzzleFlash.lightRadius[0] = flashRadius;
 	worldMuzzleFlash.lightRadius[1]	= flashRadius;
 	worldMuzzleFlash.lightRadius[2]	= flashRadius;
+	// Code Modification - Muzzle Flash Light
+	if ( flashRadius > 0.0f ) {
+		SetMuzzleFlashLight( worldMuzzleFlash, flashColor, flashRadius );
+	}
+	// End of Code Modification - Muzzle Flash Light
 
 	worldMuzzleFlashHandle = -1;
 }
@@ -1153,7 +1185,7 @@ void idAI::Think( void ) {
 		RunPhysics();
 	}
 
-	if ( af_push_moveables ) {
+	if ( af_push_moveables && gameLocal.newTic60 ) {	// Code Modification - Game Steps: newTic60, does damage in every call
 		PushWithAF();
 	}
 
@@ -1182,8 +1214,6 @@ void idAI::Think( void ) {
 
 ***********************************************************************/
 
-int idAI::scriptFrameTics = 1;
-
 /*
 =====================
 idAI::AddComponents
@@ -1192,7 +1222,7 @@ idAI::AddComponents
 void idAI::AddComponents( void ) {
 	aiTurn_t &turn = aiTurns.Add( entityNumber );
 	turn.always = !idStr::Icmpn( spawnArgs.GetString( "classname" ), "monster_boss_", 13 );
-	turn.lastFrame = gameLocal.framenum;
+	turn.lastFrame = gameLocal.framenum60;
 	turn.everyFrameUntil = gameLocal.time + 500;	// its script has just begun
 	aiSteers.Add( entityNumber );
 	decides = true;
@@ -1224,8 +1254,11 @@ void idAI::TakeTurn( void ) {
 	aiTurn_t *	turn = aiTurns.Get( entityNumber );
 	const int	period = AISystems_TurnPeriod();
 
-	decides = true;
-	if ( turn == NULL ) {
+	// Code Modification - Game Steps: the scripts count their frames, so at 120 steps a second they run in every second one.
+	// What happens in between waits for them, like between two turns.
+	decides = gameLocal.newTic60;
+	if ( turn == NULL || !decides ) {
+	// End of Code Modification - Game Steps
 		return;
 	}
 
@@ -1252,11 +1285,11 @@ void idAI::TakeTurn( void ) {
 	} else {
 		// the place in the array spreads them evenly; it changes when another monster is removed, so the time counts as well
 		const int slot = static_cast<int>( turn - &aiTurns[ 0 ] );
-		decides = ( gameLocal.framenum + slot ) % period == 0 || gameLocal.framenum - turn->lastFrame >= period;
+		decides = ( gameLocal.framenum60 + slot ) % period == 0 || gameLocal.framenum60 - turn->lastFrame >= period;
 	}
 
 	if ( decides ) {
-		turn->lastFrame = gameLocal.framenum;
+		turn->lastFrame = gameLocal.framenum60;
 		AISystems_CountTurn( reason );
 	}
 }
@@ -1301,11 +1334,12 @@ idAI::UpdateAIScript
 */
 void idAI::UpdateAIScript( void ) {
 	// Code Modification - Entity Component System: the main script decides in turns, the scripts that play the
-	// animations (UpdateAnimState) run in every tic
+	// animations (UpdateAnimState) run in every 60 Hz tic
+	const int stepsPerTic = gameLocal.gameHz / USERCMD_HZ;
 	if ( decides ) {
-	scriptFrameTics = aiTurns.Get( entityNumber ) != NULL && !aiTurns.Get( entityNumber )->always ? AISystems_TurnPeriod() : 1;
+	idThread::SetFrameSteps( stepsPerTic * ( aiTurns.Get( entityNumber ) != NULL && !aiTurns.Get( entityNumber )->always ? AISystems_TurnPeriod() : 1 ) );
 	UpdateScript();
-	scriptFrameTics = 1;
+	idThread::SetFrameSteps( 1 );
 	if ( aiTurn_t *turn = aiTurns.Get( entityNumber ) ) {
 		turn->hadMoveDone = ( AI_MOVE_DONE != 0 );		// if the move ends after this, the script hears of it in the next tic
 		turn->heard = NULL;
@@ -1316,9 +1350,11 @@ void idAI::UpdateAIScript( void ) {
 	}
 	// End of Code Modification - Entity Component System
 
-	if ( allowHiddenMovement || !IsHidden() ) {
+	if ( gameLocal.newTic60 && ( allowHiddenMovement || !IsHidden() ) ) {	// Code Modification - Game Steps: newTic60
 		// update the animstate if we're not hidden
+		idThread::SetFrameSteps( stepsPerTic );
 		UpdateAnimState();
+		idThread::SetFrameSteps( 1 );
 	}
 }
 
@@ -1633,6 +1669,19 @@ void idAI::StopMove( moveStatus_t status ) {
 
 /*
 =====================
+idAI::NoWayToGoal
+
+Gives up a move that can't be made. Always returns false, for the functions that start one.
+=====================
+*/
+bool idAI::NoWayToGoal( void ) {
+	StopMove( MOVE_STATUS_DEST_UNREACHABLE );
+	AI_DEST_UNREACHABLE = true;
+	return false;
+}
+
+/*
+=====================
 idAI::FaceEnemy
 
 Continually face the enemy's last known position.  MoveDone is always true in this case.
@@ -1761,9 +1810,7 @@ bool idAI::MoveToEnemy( void ) {
 
 	if ( ReachedPos( lastVisibleReachableEnemyPos, MOVE_TO_ENEMY ) ) {
 		if ( !ReachedPos( lastVisibleEnemyPos, MOVE_TO_ENEMY ) || !AI_ENEMY_VISIBLE ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 		StopMove( MOVE_STATUS_DONE );
 		return true;
@@ -1794,9 +1841,7 @@ bool idAI::MoveToEnemy( void ) {
 		}
 
 		if ( !NewWanderDir( pos ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
@@ -1864,9 +1909,7 @@ bool idAI::MoveToEntity( idEntity *ent ) {
 		}
 
 		if ( !NewWanderDir( pos ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
@@ -1900,9 +1943,7 @@ bool idAI::MoveOutOfRange( idEntity *ent, float range ) {
 	idVec3			pos;
 
 	if ( !aas || !ent ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -1919,9 +1960,7 @@ bool idAI::MoveOutOfRange( idEntity *ent, float range ) {
 
 	idAASFindAreaOutOfRange findGoal( pos, range );
 	if ( !aas->FindNearestGoal( goal, areaNum, org, pos, travelFlags, &obstacle, 1, findGoal ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	if ( ReachedPos( goal.origin, move.moveCommand ) ) {
@@ -1957,9 +1996,7 @@ bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim ) {
 	idVec3			pos;
 
 	if ( !aas || !ent ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -1976,9 +2013,7 @@ bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim ) {
 
 	idAASFindAttackPosition findGoal( this, physicsObj.GetGravityAxis(), ent, pos, missileLaunchOffset[ attack_anim ] );
 	if ( !aas->FindNearestGoal( goal, areaNum, org, pos, travelFlags, &obstacle, 1, findGoal ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveDest		= goal.origin;
@@ -2019,16 +2054,12 @@ bool idAI::MoveToPosition( const idVec3 &pos ) {
 
 		areaNum	= PointReachableAreaNum( physicsObj.GetOrigin() );
 		if ( !PathToGoal( path, areaNum, physicsObj.GetOrigin(), move.toAreaNum, org ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
 	if ( !move.toAreaNum && !NewWanderDir( org ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveDest		= org;
@@ -2056,9 +2087,7 @@ bool idAI::MoveToCover( idEntity *entity, const idVec3 &hideFromPos ) {
 	idBounds		bounds;
 
 	if ( !aas || !entity ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -2069,9 +2098,7 @@ bool idAI::MoveToCover( idEntity *entity, const idVec3 &hideFromPos ) {
 
 	idAASFindCover findCover( hideFromPos );
 	if ( !aas->FindNearestGoal( hideGoal, areaNum, org, hideFromPos, travelFlags, &obstacle, 1, findCover ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	if ( ReachedPos( hideGoal.origin, move.moveCommand ) ) {
@@ -2132,9 +2159,7 @@ bool idAI::WanderAround( void ) {
 
 	move.moveDest = physicsObj.GetOrigin() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 256.0f;
 	if ( !NewWanderDir( move.moveDest ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveCommand	= MOVE_WANDER;
@@ -2475,7 +2500,7 @@ bool idAI::EntityCanSeePos( idActor *actor, const idVec3 &actorOrigin, const idV
 
 	physicsObj.DisableClip();
 
-	gameLocal.clip.TracePoint( results, eye, point, MASK_SOLID, actor );
+	wallDamage.TracePoint( results, eye, point, MASK_SOLID, actor );	// Code Modification - Wall Holes
 	if ( results.fraction >= 1.0f || ( gameLocal.GetTraceEntity( results ) == this ) ) {
 		physicsObj.EnableClip();
 		return true;
@@ -2484,7 +2509,7 @@ bool idAI::EntityCanSeePos( idActor *actor, const idVec3 &actorOrigin, const idV
 	const idBounds &bounds = physicsObj.GetBounds();
 	point[2] += bounds[1][2] - bounds[0][2];
 
-	gameLocal.clip.TracePoint( results, eye, point, MASK_SOLID, actor );
+	wallDamage.TracePoint( results, eye, point, MASK_SOLID, actor );	// Code Modification - Wall Holes
 	physicsObj.EnableClip();
 	if ( results.fraction >= 1.0f || ( gameLocal.GetTraceEntity( results ) == this ) ) {
 		return true;
@@ -2789,17 +2814,6 @@ void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const
 			// Blocked by wall
 			move.moveStatus = MOVE_STATUS_BLOCKED_BY_WALL;
 		}
-#if 0
-	} else if ( path.startPosObstacle ) {
-		// check if we're past where the our origin was pushed out of the obstacle
-		dir = goalPos - origin;
-		dir.Normalize();
-		dist = ( path.seekPos - origin ) * dir;
-		if ( dist < 1.0f ) {
-			AI_OBSTACLE_IN_PATH = true;
-			obstacle = path.startPosObstacle;
-		}
-#endif
 	} else if ( path.seekPosObstacle ) {
 		// if the AI is very close to the path.seekPos already and path.seekPosObstacle != NULL
 		// then we want to push the path.seekPosObstacle entity out of the way
@@ -2828,7 +2842,6 @@ void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const
 			move.moveStatus = MOVE_STATUS_BLOCKED_BY_OBJECT;
 		}
 		newPos = obstacle->GetPhysics()->GetOrigin();
-		//newPos = path.seekPos;
 		move.obstacle = obstacle;
 	} else {
 		newPos = path.seekPos;
@@ -2886,6 +2899,49 @@ void idAI::DeadMove( void ) {
 	AI_ONGROUND = physicsObj.OnGround();
 }
 
+// Code Modification - Wound Reactions
+static idCVar g_strideWarp( "g_strideWarp", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"monsters that are slowed down or blocked take shorter steps instead of sliding their feet; 0 = original" );
+// End of Code Modification - Wound Reactions
+
+/*
+=====================
+idAI::FinishGroundMove
+
+What walking and sliding do once the physics have run: hit or kick what is in the way, touch triggers.
+=====================
+*/
+void idAI::FinishGroundMove( const idVec3 &oldorigin ) {
+	if ( ai_debugMove.GetBool() ) {
+		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
+	}
+
+	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
+		DirectDamage( attack, enemy.GetEntity() );
+	} else {
+		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
+		if ( gameLocal.newTic60 && blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {	// Code Modification - Game Steps: newTic60
+			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
+		}
+	}
+
+	BlockedFailSafe();
+
+	AI_ONGROUND = physicsObj.OnGround();
+
+	idVec3 org = physicsObj.GetOrigin();
+	if ( oldorigin != org ) {
+		TouchTriggers();
+	}
+
+	if ( ai_debugMove.GetBool() ) {
+		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
+		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
+		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
+		DrawRoute();
+	}
+}
+
 /*
 =====================
 idAI::AnimMove
@@ -2897,6 +2953,7 @@ void idAI::AnimMove( void ) {
 	idVec3				goalDelta;
 	float				goalDist;
 	idVec3				newDest;
+	idVec3				strideDelta( vec3_zero );	// Code Modification - Wound Reactions: how far the animation goes
 
 	idVec3 oldorigin = physicsObj.GetOrigin();
 	idMat3 oldaxis = viewAxis;
@@ -2938,6 +2995,10 @@ void idAI::AnimMove( void ) {
 		}
 	} else if ( allowMove ) {
 		GetMoveDelta( oldaxis, viewAxis, delta );
+		// Code Modification - Wound Reactions
+		strideDelta = delta;
+		woundReact.Move( delta );
+		// End of Code Modification - Wound Reactions
 	} else {
 		delta.Zero();
 	}
@@ -2955,34 +3016,12 @@ void idAI::AnimMove( void ) {
 
 	RunPhysics();
 
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
+	// Code Modification - Wound Reactions: feet that keep up with the body
+	if ( g_strideWarp.GetBool() ) {
+		walkIK.WarpStride( strideDelta, physicsObj.GetOrigin() - oldorigin );
 	}
-
-	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
-		DirectDamage( attack, enemy.GetEntity() );
-	} else {
-		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
-			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
-		}
-	}
-
-	BlockedFailSafe();
-
-	AI_ONGROUND = physicsObj.OnGround();
-
-	idVec3 org = physicsObj.GetOrigin();
-	if ( oldorigin != org ) {
-		TouchTriggers();
-	}
-
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
-		DrawRoute();
-	}
+	// End of Code Modification - Wound Reactions
+	FinishGroundMove( oldorigin );
 }
 
 /*
@@ -3081,34 +3120,7 @@ void idAI::SlideMove( void ) {
 	}
 	Turn();
 
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
-	}
-
-	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
-		DirectDamage( attack, enemy.GetEntity() );
-	} else {
-		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
-			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
-		}
-	}
-
-	BlockedFailSafe();
-
-	AI_ONGROUND = physicsObj.OnGround();
-
-	idVec3 org = physicsObj.GetOrigin();
-	if ( oldorigin != org ) {
-		TouchTriggers();
-	}
-
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
-		DrawRoute();
-	}
+	FinishGroundMove( oldorigin );
 }
 
 /*
@@ -3337,7 +3349,7 @@ void idAI::FlyMove( void ) {
 		DirectDamage( attack, enemy.GetEntity() );
 	} else {
 		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
+		if ( gameLocal.newTic60 && blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {	// Code Modification - Game Steps: newTic60
 			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
 		} else if ( moveResult == MM_BLOCKED ) {
 			move.blockTime = gameLocal.time + 500;
@@ -3412,16 +3424,17 @@ idAI::ReactionTo
 */
 int idAI::ReactionTo( const idEntity *ent ) {
 
-	if ( ent->fl.hidden ) {
-		// ignore hidden entities
-		return ATTACK_IGNORE;
-	}
-
+	// Code Modification - Drivable Vehicles: the hidden driver of a vehicle is no hidden entity
 	if ( !ent->IsType( idActor::Type ) ) {
 		return ATTACK_IGNORE;
 	}
 
 	const idActor *actor = static_cast<const idActor *>( ent );
+	if ( actor->IsOutOfSight() ) {
+		// ignore hidden entities
+		return ATTACK_IGNORE;
+	}
+	// End of Code Modification - Drivable Vehicles
 	if ( actor->IsType( idPlayer::Type ) && static_cast<const idPlayer *>(actor)->noclip ) {
 		// ignore players in noclip mode
 		return ATTACK_IGNORE;
@@ -3458,7 +3471,15 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 	AI_DAMAGE = true;
 
 	// Code Modification - Procedural Animation: Rock the upper body along the direction of the hit.
-	procAnim.OnPain( dir, damage, viewAxis );
+	// Code Modification - Wound Reactions: a hit on a shoulder also turns it away
+	idVec3 hitPoint( vec3_origin );
+	idMat3 hitAxis;
+	if ( location > 0 && location < animator.NumJoints() ) {
+		animator.GetJointTransform( (jointHandle_t)location, gameLocal.time, hitPoint, hitAxis );
+	}
+	procAnim.OnPain( dir, damage, viewAxis, hitPoint.y );
+	woundReact.Hit( dir, damage, location );
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Procedural Animation
 
 	// force a blink
@@ -3626,9 +3647,14 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	Unbind();
 
+	// Code Modification - Gore Sounds: the dying breaths begin when the death cry ends
+	int deathSound = 0;
 	if ( StartRagdoll() ) {
-		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
+		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, &deathSound );
+		deathThroes.Killed( this, location );	// Code Modification - Slow Deaths
 	}
+	goreSounds.Dying( this, deathSound );
+	// End of Code Modification - Gore Sounds
 
 	if ( spawnArgs.GetString( "model_death", "", &modelDeath ) ) {
 		// lost soul is only case that does not use a ragdoll and has a model_death so get the death sound in here
@@ -3903,7 +3929,7 @@ bool idAI::EnemyPositionValid( void ) const {
 		return true;
 	}
 
-	gameLocal.clip.TracePoint( tr, GetEyePosition(), lastVisibleEnemyPos + lastVisibleEnemyEyeOffset, MASK_OPAQUE, this );
+	wallDamage.TracePoint( tr, GetEyePosition(), lastVisibleEnemyPos + lastVisibleEnemyEyeOffset, MASK_OPAQUE, this );	// Code Modification - Wall Holes
 	if ( tr.fraction < 1.0f ) {
 		// can't see the area yet, so don't know if he's there or not
 		return true;
@@ -4123,55 +4149,6 @@ void idAI::SetEnemy( idActor *newEnemy ) {
 }
 
 /*
-============
-idAI::FirstVisiblePointOnPath
-============
-*/
-idVec3 idAI::FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const {
-	int i, areaNum, targetAreaNum, curAreaNum, travelTime;
-	idVec3 curOrigin;
-	idReachability *reach;
-
-	if ( !aas ) {
-		return origin;
-	}
-
-	areaNum = PointReachableAreaNum( origin );
-	targetAreaNum = PointReachableAreaNum( target );
-
-	if ( !areaNum || !targetAreaNum ) {
-		return origin;
-	}
-
-	if ( ( areaNum == targetAreaNum ) || PointVisible( origin ) ) {
-		return origin;
-	}
-
-	curAreaNum = areaNum;
-	curOrigin = origin;
-
-	for( i = 0; i < 10; i++ ) {
-
-		if ( !aas->RouteToGoalArea( curAreaNum, curOrigin, targetAreaNum, travelFlags, travelTime, &reach ) ) {
-			break;
-		}
-
-		if ( !reach ) {
-			return target;
-		}
-
-		curAreaNum = reach->toAreaNum;
-		curOrigin = reach->end;
-
-		if ( PointVisible( curOrigin ) ) {
-			return curOrigin;
-		}
-	}
-
-	return origin;
-}
-
-/*
 ===================
 idAI::CalculateAttackOffsets
 
@@ -4342,6 +4319,27 @@ void idAI::RemoveProjectile( void ) {
 
 /*
 =====================
+idAI::ProjectileStart
+
+A place inside the monster's bounds. A projectile is first moved from here to the muzzle, so that a gun that sticks
+through a wall doesn't shoot through it.
+=====================
+*/
+idVec3 idAI::ProjectileStart( const idVec3 &muzzle, const idBounds &projBounds ) const {
+	const idBounds &	ownerBounds = physicsObj.GetAbsBounds();
+	const idVec3		ownerSize = ownerBounds[1] - ownerBounds[0];
+	const idVec3		projSize = projBounds[1] - projBounds[0];
+	float				distance;
+
+	if ( ownerSize[0] > projSize[0] && ownerSize[1] > projSize[1] && ownerSize[2] > projSize[2] &&
+		( ownerBounds - projBounds ).RayIntersection( muzzle, viewAxis[ 0 ], distance ) ) {
+		return muzzle + distance * viewAxis[ 0 ];
+	}
+	return ownerBounds.GetCenter();
+}
+
+/*
+=====================
 idAI::LaunchProjectile
 =====================
 */
@@ -4351,7 +4349,6 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	idVec3				start;
 	trace_t				tr;
 	idBounds			projBounds;
-	float				distance;
 	const idClipModel	*projClip;
 	float				attack_accuracy;
 	float				attack_cone;
@@ -4398,23 +4395,10 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	axis[0] = -tmp;
 
 	// make sure the projectile starts inside the monster bounding box
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
 	projClip = lastProjectile->GetPhysics()->GetClipModel();
 	projBounds = projClip->GetBounds().Rotate( axis );
 
-	// check if the owner bounds is bigger than the projectile bounds
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( muzzle, viewAxis[ 0 ], distance ) ) {
-			start = muzzle + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( muzzle, projBounds );
 
 	gameLocal.clip.Translation( tr, start, muzzle, projClip, axis, MASK_SHOT_RENDERMODEL, this );
 	muzzle = tr.endpos;
@@ -4736,6 +4720,23 @@ void idAI::GetMuzzle( const char *jointname, idVec3 &muzzle, idMat3 &axis ) {
 	}
 }
 
+// Code Modification - Muzzle Flash Light
+/*
+================
+MuzzleFlashOrigin
+
+The flash joint of some guns sits inside the barrel, whose traced shadow would swallow the light: it goes a little ahead of
+it, but not into a wall.
+================
+*/
+static idVec3 MuzzleFlashOrigin( const idVec3 &flash, const idVec3 &forward, const idEntity *shooter ) {
+	const float ahead = 16.0f;
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, flash, flash + forward * ahead, MASK_SOLID, shooter );
+	return flash + forward * Max( 0.0f, tr.fraction * ahead - ( tr.fraction < 1.0f ? 4.0f : 0.0f ) );
+}
+// End of Code Modification - Muzzle Flash Light
+
 /*
 ================
 idAI::TriggerWeaponEffects
@@ -4754,20 +4755,25 @@ void idAI::TriggerWeaponEffects( const idVec3 &muzzle ) {
 	renderEntity.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
 	renderEntity.shaderParms[ SHADERPARM_DIVERSITY ] = gameLocal.random.CRandomFloat();
 
+	// Code Modification - Muzzle Flash Light: launchers have no flash joint
 	if ( flashJointWorld != INVALID_JOINT ) {
 		GetJointWorldTransform( flashJointWorld, gameLocal.time, org, axis );
-
-		if ( worldMuzzleFlash.lightRadius.x > 0.0f ) {
-			worldMuzzleFlash.axis = axis;
-			worldMuzzleFlash.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
-			if ( worldMuzzleFlashHandle != - 1 ) {
-				gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
-			} else {
-				worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
-			}
-			muzzleFlashEnd = gameLocal.time + flashTime;
-			UpdateVisuals();
+	} else {
+		org = muzzle;
+		axis = viewAxis;
+	}
+	if ( worldMuzzleFlash.lightRadius.x > 0.0f ) {
+		worldMuzzleFlash.origin = MuzzleFlashOrigin( org, viewAxis[0], this );	// it was only set a frame later: the first frame lit the place of the shot before
+		// End of Code Modification - Muzzle Flash Light
+		worldMuzzleFlash.axis = axis;
+		worldMuzzleFlash.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
+		if ( worldMuzzleFlashHandle != - 1 ) {
+			gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		} else {
+			worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
 		}
+		muzzleFlashEnd = gameLocal.time + flashTime;
+		UpdateVisuals();
 	}
 }
 
@@ -4781,12 +4787,12 @@ void idAI::UpdateMuzzleFlash( void ) {
 		if ( gameLocal.time >= muzzleFlashEnd ) {
 			gameRenderWorld->FreeLightDef( worldMuzzleFlashHandle );
 			worldMuzzleFlashHandle = -1;
-		} else {
+		} else if ( flashJointWorld != INVALID_JOINT ) {	// Code Modification - Muzzle Flash Light
 			idVec3 muzzle;
 			animator.GetJointTransform( flashJointWorld, gameLocal.time, muzzle, worldMuzzleFlash.axis );
 			animator.GetJointTransform( flashJointWorld, gameLocal.time, muzzle, worldMuzzleFlash.axis );
 			muzzle = physicsObj.GetOrigin() + ( muzzle + modelOffset ) * viewAxis * physicsObj.GetGravityAxis();
-			worldMuzzleFlash.origin = muzzle;
+			worldMuzzleFlash.origin = MuzzleFlashOrigin( muzzle, viewAxis[0], this );	// Code Modification - Muzzle Flash Light
 			gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
 		}
 	}
@@ -4998,6 +5004,7 @@ bool idAI::UpdateAnimationControllers( void ) {
 		// Code Modification - Procedural Animation: Dead monsters are animated or ragdolled, not swayed.
 		procAnim.Clear( &animator, lookJoints );
 		// End of Code Modification - Procedural Animation
+		woundReact.Clear();	// Code Modification - Wound Reactions
 		return idActor::UpdateAnimationControllers();
 	}
 
@@ -5036,6 +5043,13 @@ bool idAI::UpdateAnimationControllers( void ) {
 	// or if we have a seperate head, we end up transforming the joints twice per frame.  Characters with no
 	// head entity and no ik will only transform their joints once.  Set g_debuganim to the current entity number
 	// in order to see how many times an entity transforms the joints per frame.
+	// Code Modification - Wound Reactions
+	if ( woundReact.IsCrawling() ) {
+		walkIK.DisableAll();		// each time: animations turn it on again
+	} else {
+		walkIK.SetBodyShift( procAnim.GetShift() * viewAxis );
+	}
+	// End of Code Modification - Wound Reactions
 	idActor::UpdateAnimationControllers();
 
 	idEntity *focusEnt = focusEntity.GetEntity();
@@ -5059,12 +5073,6 @@ bool idAI::UpdateAnimationControllers( void ) {
 	newLookAng.yaw = idMath::AngleNormalize180( dir.ToYaw() - orientationJointYaw );
 	newLookAng.roll = 0.0f;
 	newLookAng.pitch = 0.0f;
-
-#if 0
-	gameRenderWorld->DebugLine( colorRed, orientationJointPos, focusPos, gameLocal.msec );
-	gameRenderWorld->DebugLine( colorYellow, orientationJointPos, orientationJointPos + orientationJointAxis[ 0 ] * 32.0f, gameLocal.msec );
-	gameRenderWorld->DebugLine( colorGreen, orientationJointPos, orientationJointPos + newLookAng.ToForward() * 48.0f, gameLocal.msec );
-#endif
 
 	// determine pitch from joint position
 	dir = focusPos - eyepos;
@@ -5137,6 +5145,7 @@ bool idAI::UpdateAnimationControllers( void ) {
 	// Code Modification - Procedural Animation: Drive the joints that aren't look joints (or clear them once off).
 	procAnim.ApplyToJoints( &animator, lookJoints );
 	// End of Code Modification - Procedural Animation
+	woundReact.Update();	// Code Modification - Wound Reactions
 
 	if ( move.moveType == MOVETYPE_FLY ) {
 		// lean into turns

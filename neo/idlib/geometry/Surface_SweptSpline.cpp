@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A profile moved along a curve.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/geometry/Surface_SweptSpline.h"

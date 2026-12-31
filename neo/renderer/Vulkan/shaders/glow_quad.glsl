@@ -1,10 +1,17 @@
-// Code Modification - Vulkan Renderer Particles: the glowing streaks of the GPU embers and sparks. Needs a
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// the glowing streaks of the GPU embers and sparks. Needs a
 // float buffer named vertexes (the quads' idDrawVerts) before it.
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
+/*
+====================
+Hash
+====================
+*/
 uint Hash( uint x ) {
-	// lowbias32 (Chris Wellons), the same as VK_Embers_Hash
+	// lowbias32 (Chris Wellons), the same as VK_Hash
 	x ^= x >> 16;
 	x *= 0x7feb352du;
 	x ^= x >> 15;
@@ -13,11 +20,21 @@ uint Hash( uint x ) {
 	return x;
 }
 
+/*
+====================
+Random
+====================
+*/
 float Random( inout uint state ) {
 	state = Hash( state + 0x9e3779b9u );
 	return float( state >> 8 ) * ( 1.0 / 16777216.0 );
 }
 
+/*
+====================
+WriteVertex
+====================
+*/
 void WriteVertex( uint vertex, vec3 position, vec2 st, uint color ) {
 	uint f = vertex * DRAWVERT_FLOATS;
 	vertexes[f] = position.x;
@@ -31,9 +48,15 @@ void WriteVertex( uint vertex, vec3 position, vec2 st, uint color ) {
 	vertexes[f + 14u] = uintBitsToFloat( color );
 }
 
-// a capsule from tail to head, halfWidth wide, turned to face the camera around its axis; the capsule image
-// (vk_embers.cpp) has its round ends in the first and last eighth of t, so the quad reaches halfWidth past
-// both ends. A streak shorter than its width becomes a round dot facing the camera (camera right / up).
+/*
+====================
+WriteCapsule
+
+	A capsule from tail to head, halfWidth wide, turned to face the camera around its axis; the capsule image
+	(vk_embers.cpp) has its round ends in the first and last eighth of t, so the quad reaches halfWidth past
+	both ends. A streak shorter than its width becomes a round dot facing the camera (camera right / up).
+====================
+*/
 void WriteCapsule( uint firstVertex, vec3 head, vec3 tail, float halfWidth, vec3 camera, vec3 cameraRight,
 				   vec3 cameraUp, vec4 color ) {
 	uvec4 bytes = uvec4( clamp( color, 0.0, 1.0 ) * 255.0 + 0.5 );
@@ -62,4 +85,3 @@ void WriteCapsule( uint firstVertex, vec3 head, vec3 tail, float halfWidth, vec3
 	WriteVertex( firstVertex + 2u, center - a - b, vec2( 0.0, 1.0 ), packed );
 	WriteVertex( firstVertex + 3u, center - a + b, vec2( 1.0, 1.0 ), packed );
 }
-// End of Code Modification - Vulkan Renderer Particles

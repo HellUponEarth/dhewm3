@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Blood and bullet holes where a ray ends, so that they are in the reflections and give the bounce light their color.
 // Included by gi_trace.glsl.
 //
@@ -28,8 +30,14 @@ layout( buffer_reference, std430, buffer_reference_align = 16 ) readonly buffer 
 // not a function: a parameter can't be a readonly reference
 #define RayDecalRestVertex( rest, index ) vec3( rest.xyz[( index ) * 3u], rest.xyz[( index ) * 3u + 1u], rest.xyz[( index ) * 3u + 2u] )
 
-// albedo and emissive: linear. p0 - p2: the triangle in the space of its entity, w: barycentrics, width: of the ray in units,
-// < 0: the ray stands for a whole cone, take a blurred color
+/*
+====================
+DecalsAtHit
+
+	Albedo and emissive: linear. p0 - p2: the triangle in the space of its entity, w: barycentrics, width: of the ray in units,
+	< 0: the ray stands for a whole cone, take a blurred color
+====================
+*/
 void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 w, vec3 worldPosition, float width, inout vec3 albedo, inout vec3 emissive ) {
 	if ( ( gc.decals.x | gc.decals.y ) == 0u || ( instances[instanceIndex].flags & INSTANCE_NO_DECALS ) != 0u ) {
 		return;
@@ -96,6 +104,11 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 		vec2 uv = vec2( dot( row0.xy, st ) + row0.w, dot( row1.xy, st ) + row1.w );
 		vec4 diffuseMap = SampleLod( code, uv, lod ) * rd.materials.materials[m].surface.diffuseColor;
 		vec4 diffuse = diffuseMap * vertexScale;
+		if ( ( v.info & ( DECAL_SOAKED | DECAL_BEAD | DECAL_POOL ) ) != 0u ) {
+			vec2 slope;
+			diffuseMap = vec4( 1.0 );
+			diffuse = vec4( DecalShape( v, st, p, slope ) * color.a );
+		}
 		if ( mode == DECALMODE_FILTER ) {
 			vec3 texel = clamp( diffuse.rgb, 0.0, 1.0 );
 			if ( rd.materials.materials[m].filterSource != 0u ) {
@@ -117,9 +130,12 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 		texels.metalness = 0.0;
 		texels.thickness = diffuseMap.rgb;
 		texels.opticalDepth = rd.materials.materials[m].surface.layerScale.rgb;
+		texels.adds = ( flags & SURFACE_ADDS ) != 0u;
+		texels.addsLight = ( flags & SURFACE_ADDS_LINEAR ) != 0u;
 		DecalLayer layer = MakeDecalLayer( texels, mode );
 		if ( mode == DECALMODE_STACKED ) {
 			layers[0].albedo = layers[0].albedo * ( 1.0 - layer.albedo.a ) + layer.albedo;
+			layers[0].rough = layers[0].rough * ( 1.0 - layer.rough.a ) + layer.rough;
 		} else {
 			layers[mode].albedo = vec4( layers[mode].albedo.rgb + layer.albedo.rgb, max( layers[mode].albedo.a, layer.albedo.a ) );
 			layers[mode].normal += layer.normal;	// has the weights

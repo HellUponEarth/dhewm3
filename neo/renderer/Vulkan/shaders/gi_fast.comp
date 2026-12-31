@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Fast GI: the gather of r_vkGIMode 2, after the talk "Fast as Hell: idTech 8 Global Illumination" (Tiago
+// the gather of r_vkGIMode 2, after the talk "Fast as Hell: idTech 8 Global Illumination" (Tiago
 // Sousa, SIGGRAPH 2025; the idea, none of its code). Like gi_gather.comp it traces one ray per gather pixel and shades
 // nothing, but
 //   - gather pixels are 4 pixels apart, so there are a quarter of the rays (r_vkGIQuality 3: 2 pixels)
@@ -73,15 +75,15 @@ void main() {
 	float z = sqrt( 1.0 - u1 );
 	float r = sqrt( u1 );
 	float phi = 6.28318531 * u2;
-	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	vec3 b = cross( n, t );
+	vec3 t, b;
+	Basis( n, t, b );
 	vec3 dir = normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * z );
 	vec3 origin = p + ( n + v ) * ( lc.shadow.x + lc.shadow.y * w );
 	vec4 result;
 	float change, start;
-	if ( !ScreenRay( origin, dir, result, change, start ) ) {
+	if ( !ScreenRay( origin, dir, gc.spParams2.x, result, change, start ) ) {
 		uint kind;
-		result = WorldRay( origin, dir, start, kind, change );
+		result = WorldRay( origin, dir, start, gc.spParams2.w, kind, change );
 	}
 	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );	// would stay in the history
@@ -97,4 +99,3 @@ void main() {
 	imageStore( shB, g, basis * result.b );
 	imageStore( guide, g, vec4( OctEncode( n ), w, 1.0 - clamp( change, 0.0, 1.0 ) ) );
 }
-// End of Code Modification - Fast GI

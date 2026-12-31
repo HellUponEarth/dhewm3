@@ -47,6 +47,11 @@ altering the original gameplay.
 **Report bugs here:** https://github.com/dhewm/dhewm3/issues
 
 
+# CHANGING THE CODE
+
+[docs/CodeGuide.md](docs/CodeGuide.md) says which file to open for which kind of change.
+
+
 # CHANGES
 
 Compared to the original _DOOM 3_, the changes of _dhewm 3_ worth mentioning are:
@@ -246,6 +251,10 @@ you can obtain the SDK from Autodesk.
 
 See COPYING.txt for the GNU GENERAL PUBLIC LICENSE
 
+To put your own Blender models and textures in the game: [docs/OwnModels.md](docs/OwnModels.md).
+
+Hair of the characters: [docs/Hair.md](docs/Hair.md).
+
 The engine and the d3remaster mod are licensed separately: see [docs/Licensing.md](docs/Licensing.md).
 
 ADDITIONAL TERMS:  The Doom 3 GPL Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU GPL which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
@@ -277,6 +286,127 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## AMD FidelityFX SSSR sample
+
+neo/renderer/Vulkan/shaders/ggx_vndf.glsl
+
+The MIT License (MIT)
+
+Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## three.js
+
+neo/renderer/Vulkan/shaders/tangent_frame.glsl
+
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Lumen (yuphin)
+
+neo/renderer/Vulkan/shaders/pt_reuse_common.glsl, pt_reuse_trace.comp and pt_reuse_spatial.comp, adapted from the ReSTIR
+integrators of [Lumen](https://github.com/yuphin/Lumen)
+
+Copyright (c) 2022 Yunus Can Cakir
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Shader functions under the MIT License
+
+- neo/renderer/Vulkan/shaders/post_edgeaa.comp, after [Rendu](https://github.com/kosua20/Rendu): Copyright (c) 2017 Simon Rodriguez
+- neo/renderer/Vulkan/shaders/post_taa.comp (SampleHistory), after
+  [SampleTextureCatmullRom](https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1): Copyright (c) 2019 MJP
+- neo/renderer/Vulkan/shaders/alpha_test.glsl (AlphaHash) and material_eval.glsl (WetHash), after
+  [Hash without Sine](https://www.shadertoy.com/view/4djSRW): Copyright (c) 2014 David Hoskins
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Real-Time Collision Detection
+
+ClosestOnTri in neo/framework/fluid/FluidSim.cpp and neo/renderer/Vulkan/shaders/fluid_collide.comp is
+"from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc".
+
+## Bundled libraries with their own license file
+
+| Library | Folder | License |
+|---|---|---|
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0 | neo/libs/JoltPhysics | MIT, Copyright 2021 Jorrit Rouwe, see LICENSE there |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 | neo/libs/meshoptimizer | MIT, Copyright (c) 2016-2026 Arseny Kapoulkine, see LICENSE.md there |
+| [miniupnpc](https://github.com/miniupnp/miniupnp) 2.3.3 | neo/libs/miniupnpc | BSD-3-Clause, Copyright (c) 2005-2025 Thomas Bernard, see LICENSE there |
+| [NVRHI](https://github.com/NVIDIA-RTX/NVRHI), changed | neo/libs/nvrhi | MIT, Copyright (c) 2014-2021 NVIDIA CORPORATION, see LICENSE.txt and ThirdPartyLicenses.txt there |
+| [AMD FidelityFX Super Resolution 3](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) upscaler | neo/libs/fsr3upscaler | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., see LICENSE.txt there |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.370 | neo/libs/vulkan | Apache-2.0 or MIT, Copyright The Khronos Group Inc. and others, see include/LICENSE.md there |
+| [Zstandard](https://github.com/facebook/zstd) 1.6.0 | neo/libs/zstd | BSD-3-Clause, Copyright (c) Meta Platforms, Inc. and affiliates, see LICENSE there |
+| [Vosk](https://github.com/alphacep/vosk-api) 0.3.45 with an English speech model, optional | not included, see [docs/VoiceControls.md](docs/VoiceControls.md) | Apache-2.0, Copyright Alpha Cephei Inc. |
 
 ## PropTree
 
@@ -345,6 +475,32 @@ Copyright 2013-2014 RAD Game Tools and Valve Software
 Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
 
 All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## pl_mpeg
+
+neo/libs/pl_mpeg/*
+
+The MIT License (MIT)
+
+Copyright (c) 2019 Dominic Szablewski
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -38,6 +38,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 
 #include "Projectile.h"
+#include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 // Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
 // marked with this parm cast shadows even when their material says noshadows. Same value as
@@ -109,6 +112,7 @@ idProjectile::idProjectile( void ) {
 	fl.networkSync		= true;
 
 	netSyncPhysics		= false;
+	netShotTime			= 0;	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -435,6 +439,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 		if ( fuse <= 0 ) {
 			// run physics for 1 second
 			RunPhysics();
+			wallDamage.FinishPass( this );	// Code Modification - Wall Holes
 			PostEventMS( &EV_Remove, spawnArgs.GetInt( "remove_time", "1500" ) );
 		} else if ( spawnArgs.GetBool( "detonate_on_fuse" ) ) {
 			fuse -= timeSinceFire;
@@ -477,6 +482,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 
 	UpdateVisuals();
 
+	netShotTime = gameLocal.time;	// Code Modification - Modern Multiplayer
 	state = LAUNCHED;
 }
 
@@ -496,7 +502,17 @@ void idProjectile::Think( void ) {
 	}
 
 	// run physics
+	// Code Modification - Modern Multiplayer: bullets hit the others where the shooter saw them when the shot was fired
+	const bool rewind = gameLocal.isServer && gameLocal.isMultiplayer && spawnArgs.GetBool( "net_instanthit" );
+	if ( rewind ) {
+		idNetRewind::Begin( owner.GetEntity(), netShotTime );
+	}
 	RunPhysics();
+	if ( rewind ) {
+		idNetRewind::End();
+	}
+	// End of Code Modification - Modern Multiplayer
+	wallDamage.FinishPass( this );	// Code Modification - Wall Holes
 
 	Present();
 
@@ -580,6 +596,12 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 		return true;
 	}
 
+	// Code Modification - Wall Holes
+	if ( wallDamage.PassProjectile( this, collision, velocity ) ) {
+		return true;
+	}
+	// End of Code Modification - Wall Holes
+
 	// direction of projectile
 	dir = velocity;
 	dir.Normalize();
@@ -645,6 +667,10 @@ bool idProjectile::Collide( const trace_t &collision, const idVec3 &velocity ) {
 		}
 	}
 
+	wallDamage.BulletHit( this, damageDefName, collision );	// Code Modification - Wall Holes
+	fireSpread.BulletHit( damageDefName, collision, owner.GetEntity() );	// Code Modification - Spreading Fire
+	propBreaker.Hit( collision, dir, damageDefName, damagePower ? damagePower : 1.0f );	// Code Modification - Breaking Props
+
 	// if the projectile causes a damage effect
 	if ( spawnArgs.GetBool( "impact_damage_effect" ) ) {
 		// if the hit entity has a special damage effect
@@ -695,8 +721,9 @@ void idProjectile::DefaultDamageEffect( idEntity *soundEnt, const idDict &projec
 	if ( *decal == '\0' ) {
 		decal = projectileDef.GetString( "mtr_detonate" );
 	}
-	if ( *decal != '\0' ) {
-		gameLocal.ProjectDecal( collision.c.point, -collision.c.normal, 8.0f, true, projectileDef.GetFloat( "decal_size", "6.0" ), decal );
+	const float markSize = wallDamage.MarkSize( collision );	// Code Modification - Wall Holes
+	if ( *decal != '\0' && markSize > 0.0f ) {	// Code Modification - Wall Holes
+		gameLocal.ProjectDecal( collision.c.point, -collision.c.normal, 8.0f, true, projectileDef.GetFloat( "decal_size", "6.0" ) * markSize, decal );
 	}
 }
 
@@ -773,7 +800,6 @@ void idProjectile::Fizzle( void ) {
 	// fizzle FX
 	const char *psystem = spawnArgs.GetString( "smoke_fuse" );
 	if ( psystem && *psystem ) {
-//FIXME:SMOKE		gameLocal.particles->SpawnParticles( GetPhysics()->GetOrigin(), vec3_origin, psystem );
 	}
 
 	// we need to work out how long the effects last and then remove them at that time
@@ -1557,12 +1583,13 @@ void idGuidedProjectile::Think( void ) {
 		diff = dirAng - angles + rndAng * frac;
 
 		// clamp the to the max turn rate
+		const float turnMax = turn_max * gameLocal.ticScale;	// Code Modification - Game Steps: turn_max is per 60 Hz tic
 		diff.Normalize180();
 		for( i = 0; i < 3; i++ ) {
-			if ( diff[ i ] > turn_max ) {
-				diff[ i ] = turn_max;
-			} else if ( diff[ i ] < -turn_max ) {
-				diff[ i ] = -turn_max;
+			if ( diff[ i ] > turnMax ) {
+				diff[ i ] = turnMax;
+			} else if ( diff[ i ] < -turnMax ) {
+				diff[ i ] = -turnMax;
 			}
 		}
 		angles += diff;
@@ -1898,24 +1925,37 @@ idBFGProjectile::~idBFGProjectile() {
 
 /*
 ================
+idBFGProjectile::InitSecondModel
+
+The glow around the ball. Returns false if the entity has none.
+================
+*/
+bool idBFGProjectile::InitSecondModel( void ) {
+	memset( &secondModel, 0, sizeof( secondModel ) );
+	secondModelDefHandle = -1;
+	const char *model = spawnArgs.GetString( "model_two" );
+	if ( !*model ) {
+		return false;
+	}
+	secondModel.hModel = renderModelManager->FindModel( model );
+	secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
+	secondModel.shaderParms[ SHADERPARM_RED ] =
+	secondModel.shaderParms[ SHADERPARM_GREEN ] =
+	secondModel.shaderParms[ SHADERPARM_BLUE ] =
+	secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+	secondModel.noSelfShadow = true;
+	secondModel.noShadow = true;
+	return true;
+}
+
+/*
+================
 idBFGProjectile::Spawn
 ================
 */
 void idBFGProjectile::Spawn( void ) {
 	beamTargets.Clear();
-	memset( &secondModel, 0, sizeof( secondModel ) );
-	secondModelDefHandle = -1;
-	const char *temp = spawnArgs.GetString( "model_two" );
-	if ( temp && *temp ) {
-		secondModel.hModel = renderModelManager->FindModel( temp );
-		secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
-		secondModel.shaderParms[ SHADERPARM_RED ] =
-		secondModel.shaderParms[ SHADERPARM_GREEN ] =
-		secondModel.shaderParms[ SHADERPARM_BLUE ] =
-		secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-		secondModel.noSelfShadow = true;
-		secondModel.noShadow = true;
-	}
+	InitSecondModel();
 	nextDamageTime = 0;
 	damageFreq = NULL;
 }
@@ -2109,25 +2149,13 @@ void idBFGProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVe
 	float beamWidth = spawnArgs.GetFloat( "beam_WidthFly" );
 	const char *skin = spawnArgs.GetString( "skin_beam" );
 
-	memset( &secondModel, 0, sizeof( secondModel ) );
-	secondModelDefHandle = -1;
-	const char *temp = spawnArgs.GetString( "model_two" );
-	if ( temp && *temp ) {
-		secondModel.hModel = renderModelManager->FindModel( temp );
-		secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
-		secondModel.shaderParms[ SHADERPARM_RED ] =
-		secondModel.shaderParms[ SHADERPARM_GREEN ] =
-		secondModel.shaderParms[ SHADERPARM_BLUE ] =
-		secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-		secondModel.noSelfShadow = true;
-		secondModel.noShadow = true;
+	if ( InitSecondModel() ) {
 		secondModel.origin = GetPhysics()->GetOrigin();
 		secondModel.axis = GetPhysics()->GetAxis();
 		secondModelDefHandle = gameRenderWorld->AddEntityDef( &secondModel );
 	}
 
 	idVec3 delta( 15.0f, 15.0f, 15.0f );
-	//physicsObj.SetAngularExtrapolation( extrapolation_t(EXTRAPOLATION_LINEAR|EXTRAPOLATION_NOSTOP), gameLocal.time, 0, physicsObj.GetAxis().ToAngles(), delta, ang_zero );
 
 	// get all entities touching the bounds
 	numListedEntities = gameLocal.clip.EntitiesTouchingBounds( bounds, CONTENTS_BODY, entityList, MAX_GENTITIES );
@@ -2361,6 +2389,8 @@ idDebris::idDebris
 =================
 */
 idDebris::idDebris( void ) {
+	piece = NULL;	// Code Modification - Breaking Props
+	pieceChanged = false;
 	owner = NULL;
 	smokeFly = NULL;
 	smokeFlyTime = 0;
@@ -2373,6 +2403,7 @@ idDebris::~idDebris
 =================
 */
 idDebris::~idDebris( void ) {
+	FreePiece();	// Code Modification - Breaking Props
 }
 
 /*
@@ -2388,6 +2419,7 @@ void idDebris::Save( idSaveGame *savefile ) const {
 	savefile->WriteParticle( smokeFly );
 	savefile->WriteInt( smokeFlyTime );
 	savefile->WriteSoundShader( sndBounce );
+	SavePiece( savefile );	// Code Modification - Breaking Props
 }
 
 /*
@@ -2399,11 +2431,17 @@ void idDebris::Restore( idRestoreGame *savefile ) {
 	owner.Restore( savefile );
 
 	savefile->ReadStaticObject( physicsObj );
-	RestorePhysics( &physicsObj );
 
 	savefile->ReadParticle( smokeFly );
 	savefile->ReadInt( smokeFlyTime );
 	savefile->ReadSoundShader( sndBounce );
+
+	// Code Modification - Breaking Props: a heap of bits and the back of a screen never got a body
+	RestorePiece( savefile );
+	if ( piece == NULL || physicsObj.GetClipModel() ) {
+		RestorePhysics( &physicsObj );
+	}
+	// End of Code Modification - Breaking Props
 }
 
 /*
@@ -2540,6 +2578,11 @@ void idDebris::Think( void ) {
 
 	// run physics
 	RunPhysics();
+	// Code Modification - Breaking Props
+	if ( piece ) {
+		ThinkPiece();
+	}
+	// End of Code Modification - Breaking Props
 	Present();
 
 	if ( smokeFly && smokeFlyTime ) {

@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Half Resolution Particles: the half resolution layer over the picture. rgb is the light the layer
+// the half resolution layer over the picture. rgb is the light the layer
 // adds, a the share of the picture that still shows through. Each pixel mixes the four layer pixels around it; those
 // drawn against another depth (the other side of an edge) don't count, so smoke doesn't bleed over what stands in it.
 #extension GL_EXT_samplerless_texture_functions : require
@@ -15,7 +17,13 @@ layout( push_constant ) uniform HalfResParms {
 
 layout( location = 0 ) out vec4 outColor;
 
-// the stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
+/*
+====================
+ViewDistance
+
+	The stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
+====================
+*/
 float ViewDistance( float d ) {
 	float denom = d * 2.0 - 1.0 + parms.projection.x;
 	return denom < -1e-6 ? min( parms.projection.y / denom, 1e6 ) : 1e6;
@@ -40,4 +48,3 @@ void main() {
 	}
 	outColor = sum / weights;
 }
-// End of Code Modification - Half Resolution Particles

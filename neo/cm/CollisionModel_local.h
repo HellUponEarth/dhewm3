@@ -29,12 +29,22 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	The data of a collision model: vertices, edges, polygons and brushes, sorted into a tree of axis aligned nodes.
+	cm_traceWork_t carries everything one trace needs, so that traces share nothing.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================
 */
 
 #include "idlib/math/Pluecker.h"
+#include "idlib/math/SimdSoA.h"	// Code Modification - Wide Collision
 #include "cm/CollisionModel.h"
 
 #define MIN_NODE_SIZE						64.0f
@@ -146,6 +156,20 @@ typedef struct cm_brushRefBlock_s {
 	struct cm_brushRefBlock_s *next;			// next block with brush references
 } cm_brushRefBlock_t;
 
+// Code Modification - Wide Collision: a trace looks at every polygon and brush of the nodes it passes, and nearly all of
+// them are thrown out again. The groups keep what decides that in the order of the node's list, eight side by side, so
+// that idSIMDSoA::CullBoxGroups throws out eight at a time without touching the polygons themselves. What passes takes
+// id's tests as before. Built by GroupReferences once a model is complete; NULL for short lists and for trace models.
+#define CM_MIN_GROUP_REFS					3		// shorter lists are walked faster than they are grouped
+#define CM_GROUPS_PER_CULL					8		// groups culled in one go, before the bounds of the trace are read again
+
+typedef struct cm_refGroups_s {
+	int						numGroups;
+	boxGroupSoA_t *			boxes;				// bounds, planes and contents
+	void **					items;				// SOA_BOX_GROUP polygons or brushes for each group
+} cm_refGroups_t;
+// End of Code Modification - Wide Collision
+
 typedef struct cm_node_s {
 	int						planeType;			// node axial plane type
 	float					planeDist;			// node plane distance
@@ -153,6 +177,10 @@ typedef struct cm_node_s {
 	cm_brushRef_t *			brushes;			// brushes in node
 	struct cm_node_s *		parent;				// parent of this node
 	struct cm_node_s *		children[2];		// node children
+	// Code Modification - Wide Collision
+	cm_refGroups_t *		polygonGroups;		// the polygons once more, or NULL
+	cm_refGroups_t *		brushGroups;		// the brushes once more, or NULL
+	// End of Code Modification - Wide Collision
 } cm_node_t;
 
 typedef struct cm_nodeBlock_s {
@@ -179,6 +207,7 @@ typedef struct cm_model_s {
 	cm_brushRefBlock_t *	brushRefBlocks;		// list with blocks of brush references
 	cm_polygonBlock_t *		polygonBlock;		// memory block with all polygons
 	cm_brushBlock_t *		brushBlock;			// memory block with all brushes
+	void *					refGroups;			// Code Modification - Wide Collision: memory block with the groups of all nodes
 	// statistics
 	int						numPolygons;
 	int						polygonMemory;
@@ -276,6 +305,14 @@ typedef struct cm_traceWork_s {
 	idPluecker polygonEdgePlueckerCache[CM_MAX_POLYGON_EDGES];
 	idPluecker polygonVertexPlueckerCache[CM_MAX_POLYGON_EDGES];
 	idVec3 polygonRotationOriginCache[CM_MAX_POLYGON_EDGES];
+
+	// Code Modification - Wide Collision: set by SetupWideTrace and SetupWideTrm
+	bool wide;										// false on processors without SSE4.1 and with com_simdSoA 0
+	boxGroupQuery_t groupQuery;						// what the polygons and brushes of a node are tested against
+	linesSoA_t vertexLines;							// movement of the trm vertices, place = vertex number
+	linesSoA_t edgeLines;							// trm edges, place = edge number & 31, like the sidedness bits
+	unsigned int edgeVertexBits[SOA_MAX_LINES];		// the bits of both vertices of each trm edge, 0 if not used
+	// End of Code Modification - Wide Collision
 } cm_traceWork_t;
 
 /*
@@ -357,6 +394,10 @@ private:			// CollisionMap_translate.cpp
 	void			TranslatePointThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v );
 	void			TranslateVertexThroughTrmPolygon( cm_traceWork_t *tw, cm_trmPolygon_t *trmpoly, cm_polygon_t *poly, cm_vertex_t *v, idVec3 &endp, idPluecker &pl );
 	bool			TranslateTrmThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *p );
+	// Code Modification - Wide Collision
+	void			SetupWideTrm( cm_traceWork_t *tw );
+	unsigned int	FindCrossingTrmEdges( cm_traceWork_t *tw, const cm_polygon_t *p );
+	// End of Code Modification - Wide Collision
 	void			SetupTranslationHeartPlanes( cm_traceWork_t *tw );
 	void			SetupTrm( cm_traceWork_t *tw, const idTraceModel *trm );
 
@@ -399,6 +440,11 @@ private:			// CollisionMap_contents.cpp
 									cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis );
 
 private:			// CollisionMap_trace.cpp
+	// Code Modification - Wide Collision
+	void			SetupWideTrace( cm_traceWork_t *tw );
+	bool			TraceTrmThroughPolygonGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups );
+	bool			TestTrmVertsInBrushGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups );
+	// End of Code Modification - Wide Collision
 	void			TraceTrmThroughNode( cm_traceWork_t *tw, cm_node_t *node );
 	void			TraceThroughAxialBSPTree_r( cm_traceWork_t *tw, cm_node_t *node, float p1f, float p2f, idVec3 &p1, idVec3 &p2);
 	void			TraceThroughModel( cm_traceWork_t *tw );
@@ -427,7 +473,6 @@ private:			// CollisionMap_load.cpp
 	void			FindInternalEdgesOnPolygon( cm_model_t *model, cm_polygon_t *p1, cm_polygon_t *p2 );
 	void			FindInternalPolygonEdges( cm_model_t *model, cm_node_t *node, cm_polygon_t *polygon );
 	void			FindInternalEdges( cm_model_t *model, cm_node_t *node );
-	void			FindContainedEdges( cm_model_t *model, cm_polygon_t *p );
 					// loading of proc BSP tree
 	void			ParseProcNodes( idLexer *src );
 	void			LoadProcBSP( const char *name );
@@ -469,6 +514,7 @@ private:			// CollisionMap_load.cpp
 	void			AccumulateModelInfo( cm_model_t *model );
 	void			RemapEdges( cm_node_t *node, int *edgeRemap );
 	void			OptimizeArrays( cm_model_t *model );
+	void			GroupReferences( cm_model_t *model );	// Code Modification - Wide Collision
 	void			FinishModel( cm_model_t *model );
 	void			BuildModels( const idMapFile *mapFile );
 	cmHandle_t		FindModel( const char *name );

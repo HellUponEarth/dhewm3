@@ -317,11 +317,9 @@ public:
 	virtual idThread *		ConstructScriptObject( void );
 	virtual void			DeconstructScriptObject( void );
 	void					SetSignal( signalNum_t signalnum, idThread *thread, const function_t *function );
-	void					ClearSignal( idThread *thread, signalNum_t signalnum );
 	void					ClearSignalThread( signalNum_t signalnum, idThread *thread );
 	bool					HasSignal( signalNum_t signalnum ) const;
 	void					Signal( signalNum_t signalnum );
-	void					SignalEvent( idThread *thread, signalNum_t signalnum );
 
 	// gui
 	void					TriggerGuis( void );
@@ -360,6 +358,7 @@ public:
 
 	void					ServerSendEvent( int eventId, const idBitMsg *msg, bool saveEvent, int excludeClient ) const;
 	void					ClientSendEvent( int eventId, const idBitMsg *msg ) const;
+	void					WriteEvent( idBitMsg &outMsg, int eventId, const idBitMsg *msg ) const;
 
 protected:
 	renderEntity_t			renderEntity;						// used to present a model to the renderer
@@ -367,6 +366,8 @@ protected:
 	refSound_t				refSound;							// used to present sound to the audio engine
 
 private:
+	friend class			idCoop;	// Code Modification - Co-op
+
 	idPhysics_Static		defaultPhysicsObj;					// default physics object
 	idPhysics *				physics;							// physics used for this entity
 	idEntity *				bindMaster;							// entity bound to if unequal NULL
@@ -485,6 +486,7 @@ typedef struct damageEffect_s {
 } damageEffect_t;
 
 class idAnimatedEntity : public idEntity {
+	friend class			idCoop;	// Code Modification - Co-op
 	friend class			idTearManager;	// Code Modification - Flesh Tearing
 public:
 	CLASS_PROTOTYPE( idAnimatedEntity );

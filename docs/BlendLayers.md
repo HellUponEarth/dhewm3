@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Painted material layers (blend layers)
 
 > **Vulkan renderer (stage 12):** the layers are mixed in the Vulkan material pass; the OpenGL drawing

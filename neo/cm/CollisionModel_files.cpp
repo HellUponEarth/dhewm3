@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Reads and writes the .cm files, which save building the map's collision model on each load. Raise CM_FILEID or
+	CM_FILEVERSION when the format changes, old files are then built again.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================
@@ -617,6 +626,8 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src ) {
 						model->numNodes * sizeof(cm_node_t) +
 						model->numPolygonRefs * sizeof(cm_polygonRef_t) +
 						model->numBrushRefs * sizeof(cm_brushRef_t);
+	// Code Modification - Wide Collision
+	GroupReferences( model );
 
 	return true;
 }

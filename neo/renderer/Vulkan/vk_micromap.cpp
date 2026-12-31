@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Opacity Micromaps ///////////////////////////////////////////////////////////////
 //
 // A ray that meets a grate or a fence stops at every triangle and lets the shader look up the picture, to see if it
 // went through a hole. That is the slowest thing a ray can do, and most of it is needless: the middle of a hole and
@@ -98,13 +86,13 @@ struct micromapData_t {
 typedef std::shared_ptr<micromapData_t>		micromapRef_t;
 
 struct micromapSlot_t {
-	micromapKey_t		key;				// what the slot was drawn with
-	int					same;				// frames in a row
+	micromapKey_t		key;	// what the slot was drawn with
+	int					same;	// frames in a row
 	uint64_t			serial;
 	bool				baked;
 	micromapKey_t		bakedKey;
 	micromapRef_t		data;
-	micromapSlot_t( void ) : same( 0 ), serial( 0 ), baked( false ) {
+						micromapSlot_t( void ) : same( 0 ), serial( 0 ), baked( false ) {
 		memset( &key, 0, sizeof( key ) );
 		memset( &bakedKey, 0, sizeof( bakedKey ) );
 	}
@@ -116,13 +104,18 @@ struct micromapState_t {
 	nvrhi::ComputePipelineHandle				pipeline;
 	std::unordered_map<int, micromapSlot_t>		slots;
 	std::vector<micromapRef_t>					retired;
-	std::vector<micromapRef_t>					finished;		// their build buffers can go
-	std::vector<micromapRef_t>					view;			// to work out in this view's BLAS pass
+	std::vector<micromapRef_t>					finished;	// their build buffers can go
+	std::vector<micromapRef_t>					view;	// to work out in this view's BLAS pass
 	uint32_t									viewWords;
-	micromapState_t( void ) : ready( false ), viewWords( 0 ) {}
+												micromapState_t( void ) : ready( false ), viewWords( 0 ) {}
 };
 static micromapState_t vkMicro;
 
+/*
+====================
+VK_Micromap_Init
+====================
+*/
 void VK_Micromap_Init( void ) {
 	vkMicro.ready = false;
 	const int mode = r_vkOpacityMicromaps.GetInteger();
@@ -133,35 +126,39 @@ void VK_Micromap_Init( void ) {
 		common->Printf( "Vulkan: no opacity micromaps, the driver doesn't have them\n" );
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "micromap_bake.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader micromap_bake.comp is missing" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "micromap_bake.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( micromapPush_t ) ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkMicro.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vkMicro.layout ).addBindingLayout( VK_BindlessLayout() );
-	vkMicro.pipeline = cs && vkMicro.layout ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkMicro.pipeline = VK_CreateComputePipeline( cs, vkMicro.layout, true );
 	vkMicro.ready = vkMicro.pipeline != nullptr;
 	if ( !vkMicro.ready ) {
 		common->Warning( "Vulkan: the opacity micromap pipeline failed" );
 	}
 }
 
+/*
+====================
+VK_Micromap_Shutdown
+====================
+*/
 void VK_Micromap_Shutdown( void ) {
 	// the caller waited for the device
 	vkMicro = micromapState_t();
 }
 
+/*
+====================
+RetireData
+====================
+*/
 static void RetireData( micromapRef_t &data ) {
 	if ( data ) {
 		data->serial = vkr.frameSerial;
@@ -170,7 +167,13 @@ static void RetireData( micromapRef_t &data ) {
 	}
 }
 
-// the geometry slot was freed
+/*
+====================
+VK_Micromap_Free
+
+	The geometry slot was freed
+====================
+*/
 void VK_Micromap_Free( int key ) {
 	std::unordered_map<int, micromapSlot_t>::iterator it = vkMicro.slots.find( key );
 	if ( it != vkMicro.slots.end() ) {
@@ -179,7 +182,13 @@ void VK_Micromap_Free( int key ) {
 	}
 }
 
-// r_vkOpacityMicromaps 2: what the states of a surface hold
+/*
+====================
+PrintStates
+
+	r_vkOpacityMicromaps 2: what the states of a surface hold
+====================
+*/
 static void PrintStates( const micromapData_t &data ) {
 	const uint32_t *words = (const uint32_t *)vkr.device->mapBuffer( data.readback, nvrhi::CpuAccessMode::Read );
 	if ( !words ) {
@@ -197,6 +206,11 @@ static void PrintStates( const micromapData_t &data ) {
 		data.numTriangles, data.push.level, data.push.numWords / 256, count[1] / total, count[0] / total, ( count[2] + count[3] ) / total );
 }
 
+/*
+====================
+VK_Micromap_BeginView
+====================
+*/
 void VK_Micromap_BeginView( void ) {
 	vkMicro.view.clear();
 	vkMicro.viewWords = 0;
@@ -220,6 +234,11 @@ void VK_Micromap_BeginView( void ) {
 	}
 }
 
+/*
+====================
+MicromapBuffer
+====================
+*/
 static nvrhi::BufferHandle MicromapBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written, nvrhi::ResourceStates state ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = bytes;
@@ -232,6 +251,11 @@ static nvrhi::BufferHandle MicromapBuffer( const char *name, uint64_t bytes, uin
 	return vkr.device->createBuffer( desc );
 }
 
+/*
+====================
+MakeData
+====================
+*/
 static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGeometry_t &geo, const nvrhi::TextureDesc &tex ) {
 	const uint32_t numTriangles = geo.numIndexes / 3;
 	const uint32_t deviceMax = vkr.maxMicromapLevel ? vkr.maxMicromapLevel : MICROMAP_MAX_LEVEL;
@@ -268,9 +292,7 @@ static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGe
 	set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( micromapPush_t ) ) );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, VK_Scene_StaticVertices() ) );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, VK_Scene_StaticIndexes() ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		set.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( set );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, data->states ) );
 	data->set = vkr.device->createBindingSet( set, vkMicro.layout );
 	if ( !data->set ) {
@@ -278,13 +300,7 @@ static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGe
 	}
 
 	if ( r_vkOpacityMicromaps.GetInteger() == 2 ) {
-		nvrhi::BufferDesc desc;
-		desc.byteSize = (uint64_t)numWords * 4;
-		desc.debugName = "micromap readback";
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-		desc.keepInitialState = true;
-		data->readback = vkr.device->createBuffer( desc );
+		data->readback = VK_CreateReadback( "micromap readback", (uint64_t)numWords * 4 );
 		return data->readback ? data : micromapRef_t();
 	}
 
@@ -311,9 +327,9 @@ static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGe
 ====================
 VK_Micromap_Instance
 
-An alpha tested instance of a static slot is about to go into the ray tracing world. VK_MICROMAP_USE when the slot's BLAS
-holds the states of exactly this alpha test. rebuild is set when the caller has to let go of the slot's BLAS and build it anew,
-because a micromap was made for it just now.
+	An alpha tested instance of a static slot is about to go into the ray tracing world. VK_MICROMAP_USE when the slot's BLAS
+	holds the states of exactly this alpha test. rebuild is set when the caller has to let go of the slot's BLAS and build it anew,
+	because a micromap was made for it just now.
 ====================
 */
 vkMicromapUse_t VK_Micromap_Instance( int slot, const vkGpuInstance_t &inst, const vkGpuGeometry_t &geo, bool &rebuild ) {
@@ -365,7 +381,13 @@ vkMicromapUse_t VK_Micromap_Instance( int slot, const vkGpuInstance_t &inst, con
 	return VK_MICROMAP_USE;
 }
 
-// the slot's BLAS is being built: with its micromap, if it has one whose build data is still there
+/*
+====================
+VK_Micromap_Attach
+
+	The slot's BLAS is being built: with its micromap, if it has one whose build data is still there
+====================
+*/
 bool VK_Micromap_Attach( int slot, nvrhi::rt::GeometryDesc &geometry ) {
 	std::unordered_map<int, micromapSlot_t>::iterator it = vkMicro.slots.find( slot );
 	if ( it == vkMicro.slots.end() || !it->second.data || !it->second.data->micromap || !it->second.data->indexes ) {
@@ -378,6 +400,11 @@ bool VK_Micromap_Attach( int slot, nvrhi::rt::GeometryDesc &geometry ) {
 	return true;
 }
 
+/*
+====================
+VK_Micromap_HasWork
+====================
+*/
 bool VK_Micromap_HasWork( void ) {
 	return !vkMicro.view.empty();
 }
@@ -386,7 +413,7 @@ bool VK_Micromap_HasWork( void ) {
 ====================
 VK_Micromap_Record
 
-works out the states and builds the micromaps, in front of the view's BLAS builds in the same pass
+	Works out the states and builds the micromaps, in front of the view's BLAS builds in the same pass
 ====================
 */
 void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
@@ -395,7 +422,7 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 	bool built = false;
 	for ( size_t i = 0; i < vkMicro.view.size(); i++ ) {
-		micromapData_t &data = *vkMicro.view[i];
+		const micromapData_t &data = *vkMicro.view[i];
 		nvrhi::ComputeState state;
 		state.pipeline = vkMicro.pipeline;
 		state.bindings = { data.set, VK_BindlessTable() };
@@ -426,7 +453,7 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 	// all states first, then all builds: one wait for the shader instead of one per surface
 	for ( size_t i = 0; i < vkMicro.view.size(); i++ ) {
-		micromapData_t &data = *vkMicro.view[i];
+		const micromapData_t &data = *vkMicro.view[i];
 		if ( data.micromap ) {
 			cmd->setBufferState( data.states, nvrhi::ResourceStates::OpacityMicromapBuildInput );
 			cmd->setBufferState( data.triangles, nvrhi::ResourceStates::OpacityMicromapBuildInput );
@@ -435,7 +462,7 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 	cmd->commitBarriers();
 	for ( size_t i = 0; i < vkMicro.view.size(); i++ ) {
-		micromapData_t &data = *vkMicro.view[i];
+		const micromapData_t &data = *vkMicro.view[i];
 		if ( data.micromap ) {
 			cmd->buildOpacityMicromap( data.micromap, data.desc );
 			built = true;
@@ -452,6 +479,11 @@ void VK_Micromap_Record( nvrhi::ICommandList *cmd ) {
 	}
 }
 
+/*
+====================
+VK_Micromap_Print
+====================
+*/
 void VK_Micromap_Print( void ) {
 	int num = 0;
 	uint64_t bytes = 0;
@@ -465,4 +497,3 @@ void VK_Micromap_Print( void ) {
 		common->Printf( "opacity micromaps: %d of %d alpha tested surfaces, %.1f MB\n", num, (int)vkMicro.slots.size(), bytes / 1048576.0 );
 	}
 }
-// End of Code Modification - Opacity Micromaps ////////////////////////////////////////////////////////

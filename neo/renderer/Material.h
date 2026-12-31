@@ -394,10 +394,6 @@ public:
 						// get a specific stage
 	const shaderStage_t *GetStage( const int index ) const { assert(index >= 0 && index < numStages); return &stages[index]; }
 
-						// get the first bump map stage, or NULL if not present.
-						// used for bumpy-specular
-	const shaderStage_t *GetBumpStage( void ) const;
-
 						// returns true if the material will draw anything at all.  Triggers, portals,
 						// etc, will not have anything to draw.  A not drawn surface can still castShadow,
 						// which can be used to make a simplified shadow hull for a complex object set
@@ -670,7 +666,6 @@ public:
 						// or zero if it doesn't have one
 	int					CinematicLength( void ) const;
 
-	void				CloseCinematic( void ) const;
 
 	void				ResetCinematicTime( int time ) const;
 
@@ -683,7 +678,6 @@ public:
 	int					GetImageWidth( void ) const;
 	int					GetImageHeight( void ) const;
 
-	void				SetGui( const char *_gui ) const;
 
 						// just for resource tracking
 	void				SetImageClassifications( int tag ) const;
@@ -774,41 +768,6 @@ private:
 	bool				blendLight;
 	bool				ambientLight;
 	bool				unsmoothedTangents;
-	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
-	float				wetness;			// Code Modification - Wet Rooms
-	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
-	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
-	// Code Modification - PBR Materials
-	idStr				pbrImageName;		// empty = no map
-	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
-	float				pbrRoughness;		// < 0 = from the map
-	float				pbrMetalness;		// < 0 = from the map
-	// End of Code Modification - PBR Materials
-	// Code Modification - Decal Transmittance
-	idVec3				decalTransmittance;
-	float				decalTransmittanceDepth;	// mm, 0 = not a transmitting decal
-	float				decalThickness;		// mm where the diffuse map is white
-	// End of Code Modification - Decal Transmittance
-	// Code Modification - Liquid Overlay
-	idStr						postOverlayName;	// empty = none
-	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
-	mutable bool				postOverlayResolved;
-	// End of Code Modification - Liquid Overlay
-	// Code Modification - Blend Layers
-	idStrList					blendLayerNames;
-	idList<float>				blendLayerScales;
-	float						blendContrast;
-	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
-	mutable bool				blendLayersResolved;
-	// End of Code Modification - Blend Layers
-	// Code Modification - Subsurface Scattering
-	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
-	float				subsurfaceWidth;		// scale of r_sssWidth
-	idStr				subsurfaceImageName;	// empty = no map
-	mutable idImage *	subsurfaceImage;		// loaded on first use
-	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
-	mutable bool		subsurfaceAutoMatch;
-	// End of Code Modification - Subsurface Scattering
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 
@@ -852,11 +811,64 @@ private:
 	bool				noDisplacement;
 	// End of Code Modification - Texture Relief
 
+	// Keep everything of ours below refCount: inline accessors like HasSubview() are compiled into game libraries, and
+	// one that was built for dhewm3 would read the wrong member.
+	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
+	float				wetness;			// Code Modification - Wet Rooms
+	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
+	// Code Modification - PBR Materials
+	idStr				pbrImageName;		// empty = no map
+	mutable idImage *	pbrImage;			// loaded with the material
+	float				pbrRoughness;		// < 0 = from the map
+	float				pbrMetalness;		// < 0 = from the map
+	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	idVec3				decalTransmittance;
+	float				decalTransmittanceDepth;	// mm, 0 = not a transmitting decal
+	float				decalThickness;		// mm where the diffuse map is white
+	// End of Code Modification - Decal Transmittance
+	// Code Modification - Liquid Overlay
+	idStr						postOverlayName;	// empty = none
+	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
+	mutable bool				postOverlayResolved;
+	// End of Code Modification - Liquid Overlay
+	// Code Modification - Blend Layers
+	idStrList					blendLayerNames;
+	idList<float>				blendLayerScales;
+	float						blendContrast;
+	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
+	mutable bool				blendLayersResolved;
+	// End of Code Modification - Blend Layers
+	// Code Modification - Subsurface Scattering
+	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
+	float				subsurfaceWidth;		// scale of r_sssWidth
+	idStr				subsurfaceImageName;	// empty = no map
+	mutable idImage *	subsurfaceImage;		// loaded with the material
+	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
+	mutable bool		subsurfaceAutoMatch;
+	// End of Code Modification - Subsurface Scattering
+
 	// Code Modification - Glass Reflections: cache of R_GlassReflectStage(). At the end, so that the inline
 	// accessors compiled into game libraries keep their offsets.
 public:
 	mutable int			glassStage;
 	// End of Code Modification - Glass Reflections
+	// Code Modification - Real Hair: also at the end, for the same reason
+	bool				IsHair( void ) const { return hair; }
+						// the skin of the head this hair grows on, NULL if the material doesn't name it
+	const idMaterial *	HairOn( void ) const { return hairOn; }
+						// this hair when a skin decl has turned HairOn() into head: another colour, or none
+	const idMaterial *	HairFor( const idMaterial *head ) const;
+private:
+	struct hairLook_t {
+		const idMaterial *	head;
+		const idMaterial *	hair;
+	};
+	bool				hair;					// "hair"
+	const idMaterial *	hairOn;					// "hairOn"
+	idList<hairLook_t>	hairLooks;				// "hairWith"
+	// End of Code Modification - Real Hair
 };
 
 typedef idList<const idMaterial *> idMatList;

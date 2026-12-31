@@ -26,14 +26,33 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGameLocal, the game as the engine sees it: starting and ending a map, spawning entities, one tic, and the lists of
+	all entities.
+
+	One tic:				idGameLocal::RunFrame
+	Map start:				InitFromNewMap, MapPopulate, SpawnMapEntities. Savegame: InitFromSaveGame, SaveGame
+	Spawning from code:		SpawnEntityDef, SpawnEntityType
+	Explosions:				RadiusDamage, RadiusPush
+	New manager of ours:	clear it in MapShutdown and MapClear, run it in RunFrame, save it in SaveGame
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "idlib/Timer.h"
 #include "framework/async/NetworkSystem.h"
 #include "framework/BuildVersion.h"
+#include "sys/ProfileLearning.h"	// Code Modification - Profile Guided Optimization
 #include "framework/DeclEntityDef.h"
 #include "framework/FileSystem.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ScreenColor.h"	// Code Modification - Screen Lights
+#include "ui/ScreenButtons.h" // Code Modification - Play Bot
+#include "PlayBot.h" // Code Modification - Play Bot
 
 #include "gamesys/SysCvar.h"
 #include "gamesys/SysCmds.h"
@@ -56,10 +75,19 @@ If you have questions concerning this license or the applicable additional terms
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
+#include "Coop.h"	// Code Modification - Co-op
 #include "Guts.h"	// Code Modification - Guts
+#include "Organs.h"	// Code Modification - Organs
 #include "Gore.h"	// Code Modification - Gore
 #include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "GoreSounds.h"	// Code Modification - Gore Sounds
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+#include "MapGlass.h"	// Code Modification - Breaking Glass
+#include "WallDamage.h"	// Code Modification - Wall Holes
+#include "PropBreak.h"	// Code Modification - Breaking Props
+#include "SteamLeaks.h"	// Code Modification - Steam Leaks
+#include "FireSpread.h"	// Code Modification - Spreading Fire
 
 #ifndef GAME_DLL
 #include "tools/compilers/aas/AASFileManager.h"
@@ -87,6 +115,9 @@ idDeclManager *				declManager = NULL;
 idAASFileManager *			AASFileManager = NULL;
 idCollisionModelManager *	collisionModelManager = NULL;
 idJobSystem *				jobSystem = NULL; // Code Modification - Job System
+const screenColorService_t *screenColors = NULL; // Code Modification - Screen Lights
+const screenButtonsService_t *screenButtons = NULL; // Code Modification - Play Bot
+const gameRateService_t *	gameRate = NULL; // Code Modification - Game Steps
 idCVar *					idCVar::staticVars = NULL;
 
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL|CVAR_SYSTEM, "force generic platform independent SIMD" );
@@ -104,8 +135,6 @@ idAnimManager				animationLib;
 // the rest of the engine will only reference the "game" variable, while all local aspects stay hidden
 idGameLocal					gameLocal;
 idGame *					game = &gameLocal;	// statically pointed at an idGameLocal
-
-const float idGameLocal::msecPrecise = 1000.0f/60.0f;
 
 const char *idGameLocal::sufaceTypeNames[ MAX_SURFACE_TYPES ] = {
 	"none",	"metal", "stone", "flesh", "wood", "cardboard", "liquid", "glass", "plastic",
@@ -135,6 +164,21 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 		AASFileManager				= import->AASFileManager;
 		collisionModelManager		= import->collisionModelManager;
 		jobSystem					= import->jobSystem; // Code Modification - Job System: NULL-safe, see framework/JobSystem.h
+		// Code Modification - Screen Lights
+		if ( import->importEx ) {
+			screenColors = static_cast<const screenColorService_t *>( import->importEx->GetEngineExtension( SCREEN_COLOR_EXTENSION, SCREEN_COLOR_VERSION ) );
+		}
+		// End of Code Modification - Screen Lights
+		// Code Modification - Play Bot
+		if ( import->importEx ) {
+			screenButtons = static_cast<const screenButtonsService_t *>( import->importEx->GetEngineExtension( SCREEN_BUTTONS_EXTENSION, SCREEN_BUTTONS_VERSION ) );
+		}
+		// End of Code Modification - Play Bot
+		// Code Modification - Game Steps
+		if ( import->importEx ) {
+			gameRate = static_cast<const gameRateService_t *>( import->importEx->GetEngineExtension( GAME_RATE_EXTENSION, GAME_RATE_VERSION ) );
+		}
+		// End of Code Modification - Game Steps
 	}
 
 	// set interface pointers used by idLib
@@ -174,6 +218,7 @@ void TestGameAPI( void ) {
 	testImport.AASFileManager			= ::AASFileManager;
 	testImport.collisionModelManager	= ::collisionModelManager;
 	testImport.jobSystem				= ::jobSystem; // Code Modification - Job System
+	testImport.importEx					= NULL; // Code Modification - Screen Lights
 
 	testExport = *GetGameAPI( &testImport );
 }
@@ -230,6 +275,7 @@ void idGameLocal::Clear( void ) {
 	cinematicStopTime = 0;
 	cinematicMaxSkipTime = 0;
 	framenum = 0;
+	InitStepLength( USERCMD_HZ );	// Code Modification - Game Steps
 	previousTime = 0;
 	time = 0;
 	msec = USERCMD_MSEC;
@@ -253,6 +299,7 @@ void idGameLocal::Clear( void ) {
 
 	localClientNum = 0;
 	isMultiplayer = false;
+	isCoop = false;	// Code Modification - Co-op
 	isServer = false;
 	isClient = false;
 	realClientTime = 0;
@@ -401,6 +448,7 @@ void idGameLocal::Shutdown( void ) {
 	Printf( "----- Game Shutdown -----\n" );
 
 	mpGame.Shutdown();
+	coop.Free();	// Code Modification - Co-op
 
 	MapShutdown();
 
@@ -645,6 +693,27 @@ void idGameLocal::SaveGame( idFile *f ) {
 
 	// write out pending events
 	idEvent::Save( &savegame );
+
+	// Code Modification - Save Blocks: a named block for each system that belongs to the whole game
+	{
+		idSaveBlock systems( &savegame );
+		{
+			idSaveBlock block( &savegame, "wallDamage" );
+			wallDamage.Save( &savegame );
+		}
+		propBreaker.Save( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idSaveBlock block( &savegame, "steamLeaks" );
+			steamLeaks.Save( &savegame );
+		}
+		{
+			idSaveBlock block( &savegame, "fire" );
+			fireSpread.Save( &savegame );
+		}
+		// End of Code Modification - Spreading Fire
+	}
+	// End of Code Modification - Save Blocks
 
 	savegame.Close();
 }
@@ -970,6 +1039,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	previousTime	= 0;
 	time			= 0;
 	framenum		= 0;
+	UpdateTic60();	// Code Modification - Game Steps
 	sessionCommand = "";
 	nextGibTime		= 0;
 
@@ -1004,8 +1074,12 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
+	goreManager.Precache();		// Code Modification - Gore
 	idGutStrand::Precache();	// Code Modification - Guts
+	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
+	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
+	idFireSpread::Precache();		// Code Modification - Spreading Fire
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1212,6 +1286,7 @@ void idGameLocal::MapPopulate( void ) {
 	}
 	// parse the key/value pairs and spawn entities
 	SpawnMapEntities();
+	program.PrecacheSpawns( mapFile );	// Code Modification - Precache Spawns
 
 	// mark location entities in all connected areas
 	SpreadLocations();
@@ -1222,12 +1297,14 @@ void idGameLocal::MapPopulate( void ) {
 	// spawnCount - 1 is the number of entities spawned into the map, their indexes started at MAX_CLIENTS (included)
 	// mapSpawnCount is used as the max index of map entities, it's the first index of non-map entities
 	mapSpawnCount = MAX_CLIENTS + spawnCount - 1;
+	coop.MapSpawned();	// Code Modification - Co-op
 
 	// execute pending events before the very first game frame
 	// this makes sure the map script main() function is called
 	// before the physics are run so entities can bind correctly
 	Printf( "==== Processing events ====\n" );
 	idEvent::ServiceEvents();
+	coop.MapPopulated();	// Code Modification - Co-op
 }
 
 /*
@@ -1239,7 +1316,10 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 
 	this->isServer = isServer;
 	this->isClient = isClient;
-	this->isMultiplayer = isServer || isClient;
+	// Code Modification - Co-op: the single player game, so none of the multiplayer rules
+	this->isCoop = ( isServer || isClient ) && gameType == GAME_COOP;
+	this->isMultiplayer = ( isServer || isClient ) && !isCoop;
+	// End of Code Modification - Co-op
 
 	if ( mapFileName.Length() ) {
 		MapShutdown();
@@ -1251,6 +1331,9 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 
 	gameRenderWorld = renderWorld;
 	gameSoundWorld = soundWorld;
+
+	coop.BeginMap();	// Code Modification - Co-op
+	SetGameHz( false );	// Code Modification - Game Steps
 
 	LoadMap( mapName, randseed );
 
@@ -1340,6 +1423,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		return false;
 	}
 
+	SetGameHz( true );	// Code Modification - Game Steps
+
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
 
@@ -1361,6 +1446,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 			}
 		}
 	}
+
+	program.PrecacheSpawns( mapFile );	// Code Modification - Precache Spawns
 
 	savegame.ReadDict( &si );
 	SetServerInfo( si );
@@ -1392,8 +1479,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
-		if ( ent ) {
+		if ( ent ) {	// Code Modification - Save Blocks: NULL if only a newer build has the class
 			ent->spawnNode.AddToEnd( spawnedEntities );
 		}
 	}
@@ -1401,7 +1487,6 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadInt( num );
 	for( i = 0; i < num; i++ ) {
 		savegame.ReadObject( reinterpret_cast<idClass *&>( ent ) );
-		assert( ent );
 		if ( ent ) {
 			ent->activeNode.AddToEnd( activeEntities );
 		}
@@ -1439,9 +1524,11 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadBool( skipCinematic );
 
 	savegame.ReadBool( isMultiplayer );
+	isCoop = false;	// Code Modification - Co-op
 	savegame.ReadInt( (int &)gameType );
 
 	savegame.ReadInt( framenum );
+	UpdateTic60();	// Code Modification - Game Steps
 	savegame.ReadInt( previousTime );
 	savegame.ReadInt( time );
 
@@ -1505,7 +1592,37 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
+	// Code Modification - Save Blocks
+	if ( savegame.GetInternalSavegameVersion() >= SAVE_BLOCKS_VERSION ) {
+		idRestoreBlock systems( &savegame );
+		{
+			idRestoreBlock block( &savegame, "wallDamage" );
+			if ( block.Found() ) {
+				wallDamage.Restore( &savegame );
+			}
+		}
+		propBreaker.Restore( &savegame );	// Code Modification - Breaking Props
+		// Code Modification - Spreading Fire
+		{
+			idRestoreBlock block( &savegame, "steamLeaks" );
+			if ( block.Found() ) {
+				steamLeaks.Restore( &savegame );
+			}
+		}
+		{
+			idRestoreBlock block( &savegame, "fire" );
+			if ( block.Found() ) {
+				fireSpread.Restore( &savegame );
+			}
+		}
+		// End of Code Modification - Spreading Fire
+	} else if ( savegame.GetInternalSavegameVersion() >= 6 ) {
+		wallDamage.Restore( &savegame );
+	}
+	// End of Code Modification - Save Blocks
+
 	savegame.RestoreObjects();
+	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
 
 	mpGame.Reset();
 
@@ -1529,8 +1646,15 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	netView.Clear();	// Code Modification - Modern Multiplayer
 	bleeding.Clear();	// Code Modification - Bleed Damage
+	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
+	wallDamage.Clear();	// Code Modification - Wall Holes
+	propBreaker.Clear();	// Code Modification - Breaking Props
+	steamLeaks.Clear();	// Code Modification - Steam Leaks
+	fireSpread.Clear();	// Code Modification - Spreading Fire
+	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
@@ -1597,6 +1721,7 @@ void idGameLocal::MapShutdown( void ) {
 
 	// reset the script to the state it was before the map was started
 	program.Restart();
+	coop.Shutdown();	// Code Modification - Co-op
 
 	if ( smokeParticles ) {
 		smokeParticles->Shutdown();
@@ -1617,6 +1742,8 @@ void idGameLocal::MapShutdown( void ) {
 	gameSoundWorld = NULL;
 
 	gamestate = GAMESTATE_NOMAP;
+
+	ProfileLearning_Save();	// Code Modification - Profile Guided Optimization
 }
 
 /*
@@ -1947,6 +2074,7 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 
 	// they can connect
 	Printf( "SpawnPlayer: %i\n", clientNum );
+	coop.BeforeSpawn( clientNum );	// Code Modification - Co-op
 
 	args.SetInt( "spawn_entnum", clientNum );
 	args.Set( "name", va( "player%d", clientNum + 1 ) );
@@ -2055,7 +2183,7 @@ be correct for single player.
 */
 idPlayer *idGameLocal::GetLocalPlayer() const {
 	if ( localClientNum < 0 ) {
-		return NULL;
+		return isCoop ? coop.FirstPlayer() : NULL;	// Code Modification - Co-op: "the player" of the campaign, on a dedicated server
 	}
 
 	if ( !entities[ localClientNum ] || !entities[ localClientNum ]->IsType( idPlayer::Type ) ) {
@@ -2275,7 +2403,7 @@ void idGameLocal::SortActiveEntityList( void ) {
 //   with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames,
 //   but now even without vsync we're enforcing 16.666ms frames for proper 60fps)
 static int CalcMSec( long long framenum ) {
-	long long divisor = 100LL * USERCMD_HZ;
+	long long divisor = 100LL * gameLocal.gameHz;	// Code Modification - Game Steps: was USERCMD_HZ
 	return int( (framenum * 100000LL) / divisor - ((framenum-1) * 100000LL) / divisor );
 }
 
@@ -2301,6 +2429,19 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 
 	player = GetLocalPlayer();
 
+	// Code Modification - Co-op: the campaign's code needs a player. An empty server only lets the time go by, clients take it from there.
+	if ( isCoop && !player ) {
+		framenum++;
+		UpdateTic60();
+		previousTime = time;
+		msec = CalcMSec( framenum );
+		time += msec;
+		realClientTime = time;
+		memset( &ret, 0, sizeof( ret ) );
+		return ret;
+	}
+	// End of Code Modification - Co-op
+
 	if ( !isMultiplayer && g_stopTime.GetBool() ) {
 		// clear any debug lines from a previous frame
 		gameRenderWorld->DebugClearLines( time + 1 );
@@ -2314,8 +2455,16 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 	} else do {
 		// update the game time
 		framenum++;
+		UpdateTic60();	// Code Modification - Game Steps
 		previousTime = time;
 		msec = CalcMSec( framenum ); // dezo2/DG: recalculate each frame, see comment at CalcMSec()
+		// Code Modification - Modern Multiplayer: the network code and the clients count exactly 16 msec per frame. With a
+		// server clock 4% faster than that, blood, sounds and other events reached the clients later and later
+		// ( two and a half seconds after a minute )
+		if ( isMultiplayer || isCoop ) {	// Code Modification - Co-op: isCoop
+			msec = USERCMD_MSEC;
+		}
+		// End of Code Modification - Modern Multiplayer
 		time += msec;
 		realClientTime = time;
 
@@ -2422,7 +2571,6 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 					c++;
 				}
 			}
-			//assert( numEntitiesToDeactivate == c );
 			numEntitiesToDeactivate = 0;
 		}
 
@@ -2437,9 +2585,15 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		tearManager.Think();	// Code Modification - Flesh Tearing: before the blood of its wounds
 		goreManager.Think();
 		bleeding.Think();	// Code Modification - Bleed Damage
+		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
+		deathThroes.Think();	// Code Modification - Slow Deaths
+		steamLeaks.Think();	// Code Modification - Steam Leaks
+		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 
 		timer_events.Stop();
+
+		idNetRewind::Record();	// Code Modification - Modern Multiplayer
 
 		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 
@@ -2457,6 +2611,8 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 				time, timer_think.Milliseconds() + timer_events.Milliseconds(),
 				timer_think.Milliseconds(), timer_events.Milliseconds(), num );
 		}
+
+		coop.RunFrame();	// Code Modification - Co-op: takes the command for the next level
 
 		// build the return value
 		ret.consistencyHash = 0;
@@ -2479,6 +2635,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 
 		// see if a target_sessionCommand has forced a changelevel
 		if ( sessionCommand.Length() ) {
+			idPlayBot::SessionCommand( sessionCommand );	// Code Modification - Play Bot: notes that the level is finished
 			idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
 			break;
 		}
@@ -2986,62 +3143,13 @@ void idGameLocal::SetAASAreaState( const idBounds &bounds, const int areaContent
 
 /*
 ==================
-idGameLocal::AddAASObstacle
-==================
-*/
-aasHandle_t idGameLocal::AddAASObstacle( const idBounds &bounds ) {
-	int i;
-	aasHandle_t obstacle;
-	aasHandle_t check id_attribute((unused));
-
-	if ( !aasList.Num() ) {
-		return -1;
-	}
-
-	obstacle = aasList[ 0 ]->AddObstacle( bounds );
-	for( i = 1; i < aasList.Num(); i++ ) {
-		check = aasList[ i ]->AddObstacle( bounds );
-		assert( check == obstacle );
-	}
-
-	return obstacle;
-}
-
-/*
-==================
-idGameLocal::RemoveAASObstacle
-==================
-*/
-void idGameLocal::RemoveAASObstacle( const aasHandle_t handle ) {
-	int i;
-
-	for( i = 0; i < aasList.Num(); i++ ) {
-		aasList[ i ]->RemoveObstacle( handle );
-	}
-}
-
-/*
-==================
-idGameLocal::RemoveAllAASObstacles
-==================
-*/
-void idGameLocal::RemoveAllAASObstacles( void ) {
-	int i;
-
-	for( i = 0; i < aasList.Num(); i++ ) {
-		aasList[ i ]->RemoveAllObstacles();
-	}
-}
-
-/*
-==================
 idGameLocal::CheatsOk
 ==================
 */
 bool idGameLocal::CheatsOk( bool requirePlayer ) {
 	idPlayer *player;
 
-	if ( isMultiplayer && !cvarSystem->GetCVarBool( "net_allowCheats" ) ) {
+	if ( ( isMultiplayer || isCoop ) && !cvarSystem->GetCVarBool( "net_allowCheats" ) ) {	// Code Modification - Co-op
 		Printf( "Not allowed in multiplayer.\n" );
 		return false;
 	}
@@ -3073,6 +3181,11 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
 	}
 
 	if ( !spawnArgs.GetInt( "spawn_entnum", "0", spawn_entnum ) ) {
+		// Code Modification - Co-op
+		spawn_entnum = coop.LocalEntityNumber();
+	}
+	if ( spawn_entnum < 0 ) {
+		// End of Code Modification - Co-op
 		while( entities[firstFreeIndex] && firstFreeIndex < ENTITYNUM_MAX_NORMAL ) {
 			firstFreeIndex++;
 		}
@@ -3089,7 +3202,7 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
 	ent->spawnArgs.TransferKeyValues( spawnArgs );
 
 	if ( spawn_entnum >= num_entities ) {
-		num_entities++;
+		num_entities = isCoop ? spawn_entnum + 1 : num_entities + 1;	// Code Modification - Co-op: clients don't fill the numbers in order
 	}
 }
 
@@ -3126,7 +3239,7 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
 	idClass *obj;
 
 #if _DEBUG
-	if ( isClient ) {
+	if ( isClient && !isCoop ) {	// Code Modification - Co-op: heads and the like
 		assert( bIsClientReadSnapshot );
 	}
 #endif
@@ -3143,6 +3256,7 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
 		}
 		obj = classdef.CreateInstance();
 		obj->CallSpawn();
+		coop.EntitySpawned( static_cast<idEntity *>( obj ) );	// Code Modification - Co-op
 	}
 
 	catch( idAllocError & ) {
@@ -3207,6 +3321,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 		}
 
 		obj->CallSpawn();
+		// Code Modification - Co-op
+		if ( obj->IsType( idEntity::Type ) ) {
+			coop.EntitySpawned( static_cast<idEntity *>( obj ) );
+		}
+		// End of Code Modification - Co-op
 
 		if ( ent && obj->IsType( idEntity::Type ) ) {
 			*ent = static_cast<idEntity *>(obj);
@@ -3223,6 +3342,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 			Warning( "Could not spawn '%s'.  Script function '%s' not found%s.", classname, spawn, error.c_str() );
 			return false;
 		}
+		// Code Modification - Co-op: scripts run on the server
+		if ( coop.IsClient() ) {
+			return true;
+		}
+		// End of Code Modification - Co-op
 		idThread *thread = new idThread( func );
 		thread->DelayedStart( 0 );
 		return true;
@@ -3374,7 +3498,11 @@ void idGameLocal::SpawnMapEntities( void ) {
 			// precache any media specified in the map entity
 			CacheDictionaryMedia( &args );
 
-			SpawnEntityDef( args );
+			// Code Modification - Breaking Glass: some windows of the original levels break now
+			if ( !MapGlass_Spawn( mapFileName, args ) ) {
+				SpawnEntityDef( args );
+			}
+			// End of Code Modification - Breaking Glass
 			num++;
 		} else {
 			inhibit++;
@@ -3460,10 +3588,15 @@ idEntity *idGameLocal::GetTraceEntity( const trace_t &trace ) const {
 		return NULL;
 	}
 	master = entities[ trace.c.entityNum ]->GetBindMaster();
-	if ( master ) {
-		return master;
+	// Code Modification - Drivable Vehicles: who hits a vehicle hits its driver
+	if ( !master ) {
+		master = entities[ trace.c.entityNum ];
 	}
-	return entities[ trace.c.entityNum ];
+	if ( master->IsType( idAFEntity_Vehicle::Type ) && static_cast<idAFEntity_Vehicle *>( master )->GetDriver() ) {
+		return static_cast<idAFEntity_Vehicle *>( master )->GetDriver();
+	}
+	return master;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -3624,6 +3757,12 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 			continue;
 		}
 
+		// Code Modification - Co-op: players appear next to each other
+		if ( isCoop && ent->IsType( idPlayer::Type ) && hit->IsType( idPlayer::Type ) ) {
+			continue;
+		}
+		// End of Code Modification - Co-op
+
 		// nail it
 		if ( hit->IsType( idPlayer::Type ) && static_cast< idPlayer * >( hit )->IsInTeleport() ) {
 			static_cast< idPlayer * >( hit )->TeleportDeath( ent->entityNumber );
@@ -3670,7 +3809,7 @@ idGameLocal::AlertAI
 void idGameLocal::AlertAI( idEntity *ent ) {
 	if ( ent && ent->IsType( idActor::Type ) ) {
 		// alert them for the next frame
-		lastAIAlertTime = time + msecPrecise;
+		lastAIAlertTime = time + msecPrecise / ticScale;	// Code Modification - Game Steps: monsters listen 60 times a second
 		lastAIAlertEntity = static_cast<idActor *>( ent );
 	}
 }
@@ -3717,6 +3856,10 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	if ( radius < 1 ) {
 		radius = 1;
 	}
+
+	wallDamage.Explosion( origin, *damageDef );	// Code Modification - Wall Holes
+	fireSpread.Explosion( origin, damageDefName, *damageDef, inflictor, attacker );	// Code Modification - Spreading Fire
+	propBreaker.Explosion( origin, *damageDef, dmgPower );	// Code Modification - Breaking Props
 
 	bounds = idBounds( origin ).Expand( radius );
 
@@ -4020,7 +4163,10 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 
 	// this should fix going into a cinematic when dead.. rare but happens
 	idPlayer *client = GetLocalPlayer();
-	if ( client->health <= 0 || client->AI_DEAD ) {
+	// Code Modification - Co-op: the dead come back for a cutscene, the level can't go on without it
+	coop.CinematicChanged( cam != NULL );
+	if ( !isCoop && ( client->health <= 0 || client->AI_DEAD ) ) {
+	// End of Code Modification - Co-op
 		return;
 	}
 
@@ -4112,6 +4258,12 @@ idGameLocal::SkipCinematic
 =============
 */
 bool idGameLocal::SkipCinematic( void ) {
+	// Code Modification - Co-op: skipping runs the game as fast as it can, no client could follow
+	if ( isCoop ) {
+		return false;
+	}
+	// End of Code Modification - Co-op
+
 	if ( camera ) {
 		if ( camera->spawnArgs.GetBool( "disconnect" ) ) {
 			camera->spawnArgs.SetBool( "disconnect", false );
@@ -4383,6 +4535,11 @@ void idGameLocal::UpdateServerInfoFlags() {
 	} else if ( ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "Last Man" ) == 0 ) ) {
 		gameType = GAME_LASTMAN;
 	}
+	// Code Modification - Co-op
+	if ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "Co-op" ) == 0 ) {
+		gameType = GAME_COOP;
+	}
+	// End of Code Modification - Co-op
 	if ( gameType == GAME_LASTMAN ) {
 		if ( !serverInfo.GetInt( "si_warmup" ) ) {
 			common->Warning( "Last Man Standing - forcing warmup on" );

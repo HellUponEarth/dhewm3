@@ -68,7 +68,6 @@ public:
 private:
 	virtual bool		ParseInternalVar(const char *name, idParser *src);
 	void				CommonInit();
-	void				InitScroller( bool horizontal );
 	void				SetCurrentSel( int sel );
 	void				AddCurrentSel( int sel );
 	int					GetCurrentSel();

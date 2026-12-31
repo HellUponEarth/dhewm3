@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Crash reports
 
 When the game crashes, stops with an error, freezes or simply vanishes, Windows builds write a report to
@@ -26,12 +27,13 @@ into only loses ours.
   the thread was working on. Two threads that crash at the same moment are both listed.
 - **Was something else in the way?**: plain sentences, for example memory or video memory that ran out, a hot or
   throttled graphics card, a driver reset, another program that used much of the CPU, the graphics card or the
-  disk, and overlays that are loaded into the game.
+  disk, a drive that stopped answering, and overlays that are loaded into the game.
 - **The game**: level, position, last commands and files, frame times, long stutters and what they were spent on.
 - **Hardware**: a table with a line every 2 seconds up to the crash: CPU, memory, graphics card load, video memory,
   temperature, clock, power, disk.
 - **Background apps**, by CPU, graphics card, memory and disk use.
-- **What Windows wrote** into its event logs: driver resets, hardware errors, application errors.
+- **What Windows wrote** into its event logs: driver resets, hardware errors, drives that failed or took more
+  than 30 seconds to answer, application errors.
 - **Call stacks** of all named threads, with the registers of the crashed ones.
 
 ## Settings
@@ -63,4 +65,6 @@ or ends without a clean exit, the watcher writes it; then it ends too.
   now. That only changes linker options, so nothing has to be recompiled for it.
 - To name what new code works on, put `idCrashNote note( CRASH_NOTE_MATERIAL, name );` into its block. It costs two
   stores; the name must live as long as the block. New threads call `CrashReport_InitThread( "name" )`.
+- On Windows a thread of its own writes `dhewm3log.txt` (`sys/LogFile.cpp`), so a drive that hangs can't stop the
+  game. While it hangs, up to 4 MB of log wait in memory.
 - Linux and macOS print a backtrace as before and write no report.

@@ -58,7 +58,8 @@ public:
 	virtual void			Evaluate( void );
 	virtual void			ClearJointMods( void );
 
-	bool					SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos );
+	// Code Modification - Wound Reactions: static, the hands of the wounded ( WoundReact.cpp ) use it without an idIK
+	static bool				SolveTwoBones( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, float len0, float len1, idVec3 &jointPos );
 	float					GetBoneAxis( const idVec3 &startPos, const idVec3 &endPos, const idVec3 &dir, idMat3 &axis );
 
 protected:
@@ -96,6 +97,18 @@ public:
 	void					DisableAll( void );
 	void					EnableLeg( int num );
 	void					DisableLeg( int num );
+
+	// Code Modification - Wound Reactions: none of this is saved, it is set again as the monster goes on.
+							// the leg with this hip joint gives way under weight, 0 = healthy
+	void					SetLimp( jointHandle_t hipJoint, float amount );
+							// how much the worst leg limps
+	float					GetLimp( void ) const;
+							// moves the body, but not the feet; world space
+	void					SetBodyShift( const idVec3 &shift ) { bodyShift = shift; }
+							// Stride warping: the steps get as long as the way the body really went ( moved ), where the
+							// animation wanted to go another ( animated ). Once per game tic.
+	void					WarpStride( const idVec3 &animated, const idVec3 &moved );
+	// End of Code Modification - Wound Reactions
 
 private:
 	static const int		MAX_LEGS		= 8;
@@ -139,6 +152,14 @@ private:
 	float					oldWaistHeight;
 	float					oldAnkleHeights[MAX_LEGS];
 	idVec3					waistOffset;
+
+	// Code Modification - Wound Reactions
+	float					limp[MAX_LEGS];
+	float					limpDip;			// 1 = all weight on a hurt leg
+	idVec3					bodyShift;
+	idVec3					strideDir;
+	float					strideScale;
+	// End of Code Modification - Wound Reactions
 };
 
 

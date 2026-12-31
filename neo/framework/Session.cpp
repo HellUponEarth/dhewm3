@@ -26,17 +26,35 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The session ties the game, the menu, the two worlds (render and sound) and demos together, and decides what is on
+	screen.
+
+	Loading a level:		idSessionLocal::ExecuteMapChange
+	Savegames:				SaveGame, LoadGame
+	One game tic:			RunGameTic
+	What gets drawn:		idSessionLocal::Draw
+	Menu commands:			Session_menu.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
+#include "framework/SafeFile.h"	// Code Modification - Safe Files
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
 #include "framework/EventLoop.h"
+#include "sys/ProfileLearning.h"	// Code Modification - Profile Guided Optimization
 #include "renderer/ModelManager.h"
 
 #include "framework/EngineCore.h" // Code Modification - Render Thread
+#include "framework/StreamingIO.h"	// Code Modification - Parallel File Reads
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Loading Screen
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Session_local.h"
@@ -44,6 +62,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
+#include "framework/VoiceControl.h" // Code Modification - Voice Controls
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -84,17 +103,6 @@ const int PREVIEW_Y = 31;
 const int PREVIEW_WIDTH = 398;
 const int PREVIEW_HEIGHT = 298;
 
-void RandomizeStack( void ) {
-	// attempt to force uninitialized stack memory bugs
-	int		bytes = 4000000;
-	byte	*buf = (byte *)_alloca( bytes );
-
-	int	fill = rand()&255;
-	for ( int i = 0 ; i < bytes ; i++ ) {
-		buf[i] = fill;
-	}
-}
-
 /*
 =================
 Session_RescanSI_f
@@ -110,27 +118,16 @@ void Session_RescanSI_f( const idCmdArgs &args ) {
 #ifndef	ID_DEDICATED
 /*
 ==================
-Session_Map_f
+LoadMap
 
-Restart the server on a different map
+Starts a new game on the map. If it is in an addon pak the engine reloads first and then runs the command again.
 ==================
 */
-static void Session_Map_f( const idCmdArgs &args ) {
-	idStr		map, string;
+static void LoadMap( const char *command, idStr map, bool developer ) {
+	idStr string;
 	findFile_t	ff;
 	idCmdArgs	rl_args;
 
-	map = args.Argv(1);
-	if ( !map.Length() ) {
-		// DG: if the map command is called without any arguments, print the current map
-		// TODO: could check whether we're currently in a game, otherwise the last loaded
-		//       map is printed.. but OTOH, who cares
-		const char* curmap = sessLocal.mapSpawnData.serverInfo.GetString( "si_map" );
-		if ( curmap[0] != '\0' ) {
-			common->Printf( "Current Map: %s\n", curmap );
-		}
-		return;
-	}
 	map.StripFileExtension();
 
 	// make sure the level exists before trying to change, so that
@@ -144,7 +141,7 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		return;
 	case FIND_ADDON:
 		common->Printf( "map %s is in an addon pak - reloading\n", string.c_str() );
-		rl_args.AppendArg( "map" );
+		rl_args.AppendArg( command );
 		rl_args.AppendArg( map );
 		cmdSystem->SetupReloadEngine( rl_args );
 		return;
@@ -152,8 +149,31 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		break;
 	}
 
-	cvarSystem->SetCVarBool( "developer", false );
+	cvarSystem->SetCVarBool( "developer", developer );
 	sessLocal.StartNewGame( map, true );
+}
+
+/*
+==================
+Session_Map_f
+
+Restart the server on a different map
+==================
+*/
+static void Session_Map_f( const idCmdArgs &args ) {
+	const char *map = args.Argv(1);
+
+	if ( !map[0] ) {
+		// DG: if the map command is called without any arguments, print the current map
+		// TODO: could check whether we're currently in a game, otherwise the last loaded
+		//       map is printed.. but OTOH, who cares
+		const char* curmap = sessLocal.mapSpawnData.serverInfo.GetString( "si_map" );
+		if ( curmap[0] != '\0' ) {
+			common->Printf( "Current Map: %s\n", curmap );
+		}
+		return;
+	}
+	LoadMap( "map", map, false );
 }
 
 /*
@@ -164,37 +184,9 @@ Restart the server on a different map in developer mode
 ==================
 */
 static void Session_DevMap_f( const idCmdArgs &args ) {
-	idStr map, string;
-	findFile_t	ff;
-	idCmdArgs	rl_args;
-
-	map = args.Argv(1);
-	if ( !map.Length() ) {
-		return;
+	if ( args.Argv(1)[0] ) {
+		LoadMap( "devmap", args.Argv(1), true );
 	}
-	map.StripFileExtension();
-
-	// make sure the level exists before trying to change, so that
-	// a typo at the server console won't end the game
-	// handle addon packs through reloadEngine
-	sprintf( string, "maps/%s.map", map.c_str() );
-	ff = fileSystem->FindFile( string, true );
-	switch ( ff ) {
-	case FIND_NO:
-		common->Printf( "Can't find map %s\n", string.c_str() );
-		return;
-	case FIND_ADDON:
-		common->Printf( "map %s is in an addon pak - reloading\n", string.c_str() );
-		rl_args.AppendArg( "devmap" );
-		rl_args.AppendArg( map );
-		cmdSystem->SetupReloadEngine( rl_args );
-		return;
-	default:
-		break;
-	}
-
-	cvarSystem->SetCVarBool( "developer", true );
-	sessLocal.StartNewGame( map, true );
 }
 
 /*
@@ -359,6 +351,7 @@ void idSessionLocal::Clear() {
 	cmdDemoFile = NULL;
 
 	syncNextGameFrame = false;
+	loggedGameHz = USERCMD_HZ;	// Code Modification - Game Steps
 	mapSpawned = false;
 	guiActive = NULL;
 	aviCaptureMode = false;
@@ -423,6 +416,7 @@ void idSessionLocal::Stop() {
 
 	// clear mapSpawned and demo playing flags
 	UnloadMap();
+	StreamIO_EndLevelLoad();	// Code Modification - Parallel File Reads: an error may have ended a level load halfway
 
 	// disconnect async client
 	idAsyncNetwork::client.DisconnectFromServer();
@@ -562,7 +556,6 @@ void idSessionLocal::ShowLoadingGui() {
 	console->Close();
 
 	// introduced in D3XP code. don't think it actually fixes anything, but doesn't hurt either
-#if 1
 	// Try and prevent the while loop from being skipped over (long hitch on the main thread?)
 	int stop = Sys_Milliseconds() + 1000;
 	int force = 10;
@@ -571,14 +564,6 @@ void idSessionLocal::ShowLoadingGui() {
 		session->Frame();
 		session->UpdateScreen( false );
 	}
-#else
-	int stop = com_ticNumber + 1000.0f / USERCMD_MSEC * 1.0f;
-	while ( com_ticNumber < stop ) {
-		com_frameTime = com_ticNumber * USERCMD_MSEC;
-		session->Frame();
-		session->UpdateScreen( false );
-	}
-#endif
 }
 
 
@@ -1300,7 +1285,11 @@ SaveCmdDemoFromFile
 */
 void idSessionLocal::SaveCmdDemoToFile( idFile *file ) {
 
-	mapSpawnData.serverInfo.WriteToFileHandle( file );
+	// Code Modification - Game Steps: the commands only mean the same at the rate they were made at, see LoadCmdDemoFromFile
+	idDict serverInfo = mapSpawnData.serverInfo;
+	serverInfo.SetInt( "gameHz", loggedGameHz );
+	serverInfo.WriteToFileHandle( file );
+	// End of Code Modification - Game Steps
 
 	for ( int i = 0 ; i < MAX_ASYNC_CLIENTS ; i++ ) {
 		mapSpawnData.userInfo[i].WriteToFileHandle( file );
@@ -1323,6 +1312,9 @@ idSessionLocal::LoadCmdDemoFromFile
 void idSessionLocal::LoadCmdDemoFromFile( idFile *file ) {
 
 	mapSpawnData.serverInfo.ReadFromFileHandle( file );
+	// Code Modification - Game Steps: the game takes this over its own setting. Demos without it are older, they had 60.
+	mapSpawnData.serverInfo.SetInt( "gameHz", mapSpawnData.serverInfo.GetInt( "gameHz", va( "%d", USERCMD_HZ ) ) );
+	// End of Code Modification - Game Steps
 
 	for ( int i = 0 ; i < MAX_ASYNC_CLIENTS ; i++ ) {
 		mapSpawnData.userInfo[i].ReadFromFileHandle( file );
@@ -1381,14 +1373,6 @@ void idSessionLocal::WriteCmdDemo( const char *demoName, bool save ) {
 
 /*
 ===============
-idSessionLocal::FinishCmdLoad
-===============
-*/
-void idSessionLocal::FinishCmdLoad() {
-}
-
-/*
-===============
 idSessionLocal::StartPlayingCmdDemo
 ===============
 */
@@ -1407,7 +1391,6 @@ void idSessionLocal::StartPlayingCmdDemo(const char *demoName) {
 	}
 
 	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
-	//cmdDemoFile->Read(&loadGameTime, sizeof(loadGameTime));
 
 	LoadCmdDemoFromFile(cmdDemoFile);
 
@@ -1445,18 +1428,18 @@ void idSessionLocal::TimeCmdDemo( const char *demoName ) {
 		RunGameTic();
 		count++;
 
-		if ( count / 3600 != ( count - 1 ) / 3600 ) {
+		if ( count % Com_GameTics( 3600 ) == 0 ) {
 			minuteEnd = Sys_Milliseconds();
 			sec = ( minuteEnd - minuteStart ) / 1000.0;
 			minuteStart = minuteEnd;
-			common->Printf( "minute %i took %3.1f seconds\n", count / 3600, sec );
+			common->Printf( "minute %i took %3.1f seconds\n", count / Com_GameTics( 3600 ), sec );
 			UpdateScreen();
 		}
 	}
 
 	int		endTime = Sys_Milliseconds();
 	sec = ( endTime - startTime ) / 1000.0;
-	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / 60, sec );
+	common->Printf( "%i seconds of game, replayed in %5.1f seconds\n", count / Com_GameTics( 60 ), sec );
 }
 
 /*
@@ -1486,20 +1469,35 @@ void idSessionLocal::UnloadMap() {
 	}
 
 	mapSpawned = false;
+	Com_SetGameHz( USERCMD_HZ );	// Code Modification - Game Steps: menus and demos; the next level asks again
 
 	// DG: that state needs to be reset now
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
+
+	ProfileLearning_Save();	// Code Modification - Profile Guided Optimization
 }
 
-// Code Modification - Quake 4 Loading Screen: Quake 4 picks its loading screen from the map's mapDef
-// instead of guis/map/<map>.gui. A mapDef either names its own gui ("loadgui") or only a picture
-// ("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+// Code Modification - Quake 4 Loading Screen
+/*
+====================
+Q4_LoadingMapDefDict
+
+	Quake 4 picks its loading screen from the map's mapDef
+	instead of guis/map/<map>.gui. A mapDef either names its own gui ("loadgui") or only a picture
+	("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+====================
+*/
 static const idDict *Q4_LoadingMapDefDict( const char *mapName ) {
 	const idDecl *mapDecl = declManager->FindType( DECL_MAPDEF, mapName, false );
 	const idDeclEntityDef *mapDef = static_cast<const idDeclEntityDef *>( mapDecl );
 	return mapDef ? &mapDef->dict : NULL;
 }
 
+/*
+====================
+Q4_PickLoadingGui
+====================
+*/
 static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, char guiMap[ MAX_STRING_CHARS ] ) {
 	const idDict *dict = Q4_LoadingMapDefDict( mapName );
 	const char *loadGui = dict ? dict->GetString( "loadgui" ) : "";
@@ -1513,6 +1511,11 @@ static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, c
 	idStr::Copynz( guiMap, defaultGui, MAX_STRING_CHARS );
 }
 
+/*
+====================
+Q4_SetLoadingGuiState
+====================
+*/
 static void Q4_SetLoadingGuiState( idUserInterface *gui, const char *mapName, const idStr &strippedName ) {
 	const idDict *dict = Q4_LoadingMapDefDict( mapName );
 	idStr image = dict ? dict->GetString( "loadimage" ) : "";
@@ -1684,6 +1687,8 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		currentMapName = fullMapName;
 	}
 
+	StreamIO_BeginLevelLoad( fullMapName );	// Code Modification - Parallel File Reads
+
 	// note which media we are going to need to load
 	if ( !reloadingSameMap ) {
 		declManager->BeginLevelLoad();
@@ -1790,10 +1795,11 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
 	}
 	uiManager->EndLevelLoad();
+	StreamIO_EndLevelLoad();	// Code Modification - Parallel File Reads
 
 	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
 		// run a few frames to allow everything to settle
-		for ( i = 0; i < 10; i++ ) {
+		for ( i = 0; i < Com_GameTics( 10 ); i++ ) {	// Code Modification - Game Steps: the same time
 			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
 		}
 	}
@@ -1803,6 +1809,18 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// let the renderSystem generate interactions now that everything is spawned
 	rw->GenerateAllInteractions();
+
+	// Code Modification - Smooth Level Starts: a quarter of a second into a level the game takes the pictures of its
+	// objectives, whole views of far places full of models that weren't drawn before. The player saw that as a freeze of
+	// up to 0.6 seconds, so the game runs past that point while the loading screen is still up.
+	if ( !idAsyncNetwork::IsActive() && !loadingSaveGame ) {
+		const int before = Sys_Milliseconds();
+		for ( i = 0; i < Com_GameTics( 8 ); i++ ) {		// with the 10 above 288 ms, the pictures are due after 250
+			game->RunFrame( mapSpawnData.mapSpawnUsercmd );
+		}
+		common->Printf( "%6d msec for the first pictures\n", Sys_Milliseconds() - before );
+	}
+	// End of Code Modification - Smooth Level Starts
 
 	common->PrintWarnings();
 
@@ -1827,6 +1845,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// start saving commands for possible writeCmdDemo usage
 	logIndex = 0;
+	loggedGameHz = com_gameHz;	// Code Modification - Game Steps: writeCmdDemo works after the level too
 	statIndex = 0;
 	lastSaveIndex = 0;
 
@@ -1857,6 +1876,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	// we are valid for game draws now
 	mapSpawned = true;
 	Sys_ClearEvents();
+	SlowLog_LevelStarts();	// Code Modification - Slow Frame Log
 }
 
 /*
@@ -1922,19 +1942,12 @@ void idSessionLocal::TakeNotes( const char *p, bool extended ) {
 	if ( extended ) {
 		guiTakeNotes = uiManager->FindGui( "guis/takeNotes2.gui", true, false, true );
 
-#if 0
-		const char *people[] = {
-			"Nobody", "Adam", "Brandon", "David", "PHook", "Jay", "Jake",
-				"PatJ", "Brett", "Ted", "Darin", "Brian", "Sean"
-		};
-#else
 		const char *people[] = {
 			"Tim", "Kenneth", "Robert",
 			"Matt", "Mal", "Jerry", "Steve", "Pat",
 			"Xian", "Ed", "Fred", "James", "Eric", "Andy", "Seneca", "Patrick", "Kevin",
 			"MrElusive", "Jim", "Brian", "John", "Adrian", "Nobody"
 		};
-#endif
 		const int numPeople = sizeof( people ) / sizeof( people[0] );
 
 		idListGUI * guiList_people = uiManager->AllocListGUI();
@@ -2068,15 +2081,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	descriptionFile.SetFileExtension( ".txt" );
 
 	// Open savegame file
-	idFile *fileOut = fileSystem->OpenFileWrite( gameFile );
-	if ( fileOut == NULL ) {
-		common->Warning( "Failed to open save file '%s'\n", gameFile.c_str() );
-		if ( pauseWorld ) {
-			soundSystem->SetPlayingSoundWorld( pauseWorld );
-			pauseWorld->UnPause();
-		}
-		return false;
-	}
+	idFile *fileOut = SafeFile_OpenWrite( gameFile, SAFEFILE_SAVEGAME );	// Code Modification - Safe Files
 
 	// Write SaveGame Header:
 	// Game Name / Version / Map Name / Persistant Player Info
@@ -2095,7 +2100,13 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i] = game->GetPersistentPlayerInfo( i );
+		// Code Modification - Safe Files: older builds ignore the unused last player, so they still load the savegame
+		if ( i == MAX_ASYNC_CLIENTS - 1 ) {
+			mapSpawnData.persistentPlayerInfo[i].Set( SAFEFILE_BEGIN, "1" );
+		}
+		// End of Code Modification - Safe Files
 		mapSpawnData.persistentPlayerInfo[i].WriteToFileHandle( fileOut );
+		mapSpawnData.persistentPlayerInfo[i].Delete( SAFEFILE_BEGIN );	// Code Modification - Safe Files
 	}
 
 	// let the game save its state
@@ -2114,15 +2125,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 
 	// Write description, which is just a text file with
 	// the unclean save name on line 1, map name on line 2, screenshot on line 3
-	idFile *fileDesc = fileSystem->OpenFileWrite( descriptionFile );
-	if ( fileDesc == NULL ) {
-		common->Warning( "Failed to open description file '%s'\n", descriptionFile.c_str() );
-		if ( pauseWorld ) {
-			soundSystem->SetPlayingSoundWorld( pauseWorld );
-			pauseWorld->UnPause();
-		}
-		return false;
-	}
+	idFile *fileDesc = SafeFile_OpenWrite( descriptionFile, SAFEFILE_PLAIN );	// Code Modification - Safe Files
 
 	idStr description = saveName;
 	description.Replace( "\\", "\\\\" );
@@ -2159,6 +2162,51 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 #endif
 }
 
+// Code Modification - Safe Files
+#ifndef ID_DEDICATED
+/*
+===============
+OpenSaveGame
+
+Reads all of it into memory. Takes the previous version if the savegame is damaged.
+===============
+*/
+static idFile *OpenSaveGame( const char *fileName, const char *gameDir ) {
+	const char *folders[2] = { "savegames/", "savegames/backup/" };
+	for ( int i = 0; i < 2; i++ ) {
+		const idStr path = idStr( folders[i] ) + fileName;
+		idFile *file = fileSystem->OpenFileRead( path, true, gameDir );
+		if ( file == NULL ) {
+			if ( i == 0 ) {
+				return NULL;
+			}
+			break;
+		}
+		idFile_Memory *copy = new idFile_Memory( path );
+		copy->SetGranularity( file->Length() + 1 );
+		idList<byte> data;
+		data.SetNum( file->Length() );
+		const bool complete = file->Read( data.Ptr(), data.Num() ) == data.Num();
+		const idStr date = Sys_TimeStampToStr( file->Timestamp() );
+		fileSystem->CloseFile( file );
+		copy->Write( data.Ptr(), data.Num() );
+		copy->MakeReadOnly();
+		if ( complete && !SafeFile_IsDamaged( copy, false ) ) {
+			if ( i > 0 ) {
+				common->Warning( "Loading the previous version of the savegame, %s", path.c_str() );
+				SafeFile_Tell( va( "This savegame is damaged. Its previous version was loaded:\n%s", date.c_str() ) );
+			}
+			return copy;
+		}
+		common->Warning( "The savegame %s is damaged", path.c_str() );
+		delete copy;
+	}
+	SafeFile_Tell( "This savegame is damaged, and there is no previous version of it." );
+	return NULL;
+}
+#endif
+// End of Code Modification - Safe Files
+
 /*
 ===============
 idSessionLocal::LoadGame
@@ -2190,7 +2238,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// Open savegame file
 	// only allow loads from the game directory because we don't want a base game to load
 	idStr game = cvarSystem->GetCVarString( "fs_game" );
-	savegameFile = fileSystem->OpenFileRead( in, true, game.Length() ? game : NULL );
+	savegameFile = OpenSaveGame( loadFile, game.Length() ? game.c_str() : NULL );	// Code Modification - Safe Files
 
 	if ( savegameFile == NULL ) {
 		common->Warning( "Couldn't open savegame file %s", in.c_str() );
@@ -2224,6 +2272,7 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i].ReadFromFileHandle( savegameFile );
+		mapSpawnData.persistentPlayerInfo[i].Delete( SAFEFILE_BEGIN );	// Code Modification - Safe Files
 	}
 
 	// check the version, if it doesn't match, cancel the loadgame,
@@ -2270,32 +2319,55 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 #endif
 }
 
+/*
+================
+QuickSaveName
+
+The first one is just called "QuickSave" without a number, the others "QuickSave2", "QuickSave3" etc.
+================
+*/
+static idStr QuickSaveName( int index ) {
+	idStr name = common->GetLanguageDict()->GetString( "#str_07178" );
+	if ( index > 1 ) {
+		name += index;
+	}
+	return name;
+}
+
+/*
+================
+OpenQuickSave
+
+NULL if there is none with that number yet.
+================
+*/
+static idFile *OpenQuickSave( int index ) {
+	idStr path = QuickSaveName( 1 );
+	sessLocal.ScrubSaveGameFileName( path );
+	path = "savegames/" + path;
+	if ( index > 1 ) {
+		path += index;
+	}
+	path.SetFileExtension( ".save" );
+
+	const char *game = cvarSystem->GetCVarString( "fs_game" );
+	return fileSystem->OpenFileRead( path, true, game[0] ? game : NULL );
+}
+
+/*
+================
+idSessionLocal::QuickSave
+
+Takes a free number, or the oldest one if all com_numQuicksaves are used.
+================
+*/
 bool idSessionLocal::QuickSave()
 {
-	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
-
-	idStr saveFilePathBase = saveName;
-	ScrubSaveGameFileName( saveFilePathBase );
-	saveFilePathBase = "savegames/" + saveFilePathBase;
-
-	const char* game = cvarSystem->GetCVarString( "fs_game" );
-	if ( game != NULL && game[0] == '\0' ) {
-		game = NULL;
-	}
-
 	const int maxNum = com_numQuicksaves.GetInteger();
 	int indexToUse = 1;
 	ID_TIME_T oldestTime = 0;
 	for( int i = 1; i <= maxNum; ++i ) {
-		idStr saveFilePath = saveFilePathBase;
-		if ( i > 1 ) {
-			// the first one is just called "QuickSave" without a number, like before.
-			// the others are called "QuickSave2" "QuickSave3" etc
-			saveFilePath += i;
-		}
-		saveFilePath.SetFileExtension( ".save" );
-
-		idFile *f = fileSystem->OpenFileRead( saveFilePath, true, game );
+		idFile *f = OpenQuickSave( i );
 		if ( f == NULL ) {
 			// this savegame doesn't exist yet => we can use this index for the name
 			indexToUse = i;
@@ -2312,10 +2384,7 @@ bool idSessionLocal::QuickSave()
 		}
 	}
 
-	if ( indexToUse > 1 ) {
-		saveName += indexToUse;
-	}
-
+	const idStr saveName = QuickSaveName( indexToUse );
 	if ( SaveGame( saveName ) ) {
 		common->Printf( "%s\n", saveName.c_str() );
 		return true;
@@ -2323,33 +2392,19 @@ bool idSessionLocal::QuickSave()
 	return false;
 }
 
+/*
+================
+idSessionLocal::QuickLoad
+================
+*/
 bool idSessionLocal::QuickLoad()
 {
-	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
-
-	idStr saveFilePathBase = saveName;
-	ScrubSaveGameFileName( saveFilePathBase );
-	saveFilePathBase = "savegames/" + saveFilePathBase;
-
-	const char* game = cvarSystem->GetCVarString( "fs_game" );
-	if ( game != NULL && game[0] == '\0' ) {
-		game = NULL;
-	}
-
 	// find the newest QuickSave (or QuickSave2, QuickSave3, ...)
 	const int maxNum = com_numQuicksaves.GetInteger();
 	int indexToUse = 1;
 	ID_TIME_T newestTime = 0;
 	for( int i = 1; i <= maxNum; ++i ) {
-		idStr saveFilePath = saveFilePathBase;
-		if ( i > 1 ) {
-			// the first one is just called "QuickSave" without a number, like before.
-			// the others are called "QuickSave2" "QuickSave3" etc
-			saveFilePath += i;
-		}
-		saveFilePath.SetFileExtension( ".save" );
-
-		idFile *f = fileSystem->OpenFileRead( saveFilePath, true, game );
+		idFile *f = OpenQuickSave( i );
 		if ( f != NULL ) {
 			ID_TIME_T ts = f->Timestamp();
 			assert( ts != 0 );
@@ -2361,11 +2416,7 @@ bool idSessionLocal::QuickLoad()
 		}
 	}
 
-	if ( indexToUse > 1 ) {
-		saveName += indexToUse;
-	}
-
-	return sessLocal.LoadGame( saveName );
+	return sessLocal.LoadGame( QuickSaveName( indexToUse ) );
 }
 
 /*
@@ -2374,6 +2425,12 @@ idSessionLocal::ProcessEvent
 ===============
 */
 bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
+	// Code Modification - Voice Controls: the talk key also works in menus and the console, which take all keys
+	if ( Voice_KeyEvent( event ) ) {
+		return true;
+	}
+	// End of Code Modification - Voice Controls
+
 	// hitting escape anywhere brings up the menu
 	// DG: but shift-escape should bring up console instead so ignore that
 	if ( !guiActive && event->evType == SE_KEY && event->evValue2 == 1
@@ -2472,12 +2529,12 @@ void idSessionLocal::AdvanceRenderDemo( bool singleFrameOnly ) {
 	int skipFrames = 0;
 
 	if ( !aviCaptureMode && !timeDemo && !singleFrameOnly ) {
-		skipFrames = ( (latchedTicNumber - lastDemoTic) / USERCMD_PER_DEMO_FRAME ) - 1;
+		skipFrames = ( (latchedTicNumber - lastDemoTic) / Com_GameTics( USERCMD_PER_DEMO_FRAME ) ) - 1;
 		// never skip too many frames, just let it go into slightly slow motion
 		if ( skipFrames > 4 ) {
 			skipFrames = 4;
 		}
-		lastDemoTic = latchedTicNumber - latchedTicNumber % USERCMD_PER_DEMO_FRAME;
+		lastDemoTic = latchedTicNumber - latchedTicNumber % Com_GameTics( USERCMD_PER_DEMO_FRAME );
 	} else {
 		// always advance a single frame with avidemo and timedemo
 		lastDemoTic = latchedTicNumber;
@@ -2614,6 +2671,12 @@ void idSessionLocal::PacifierUpdate() {
 	idAsyncNetwork::server.PacifierUpdate();
 }
 
+// Code Modification - Late Look
+static idCVar in_lateLook( "in_lateLook", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
+	"1 = read the mouse once more right before each picture and turn the view and the weapon by it, 0 = the view comes from "
+	"the game's last update. Single player only" );
+// End of Code Modification - Late Look
+
 /*
 ===============
 idSessionLocal::Draw
@@ -2664,6 +2727,11 @@ void idSessionLocal::Draw() {
 		// normal drawing for both single and multi player
 		if ( !com_skipGameDraw.GetBool() && GetLocalClientNum() >= 0 ) {
 			R_Interp_BeginFrame( rw, Com_TicFraction( lastGameTic ) );	// Code Modification - Uncapped Frame Rate
+			// Code Modification - Late Look: the last moment before the view is built
+			mouseLook_t look;
+			const bool lateLook = in_lateLook.GetBool() && IsPlayingSinglePlayer() && usercmdGen->LateLook( look );
+			R_Interp_FrameLook( rw, lateLook ? &look : NULL );
+			// End of Code Modification - Late Look
 			// draw the game view
 			int	start = Sys_Milliseconds();
 			gameDraw = game->Draw( GetLocalClientNum() );
@@ -2720,6 +2788,8 @@ void idSessionLocal::Draw() {
 	if ( !fullConsole ) {
 		console->Draw( false );
 	}
+
+	Voice_Draw();	// Code Modification - Voice Controls
 }
 
 /*
@@ -2745,7 +2815,6 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 
 	if ( insideUpdateScreen ) {
 		return;
-//		common->FatalError( "idSessionLocal::UpdateScreen: recursively called" );
 	}
 
 	insideUpdateScreen = true;
@@ -2785,8 +2854,14 @@ idCVar com_uncapFPS( "com_uncapFPS", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE
 	"1 = draw as many frames as the machine manages, smoothed between the game's 60 updates a second (shows the "
 	"world up to 1/60 s later, costs CPU time for every extra frame), 0 = one frame per game update, 60 at most" );
 
-// Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos,
-// AVI captures and the debug pacing cvars need one frame per tic.
+/*
+====================
+Com_UncappedFrames
+
+	Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos,
+	AVI captures and the debug pacing cvars need one frame per tic.
+====================
+*/
 bool Com_UncappedFrames() {
 	if ( !com_uncapFPS.GetBool() || !sessLocal.IsPlayingSinglePlayer() ) {
 		return false;
@@ -2795,6 +2870,11 @@ bool Com_UncappedFrames() {
 	return GLimp_GetSwapInterval() == 0 || fabsf( 60.0f - GLimp_GetDisplayRefresh() ) >= 1.0f;
 }
 
+/*
+====================
+idSessionLocal::IsPlayingSinglePlayer
+====================
+*/
 bool idSessionLocal::IsPlayingSinglePlayer( bool allowFixedTic ) const {
 	return mapSpawned && !guiActive && !insideExecuteMapChange && !readDemo && !writeDemo && !cmdDemoFile && !aviCaptureMode
 		&& ( allowFixedTic || com_fixedTic.GetInteger() == 0 ) && com_minTics.GetInteger() <= 1 && !com_editorActive && com_editors == 0
@@ -2825,16 +2905,6 @@ void idSessionLocal::Frame() {
 	if ( com_editorActive && ( com_editors & ( EDITOR_RADIANT | EDITOR_GUI ) ) ) {
 		return;
 	}
-
-#if 0 // handled via Sys_GenerateEvents() -> handleMouseGrab()
-	// if the console is down, we don't need to hold
-	// the mouse cursor
-	if ( console->Active() || com_editorActive ) {
-		Sys_GrabMouseCursor( false );
-	} else {
-		Sys_GrabMouseCursor( true );
-	}
-#endif
 
 	// save the screenshot and audio from the last draw if needed
 	if ( aviCaptureMode ) {
@@ -2869,21 +2939,22 @@ void idSessionLocal::Frame() {
 	}
 
 	// se how many tics we should have before continuing
-	int	minTic = latchedTicNumber + 1;
+	// Code Modification - Game Steps: the numbers of tics in here are 60 Hz ones. At 120 steps a second a frame runs two.
+	int	minTic = latchedTicNumber + Com_GameTics( 1 );
 	if ( com_minTics.GetInteger() > 1 ) {
-		minTic = lastGameTic + com_minTics.GetInteger();
+		minTic = lastGameTic + Com_GameTics( com_minTics.GetInteger() );
 	}
 
 	if ( readDemo ) {
 		if ( !timeDemo && numDemoFrames != 1 ) {
-			minTic = lastDemoTic + USERCMD_PER_DEMO_FRAME;
+			minTic = lastDemoTic + Com_GameTics( USERCMD_PER_DEMO_FRAME );
 		} else {
 			// timedemos and demoshots will run as fast as they can, other demos
 			// will not run more than 30 hz
 			minTic = latchedTicNumber;
 		}
 	} else if ( writeDemo ) {
-		minTic = lastGameTic + USERCMD_PER_DEMO_FRAME;		// demos are recorded at 30 hz
+		minTic = lastGameTic + Com_GameTics( USERCMD_PER_DEMO_FRAME );		// demos are recorded at 30 hz
 	}
 
 	// fixedTic lets us run a forced number of usercmd each frame without timing
@@ -2976,21 +3047,21 @@ void idSessionLocal::Frame() {
 
 	// don't let a long onDemand sound load unsync everything
 	if ( timeHitch ) {
-		int	skip = timeHitch / USERCMD_MSEC;
+		int	skip = Com_GameTics( timeHitch / USERCMD_MSEC );
 		lastGameTic += skip;
 		numCmdsToRun -= skip;
 		timeHitch = 0;
 	}
 
 	// don't get too far behind after a hitch
-	if ( numCmdsToRun > 10 ) {
-		lastGameTic = latchedTicNumber - 10;
+	if ( numCmdsToRun > Com_GameTics( 10 ) ) {
+		lastGameTic = latchedTicNumber - Com_GameTics( 10 );
 	}
 
 	// never use more than USERCMD_PER_DEMO_FRAME,
 	// which makes it go into slow motion when recording
 	if ( writeDemo ) {
-		int fixedTic = USERCMD_PER_DEMO_FRAME;
+		int fixedTic = Com_GameTics( USERCMD_PER_DEMO_FRAME );
 		// we should have waited long enough
 		if ( numCmdsToRun < fixedTic ) {
 			common->Error( "idSessionLocal::Frame: numCmdsToRun < fixedTic" );
@@ -3000,10 +3071,11 @@ void idSessionLocal::Frame() {
 	} else if ( com_fixedTic.GetInteger() > 0 ) {
 		// this may cause commands run in a previous frame to
 		// be run again if we are going at above the real time rate
-		lastGameTic = latchedTicNumber - com_fixedTic.GetInteger();
+		lastGameTic = latchedTicNumber - Com_GameTics( com_fixedTic.GetInteger() );
 	} else if (	aviCaptureMode ) {
-		lastGameTic = latchedTicNumber - com_aviDemoTics.GetInteger();
+		lastGameTic = latchedTicNumber - Com_GameTics( com_aviDemoTics.GetInteger() );
 	}
+	// End of Code Modification - Game Steps
 
 	// force only one game frame update this frame.  the game code requests this after skipping cinematics
 	// so we come back immediately after the cinematic is done instead of a few frames later which can
@@ -3080,6 +3152,11 @@ void idSessionLocal::RunGameTic() {
 	if ( !cmdDemoFile ) {
 		// get a locally created command
 		cmd = usercmdGen->GetDirectUsercmd();
+		// Code Modification - Late Look
+		mouseLook_t look;
+		usercmdGen->CommandLook( look );
+		R_Interp_TicLook( rw, look );
+		// End of Code Modification - Late Look
 		lastGameTic++;
 	}
 
@@ -3111,7 +3188,7 @@ void idSessionLocal::RunGameTic() {
 		loggedUsercmds[logIndex].cmd = cmd;
 		// save the consistencyHash for demo playback verification
 		loggedUsercmds[logIndex].consistencyHash = ret.consistencyHash;
-		if (logIndex % 30 == 0 && statIndex < MAX_LOGGED_STATS) {
+		if (logIndex % Com_GameTics( 30 ) == 0 && statIndex < MAX_LOGGED_STATS) {
 			loggedStats[statIndex].health = ret.health;
 			loggedStats[statIndex].heartRate = ret.heartRate;
 			loggedStats[statIndex].stamina = ret.stamina;
@@ -3357,20 +3434,12 @@ void idSessionLocal::WriteCDKey( void ) {
 	// occasionally on windows, but mostly on Linux and OSX, the fs_configpath/base may not exist in full
 	OSPath = fileSystem->BuildOSPath( cvarSystem->GetCVarString( "fs_configpath" ), BASE_GAMEDIR, CDKEY_FILE );
 	fileSystem->CreateOSPath( OSPath );
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		common->Printf( "Couldn't write %s.\n", filename.c_str() );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN, "fs_configpath" );	// Code Modification - Safe Files
 	f->Printf( "%s%s", cdkey, CDKEY_TEXT );
 	fileSystem->CloseFile( f );
 
 	filename = XPKEY_FILEPATH;
-	f = fileSystem->OpenFileWrite( filename, "fs_configpath" );
-	if ( !f ) {
-		common->Printf( "Couldn't write %s.\n", filename.c_str() );
-		return;
-	}
+	f = SafeFile_OpenWrite( filename, SAFEFILE_PLAIN, "fs_configpath" );	// Code Modification - Safe Files
 	f->Printf( "%s%s", xpkey, CDKEY_TEXT );
 	fileSystem->CloseFile( f );
 }
@@ -3594,7 +3663,6 @@ idSessionLocal::CDKeysAuthReply
 ===============
 */
 void idSessionLocal::CDKeysAuthReply( bool valid, const char *auth_msg ) {
-	//assert( authEmitTimeout > 0 );
 	if ( authWaitBox ) {
 		// close the wait box
 		StopBox();

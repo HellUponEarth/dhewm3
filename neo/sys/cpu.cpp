@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Which processor this is and what it can do. The SIMD code (idlib/math/Simd.cpp) picks its version by it.
+
+===============================================================================
+*/
+
 #include <float.h>
 
 #ifdef D3_SDL3

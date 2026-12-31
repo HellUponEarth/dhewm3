@@ -1219,7 +1219,6 @@ const idDecl *idDeclManagerLocal::FindType( declType_t type, const char *name, b
 
 	if ( !name || !name[0] ) {
 		name = "_emptyName";
-		//common->Warning( "idDeclManager::FindType: empty %s name", GetDeclType( (int)type )->typeName.c_str() );
 	}
 
 	decl = FindTypeWithoutParsing( type, name, makeDefault );
@@ -1253,6 +1252,7 @@ const idDecl* idDeclManagerLocal::FindDeclWithoutParsing( declType_t type, const
 	idDeclLocal* decl;
 	decl = FindTypeWithoutParsing(type, name, makeDefault);
 	if(decl) {
+		decl->AllocateSelf();	// Code Modification - Real Hair: one that nobody has used yet had no address to compare with
 		return decl->self;
 	}
 	return NULL;
@@ -1550,8 +1550,6 @@ bool idDeclManagerLocal::RenameDecl( declType_t type, const char* oldName, const
 
 	//if ( !hashTables[(int)type].Get( canonicalOldName, &declPtr ) )
 	//	return false;
-
-	//decl = *declPtr;
 
 	//Change the name
 	decl->name = canonicalNewName;

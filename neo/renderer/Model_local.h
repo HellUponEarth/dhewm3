@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The model classes. Each one makes the triangles for a frame in InstantiateDynamicModel, unless it is static.
+
+	idRenderModelStatic		Model.cpp			walls, props (.lwo .ase .ma), and the base of the others
+	idRenderModelMD5			Model_md5.cpp		monsters, players, weapons (.md5mesh)
+	idRenderModelMD3			Model_md3.cpp		animated vertexes (.md3), used by a few props
+	idRenderModelLiquid		Model_liquid.cpp	water surfaces (.liquid)
+	idRenderModelPrt			Model_prt.cpp		particle systems (.prt)
+	idRenderModelBeam			Model_beam.cpp		lightning and laser beams
+	idRenderModelSprite		Model_sprite.cpp	a picture that faces the viewer
+
+===============================================================================
+*/
+
 #ifndef __MODEL_LOCAL_H__
 #define __MODEL_LOCAL_H__
 
@@ -100,10 +116,14 @@ public:
 	bool						LoadLWO( const char *fileName );
 	bool						LoadFLT( const char *fileName );
 	bool						LoadMA( const char *filename );
+	bool						LoadIQM( const char *fileName );	// Code Modification - IQM Models: false = no usable .iqm replaces the file
 
 	bool						ConvertASEToModelSurfaces( const struct aseModel_s *ase );
 	bool						ConvertLWOToModelSurfaces( const struct st_lwObject *lwo );
 	bool						ConvertMAToModelSurfaces (const struct maModel_s *ma );
+
+	int							FindOrAddSurface( const idMaterial *shader );
+	void						MergeTriSurf( int surfaceNum, srfTriangles_t *tri );
 
 	struct aseModel_s *			ConvertLWOToASE( const struct st_lwObject *obj, const char *fileName );
 
@@ -117,7 +137,6 @@ public:
 	int							overlaysAdded;
 
 protected:
-	int							lastModifiedFrame;
 	int							lastArchivedFrame;
 
 	idStr						name;
@@ -144,6 +163,9 @@ protected:
 ===============================================================================
 */
 
+// Code Modification - IQM Models: the newer one of the model's file and the .iqm that replaces it
+ID_TIME_T						R_ModelFileTime( const char *modelName );
+
 class idMD5Mesh {
 	friend class				idRenderModelMD5;
 	friend class				idModelCarverLocal;	// Code Modification - Carving
@@ -153,7 +175,6 @@ public:
 								~idMD5Mesh();
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
-	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf );
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
 	int							NumVerts( void ) const;
@@ -174,16 +195,17 @@ private:
 	mutable int *				shared;
 	// End of Code Modification - Carving
 
+	void						BuildDeformInfo( const idList<int> &tris, const idJointMat *joints );	// Code Modification - IQM Models
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
 
-	// Code Modification - Job System: UpdateSurface() split in a serial part that does every allocation and
-	// counter update, and a pure compute part that may run on a job thread. UpdateSurface() itself is kept
-	// unchanged as the original single-threaded path.
-	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
+	// Code Modification - Job System: posing is split in a serial part that does every allocation and counter
+	// update, and a pure compute part that may run on a job thread
+	void						PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, struct md5SkinJob_s &job );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
 	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
+	void						Take( idMD5Mesh &from );	// Code Modification - Real Hair: from is empty afterwards
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {
@@ -221,6 +243,11 @@ private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idMD5Mesh>			meshes;
+	// Code Modification - Rest Pose: empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent,
+	// like defaultPose.
+	idList<idJointQuat>			restPose;
+	const idJointQuat &			RestPose( int joint ) const { return joint < restPose.Num() ? restPose[joint] : defaultPose[joint]; }
+	// End of Code Modification - Rest Pose
 	// Code Modification - Deep Cuts: of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
 	idList<carveExtra_t>		carveExtras;
 	idList<carveFlap_t>			carveFlaps;
@@ -230,6 +257,13 @@ private:
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;
 	void						DrawJoints( const renderEntity_t *ent, const struct viewDef_s *view ) const;
 	void						ParseJoint( idLexer &parser, idMD5Joint *joint, idJointQuat *defaultPose );
+	// Code Modification - IQM Models: see Model_iqm.cpp
+	int							ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 );
+	bool						LoadReplacedSkeleton( idJointMat *&bind );
+	void						LoadIQMSkeleton( const class idIQMFile &file, idJointMat *&bind );
+	bool						LoadIQM( void );		// false = no usable .iqm, load the .md5mesh
+	// End of Code Modification - IQM Models
+	void						LoadHair( void );		// Code Modification - Real Hair: see Hair.cpp
 };
 
 /*
@@ -294,16 +328,14 @@ public:
 	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;
 
 	virtual void				Reset();
-	void						IntersectBounds( const idBounds &bounds, float displacement );
 
 private:
-	modelSurface_t				GenerateSurface( float lerp );
+	modelSurface_t				GenerateSurface( const float *current, const float *previous, float lerp, bool flat );
 	void						WaterDrop( int x, int y, float *page );
 	void						Update( void );
 
 	// Code Modification - Shallow Water Simulation: Height field solver that runs when r_liquidSim is 1.
 	// The original id solver above stays untouched and is still used when r_liquidSim is 0.
-	modelSurface_t				GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat );
 	void						InitShallowWater( void );
 	void						UpdateShallowWater( void );
 	void						ReadDisturbers( const struct renderEntity_s *ent );
@@ -432,7 +464,6 @@ struct Trail_t {
 class idRenderModelTrail : public idRenderModelStatic {
 	idList<Trail_t>				trails;
 	int							numActive;
-	idBounds					trailBounds;
 
 public:
 								idRenderModelTrail();

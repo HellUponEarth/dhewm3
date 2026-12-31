@@ -36,16 +36,10 @@ class roqParam
 {
 public:
 
-	const char*		RoqFilename( void );
-	const char*		RoqTempFilename( void );
 	const char*		GetNextImageFilename( void );
-	const char*		SoundFilename( void );
 	void			InitFromFile( const char *fileName );
 	void			GetNthInputFileName( idStr &fileName, int n);
 	bool			MoreFrames( void );
-	bool			OutputVectors( void );
-	bool			Timecode( void );
-	bool			DeltaFrames( void );
 	bool			NoAlpha( void );
 	bool			SearchType( void );
 	bool			TwentyFourToThirty( void );
@@ -53,7 +47,6 @@ public:
 	int				NumberOfFrames( void );
 	int				NormalFrameSize( void );
 	int				FirstFrameSize( void );
-	int				JpegQuality( void );
 	bool			IsScaleable( void );
 
 	idStr			outputFilename;

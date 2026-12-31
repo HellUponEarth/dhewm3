@@ -1,4 +1,6 @@
-// Code Modification - Vulkan Renderer Stage 10: what the path tracer's passes share: its constants, the
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// what the path tracer's passes share: its constants, the
 // light reservoirs of ReSTIR (Bitterli et al. 2020), random numbers, the G-buffer surface, and the
 // evaluation of a Doom 3 light at a surface split into its diffuse and specular parts. Light units follow
 // Doom 3's model as in gi_common.glsl: a light of color c at N.L 1 shows diffuse * c.
@@ -12,6 +14,12 @@ struct PTConstants {
 	vec4	params2;	// x: ray length, y: temporal reservoir history (in candidate counts), z: spatial radius (pixels), w: spatial samples
 	vec4	denoise;	// x: least share of the new frame (diffuse), y: (specular), z: luminance edge stopping, w: normal edge stopping
 	uvec4	denoise2;	// x: most frames of history, y: a-trous iterations, z: unused, w: unused
+	// path reuse (pt_reuse_*.comp)
+	uvec4	reuse;		// x: REUSE_* flags, y: neighbors, z: most samples kept from last frame, w: frames between checks of a kept path
+	vec4	reuse2;		// x: least roughness and y: least distance of a hit that is shared, z: radius (pixels), w: unused
+	vec4	prevInvRows[3];		// last frame's lc.invRows, lc.w0 and lc.viewOrigin
+	vec4	prevW0;
+	vec4	prevViewOrigin;
 };
 
 const uint PT_HISTORY	= 1u;	// last frame's reservoirs, guide and denoiser history are valid
@@ -35,6 +43,11 @@ struct Reservoir {
 const uint PT_NO_LIGHT = 0xffffffffu;
 
 #ifndef PT_NO_LIGHTS
+/*
+====================
+LightKey
+====================
+*/
 uint LightKey( Light l ) {
 	// the light's origin on a 1 unit grid and its first color channel: stable while the light stays put
 	ivec3 o = ivec3( floor( l.origin.xyz ) );
@@ -42,19 +55,26 @@ uint LightKey( Light l ) {
 }
 #endif
 
-// random numbers: one PCG step per draw
+/*
+====================
+RngSeed
+
+	Random numbers: one PCG step per draw
+====================
+*/
 uint RngSeed( ivec2 pixel, uint frame, uint pass ) {
 	return PcgHash( uint( pixel.x ) * 1973u + uint( pixel.y ) * 9277u + frame * 26699u + pass * 7919u );
 }
 
+/*
+====================
+Rand
+====================
+*/
 float Rand( inout uint state ) {
 	state = state * 747796405u + 2891336963u;
 	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
 	return float( ( word >> 22u ) ^ word ) * ( 1.0 / 4294967296.0 );
-}
-
-float Luma( vec3 c ) {
-	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
 
 // the G-buffer surface of a pixel
@@ -63,36 +83,58 @@ struct PTSurface {
 	vec3	n;
 	vec3	v;
 	float	w;			// view distance
-	vec3	albedo;		// diffuse albedo (PBR: base color); Code Modification - Linear Light: linear
+	vec3	albedo;		// diffuse albedo (PBR: base color), linear
 	vec3	specular;	// Doom 3 specular color (PBR: unused), in display values
 	float	roughness;
 	float	metalness;
 	float	occlusion;
 	bool	pbr;
 	bool	unlit;
-	bool	wet;		// Code Modification - Wet Surfaces: specular is the reflectance at normal incidence
+	bool	wet;		// specular is the reflectance at normal incidence
+	bool	hair;		// specular is the direction of the strands and which one it is, packed
 };
 
-// the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
+/*
+====================
+DiffuseAlbedo
+
+	The share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
+====================
+*/
 vec3 DiffuseAlbedo( PTSurface s ) {
 	return s.pbr ? s.albedo * ( 1.0 - s.metalness ) : s.albedo;
 }
 
-// the specular reflectance at normal incidence (indirect specular, GGX)
+/*
+====================
+SpecularF0
+
+	The specular reflectance at normal incidence (indirect specular, GGX)
+====================
+*/
 vec3 SpecularF0( PTSurface s ) {
 	if ( s.wet ) {
-		return ToLinear( s.specular );	// Code Modification - Wet Surfaces
+		return ToLinear( s.specular );
 	}
-	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );	// Code Modification - Linear Light
+	if ( s.hair ) {
+		return vec3( 0.0 );
+	}
+	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );
 }
 
 #ifndef PT_NO_LIGHTS
-// light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
+/*
+====================
+EvalLight
+
+	Light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
+====================
+*/
 bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	total = vec3( 0.0 );
 	diffuse = vec3( 0.0 );
 	vec3 shown = LightColorAt( l, s.p );
-	vec3 light = ToLinear( shown );	// Code Modification - Linear Light
+	vec3 light = ToLinear( shown );
 	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 		return false;
 	}
@@ -103,37 +145,54 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	}
 	vec3 ld = normalize( l.origin.xyz - s.p );
 	float nl = dot( s.n, ld );
+	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
+	if ( s.hair ) {
+		if ( nl <= HAIR_BEHIND ) {
+			return false;
+		}
+		total = HAIR_DirectLight( DecodeNormal( s.specular.rg ), s.n, ld, s.v, s.albedo, s.roughness, s.specular.b, specularScale ) * light;
+		diffuse = total;
+		return true;
+	}
 	if ( nl <= 0.0 ) {
 		return false;
 	}
-	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
-	// Code Modification - Wet Surfaces
 	if ( s.wet ) {
-		// Code Modification - Linear Light: the look of the blood was tuned in display values and stays
+		// the look of the blood was tuned in display values and stays
 		vec3 shownAlbedo = ToDisplay( s.albedo );
 		total = ToLinear( WET_DirectLight( s.n, ld, s.v, shownAlbedo, s.specular, s.roughness, specularScale ) * shown );
 		diffuse = min( ToLinear( shownAlbedo * nl * shown ), total );
-		// End of Code Modification - Linear Light
 	} else
-	// End of Code Modification - Wet Surfaces
 	if ( s.pbr ) {
 		total = PBR_DirectLight( s.n, ld, s.v, s.albedo, s.roughness, s.metalness, specularScale ) * light;
 		diffuse = min( DiffuseAlbedo( s ) * nl * light, total );
 	} else {
 		vec3 h = normalize( ld + s.v );
 		diffuse = s.albedo * nl * light;
-		total = diffuse + ToLinear( s.specular * ( 2.0 * SpecularTable( dot( s.n, h ) ) * specularScale ) ) * nl * light;	// Code Modification - Linear Light
+		total = diffuse + ToLinear( s.specular * ( 2.0 * SpecularTable( dot( s.n, h ) ) * specularScale ) ) * nl * light;
 	}
 	return true;
 }
 
-// the target function of the reservoirs: the luminance of the unshadowed contribution
+/*
+====================
+TargetOf
+
+	The target function of the reservoirs: the luminance of the unshadowed contribution
+====================
+*/
 float TargetOf( Light l, PTSurface s ) {
 	vec3 total, diffuse;
-	return EvalLight( l, s, total, diffuse ) ? Luma( total ) : 0.0;
+	return EvalLight( l, s, total, diffuse ) ? Luminance( total ) : 0.0;
 }
 
-// the lights of the world light grid cell around p: first list index and count
+/*
+====================
+CellLights
+
+	The lights of the world light grid cell around p: first list index and count
+====================
+*/
 bool CellLights( vec3 p, out uint base, out uint count ) {
 	int cell = LightGridCell( p );
 	base = 0u;
@@ -148,9 +207,14 @@ bool CellLights( vec3 p, out uint base, out uint count ) {
 
 #endif
 
-// weighted reservoir sampling: add a candidate of weight w
+/*
+====================
+ReservoirAdd
+
+	Weighted reservoir sampling: add a candidate of weight w
+====================
+*/
 bool ReservoirAdd( inout float weightSum, float w, inout uint state ) {
 	weightSum += w;
 	return w > 0.0 && Rand( state ) * weightSum < w;
 }
-// End of Code Modification - Vulkan Renderer Stage 10

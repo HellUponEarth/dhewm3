@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Hard-surface modelling helpers for Blender (bpy): closed parts, boolean cuts, bevels, bolts, hoses.
 import bpy, bmesh, math
 from mathutils import Vector, Matrix
@@ -64,13 +66,13 @@ def apply(o):
     me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); old = o.data
     o.modifiers.clear(); o.data = me; bpy.data.meshes.remove(old); return o
 
-def bevel(o, w=0.2, seg=2, angle=28):
+def bevel(o, w=0.2, seg=2, angle=28, miter='MITER_ARC'):
     bm = bmesh.new(); bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
     bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts, edges=bm.edges, delimit={'MATERIAL'})
     bm.to_mesh(o.data); bm.free()
     m = o.modifiers.new('v', 'BEVEL'); m.width = w; m.segments = seg; m.limit_method = 'ANGLE'; m.angle_limit = math.radians(angle)
-    m.miter_outer = 'MITER_ARC'; m.use_clamp_overlap = True; m.loop_slide = True; m.harden_normals = False
+    m.miter_outer = miter; m.use_clamp_overlap = True; m.loop_slide = True; m.harden_normals = False
     return apply(o)
 
 def bolt(p, axis, r=0.55, h=0.35, mat='steel', kind='hex'):
@@ -130,10 +132,12 @@ def triangulate(bm):
             return k & 1
         T = [t for t in T if inside(t)]
         area = sum(abs((V[b]-V[a]).cross(V[c]-V[a]))/2 for a, b, c in T)
-        if any(not o for o in ov) or abs(area-f.calc_area()) > 2e-3*max(area, 1): continue
-        m, s = f.material_index, f.smooth; new = []
+        if abs(area-f.calc_area()) > 2e-3*max(area, 1): continue
+        m, s = f.material_index, f.smooth; new = []; back = q.inverted(); base = vs[0].co.copy()
+        # an outline that crosses itself by a hair gets a point of its own there
+        at = [vs[o[0]] if o else bm.verts.new(base+back @ Vector((*v, 0))) for v, o in zip(V, ov)]
         for t in T:
-            k = [vs[ov[i][0]] for i in t]
+            k = [at[i] for i in t]
             if (V[t[1]]-V[t[0]]).cross(V[t[2]]-V[t[0]]) < 0: k.reverse()
             new.append(k)
         bm.faces.remove(f)
@@ -160,10 +164,19 @@ def cull_hidden(o, rays=160, far=14.0, seed=1, mirrored=True):
         if not ok: dead.append(f)
     c = len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free(); return c
 
-def finish_normals(o):
-    """smooth shading with area weighted normals, so big faces stay flat and bevels round the corners"""
+def finish_normals(o, sharp=None):
+    """smooth shading with area weighted normals, so big faces stay flat and bevels round the corners. Edges steeper than
+    sharp degrees stay hard: without it the wall of a hole that has no bevel can hand its normal to a thin triangle in
+    front, which then turns black."""
     for p in o.data.polygons: p.use_smooth = True
-    m = o.modifiers.new('w', 'WEIGHTED_NORMAL'); m.weight = 100; m.keep_sharp = False; return apply(o)
+    if sharp: o.data.set_sharp_from_angle(angle=math.radians(sharp))
+    m = o.modifiers.new('w', 'WEIGHTED_NORMAL'); m.weight = 100; m.keep_sharp = bool(sharp); return apply(o)
+
+def set_normals(o, f):
+    """f(points, normals) gives the corners their shading normals: for shapes whose true surface is known, which finish_normals can only guess"""
+    import numpy as np
+    me = o.data; N = np.empty(len(me.loops)*3, 'f4'); me.corner_normals.foreach_get('vector', N); v = np.empty(len(me.loops), 'i4'); me.loops.foreach_get('vertex_index', v); P = np.empty(len(me.vertices)*3, 'f4'); me.vertices.foreach_get('co', P)
+    me.normals_split_custom_set(f(P.reshape(-1, 3)[v].astype('f8'), N.reshape(-1, 3)).tolist())
 
 def even_scale(me, ids):
     """the same texture size per unit of surface on every island. Blender's own average_islands_scale lets one sliver without

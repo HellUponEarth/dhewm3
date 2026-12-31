@@ -1,6 +1,8 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas: empties the bricks of new blocks, before their neighbors read them.
+// empties the bricks of new blocks, before their neighbors read them.
 #define GAS_SIM
 #include "gas_common.glsl"
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
@@ -8,6 +10,8 @@ layout( set = 0, binding = 404, rgba16f ) uniform writeonly image3D velocityOut;
 layout( set = 0, binding = 405, rgba16f ) uniform writeonly image3D densityOut;
 layout( set = 0, binding = 406, rg16f ) uniform writeonly image3D mediumOut;
 layout( set = 0, binding = 407, r32f ) uniform writeonly image3D pressure;
+layout( set = 0, binding = 409, rgba16f ) uniform writeonly image3D shadedOut;
+layout( set = 0, binding = 410, r16f ) uniform writeonly image3D heatOut;
 layout( set = 0, binding = 411, rgba16f ) uniform writeonly image3D lightOut;
 void main() {
 	GasBlock b = blocks[gl_WorkGroupID.x];
@@ -20,7 +24,14 @@ void main() {
 	imageStore( mediumOut, t, vec4( 0.0 ) );
 	imageStore( pressure, t, vec4( 0.0 ) );
 	if ( all( lessThan( gl_LocalInvocationID, uvec3( 4 ) ) ) ) {
-		imageStore( lightOut, GasBrick( b.slot ) * 4 + ivec3( gl_LocalInvocationID ), vec4( gas.look.w ) );
+		imageStore( lightOut, GasBrick( b.slot ) * 4 + ivec3( gl_LocalInvocationID ), vec4( vec3( gas.look.w ), GAS_LIGHT_UNSURE ) );
+	}
+	if ( ( b.flags & GAS_BLOCK_DARK ) != 0u ) {
+		// 10x10x10 texels for a group of 512
+		for ( int i = int( gl_LocalInvocationIndex ); i < 1000; i += 512 ) {
+			ivec3 s = GasBrick( b.slot ) * 10 + ivec3( i % 10, ( i / 10 ) % 10, i / 100 );
+			imageStore( shadedOut, s, vec4( 0.0 ) );
+			imageStore( heatOut, s, vec4( 0.0 ) );
+		}
 	}
 }
-// End of Code Modification - Volumetric Gas

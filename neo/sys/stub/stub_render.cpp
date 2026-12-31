@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The renderer front end is part of the dedicated server, the Vulkan back end is not. What the front end reads from the
 // back end is defined here: everything is off and nothing is ever measured. A new link error of the server that names a
 // VK_ or R_Stats_ function or an r_vk cvar is solved by adding it to this file.
@@ -18,3 +20,6 @@ void	R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) { mem
 void	R_Stats_HoldResolution( bool ) {}
 bool	R_Stats_View( idVec3 &, idMat3 & ) { return false; }
 bool	R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) { *usedMB = *budgetMB = *cardMB = 0; return false; }
+void	R_Stats_SetEyes( int, float ) {}
+int		R_Stats_Eyes( void ) { return 0; }
+void	R_Stats_BeginEyes( void ) {}

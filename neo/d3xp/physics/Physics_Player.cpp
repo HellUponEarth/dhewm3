@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Player: how the player walks, jumps, swims, climbs and falls. Runs the same on client and server, so a change
+	here has to give the same result for the same input.
+
+	Order of a frame:		MovePlayer
+	Speed and feel:			Accelerate, Friction, WalkMove, AirMove; the numbers are the PM_ constants
+	Walls and steps:		SlideMove
+	Jump, crouch, ladder:	CheckJump, CheckDuck, CheckLadder
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
@@ -122,7 +136,6 @@ Handles user intended acceleration
 ==============
 */
 void idPhysics_Player::Accelerate( const idVec3 &wishdir, const float wishspeed, const float accel ) {
-#if 1
 	// q2 style
 	float addspeed, accelspeed, currentspeed;
 
@@ -137,24 +150,6 @@ void idPhysics_Player::Accelerate( const idVec3 &wishdir, const float wishspeed,
 	}
 
 	current.velocity += accelspeed * wishdir;
-#else
-	// proper way (avoids strafe jump maxspeed bug), but feels bad
-	idVec3		wishVelocity;
-	idVec3		pushDir;
-	float		pushLen;
-	float		canPush;
-
-	wishVelocity = wishdir * wishspeed;
-	pushDir = wishVelocity - current.velocity;
-	pushLen = pushDir.Normalize();
-
-	canPush = accel * frametime * wishspeed;
-	if (canPush > pushLen) {
-		canPush = pushLen;
-	}
-
-	current.velocity += canPush * pushDir;
-#endif
 }
 
 /*
@@ -293,7 +288,8 @@ bool idPhysics_Player::SlideMove( bool gravity, bool stepUp, bool stepDown, bool
 
 			if ( totalMass > 0.0f ) {
 				// decrease velocity based on the total mass of the objects being pushed ?
-				current.velocity *= 1.0f - idMath::ClampFloat( 0.0f, 1000.0f, totalMass - 20.0f ) * ( 1.0f / 950.0f );
+				const float keep = 1.0f - idMath::ClampFloat( 0.0f, 1000.0f, totalMass - 20.0f ) * ( 1.0f / 950.0f );
+				current.velocity *= keep > 0.0f ? gameLocal.StepFactor( keep ) : keep;	// Code Modification - Game Steps: per 60 Hz tic
 				pushed = true;
 			}
 
@@ -1057,7 +1053,7 @@ void idPhysics_Player::CheckGround( void ) {
 		impactInfo_t info;
 		groundEntityPtr.GetEntity()->GetImpactInfo( self, groundTrace.c.id, groundTrace.c.point, &info );
 		if ( info.invMass != 0.0f ) {
-			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity / ( info.invMass * 10.0f ) );
+			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity * gameLocal.ticScale / ( info.invMass * 10.0f ) );	// Code Modification - Game Steps: ticScale
 		}
 	}
 }
@@ -1434,15 +1430,6 @@ idPhysics_Player::GetWaterLevel
 */
 waterLevel_t idPhysics_Player::GetWaterLevel( void ) const {
 	return waterLevel;
-}
-
-/*
-================
-idPhysics_Player::GetWaterType
-================
-*/
-int idPhysics_Player::GetWaterType( void ) const {
-	return waterType;
 }
 
 /*

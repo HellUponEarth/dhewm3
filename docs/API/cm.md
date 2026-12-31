@@ -1,0 +1,527 @@
+# cm
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/cm/CollisionModel.h
+
+- enum `enum contactType_t` contact type
+- typedef `typedef enum contactType_t contactType_t` contact type
+- typedef `typedef int cmHandle_t`
+- typedef `typedef struct contactInfo_t contactInfo_t` contact info
+- typedef `typedef struct trace_s trace_t` trace result
+- variable `idCollisionModelManager *collisionModelManager`
+- constant `CONTACT_EDGE = 1` trace model edge hits model edge
+- constant `CONTACT_MODELVERTEX = 2` model vertex hits trace model polygon
+- constant `CONTACT_NONE = 0` no contact
+- constant `CONTACT_TRMVERTEX = 3` trace model vertex hits model polygon
+- macro `#define CM_BOX_EPSILON` should always be larger than clip epsilon
+- macro `#define CM_CLIP_EPSILON` always stay this distance away from any model
+- macro `#define CM_MAX_TRACE_DIST` maximum distance a trace model may be traced, point traces are unlimited
+- struct `struct contactInfo_t` contact info
+- member `const idMaterial *contactInfo_t::material` surface material
+- member `contactType_t contactInfo_t::type` contact type
+- member `float contactInfo_t::dist` contact plane distance
+- member `idVec3 contactInfo_t::normal` contact plane normal
+- member `idVec3 contactInfo_t::point` point of contact
+- member `int contactInfo_t::contents` contents at other side of surface
+- member `int contactInfo_t::entityNum` entity the contact surface is a part of
+- member `int contactInfo_t::id` id of clip model the contact surface is part of
+- member `int contactInfo_t::modelFeature` contact feature on model
+- member `int contactInfo_t::trmFeature` contact feature on trace model
+- class `class idCollisionModelManager`
+- method `idCollisionModelManager::~idCollisionModelManager( void )`
+- method `virtual bool idCollisionModelManager::GetModelBounds( cmHandle_t model, idBounds &bounds ) const` Gets the bounds of a model.
+- method `virtual bool idCollisionModelManager::GetModelContents( cmHandle_t model, int &contents ) const` Gets all contents flags of brushes and polygons of a model ored together.
+- method `virtual bool idCollisionModelManager::GetModelEdge( cmHandle_t model, int edgeNum, idVec3 &start, idVec3 &end ) const` Gets an edge of a model.
+- method `virtual bool idCollisionModelManager::GetModelPolygon( cmHandle_t model, int polygonNum, idFixedWinding &winding ) const` Gets a polygon of a model.
+- method `virtual bool idCollisionModelManager::GetModelVertex( cmHandle_t model, int vertexNum, idVec3 &vertex ) const` Gets a vertex of a model.
+- method `virtual bool idCollisionModelManager::TrmFromModel( const char *modelName, idTraceModel &trm )` Creates a trace model from a collision model, returns true if succesfull.
+- method `virtual bool idCollisionModelManager::WriteCollisionModelForMapEntity( const idMapEntity *mapEnt, const char *filename, const bool testTraceModel )` Writes a collision model file for the given map entity.
+- method `virtual cmHandle_t idCollisionModelManager::LoadModel( const char *modelName, const bool precache )` Gets the clip handle for a model.
+- method `virtual cmHandle_t idCollisionModelManager::SetupTrmModel( const idTraceModel &trm, const idMaterial *material )` Sets up a trace model for collision with other trace models.
+- method `virtual const char *idCollisionModelManager::GetModelName( cmHandle_t model ) const` Gets the name of a model.
+- method `virtual int idCollisionModelManager::Contacts( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` Stores all contact points of the trace model with the model, returns the number of contacts.
+- method `virtual int idCollisionModelManager::Contents( const idVec3 &start, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` Returns the contents touched by the trace model or 0 if the trace model is in free space.
+- method `virtual int idCollisionModelManager::GetModelTriangles( cmHandle_t model, int contentsMask, int &numPoints, float *points, int maxPoints, int *indexes, const idMaterial **triangleMaterials, int maxTriangles ) const` the triangles of a collision model's polygons whose contents match contentsMask, for the physics service (static world and mover meshes). Call it first with NULL arrays to get the counts: returns the number of triangles and sets numPoints. Then points (3 floats per point, model space), indexes (3 per triangle, Doom winding: clockwise seen from the front) and the material of each triangle are ...
+- method `virtual void idCollisionModelManager::DebugOutput( const idVec3 &origin )` Tests collision detection.
+- method `virtual void idCollisionModelManager::DrawModel( cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis, const idVec3 &viewOrigin, const float radius )` Draws a model.
+- method `virtual void idCollisionModelManager::FreeMap( void )` Frees all the collision models.
+- method `virtual void idCollisionModelManager::ListModels( void )` Lists all loaded models.
+- method `virtual void idCollisionModelManager::LoadMap( const idMapFile *mapFile )` Loads collision models from a map file.
+- method `virtual void idCollisionModelManager::ModelInfo( cmHandle_t model )` Prints model information, use -1 handle for accumulated model info.
+- method `virtual void idCollisionModelManager::Rotation( trace_t *results, const idVec3 &start, const idRotation &rotation, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` Rotates a trace model and reports the first collision if any.
+- method `virtual void idCollisionModelManager::Translation( trace_t *results, const idVec3 &start, const idVec3 &end, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` Translates a trace model and reports the first collision if any.
+- struct `struct trace_s` trace result
+- member `contactInfo_t trace_s::c` contact information, only valid if fraction &lt; 1.0
+- member `float trace_s::fraction` fraction of movement completed, 1.0 = didn't hit anything
+- member `idMat3 trace_s::endAxis` final axis of trace model
+- member `idVec3 trace_s::endpos` final position of trace model
+
+## neo/cm/CollisionModel_contacts.cpp
+
+- method `virtual int idCollisionModelManagerLocal::Contacts( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` stores all contact points of the trm with the model, returns the number of contacts
+
+## neo/cm/CollisionModel_contents.cpp
+
+- macro `#define CM_SetTrmEdgeSidedness( edge, bpl, epl, bitNum )`
+- macro `#define CM_SetTrmPolygonSidedness( v, plane, bitNum )`
+- method `bool idCollisionModelManagerLocal::TestTrmInPolygon( cm_traceWork_t *tw, cm_polygon_t *p )` returns true if the trm intersects the polygon
+- method `bool idCollisionModelManagerLocal::TestTrmVertsInBrush( cm_traceWork_t *tw, cm_brush_t *b )` returns true if any of the trm vertices is inside the brush
+- method `cm_node_t *idCollisionModelManagerLocal::PointNode( const idVec3 &p, cm_model_t *model )`
+- method `int idCollisionModelManagerLocal::ContentsTrm( trace_t *results, const idVec3 &start, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )`
+- method `int idCollisionModelManagerLocal::PointContents( const idVec3 p, cmHandle_t model )`
+- method `int idCollisionModelManagerLocal::TransformedPointContents( const idVec3 &p, cmHandle_t model, const idVec3 &origin, const idMat3 &modelAxis )`
+- method `virtual int idCollisionModelManagerLocal::Contents( const idVec3 &start, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` returns the contents the trm is stuck in or 0 if the trm is in free space
+
+## neo/cm/CollisionModel_debug.cpp
+
+- variable `const char *[16] cm_contentsNameByIndex` Visualisation code
+- variable `int[16] cm_contentsFlagByIndex`
+- variable `static idVec3 *testend`
+- variable `static idVec3 start`
+- variable `static idVec4 cm_color`
+- variable `static int num_rotation`
+- variable `static int num_translation`
+- variable `static unsigned int max_rotation`
+- variable `static unsigned int max_translation`
+- variable `static unsigned int min_rotation`
+- variable `static unsigned int min_translation`
+- variable `static unsigned int total_rotation`
+- variable `static unsigned int total_translation`
+- cvar `cm_backFaceCull "0"` cull back facing polygons
+- cvar `cm_drawColor "1 0 0 .5"` color used to draw the collision models
+- cvar `cm_drawFilled "0"` draw filled polygons
+- cvar `cm_drawInternal "1"` draw internal edges green
+- cvar `cm_drawMask "none"` collision mask
+- cvar `cm_drawNormals "0"` draw polygon and edge normals
+- cvar `cm_testAngle "60"`
+- cvar `cm_testBox "-16 -16 0 16 16 64"`
+- cvar `cm_testBoxRotation "0 0 0"`
+- cvar `cm_testCollision "0"` Speed test code
+- cvar `cm_testLength "1024"`
+- cvar `cm_testModel "0"`
+- cvar `cm_testOrigin "0 0 0"`
+- cvar `cm_testRadius "64"`
+- cvar `cm_testRandomMany "0"`
+- cvar `cm_testReset "0"`
+- cvar `cm_testRotation "1"`
+- cvar `cm_testTimes "1000"`
+- cvar `cm_testWalk "1"`
+- method `const char *idCollisionModelManagerLocal::StringFromContents( const int contents ) const`
+- method `int idCollisionModelManagerLocal::ContentsFromString( const char *string ) const`
+- method `virtual void idCollisionModelManagerLocal::DebugOutput( const idVec3 &origin )` test collision detection
+- method `virtual void idCollisionModelManagerLocal::DrawModel( cmHandle_t model, const idVec3 &origin, const idMat3 &axis, const idVec3 &viewOrigin, const float radius )` draw a model
+- method `void idCollisionModelManagerLocal::DrawEdge( cm_model_t *model, int edgeNum, const idVec3 &origin, const idMat3 &axis )`
+- method `void idCollisionModelManagerLocal::DrawNodePolygons( cm_model_t *model, cm_node_t *node, const idVec3 &origin, const idMat3 &axis, const idVec3 &viewOrigin, const float radius )`
+- method `void idCollisionModelManagerLocal::DrawPolygon( cm_model_t *model, cm_polygon_t *p, const idVec3 &origin, const idMat3 &axis, const idVec3 &viewOrigin )`
+
+## neo/cm/CollisionModel_files.cpp
+
+- function `static bool CM_ParseQuake4BlockCounts( idLexer *src, int &blockSize )` Quake 4 .cm files write two counts ( numItems numSubItems ) in front of the polygon and brush blocks where Doom 3 writes one block size. Returns true if the second count was there (the counts are then skipped and items are allocated one at a time); otherwise the Doom 3 single block size is handed back in blockSize.
+- function `static void CM_SkipQuake4PrimitiveNum( idLexer *src )` Quake 4 ends polygon and brush records with an optional primitive number on the same line. Only a number on the current line is taken, so the next record's count is never eaten.
+- macro `#define CM_FILEID`
+- macro `#define CM_FILEVERSION`
+- macro `#define CM_FILE_EXT`
+- method `bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, unsigned int mapFileCRC )`
+- method `bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src )`
+- method `cm_node_t *idCollisionModelManagerLocal::ParseNodes( idLexer *src, cm_model_t *model, cm_node_t *parent )` loading
+- method `int idCollisionModelManagerLocal::CountBrushMemory( cm_node_t *node ) const`
+- method `int idCollisionModelManagerLocal::CountPolygonMemory( cm_node_t *node ) const`
+- method `virtual bool idCollisionModelManagerLocal::WriteCollisionModelForMapEntity( const idMapEntity *mapEnt, const char *filename, const bool testTraceModel )` write a collision model file for the map entity
+- method `void idCollisionModelManagerLocal::ParseBrushes( idLexer *src, cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::ParseEdges( idLexer *src, cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::ParsePolygons( idLexer *src, cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::ParseVertices( idLexer *src, cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::WriteBrushes( idFile *fp, cm_node_t *node )`
+- method `void idCollisionModelManagerLocal::WriteCollisionModel( idFile *fp, cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::WriteCollisionModelsToFile( const char *filename, int firstModel, int lastModel, unsigned int mapFileCRC )`
+- method `void idCollisionModelManagerLocal::WriteNodes( idFile *fp, cm_node_t *node )` writing
+- method `void idCollisionModelManagerLocal::WritePolygons( idFile *fp, cm_node_t *node )`
+
+## neo/cm/CollisionModel_load.cpp
+
+- function `int CM_GetNodeContents( cm_node_t *node )`
+- function `int CM_NumRefGroups( const ref_t *refs )`
+- function `static int CM_ComparePolygonPointers( const void *a, const void *b )`
+- function `static int CM_CountNodeBrushes( const cm_node_t *node )`
+- function `static int CM_FindSplitter( const cm_node_t *node, const idBounds &bounds, int *planeType, float *planeDist )`
+- function `static int CM_R_InsideAllChildren( cm_node_t *node, const idBounds &bounds )`
+- function `static void CM_CollectPolygons( const cm_node_t *node, idList<const cm_polygon_t *> &list )` Polygons are shared between the nodes of the model's spatial tree, so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked against the polygon plane rather than assumed, so the triangles face like the polygons.
+- function `static void CM_CountRefGroups_r( const cm_node_t *node, int &numLists, int &numGroups )`
+- function `static void CM_EstimateVertsAndEdges( const idMapEntity *mapEnt, int *numVerts, int *numEdges )`
+- function `static void CM_FillRefGroups_r( cm_node_t *node, cm_refGroups_t *&lists, boxGroupSoA_t *&boxes, void **&items )` takes the memory for the groups of each node from lists, boxes and items
+- function `static void CM_R_GetNodeBounds( idBounds *bounds, cm_node_t *node )` CM_R_GetModelBounds
+- function `static void CM_SetGroupItem( const cm_refGroups_t *groups, int num, void *item, const idBounds &bounds, const idPlane &plane, int contents )`
+- function `void CM_GetNodeBounds( idBounds *bounds, cm_node_t *node )` Writing of collision model file
+- variable `cm_windingList_t *cm_outList`
+- variable `cm_windingList_t *cm_tmpList`
+- variable `cm_windingList_t *cm_windingList`
+- variable `idBounds cm_modelBounds`
+- variable `idCollisionModelManagerLocal collisionModelManagerLocal`
+- variable `idHashIndex *cm_edgeHash`
+- variable `idHashIndex *cm_vertexHash`
+- variable `int cm_vertexShift`
+- macro `#define CONTINUOUS_EPSILON` idCollisionModelManagerLocal::TryMergePolygons
+- macro `#define NORMAL_EPSILON` idCollisionModelManagerLocal::TryMergePolygons
+- macro `#define SHARP_EDGE_DOT` idCollisionModelManagerLocal::CalculateEdgeNormals
+- method `bool idCollisionModelManagerLocal::MergePolygonWithTreePolygons( cm_model_t *model, cm_node_t *node, cm_polygon_t *polygon )`
+- method `bool idCollisionModelManagerLocal::PointInsidePolygon( cm_model_t *model, cm_polygon_t *p, idVec3 &v )` finding internal edges
+- method `bool idCollisionModelManagerLocal::TrmFromModel( const cm_model_t *model, idTraceModel &trm )` NOTE: polygon merging can merge colinear edges and as such might cause dangling edges.
+- method `bool idCollisionModelManagerLocal::TrmFromModel_r( idTraceModel &trm, cm_node_t *node )`
+- method `cmHandle_t idCollisionModelManagerLocal::FindModel( const char *name )`
+- method `cm_brushRef_t *idCollisionModelManagerLocal::AllocBrushReference( cm_model_t *model, int blockSize )`
+- method `cm_brush_t *idCollisionModelManagerLocal::AllocBrush( cm_model_t *model, int numPlanes )`
+- method `cm_model_t *idCollisionModelManagerLocal::AllocModel( void )` creation of axial BSP tree
+- method `cm_model_t *idCollisionModelManagerLocal::CollisionModelForMapEntity( const idMapEntity *mapEnt )` brush/patch model from .map
+- method `cm_model_t *idCollisionModelManagerLocal::LoadRenderModel( const char *fileName )` ASE/LWO models
+- method `cm_node_t *idCollisionModelManagerLocal::AllocNode( cm_model_t *model, int blockSize )`
+- method `cm_node_t *idCollisionModelManagerLocal::CreateAxialBSPTree( cm_model_t *model, cm_node_t *node )`
+- method `cm_node_t *idCollisionModelManagerLocal::R_CreateAxialBSPTree( cm_model_t *model, cm_node_t *node, const idBounds &bounds )` a brush or polygon is linked in the node closest to the root where the brush or polygon is inside all children
+- method `cm_polygonRef_t *idCollisionModelManagerLocal::AllocPolygonReference( cm_model_t *model, int blockSize )`
+- method `cm_polygon_t *idCollisionModelManagerLocal::AllocPolygon( cm_model_t *model, int numEdges )`
+- method `cm_polygon_t *idCollisionModelManagerLocal::TryMergePolygons( cm_model_t *model, cm_polygon_t *p1, cm_polygon_t *p2 )`
+- method `idFixedWinding *idCollisionModelManagerLocal::WindingOutsideBrushes( idFixedWinding *w, const idPlane &plane, int contents, int patch, cm_node_t *headNode )` Returns one winding which is not fully contained in brushes. We always favor less polygons over a stitched world. If the winding is partly contained and the contained pieces can be chopped off without creating multiple winding fragments then the chopped winding is returned.
+- method `int idCollisionModelManagerLocal::ChoppedAwayByProcBSP( const idFixedWinding &w, const idPlane &plane, int contents )`
+- method `int idCollisionModelManagerLocal::GetEdge( cm_model_t *model, const idVec3 &v1, const idVec3 &v2, int *edgeNum, int v1num )`
+- method `int idCollisionModelManagerLocal::GetVertex( cm_model_t *model, const idVec3 &v, int *vertexNum )`
+- method `int idCollisionModelManagerLocal::HashVec( const idVec3 &vec, int &hash, int &althash )` DG: added "hash" and "althash" arguments - the function used to return "hash", now it returns the number of potential hashes for vertices close to "vec": If 1 is returned, "hash" is the proper hash for "vec" (and vectors close to it, with coordinates +/- 0.1). - in my tests with compiling game/cavern2.map, this was the case for about 95% of all calls to HashVec() If 2 is returned, "hash" and ...
+- method `int idCollisionModelManagerLocal::R_ChoppedAwayByProcBSP( int nodeNum, idFixedWinding *w, const idVec3 &normal, const idVec3 &origin, const float radius )` removal of contained polygons
+- method `virtual bool idCollisionModelManagerLocal::GetModelBounds( cmHandle_t model, idBounds &bounds ) const` bounds of the model
+- method `virtual bool idCollisionModelManagerLocal::GetModelContents( cmHandle_t model, int &contents ) const` all contents flags of brushes and polygons ored together
+- method `virtual bool idCollisionModelManagerLocal::GetModelEdge( cmHandle_t model, int edgeNum, idVec3 &start, idVec3 &end ) const` get the edge of a model
+- method `virtual bool idCollisionModelManagerLocal::GetModelPolygon( cmHandle_t model, int polygonNum, idFixedWinding &winding ) const` get the polygon of a model
+- method `virtual bool idCollisionModelManagerLocal::GetModelVertex( cmHandle_t model, int vertexNum, idVec3 &vertex ) const` get the vertex of a model
+- method `virtual bool idCollisionModelManagerLocal::TrmFromModel( const char *modelName, idTraceModel &trm )` create trace model from a collision model, returns true if succesfull
+- method `virtual cmHandle_t idCollisionModelManagerLocal::LoadModel( const char *modelName, const bool precache )` get clip handle for model
+- method `virtual cmHandle_t idCollisionModelManagerLocal::SetupTrmModel( const idTraceModel &trm, const idMaterial *material )` Trace models (item boxes, etc) are converted to collision models on the fly, using the last model slot as a reusable temporary buffer
+- method `virtual const char *idCollisionModelManagerLocal::GetModelName( cmHandle_t model ) const` name of the model
+- method `virtual int idCollisionModelManagerLocal::GetModelTriangles( cmHandle_t model, int contentsMask, int &numPoints, float *points, int maxPoints, int *indexes, const idMaterial **triangleMaterials, int maxTriangles ) const` Jolt Physics
+- method `virtual void idCollisionModelManagerLocal::FreeMap( void )` frees all the collision models
+- method `virtual void idCollisionModelManagerLocal::ListModels( void )` list all loaded models
+- method `virtual void idCollisionModelManagerLocal::LoadMap( const idMapFile *mapFile )` load collision models from a map file
+- method `virtual void idCollisionModelManagerLocal::ModelInfo( cmHandle_t model )` print model information, use -1 handle for accumulated model info
+- method `void idCollisionModelManagerLocal::AccumulateModelInfo( cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::AddBrushToNode( cm_model_t *model, cm_node_t *node, cm_brush_t *b )`
+- method `void idCollisionModelManagerLocal::AddPolygonToNode( cm_model_t *model, cm_node_t *node, cm_polygon_t *p )`
+- method `void idCollisionModelManagerLocal::BuildModels( const idMapFile *mapFile )`
+- method `void idCollisionModelManagerLocal::CalculateEdgeNormals( cm_model_t *model, cm_node_t *node )`
+- method `void idCollisionModelManagerLocal::ChopWindingListWithBrush( cm_windingList_t *list, cm_brush_t *b )` idCollisionModelManagerLocal::ChopWindingWithBrush returns the least number of winding fragments outside the brush
+- method `void idCollisionModelManagerLocal::Clear( void )`
+- method `void idCollisionModelManagerLocal::ClearHash( idBounds &bounds )`
+- method `void idCollisionModelManagerLocal::ConvertBrush( cm_model_t *model, const idMapBrush *mapBrush, int primitiveNum )`
+- method `void idCollisionModelManagerLocal::ConvertBrushSides( cm_model_t *model, const idMapBrush *mapBrush, int primitiveNum )`
+- method `void idCollisionModelManagerLocal::ConvertPatch( cm_model_t *model, const idMapPatch *patch, int primitiveNum )` idCollisionModelManagerLocal::ConverPatch
+- method `void idCollisionModelManagerLocal::CreatePatchPolygons( cm_model_t *model, idSurface_Patch &mesh, const idMaterial *material, int primitiveNum )`
+- method `void idCollisionModelManagerLocal::CreatePolygon( cm_model_t *model, idFixedWinding *w, const idPlane &plane, const idMaterial *material, int primitiveNum )`
+- method `void idCollisionModelManagerLocal::FindInternalEdges( cm_model_t *model, cm_node_t *node )`
+- method `void idCollisionModelManagerLocal::FindInternalEdgesOnPolygon( cm_model_t *model, cm_polygon_t *p1, cm_polygon_t *p2 )`
+- method `void idCollisionModelManagerLocal::FindInternalPolygonEdges( cm_model_t *model, cm_node_t *node, cm_polygon_t *polygon )`
+- method `void idCollisionModelManagerLocal::FinishModel( cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::FreeBrush( cm_model_t *model, cm_brush_t *brush )`
+- method `void idCollisionModelManagerLocal::FreeBrushReference( cm_brushRef_t *bref )`
+- method `void idCollisionModelManagerLocal::FreeModel( cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::FreeNode( cm_node_t *node )`
+- method `void idCollisionModelManagerLocal::FreePolygon( cm_model_t *model, cm_polygon_t *poly )`
+- method `void idCollisionModelManagerLocal::FreePolygonReference( cm_polygonRef_t *pref )`
+- method `void idCollisionModelManagerLocal::FreeTree_r( cm_model_t *model, cm_node_t *headNode, cm_node_t *node )`
+- method `void idCollisionModelManagerLocal::FreeTrmModelStructure( void )`
+- method `void idCollisionModelManagerLocal::GroupReferences( cm_model_t *model )` Call this when the polygons, brushes and nodes of a model are final: nothing may change them afterwards.
+- method `void idCollisionModelManagerLocal::LoadProcBSP( const char *name )` FIXME: if the nodes would be at the start of the .proc file it would speed things up considerably
+- method `void idCollisionModelManagerLocal::MergeTreePolygons( cm_model_t *model, cm_node_t *node )` try to merge any two polygons with the same surface flags and the same contents
+- method `void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model )` due to polygon merging and polygon removal the vertex and edge array can have a lot of unused entries.
+- method `void idCollisionModelManagerLocal::ParseProcNodes( idLexer *src )` loading of proc BSP tree
+- method `void idCollisionModelManagerLocal::PolygonFromWinding( cm_model_t *model, idFixedWinding *w, const idPlane &plane, const idMaterial *material, int primitiveNum )` NOTE: for patches primitiveNum &lt; 0 and abs(primitiveNum) is the real number
+- method `void idCollisionModelManagerLocal::PrintModelInfo( const cm_model_t *model )`
+- method `void idCollisionModelManagerLocal::R_ChopWindingListWithTreeBrushes( cm_windingList_t *list, cm_node_t *node )`
+- method `void idCollisionModelManagerLocal::R_FilterBrushIntoTree( cm_model_t *model, cm_node_t *node, cm_brushRef_t *pref, cm_brush_t *b )`
+- method `void idCollisionModelManagerLocal::R_FilterPolygonIntoTree( cm_model_t *model, cm_node_t *node, cm_polygonRef_t *pref, cm_polygon_t *p )`
+- method `void idCollisionModelManagerLocal::RemapEdges( cm_node_t *node, int *edgeRemap )`
+- method `void idCollisionModelManagerLocal::RemoveBrushReferences_r( cm_node_t *node, cm_brush_t *b )`
+- method `void idCollisionModelManagerLocal::RemovePolygonReferences_r( cm_node_t *node, cm_polygon_t *p )` model deallocation
+- method `void idCollisionModelManagerLocal::ReplacePolygons( cm_model_t *model, cm_node_t *node, cm_polygon_t *p1, cm_polygon_t *p2, cm_polygon_t *newp )` does not allow for a node to have multiple references to the same polygon
+- method `void idCollisionModelManagerLocal::SetupHash( void )` creation of raw polygons
+- method `void idCollisionModelManagerLocal::SetupTrmModelStructure( void )`
+- method `void idCollisionModelManagerLocal::ShutdownHash( void )`
+
+## neo/cm/CollisionModel_local.h
+
+- typedef `typedef struct cm_brushBlock_s cm_brushBlock_t`
+- typedef `typedef struct cm_brushRefBlock_s cm_brushRefBlock_t`
+- typedef `typedef struct cm_brushRef_s cm_brushRef_t`
+- typedef `typedef struct cm_brush_s cm_brush_t`
+- typedef `typedef struct cm_edge_s cm_edge_t`
+- typedef `typedef struct cm_model_s cm_model_t`
+- typedef `typedef struct cm_nodeBlock_s cm_nodeBlock_t`
+- typedef `typedef struct cm_node_s cm_node_t`
+- typedef `typedef struct cm_polygonBlock_s cm_polygonBlock_t`
+- typedef `typedef struct cm_polygonRefBlock_s cm_polygonRefBlock_t`
+- typedef `typedef struct cm_polygonRef_s cm_polygonRef_t`
+- typedef `typedef struct cm_polygon_s cm_polygon_t`
+- typedef `typedef struct cm_procNode_s cm_procNode_t` Collision Map
+- typedef `typedef struct cm_refGroups_s cm_refGroups_t`
+- typedef `typedef struct cm_traceWork_s cm_traceWork_t`
+- typedef `typedef struct cm_trmEdge_s cm_trmEdge_t`
+- typedef `typedef struct cm_trmPolygon_s cm_trmPolygon_t`
+- typedef `typedef struct cm_trmVertex_s cm_trmVertex_t` Data used during collision detection calculations
+- typedef `typedef struct cm_vertex_s cm_vertex_t` Collision model
+- typedef `typedef struct cm_windingList_s cm_windingList_t`
+- variable `idCVar cm_debugCollision` debug the collision detection
+- macro `#define CHOP_EPSILON`
+- macro `#define CIRCLE_APPROXIMATION_LENGTH`
+- macro `#define CM_GROUPS_PER_CULL` groups culled in one go, before the bounds of the trace are read again
+- macro `#define CM_MAX_POLYGON_EDGES`
+- macro `#define CM_MIN_GROUP_REFS` a trace looks at every polygon and brush of the nodes it passes, and nearly all of them are thrown out again. The groups keep what decides that in the order of the node's list, eight side by side, so that idSIMDSoA::CullBoxGroups throws out eight at a time without touching the polygons themselves. What passes takes id's tests as before. Built by GroupReferences once a model is complete; NULL ...
+- macro `#define EDGE_HASH_SIZE`
+- macro `#define INTEGRAL_EPSILON`
+- macro `#define MAX_NODE_POLYGONS`
+- macro `#define MAX_SUBMODELS`
+- macro `#define MAX_WINDING_LIST` quite a few are generated at times
+- macro `#define MIN_NODE_SIZE`
+- macro `#define NODE_BLOCK_SIZE_LARGE`
+- macro `#define NODE_BLOCK_SIZE_SMALL`
+- macro `#define REFERENCE_BLOCK_SIZE_LARGE`
+- macro `#define REFERENCE_BLOCK_SIZE_SMALL`
+- macro `#define TRACE_MODEL_HANDLE`
+- macro `#define VERTEX_EPSILON`
+- macro `#define VERTEX_HASH_BOXSIZE` must be power of 2
+- macro `#define VERTEX_HASH_SIZE`
+- struct `struct cm_brushBlock_s`
+- member `byte *cm_brushBlock_s::next`
+- member `int cm_brushBlock_s::bytesRemaining`
+- struct `struct cm_brushRefBlock_s`
+- member `cm_brushRef_t *cm_brushRefBlock_s::nextRef` next brush reference in block
+- member `struct cm_brushRefBlock_s *cm_brushRefBlock_s::next` next block with brush references
+- struct `struct cm_brushRef_s`
+- member `cm_brush_t *cm_brushRef_s::b` pointer to brush
+- member `struct cm_brushRef_s *cm_brushRef_s::next` next brush in chain
+- struct `struct cm_brush_s`
+- member `const idMaterial *cm_brush_s::material` material
+- member `idBounds cm_brush_s::bounds` brush bounds
+- member `idPlane[1] cm_brush_s::planes` variable sized
+- member `int cm_brush_s::checkcount` for multi-check avoidance
+- member `int cm_brush_s::contents` contents of brush
+- member `int cm_brush_s::numPlanes` number of bounding planes
+- member `int cm_brush_s::primitiveNum` number of brush primitive
+- struct `struct cm_edge_s`
+- member `idVec3 cm_edge_s::normal` edge normal
+- member `int cm_edge_s::checkcount` for multi-check avoidance
+- member `int[2] cm_edge_s::vertexNum` start and end point of edge
+- member `unsigned int cm_edge_s::side` each bit tells at which side of this edge one of the trace model vertices passes
+- member `unsigned int cm_edge_s::sideSet` each bit tells if sidedness for the trace model vertex has been calculated yet
+- member `unsigned short cm_edge_s::internal` a trace model can never collide with internal edges
+- member `unsigned short cm_edge_s::numUsers` number of polygons using this edge
+- struct `struct cm_model_s`
+- member `bool cm_model_s::isConvex` set if model is convex
+- member `cm_brushBlock_t *cm_model_s::brushBlock` memory block with all brushes
+- member `cm_brushRefBlock_t *cm_model_s::brushRefBlocks` list with blocks of brush references
+- member `cm_edge_t *cm_model_s::edges` array with all edges used by the model
+- member `cm_nodeBlock_t *cm_model_s::nodeBlocks` blocks with allocated memory list with blocks of nodes
+- member `cm_node_t *cm_model_s::node` first node of spatial subdivision
+- member `cm_polygonBlock_t *cm_model_s::polygonBlock` memory block with all polygons
+- member `cm_polygonRefBlock_t *cm_model_s::polygonRefBlocks` list with blocks of polygon references
+- member `cm_vertex_t *cm_model_s::vertices` array with all vertices used by the model
+- member `idBounds cm_model_s::bounds` model bounds
+- member `idStr cm_model_s::name` model name
+- member `int cm_model_s::brushMemory`
+- member `int cm_model_s::contents` all contents of the model ored together
+- member `int cm_model_s::maxEdges` size of edge array
+- member `int cm_model_s::maxVertices` model geometry size of vertex array
+- member `int cm_model_s::numBrushRefs`
+- member `int cm_model_s::numBrushes`
+- member `int cm_model_s::numEdges` number of edges
+- member `int cm_model_s::numInternalEdges`
+- member `int cm_model_s::numMergedPolys`
+- member `int cm_model_s::numNodes`
+- member `int cm_model_s::numPolygonRefs`
+- member `int cm_model_s::numPolygons` statistics
+- member `int cm_model_s::numRemovedPolys`
+- member `int cm_model_s::numSharpEdges`
+- member `int cm_model_s::numVertices` number of vertices
+- member `int cm_model_s::polygonMemory`
+- member `int cm_model_s::usedMemory`
+- member `void *cm_model_s::refGroups` memory block with the groups of all nodes
+- struct `struct cm_nodeBlock_s`
+- member `cm_node_t *cm_nodeBlock_s::nextNode` next node in block
+- member `struct cm_nodeBlock_s *cm_nodeBlock_s::next` next block with nodes
+- struct `struct cm_node_s`
+- member `cm_brushRef_t *cm_node_s::brushes` brushes in node
+- member `cm_polygonRef_t *cm_node_s::polygons` polygons in node
+- member `cm_refGroups_t *cm_node_s::brushGroups` the brushes once more, or NULL
+- member `cm_refGroups_t *cm_node_s::polygonGroups` Wide Collision the polygons once more, or NULL
+- member `float cm_node_s::planeDist` node plane distance
+- member `int cm_node_s::planeType` node axial plane type
+- member `struct cm_node_s *[2] cm_node_s::children` node children
+- member `struct cm_node_s *cm_node_s::parent` parent of this node
+- struct `struct cm_polygonBlock_s`
+- member `byte *cm_polygonBlock_s::next`
+- member `int cm_polygonBlock_s::bytesRemaining`
+- struct `struct cm_polygonRefBlock_s`
+- member `cm_polygonRef_t *cm_polygonRefBlock_s::nextRef` next polygon reference in block
+- member `struct cm_polygonRefBlock_s *cm_polygonRefBlock_s::next` next block with polygon references
+- struct `struct cm_polygonRef_s`
+- member `cm_polygon_t *cm_polygonRef_s::p` pointer to polygon
+- member `struct cm_polygonRef_s *cm_polygonRef_s::next` next polygon in chain
+- struct `struct cm_polygon_s`
+- member `const idMaterial *cm_polygon_s::material` material
+- member `idBounds cm_polygon_s::bounds` polygon bounds
+- member `idPlane cm_polygon_s::plane` polygon plane
+- member `int cm_polygon_s::checkcount` for multi-check avoidance
+- member `int cm_polygon_s::contents` contents behind polygon
+- member `int cm_polygon_s::numEdges` number of edges
+- member `int[1] cm_polygon_s::edges` variable sized, indexes into cm_edge_t list
+- struct `struct cm_procNode_s` Collision Map
+- member `idPlane cm_procNode_s::plane`
+- member `int[2] cm_procNode_s::children` negative numbers are (-1 - areaNumber), 0 = solid
+- struct `struct cm_refGroups_s`
+- member `boxGroupSoA_t *cm_refGroups_s::boxes` bounds, planes and contents
+- member `int cm_refGroups_s::numGroups`
+- member `void **cm_refGroups_s::items` SOA_BOX_GROUP polygons or brushes for each group
+- struct `struct cm_traceWork_s`
+- member `bool cm_traceWork_s::axisIntersectsTrm` true if the rotation axis intersects the trace model
+- member `bool cm_traceWork_s::getContacts` true if retrieving contacts
+- member `bool cm_traceWork_s::isConvex` true if the trace model is convex
+- member `bool cm_traceWork_s::pointTrace` true if only tracing a point
+- member `bool cm_traceWork_s::positionTest` true if not tracing but doing a position test
+- member `bool cm_traceWork_s::quickExit` set to quickly stop the collision detection calculations
+- member `bool cm_traceWork_s::rotation` true if calculating rotational collision
+- member `bool cm_traceWork_s::wide` set by SetupWideTrace and SetupWideTrm false on processors without SSE4.1 and with com_simdSoA 0
+- member `boxGroupQuery_t cm_traceWork_s::groupQuery` what the polygons and brushes of a node are tested against
+- member `cm_model_t *cm_traceWork_s::model` model colliding with
+- member `cm_trmEdge_t[33] cm_traceWork_s::edges` trm edges
+- member `cm_trmPolygon_t[16] cm_traceWork_s::polys` trm polygons
+- member `cm_trmVertex_t[32] cm_traceWork_s::vertices` trm vertices
+- member `contactInfo_t *cm_traceWork_s::contacts` array with contacts
+- member `float cm_traceWork_s::angle` angle for rotational collision
+- member `float cm_traceWork_s::maxDistFromHeartPlane1`
+- member `float cm_traceWork_s::maxDistFromHeartPlane2`
+- member `float cm_traceWork_s::maxTan` max tangent of half the positive angle used instead of fraction
+- member `float cm_traceWork_s::radius` rotation radius of trm start
+- member `idBounds cm_traceWork_s::bounds` bounds of full trace
+- member `idBounds cm_traceWork_s::size` bounds of transformed trm relative to start
+- member `idMat3 cm_traceWork_s::matrix` rotates axis of rotation to the z-axis
+- member `idPlane cm_traceWork_s::heartPlane1` polygons should be near anough the trace heart planes
+- member `idPlane cm_traceWork_s::heartPlane2`
+- member `idPluecker[64] cm_traceWork_s::polygonEdgePlueckerCache`
+- member `idPluecker[64] cm_traceWork_s::polygonVertexPlueckerCache`
+- member `idRotation cm_traceWork_s::modelVertexRotation` inverse rotation for model vertices
+- member `idVec3 cm_traceWork_s::axis` rotation axis in model space
+- member `idVec3 cm_traceWork_s::dir` trace direction
+- member `idVec3 cm_traceWork_s::end` end of trace
+- member `idVec3 cm_traceWork_s::extents` largest of abs(size[0]) and abs(size[1]) for BSP trace
+- member `idVec3 cm_traceWork_s::origin` origin of rotation in model space
+- member `idVec3 cm_traceWork_s::start` start of trace
+- member `idVec3[64] cm_traceWork_s::polygonRotationOriginCache`
+- member `int cm_traceWork_s::contents` ignore polygons that do not have any of these contents flags
+- member `int cm_traceWork_s::maxContacts` max size of contact array
+- member `int cm_traceWork_s::numContacts` number of contacts found
+- member `int cm_traceWork_s::numEdges`
+- member `int cm_traceWork_s::numPolys`
+- member `int cm_traceWork_s::numVerts`
+- member `linesSoA_t cm_traceWork_s::edgeLines` trm edges, place = edge number & 31, like the sidedness bits
+- member `linesSoA_t cm_traceWork_s::vertexLines` movement of the trm vertices, place = vertex number
+- member `trace_t cm_traceWork_s::trace` collision detection result
+- member `unsigned int[32] cm_traceWork_s::edgeVertexBits` the bits of both vertices of each trm edge, 0 if not used
+- struct `struct cm_trmEdge_s`
+- member `idBounds cm_trmEdge_s::rotationBounds` rotation bounds for this edge
+- member `idPluecker cm_trmEdge_s::pl` pluecker coordinate for edge
+- member `idPluecker cm_trmEdge_s::plzaxis` pluecker coordinate for rotation about the z-axis
+- member `idVec3 cm_trmEdge_s::cross` (z,-y,x) of cross product between edge dir and movement dir
+- member `idVec3 cm_trmEdge_s::end` end of edge
+- member `idVec3 cm_trmEdge_s::start` start of edge
+- member `int cm_trmEdge_s::used` true when vertex is used for collision detection
+- member `int[2] cm_trmEdge_s::vertexNum` indexes into cm_traceWork_t->vertices
+- member `unsigned short cm_trmEdge_s::bitNum` vertex bit number
+- struct `struct cm_trmPolygon_s`
+- member `idBounds cm_trmPolygon_s::rotationBounds` rotation bounds for this polygon
+- member `idPlane cm_trmPolygon_s::plane` polygon plane
+- member `int cm_trmPolygon_s::numEdges` number of edges
+- member `int cm_trmPolygon_s::used`
+- member `int[16] cm_trmPolygon_s::edges` index into cm_traceWork_t->edges
+- struct `struct cm_trmVertex_s` Data used during collision detection calculations
+- member `idBounds cm_trmVertex_s::rotationBounds` rotation bounds for this vertex
+- member `idPluecker cm_trmVertex_s::pl` pluecker coordinate for vertex movement
+- member `idVec3 cm_trmVertex_s::endp` end point of vertex after movement
+- member `idVec3 cm_trmVertex_s::p` vertex position
+- member `idVec3 cm_trmVertex_s::rotationOrigin` rotation origin for this vertex
+- member `int cm_trmVertex_s::polygonSide` side of polygon this vertex is on (rotational collision)
+- member `int cm_trmVertex_s::used` true if this vertex is used for collision detection
+- struct `struct cm_vertex_s` Collision model
+- member `idVec3 cm_vertex_s::p` vertex point
+- member `int cm_vertex_s::checkcount` for multi-check avoidance
+- member `unsigned int cm_vertex_s::side` each bit tells at which side this vertex passes one of the trace model edges
+- member `unsigned int cm_vertex_s::sideSet` each bit tells if sidedness for the trace model edge has been calculated yet
+- struct `struct cm_windingList_s`
+- member `float cm_windingList_s::radius` radius relative to origin for all windings
+- member `idBounds cm_windingList_s::bounds` bounds of all windings in list
+- member `idFixedWinding[128] cm_windingList_s::w` windings
+- member `idVec3 cm_windingList_s::normal` normal for all windings
+- member `idVec3 cm_windingList_s::origin` origin for radius
+- member `int cm_windingList_s::contents` winding surface contents
+- member `int cm_windingList_s::numWindings` number of windings
+- member `int cm_windingList_s::primitiveNum` number of primitive the windings came from
+- class `class idCollisionModelManagerLocal : idCollisionModelManager`
+- method `void idCollisionModelManagerLocal::RecurseProcBSP_r( trace_t *results, int parentNodeNum, int nodeNum, float p1f, float p2f, const idVec3 &p1, const idVec3 &p2 )`
+- member `bool idCollisionModelManagerLocal::getContacts` for retrieving contact points
+- member `cm_brushRef_t *[1] idCollisionModelManagerLocal::trmBrushes`
+- member `cm_model_t **idCollisionModelManagerLocal::models`
+- member `cm_polygonRef_t *[16] idCollisionModelManagerLocal::trmPolygons` polygons and brush for trm model
+- member `cm_procNode_t *idCollisionModelManagerLocal::procNodes`
+- member `const idMaterial *idCollisionModelManagerLocal::trmMaterial`
+- member `contactInfo_t *idCollisionModelManagerLocal::contacts`
+- member `idStr idCollisionModelManagerLocal::mapName`
+- member `int idCollisionModelManagerLocal::checkCount` for multi-check avoidance
+- member `int idCollisionModelManagerLocal::loaded`
+- member `int idCollisionModelManagerLocal::maxContacts`
+- member `int idCollisionModelManagerLocal::maxModels` models
+- member `int idCollisionModelManagerLocal::numContacts`
+- member `int idCollisionModelManagerLocal::numModels`
+- member `int idCollisionModelManagerLocal::numProcNodes` for data pruning
+- member `time_t idCollisionModelManagerLocal::mapFileTime`
+
+## neo/cm/CollisionModel_rotate.cpp
+
+- function `void CM_RotateEdge( idVec3 &start, idVec3 &end, const idVec3 &origin, const idVec3 &axis, const float tanHalfAngle )` rotates an edge about an arbitrary axis using the tangent of half the rotation angle
+- function `void CM_RotatePoint( idVec3 &point, const idVec3 &origin, const idVec3 &axis, const float tanHalfAngle )` rotates a point about an arbitrary axis using the tangent of half the rotation angle
+- macro `#define CM_PL_RANGE_EPSILON` epsilon for round-off errors in epsilon calculations
+- macro `#define ROTATION_AXIS_EPSILON` if the collision point is this close to the rotation axis it is not considered a collision
+- method `bool idCollisionModelManagerLocal::RotateTrmThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *p )` returns true if the polygon blocks the complete rotation
+- method `int idCollisionModelManagerLocal::CollisionBetweenEdgeBounds( cm_traceWork_t *tw, const idVec3 &va, const idVec3 &vb, const idVec3 &vc, const idVec3 &vd, float tanHalfAngle, idVec3 &collisionPoint, idVec3 &collisionNormal )` verifies if the collision of two edges occurs between the edge bounds also calculates the collision point and collision plane normal if the collision occurs between the bounds
+- method `int idCollisionModelManagerLocal::EdgeFurthestFromEdge( cm_traceWork_t *tw, const idPluecker &pl1, const idVec3 &vc, const idVec3 &vd, float &tanHalfAngle, float &dir )` calculates the direction of motion at the initial position, where dir &lt; 0 means the edges move towards each other if the edges move away from each other the tangent of half the rotation angle at which the edges are furthest apart is also calculated
+- method `int idCollisionModelManagerLocal::PointFurthestFromPlane( const cm_traceWork_t *tw, const idVec3 &point, const idPlane &plane, const float angle, float &tanHalfAngle, float &dir )` calculates the direction of motion at the initial position, where dir &lt; 0 means the point moves towards the plane if the point moves away from the plane the tangent of half the rotation angle at which the point is furthest away from the plane is also calculated
+- method `int idCollisionModelManagerLocal::RotateEdgeThroughEdge( cm_traceWork_t *tw, const idPluecker &pl1, const idVec3 &vc, const idVec3 &vd, const float minTan, float &tanHalfAngle )` calculates the tangent of half the rotation angle at which the edges collide
+- method `int idCollisionModelManagerLocal::RotatePointThroughEpsilonPlane( const cm_traceWork_t *tw, const idVec3 &point, const idVec3 &endPoint, const idPlane &plane, const float angle, const idVec3 &origin, float &tanHalfAngle, idVec3 &collisionPoint, idVec3 &endDir )`
+- method `int idCollisionModelManagerLocal::RotatePointThroughPlane( const cm_traceWork_t *tw, const idVec3 &point, const idPlane &plane, const float angle, const float minTan, float &tanHalfAngle )` calculates the tangent of half the rotation angle at which the point collides with the plane
+- method `virtual void idCollisionModelManagerLocal::Rotation( trace_t *results, const idVec3 &start, const idRotation &rotation, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` rotates a trm and reports the first collision if any
+- method `void idCollisionModelManagerLocal::BoundsForRotation( const idVec3 &origin, const idVec3 &axis, const idVec3 &start, const idVec3 &end, idBounds &bounds )` only for rotations &lt; 180 degrees
+- method `void idCollisionModelManagerLocal::RotateTrmEdgeThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmEdge_t *trmEdge )`
+- method `void idCollisionModelManagerLocal::RotateTrmVertexThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v, int vertexNum )`
+- method `void idCollisionModelManagerLocal::RotateVertexThroughTrmPolygon( cm_traceWork_t *tw, cm_trmPolygon_t *trmpoly, cm_polygon_t *poly, cm_vertex_t *v, idVec3 &rotationOrigin )`
+- method `void idCollisionModelManagerLocal::Rotation180( trace_t *results, const idVec3 &rorg, const idVec3 &axis, const float startAngle, const float endAngle, const idVec3 &start, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &origin, const idMat3 &modelAxis )`
+
+## neo/cm/CollisionModel_trace.cpp
+
+- function `static int CM_CullGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups, int first, byte[8] passed )` A polygon in several nodes is thrown out in each of them without setting its checkcount. That gives the same result: the bounds of a trace only get smaller on the way, all else stays, so it would not pass later on either. (Rounding may move them out by a hair when they shrink. What passes only because of that is still about CM_BOX_EPSILON away from the movement, too far to be hit.)
+- method `bool idCollisionModelManagerLocal::TestTrmVertsInBrushGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups )` returns true if any of the trm vertices is inside a brush
+- method `bool idCollisionModelManagerLocal::TraceTrmThroughPolygonGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups )` returns true if the trace is done
+- method `void idCollisionModelManagerLocal::SetupWideTrace( cm_traceWork_t *tw )` Prepares the test that throws out eight polygons or brushes at a time. It repeats the first tests of TranslateTrmThroughPolygon, RotateTrmThroughPolygon, TestTrmInPolygon and TestTrmVertsInBrush with some slack, and whatever passes still goes through those, so the result of a trace never depends on it. Call this right before TraceThroughModel, when the trace is set up.
+- method `void idCollisionModelManagerLocal::TraceThroughAxialBSPTree_r( cm_traceWork_t *tw, cm_node_t *node, float p1f, float p2f, idVec3 &p1, idVec3 &p2 )`
+- method `void idCollisionModelManagerLocal::TraceThroughModel( cm_traceWork_t *tw )`
+- method `void idCollisionModelManagerLocal::TraceTrmThroughNode( cm_traceWork_t *tw, cm_node_t *node )`
+
+## neo/cm/CollisionModel_translate.cpp
+
+- function `float CM_TranslationPlaneFraction( idPlane &plane, idVec3 &start, idVec3 &end )`
+- function `void CM_AddContact( cm_traceWork_t *tw )`
+- function `void CM_SetEdgeSidedness( cm_edge_t *edge, const idPluecker &vpl, const idPluecker &epl, const int bitNum )` stores for the given model edge at which side one of the trm vertices
+- function `void CM_SetVertexSidedness( cm_vertex_t *v, const idPluecker &vpl, const idPluecker &epl, const int bitNum )` stores for the given model vertex at which side of one of the trm edges it passes
+- method `bool idCollisionModelManagerLocal::TranslateTrmThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *p )` returns true if the polygon blocks the complete translation
+- method `int idCollisionModelManagerLocal::TranslateEdgeThroughEdge( idVec3 &cross, idPluecker &l1, idPluecker &l2, float *fraction )` calculates fraction of the translation completed at which the edges collide
+- method `unsigned int idCollisionModelManagerLocal::FindCrossingTrmEdges( cm_traceWork_t *tw, const cm_polygon_t *p )` Returns a bit for each trm edge that passes through one of the polygon edges as seen along the movement: only those can hit one, TranslateTrmEdgeThroughPolygon would skip the others. The sides are the same numbers CM_SetEdgeSidedness and CM_SetVertexSidedness calculate one by one, so they are stored for all tests after this.
+- method `virtual void idCollisionModelManagerLocal::Translation( trace_t *results, const idVec3 &start, const idVec3 &end, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` translates a trm and reports the first collision if any
+- method `void idCollisionModelManagerLocal::SetupTranslationHeartPlanes( cm_traceWork_t *tw )`
+- method `void idCollisionModelManagerLocal::SetupTrm( cm_traceWork_t *tw, const idTraceModel *trm )`
+- method `void idCollisionModelManagerLocal::SetupWideTrm( cm_traceWork_t *tw )` Puts the lines of the trm side by side: which vertex passes an edge at which side is then found for eight at a time.
+- method `void idCollisionModelManagerLocal::TranslatePointThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v )`
+- method `void idCollisionModelManagerLocal::TranslateTrmEdgeThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmEdge_t *trmEdge )`
+- method `void idCollisionModelManagerLocal::TranslateTrmVertexThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v, int bitNum )`
+- method `void idCollisionModelManagerLocal::TranslateVertexThroughTrmPolygon( cm_traceWork_t *tw, cm_trmPolygon_t *trmpoly, cm_polygon_t *poly, cm_vertex_t *v, idVec3 &endp, idPluecker &pl )`

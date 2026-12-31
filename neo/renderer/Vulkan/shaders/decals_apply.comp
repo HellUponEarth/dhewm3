@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // Puts the decals into the G-buffer, before any light is added. Each pixel looks through the decals of its block. Pixels in
 // blocks without decals, which are most, cost one read of the distance and one of the block.
@@ -30,49 +32,191 @@ layout( std430, set = 2, binding = 36 ) readonly buffer RestVertices { float res
 
 layout( push_constant ) uniform Parms {
 	uint	show;		// r_vkShowDecalBlocks
+	uint	groups;		// r_decalVolumesGroups
 } parms;
 
+// Small drops crowd a block of 32x32 pixels with decals that most of its pixels are not in, so each group of 8x8 pixels first
+// drops the ones that don't reach it. The exact test stays with the pixels, so this may keep too many but never too few: the
+// decals on an animated body's rest pose always stay, and so do all when the group shows several entities.
+const uint NO_BLOCK = 0xffffffffu;
+
+shared uint sharedBlock;					// smallest and largest number of a block with decals
+shared uint sharedLastBlock;				// not the same: the group reaches across slices, its pixels look through their own lists
+shared uint sharedMin[3], sharedMax[3];		// what the pixels cover in the space of their entity, see SortableFloat()
+shared uint sharedReceiver, sharedLastReceiver;	// smallest and largest entity
+shared uint sharedKept[8];					// a bit for each decal of the block
+
+/*
+====================
+SortableFloat
+
+	Uints that sort like the floats
+====================
+*/
+uint SortableFloat( float f ) {
+	uint u = floatBitsToUint( f );
+	return ( u & 0x80000000u ) != 0u ? ~u : u | 0x80000000u;
+}
+
+/*
+====================
+UnsortableFloat
+====================
+*/
+float UnsortableFloat( uint u ) {
+	return uintBitsToFloat( ( u & 0x80000000u ) != 0u ? u & 0x7fffffffu : ~u );
+}
+
+/*
+====================
+DecalReaches
+
+	false: no point of the box is inside the decal
+====================
+*/
+bool DecalReaches( DecalVolume v, vec3 center, vec3 extent ) {
+	vec3 at = vec3( dot( v.s, vec4( center, 1.0 ) ), dot( v.t, vec4( center, 1.0 ) ), dot( v.z, vec4( center, 1.0 ) ) );
+	vec3 reach = vec3( dot( abs( v.s.xyz ), extent ), dot( abs( v.t.xyz ), extent ), dot( abs( v.z.xyz ), extent ) );
+	if ( any( lessThan( at + reach, vec3( 0.0 ) ) ) || at.z - reach.z > 1.0 ) {
+		return false;
+	}
+	if ( ( v.info & DECAL_PERSPECTIVE ) != 0u ) {
+		// s / z > 1 everywhere
+		return at.x - reach.x <= max( at.z + reach.z, 1e-4 ) && at.y - reach.y <= max( at.z + reach.z, 1e-4 );
+	}
+	return at.x - reach.x <= 1.0 && at.y - reach.y <= 1.0;
+}
+
+/*
+====================
+RestVertex
+====================
+*/
 vec3 RestVertex( uint index ) {
 	return vec3( restVertices[index * 3u], restVertices[index * 3u + 1u], restVertices[index * 3u + 2u] );
 }
 
-vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
-	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
+/*
+====================
+TakeLast
+
+	Takes the highest bit out of the set, -1 = it is empty
+====================
+*/
+int TakeLast( inout uint bits[8] ) {
+	for ( int i = 7; i >= 0; i-- ) {
+		if ( bits[i] != 0u ) {
+			int bit = findMSB( bits[i] );
+			bits[i] &= ~( 1u << bit );
+			return i * 32 + bit;
+		}
+	}
+	return -1;
 }
 
 void main() {
 	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
-	if ( any( greaterThanEqual( vec2( pixel ), view.renderSize.xy ) ) ) {
-		return;
+	uint self = gl_LocalInvocationIndex;
+	if ( self == 0u ) {
+		sharedBlock = NO_BLOCK;
+		sharedLastBlock = 0u;
+		sharedReceiver = 0xffffffffu;
+		sharedLastReceiver = 0u;
+		for ( int i = 0; i < 3; i++ ) {
+			sharedMin[i] = 0xffffffffu;
+			sharedMax[i] = 0u;
+		}
+		for ( int i = 0; i < 8; i++ ) {
+			sharedKept[i] = 0u;
+		}
 	}
-	uint id = texelFetch( visibilityIds, pixel, 0 ).r;
-	if ( id == VIS_EMPTY ) {
-		return;
+	barrier();
+
+	uint id = VIS_EMPTY;
+	uint blockIndex = 0u;
+	uvec2 block = uvec2( 0u );
+	uint receiver = 0u;
+	bool level = false;
+	if ( all( lessThan( vec2( pixel ), view.renderSize.xy ) ) ) {
+		id = texelFetch( visibilityIds, pixel, 0 ).r;
 	}
-	float w = imageLoad( gViewDepth, pixel ).r;
-	uvec2 tile = uvec2( pixel ) / DECAL_TILE;
-	uvec2 block = blocks[( DecalSlice( w, dc ) * dc.grid.y + tile.y ) * dc.grid.x + tile.x];
-	if ( parms.show != 0u ) {
-		float full = float( block.y ) / float( dc.grid.w );
-		vec3 heat = block.y == 0u ? vec3( 0.0 ) : vec3( full, 1.0 - abs( full * 2.0 - 1.0 ), 1.0 - full );
-		imageStore( gEmissive, pixel, vec4( heat, 0.0 ) );
+	if ( id != VIS_EMPTY ) {
+		float w = imageLoad( gViewDepth, pixel ).r;
+		uvec2 tile = uvec2( pixel ) / DECAL_TILE;
+		blockIndex = ( DecalSlice( w, dc ) * dc.grid.y + tile.y ) * dc.grid.x + tile.x;
+		block = blocks[blockIndex];
+		if ( parms.show != 0u ) {
+			float full = float( block.y ) / float( dc.grid.w );
+			vec3 heat = block.y == 0u ? vec3( 0.0 ) : vec3( full, 1.0 - abs( full * 2.0 - 1.0 ), 1.0 - full );
+			imageStore( gEmissive, pixel, vec4( heat, 0.0 ) );
+		}
+		if ( block.y != 0u ) {
+			uint flags = instances[clusters[id >> VIS_TRI_BITS].instance].flags;
+			level = ( flags & INSTANCE_LEVEL ) != 0u;
+			receiver = level ? 0u : instances[clusters[id >> VIS_TRI_BITS].instance].entity;
+			if ( ( flags & INSTANCE_NO_DECALS ) != 0u || ( receiver == 0u && !level ) ) {
+				block.y = 0u;
+			}
+		}
+		if ( block.y != 0u ) {
+			atomicMin( sharedBlock, blockIndex );
+			atomicMax( sharedLastBlock, blockIndex );
+			atomicMin( sharedReceiver, receiver );
+			atomicMax( sharedLastReceiver, receiver );
+			vec2 ndc = vec2( ( float( pixel.x ) + 0.5 ) * view.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * view.renderSize.w * 2.0 );
+			vec3 at = DecalPosition( ndc, w, dc );
+			float slack = 0.25 + w * 0.001;		// the triangle gives a more exact point than the distance
+			if ( !level ) {
+				vec4 model[3] = instances[clusters[id >> VIS_TRI_BITS].instance].model;
+				mat3 toEntity = inverse( transpose( mat3( model[0].xyz, model[1].xyz, model[2].xyz ) ) );
+				at = toEntity * ( at - vec3( model[0].w, model[1].w, model[2].w ) );
+				slack *= max( 1.0, max( length( toEntity[0] ), max( length( toEntity[1] ), length( toEntity[2] ) ) ) );
+			}
+			for ( int i = 0; i < 3; i++ ) {
+				atomicMin( sharedMin[i], SortableFloat( at[i] - slack ) );
+				atomicMax( sharedMax[i], SortableFloat( at[i] + slack ) );
+			}
+		}
 	}
+	barrier();
+
+	bool sorted = parms.groups != 0u && sharedBlock == sharedLastBlock;		// never without decals: NO_BLOCK and 0
+	if ( sorted ) {
+		uvec2 all = blocks[sharedBlock];
+		vec3 low = vec3( UnsortableFloat( sharedMin[0] ), UnsortableFloat( sharedMin[1] ), UnsortableFloat( sharedMin[2] ) );
+		vec3 high = vec3( UnsortableFloat( sharedMax[0] ), UnsortableFloat( sharedMax[1] ), UnsortableFloat( sharedMax[2] ) );
+		// the pixels share the work, one or a few decals each
+		for ( uint i = self; i < all.y; i += 64u ) {
+			DecalVolume v = volumes[indexes[all.x + i]];
+			if ( v.receiver < sharedReceiver || v.receiver > sharedLastReceiver ) {
+				continue;
+			}
+			if ( sharedReceiver != sharedLastReceiver || ( v.info & DECAL_BODY ) != 0u || DecalReaches( v, ( low + high ) * 0.5, ( high - low ) * 0.5 ) ) {
+				atomicOr( sharedKept[i >> 5u], 1u << ( i & 31u ) );
+			}
+		}
+	}
+	barrier();
+
 	if ( block.y == 0u ) {
+		return;
+	}
+	uint kept[8];
+	for ( uint i = 0u; i < 8u; i++ ) {
+		uint bits = i * 32u >= block.y ? 0u : ( block.y - i * 32u >= 32u ? 0xffffffffu : ( 1u << ( block.y - i * 32u ) ) - 1u );
+		kept[i] = sorted ? sharedKept[i] & bits : bits;
+	}
+	bool found = false;
+	for ( uint i = 0u; i < 8u && !found; i++ ) {
+		for ( uint bits = kept[i]; bits != 0u && !found; bits &= bits - 1u ) {
+			found = volumes[indexes[block.x + i * 32u + uint( findLSB( bits ) )]].receiver == receiver;
+		}
+	}
+	if ( !found ) {
 		return;
 	}
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];
-	if ( ( inst.flags & INSTANCE_NO_DECALS ) != 0u ) {
-		return;
-	}
-	uint receiver = ( inst.flags & INSTANCE_LEVEL ) != 0u ? 0u : inst.entity;
-	bool found = false;
-	for ( uint i = 0u; i < block.y && !found; i++ ) {
-		found = volumes[indexes[block.x + i]].receiver == receiver;
-	}
-	if ( !found || ( receiver == 0u && ( inst.flags & INSTANCE_LEVEL ) == 0u ) ) {
-		return;
-	}
 
 	// the point on the triangle
 	Geometry geo = geometries[inst.geometry];
@@ -118,9 +262,11 @@ void main() {
 	vec3 stackedNormal = surface.normal;
 	vec3 left = vec3( 1.0 );	// light that the filters let through
 	bool changed = false;
+	float soaked = 0.0;		// blood in the cloth; the most counts, so a trail made of pieces has no dark joints
+	vec3 soakedDepth = vec3( 0.0 );
 	// the list has the newest first, and stacked decals have to go on in the order they were made
-	for ( uint i = block.y; i > 0u; i-- ) {
-		DecalVolume v = volumes[indexes[block.x + i - 1u]];
+	for ( int i = TakeLast( kept ); i >= 0; i = TakeLast( kept ) ) {
+		DecalVolume v = volumes[indexes[block.x + uint( i )]];
 		if ( v.receiver != receiver || ( ( v.info & DECAL_BODY ) != 0u ) != rest ) {
 			continue;
 		}
@@ -137,6 +283,19 @@ void main() {
 			dx = ( dx - st * dot( v.z.xyz, px ) ) / z;
 			dy = ( dy - st * dot( v.z.xyz, py ) ) / z;
 		}
+		vec2 slope;
+		float shape = ( v.info & ( DECAL_SOAKED | DECAL_BEAD | DECAL_POOL ) ) != 0u ? DecalShape( v, st, p, slope ) * color.a : -1.0;
+		if ( shape == 0.0 ) {
+			continue;
+		}
+		if ( ( v.info & DECAL_SOAKED ) != 0u ) {
+			if ( shape > soaked ) {
+				soaked = shape;
+				soakedDepth = decalMaterials[m].surface.layerScale.rgb;
+			}
+			changed = true;
+			continue;
+		}
 		uint flags = decalMaterials[m].surface.flags;
 		uint mode = decalMaterials[m].mode;
 		vec4 vertexScale = ( flags & SURFACE_VERTEX_COLOR ) != 0u ? color
@@ -144,7 +303,7 @@ void main() {
 		if ( ( v.info & DECAL_BODY ) != 0u ) {
 			vertexScale = color;	// overlays have no colors, but they do end somewhere
 		}
-		vec4 diffuseMap = SampleDecal( decalMaterials[m].surface.diffuseTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy )
+		vec4 diffuseMap = SampleStage( decalMaterials[m].surface.diffuseTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy )
 			* decalMaterials[m].surface.diffuseColor;
 		vec4 diffuse = diffuseMap * vertexScale;
 		if ( mode == DECALMODE_FILTER ) {
@@ -158,12 +317,16 @@ void main() {
 			changed = true;
 			continue;
 		}
+		if ( shape > 0.0 ) {
+			diffuseMap = vec4( 1.0 );	// as thick as it gets
+			diffuse = vec4( shape );
+		}
 		if ( diffuse.a <= 0.0 ) {
 			continue;
 		}
-		vec4 specularMap = SampleDecal( decalMaterials[m].surface.specularTexture, decalMaterials[m].surface.specularMatrix, st, dx, dy )
+		vec4 specularMap = SampleStage( decalMaterials[m].surface.specularTexture, decalMaterials[m].surface.specularMatrix, st, dx, dy )
 			* decalMaterials[m].surface.specularColor;
-		vec3 local = DecodeNormalMap( SampleDecal( decalMaterials[m].surface.bumpTexture, decalMaterials[m].surface.bumpMatrix, st, dx, dy ) );
+		vec3 local = DecodeNormalMap( SampleStage( decalMaterials[m].surface.bumpTexture, decalMaterials[m].surface.bumpMatrix, st, dx, dy ) );
 		// the directions in which the texture grows, along the surface
 		vec3 along[2] = vec3[2]( toObject * v.s.xyz, toObject * v.t.xyz );
 		vec3 tangents[2];
@@ -175,6 +338,9 @@ void main() {
 		texels.diffuse = diffuse;
 		texels.specular = ( specularMap * vertexScale ).rgb;
 		texels.roughness = decalMaterials[m].surface.roughness;
+		if ( texels.roughness < 0.0 && ( flags & SURFACE_PBR ) != 0u ) {	// ORM map
+			texels.roughness = SampleStage( decalMaterials[m].surface.pbrTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy ).g;
+		}
 		texels.metalness = decalMaterials[m].surface.metalness;
 		texels.thickness = diffuseMap.rgb;
 		texels.liquidSpecular = specularMap.rgb;
@@ -182,6 +348,9 @@ void main() {
 		// a liquid levels itself; at full strength the slopes at a pool's rim tear the mirrored room apart
 		if ( mode == DECALMODE_LIQUID ) {
 			local.xy *= 0.5;
+		}
+		if ( shape > 0.0 ) {
+			local = vec3( slope, 1.0 );
 		}
 		if ( mode == DECALMODE_STACKED ) {
 			// t runs against the bitangent as often as not, which the reorientation doesn't mind as both use the same axes
@@ -191,6 +360,8 @@ void main() {
 		vec3 bumped = tangents[0] * local.x + tangents[1] * local.y + worldNormal * local.z;
 		texels.normal = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : worldNormal;
 
+		texels.adds = ( flags & SURFACE_ADDS ) != 0u;
+		texels.addsLight = ( flags & SURFACE_ADDS_LINEAR ) != 0u;
 		DecalLayer layer = MakeDecalLayer( texels, mode );
 		if ( mode == DECALMODE_STACKED ) {
 			layers[0].albedo = layers[0].albedo * ( 1.0 - layer.albedo.a ) + layer.albedo;
@@ -212,10 +383,13 @@ void main() {
 	}
 	ApplyDecalLayer( layers[0], 0u, 0.0, 0.0, surface );
 	ApplyDecalLayer( layers[1], 1u, dc.joinDeepen, 0.0, surface );
+	if ( soaked > 0.0 ) {
+		SoakSurface( soaked, soakedDepth, dc.liquidBody, surface );
+	}
 	ApplyDecalLayer( layers[2], 2u, dc.liquidDeepen, dc.liquidBody, surface );
 	if ( any( lessThan( left, vec3( 1.0 ) ) ) ) {
 		surface.albedo.rgb *= left;
-		surface.specular.rgb *= left;
+		surface.specular.rgb *= uint( surface.params.g * 255.0 + 0.5 ) == SHADING_HAIR ? vec3( 1.0 ) : left;	// a direction
 		imageStore( gEmissive, pixel, vec4( imageLoad( gEmissive, pixel ).rgb * left, 0.0 ) );
 	}
 	imageStore( gAlbedo, pixel, surface.albedo );

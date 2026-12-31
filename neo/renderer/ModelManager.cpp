@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelManagerLocal: finds or loads a model by name, and frees the ones a new level doesn't use.
+
+	New model format:		GetModel picks the class from the file's extension
+	Level load:				BeginLevelLoad marks every model as not used, EndLevelLoad frees those nobody asked for
+	Console:				listModels, printModel, reloadModels, touchModel
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CVarSystem.h"
 #include "framework/Session.h"
@@ -308,7 +320,8 @@ idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool 
 
 	canonical.ExtractFileExtension( extension );
 
-	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 ) ) {
+	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 )
+			|| ( extension.Icmp( "iqm" ) == 0 ) ) {	// Code Modification - IQM Models
 		model = new idRenderModelStatic;
 		model->InitFromFile( modelName );
 	} else if ( extension.Icmp( "ma" ) == 0 ) {
@@ -484,9 +497,7 @@ void idRenderModelManagerLocal::ReloadModels( bool forceAll ) {
 
 		if ( !forceAll ) {
 			// check timestamp
-			ID_TIME_T current;
-
-			fileSystem->ReadFile( model->Name(), NULL, &current );
+			ID_TIME_T current = R_ModelFileTime( model->Name() );	// Code Modification - IQM Models
 			if ( current <= model->Timestamp() ) {
 				continue;
 			}
@@ -567,8 +578,6 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 
 		if ( !model->IsLevelLoadReferenced() && model->IsLoaded() && model->IsReloadable() ) {
 
-//			common->Printf( "purging %s\n", model->Name() );
-
 			purgeCount++;
 
 			R_CheckForEntityDefsUsingModel( model );
@@ -576,8 +585,6 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 			model->PurgeModel();
 
 		} else {
-
-//			common->Printf( "keeping %s\n", model->Name() );
 
 			keepCount++;
 		}
@@ -663,8 +670,15 @@ void idRenderModelManagerLocal::PrintMemInfo( MemInfo_t *mi ) {
 	fileSystem->CloseFile( f );
 }
 
-// Code Modification - Texture Relief: the level's static models get real geometry from their textures (vk_relief.cpp).
-// Not a method of idRenderModelManager, whose interface the game DLLs share.
+// Code Modification - Texture Relief
+/*
+====================
+R_ListLoadedModels
+
+	The level's static models get real geometry from their textures (vk_relief.cpp).
+	Not a method of idRenderModelManager, whose interface the game DLLs share.
+====================
+*/
 void R_ListLoadedModels( idList<idRenderModel *> &list ) {
 	localModelManager.ListLoadedModels( list );
 }

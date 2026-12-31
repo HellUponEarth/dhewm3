@@ -1,0 +1,2372 @@
+# idlib-math
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/idlib/math/Angles.cpp
+
+- method `const char *idAngles::ToString( int precision ) const`
+- method `idAngles &idAngles::Normalize180( void )` returns angles normalized to the range [-180 &lt; angle &lt;= 180]
+- method `idAngles &idAngles::Normalize360( void )` returns angles normalized to the range [0 &lt;= angle &lt; 360]
+- method `idMat3 idAngles::ToMat3( void ) const`
+- method `idMat4 idAngles::ToMat4( void ) const`
+- method `idQuat idAngles::ToQuat( void ) const`
+- method `idRotation idAngles::ToRotation( void ) const`
+- method `idVec3 idAngles::ToAngularVelocity( void ) const`
+- method `idVec3 idAngles::ToForward( void ) const`
+- method `void idAngles::ToVectors( idVec3 *forward, idVec3 *right, idVec3 *up ) const`
+
+## neo/idlib/math/Angles.h
+
+- function `idAngles operator*( const float a, const idAngles &b )`
+- variable `idAngles ang_zero`
+- macro `#define PITCH` angle indexes up / down
+- macro `#define ROLL` fall over
+- macro `#define YAW` left / right
+- class `class idAngles`
+- method `bool idAngles::Compare( const idAngles &a ) const` exact compare, no epsilon
+- method `bool idAngles::Compare( const idAngles &a, const float epsilon ) const` compare with epsilon
+- method `bool idAngles::operator!=( const idAngles &a ) const` exact compare, no epsilon
+- method `bool idAngles::operator==( const idAngles &a ) const` exact compare, no epsilon
+- method `const float *idAngles::ToFloatPtr( void ) const`
+- method `float &idAngles::operator[]( int index )`
+- method `float *idAngles::ToFloatPtr( void )`
+- method `float idAngles::operator[]( int index ) const`
+- method `idAngles &idAngles::Zero( void )`
+- method `idAngles &idAngles::operator*=( const float a )`
+- method `idAngles &idAngles::operator*=( float a )`
+- method `idAngles &idAngles::operator+=( const idAngles &a )`
+- method `idAngles &idAngles::operator-=( const idAngles &a )`
+- method `idAngles &idAngles::operator/=( const float a )`
+- method `idAngles &idAngles::operator/=( float a )`
+- method `idAngles &idAngles::operator=( const idAngles &a )`
+- method `idAngles idAngles::operator*( const float a ) const`
+- method `idAngles idAngles::operator+( const idAngles &a ) const`
+- method `idAngles idAngles::operator-( const idAngles &a ) const`
+- method `idAngles idAngles::operator-( void ) const` negate angles, in general not the inverse rotation
+- method `idAngles idAngles::operator/( const float a ) const`
+- method `idAngles::idAngles( const idVec3 &v )`
+- method `idAngles::idAngles( float pitch, float yaw, float roll )`
+- method `idAngles::idAngles( void )`
+- method `int idAngles::GetDimension( void ) const`
+- method `void idAngles::Clamp( const idAngles &min, const idAngles &max )`
+- method `void idAngles::Set( float pitch, float yaw, float roll )`
+- member `float idAngles::pitch`
+- member `float idAngles::roll`
+- member `float idAngles::yaw`
+
+## neo/idlib/math/Complex.cpp
+
+- method `const char * idComplex::ToString( int precision )`
+
+## neo/idlib/math/Complex.h
+
+- function `idComplex operator*( const float a, const idComplex &b )`
+- function `idComplex operator+( const float a, const idComplex &b )`
+- function `idComplex operator-( const float a, const idComplex &b )`
+- function `idComplex operator/( const float a, const idComplex &b )`
+- variable `idComplex complex_origin`
+- macro `#define complex_zero`
+- class `class idComplex` Complex number
+- method `bool idComplex::Compare( const idComplex &a ) const` exact compare, no epsilon
+- method `bool idComplex::Compare( const idComplex &a, const float epsilon ) const` compare with epsilon
+- method `bool idComplex::operator!=( const idComplex &a ) const` exact compare, no epsilon
+- method `bool idComplex::operator==( const idComplex &a ) const` exact compare, no epsilon
+- method `const char *idComplex::ToString( int precision ) const`
+- method `const float *idComplex::ToFloatPtr( void ) const`
+- method `float &idComplex::operator[]( int index )`
+- method `float *idComplex::ToFloatPtr( void )`
+- method `float idComplex::Abs( void ) const`
+- method `float idComplex::operator[]( int index ) const`
+- method `idComplex &idComplex::operator*=( const float a )`
+- method `idComplex &idComplex::operator*=( const idComplex &a )`
+- method `idComplex &idComplex::operator+=( const float a )`
+- method `idComplex &idComplex::operator+=( const idComplex &a )`
+- method `idComplex &idComplex::operator-=( const float a )`
+- method `idComplex &idComplex::operator-=( const idComplex &a )`
+- method `idComplex &idComplex::operator/=( const float a )`
+- method `idComplex &idComplex::operator/=( const idComplex &a )`
+- method `idComplex &idComplex::operator=( const idComplex &a )`
+- method `idComplex idComplex::Reciprocal( void ) const`
+- method `idComplex idComplex::Sqrt( void ) const`
+- method `idComplex idComplex::operator*( const float a ) const`
+- method `idComplex idComplex::operator*( const idComplex &a ) const`
+- method `idComplex idComplex::operator+( const float a ) const`
+- method `idComplex idComplex::operator+( const idComplex &a ) const`
+- method `idComplex idComplex::operator-( const float a ) const`
+- method `idComplex idComplex::operator-( const idComplex &a ) const`
+- method `idComplex idComplex::operator-( void ) const`
+- method `idComplex idComplex::operator/( const float a ) const`
+- method `idComplex idComplex::operator/( const idComplex &a ) const`
+- method `idComplex::idComplex( const float r, const float i )`
+- method `idComplex::idComplex( void )`
+- method `int idComplex::GetDimension( void ) const`
+- method `void idComplex::Set( const float r, const float i )`
+- method `void idComplex::Zero( void )`
+- member `float idComplex::i` imaginary part
+- member `float idComplex::r` real part
+
+## neo/idlib/math/Curve.h
+
+- class `class idCurve` Curve base template.
+- method `float idCurve::GetLengthBetweenKnots( const int i0, const int i1 ) const`
+- method `float idCurve::GetLengthForTime( const float time ) const`
+- method `float idCurve::GetSpeed( const float time ) const`
+- method `float idCurve::GetTime( const int index ) const`
+- method `float idCurve::GetTimeForLength( const float length, const float epsilon ) const`
+- method `float idCurve::RombergIntegral( const float t0, const float t1, const int order ) const`
+- method `float idCurve::TimeForIndex( const int index ) const` get the value for the given time
+- method `idCurve::idCurve<type>( void )` idCurve::idCurve
+- method `idCurve::~idCurve<type>( void )` idCurve::~idCurve
+- method `int idCurve::GetNumValues( void ) const`
+- method `int idCurve::IndexForTime( const float time ) const` find the index for the first time greater than or equal to the given time
+- method `type *idCurve::GetValueAddress( const int index )`
+- method `type idCurve::GetValue( const int index ) const`
+- method `type idCurve::ValueForIndex( const int index ) const` get the value for the given time
+- method `virtual bool idCurve::IsDone( const float time ) const`
+- method `virtual int idCurve::AddValue( const float time, const type &value )` add a timed/value pair to the spline returns the index to the inserted pair
+- method `virtual type idCurve::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve::GetCurrentValue( const float time ) const` get the value for the given time
+- method `virtual void idCurve::Clear( void )`
+- method `virtual void idCurve::RemoveIndex( const int index )`
+- method `void idCurve::MakeUniform( const float totalTime )`
+- method `void idCurve::SetConstantSpeed( const float totalTime )`
+- method `void idCurve::SetValue( const int index, const type &value )`
+- method `void idCurve::ShiftTime( const float deltaTime )`
+- method `void idCurve::Translate( const type &translation )`
+- member `bool idCurve::changed` set whenever the curve changes
+- member `idList<float> idCurve::times` knots
+- member `idList<type> idCurve::values` knot values
+- member `int idCurve::currentIndex` cached index for fast lookup
+- class `class idCurve_BSpline : idCurve_Spline<type>` B-Spline base template. Uses recursive definition and is slow. Use idCurve_UniformCubicBSpline or idCurve_NonUniformBSpline instead.
+- method `float idCurve_BSpline::Basis( const int index, const int order, const float t ) const` spline basis function
+- method `float idCurve_BSpline::BasisFirstDerivative( const int index, const int order, const float t ) const` first derivative of spline basis function
+- method `float idCurve_BSpline::BasisSecondDerivative( const int index, const int order, const float t ) const` second derivative of spline basis function
+- method `idCurve_BSpline::idCurve_BSpline<type>( void )` idCurve_BSpline::idCurve_NaturalCubicSpline
+- method `virtual int idCurve_BSpline::GetOrder( void ) const`
+- method `virtual type idCurve_BSpline::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_BSpline::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_BSpline::GetCurrentValue( const float time ) const` get the value for the given time
+- method `virtual void idCurve_BSpline::SetOrder( const int i )`
+- member `int idCurve_BSpline::order`
+- class `class idCurve_Bezier : idCurve<type>` Bezier Curve template. The degree of the polynomial equals the number of knots minus one.
+- method `idCurve_Bezier::idCurve_Bezier<type>( void )` idCurve_Bezier::idCurve_Bezier
+- method `virtual type idCurve_Bezier::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_Bezier::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_Bezier::GetCurrentValue( const float time ) const` get the value for the given time
+- method `void idCurve_Bezier::Basis( const int order, const float t, float *bvals ) const` bezier basis functions
+- method `void idCurve_Bezier::BasisFirstDerivative( const int order, const float t, float *bvals ) const` first derivative of bezier basis functions
+- method `void idCurve_Bezier::BasisSecondDerivative( const int order, const float t, float *bvals ) const` second derivative of bezier basis functions
+- class `class idCurve_CatmullRomSpline : idCurve_Spline<type>` Uniform Cubic Interpolating Spline template. The curve goes through all the knots.
+- method `idCurve_CatmullRomSpline::idCurve_CatmullRomSpline<type>( void )` idCurve_CatmullRomSpline::idCurve_CatmullRomSpline
+- method `virtual type idCurve_CatmullRomSpline::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_CatmullRomSpline::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_CatmullRomSpline::GetCurrentValue( const float time ) const` get the value for the given time
+- method `void idCurve_CatmullRomSpline::Basis( const int index, const float t, float *bvals ) const` spline basis functions
+- method `void idCurve_CatmullRomSpline::BasisFirstDerivative( const int index, const float t, float *bvals ) const` first derivative of spline basis functions
+- method `void idCurve_CatmullRomSpline::BasisSecondDerivative( const int index, const float t, float *bvals ) const` second derivative of spline basis functions
+- class `class idCurve_CubicBezier : idCurve<type>` Cubic Bezier Curve template. Should always have exactly four knots.
+- method `idCurve_CubicBezier::idCurve_CubicBezier<type>( void )` idCurve_CubicBezier::idCurve_CubicBezier
+- method `virtual type idCurve_CubicBezier::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_CubicBezier::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_CubicBezier::GetCurrentValue( const float time ) const` get the value for the given time
+- method `void idCurve_CubicBezier::Basis( const float t, float *bvals ) const` cubic bezier basis functions
+- method `void idCurve_CubicBezier::BasisFirstDerivative( const float t, float *bvals ) const` first derivative of cubic bezier basis functions
+- method `void idCurve_CubicBezier::BasisSecondDerivative( const float t, float *bvals ) const` second derivative of cubic bezier basis functions
+- class `class idCurve_KochanekBartelsSpline : idCurve_Spline<type>` Cubic Interpolating Spline template. The curve goes through all the knots. The curve becomes the Catmull-Rom spline if the tension, continuity and bias are all set to zero.
+- method `idCurve_KochanekBartelsSpline::idCurve_KochanekBartelsSpline<type>( void )` idCurve_KochanekBartelsSpline::idCurve_KochanekBartelsSpline
+- method `virtual int idCurve_KochanekBartelsSpline::AddValue( const float time, const type &value )` add a timed/value pair to the spline returns the index to the inserted pair
+- method `virtual int idCurve_KochanekBartelsSpline::AddValue( const float time, const type &value, const float tension, const float continuity, const float bias )` add a timed/value pair to the spline returns the index to the inserted pair
+- method `virtual type idCurve_KochanekBartelsSpline::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_KochanekBartelsSpline::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_KochanekBartelsSpline::GetCurrentValue( const float time ) const` get the value for the given time
+- method `virtual void idCurve_KochanekBartelsSpline::Clear( void )`
+- method `virtual void idCurve_KochanekBartelsSpline::RemoveIndex( const int index )`
+- method `void idCurve_KochanekBartelsSpline::Basis( const int index, const float t, float *bvals ) const` spline basis functions
+- method `void idCurve_KochanekBartelsSpline::BasisFirstDerivative( const int index, const float t, float *bvals ) const` first derivative of spline basis functions
+- method `void idCurve_KochanekBartelsSpline::BasisSecondDerivative( const int index, const float t, float *bvals ) const` second derivative of spline basis functions
+- method `void idCurve_KochanekBartelsSpline::TangentsForIndex( const int index, type &t0, type &t1 ) const`
+- member `idList<float> idCurve_KochanekBartelsSpline::bias`
+- member `idList<float> idCurve_KochanekBartelsSpline::continuity`
+- member `idList<float> idCurve_KochanekBartelsSpline::tension`
+- class `class idCurve_NURBS : idCurve_NonUniformBSpline<type>` Non-Uniform Rational B-Spline (NURBS) template.
+- method `float idCurve_NURBS::WeightForIndex( const int index ) const` get the weight for the given index
+- method `idCurve_NURBS::idCurve_NURBS<type>( void )` idCurve_NURBS::idCurve_NURBS
+- method `virtual int idCurve_NURBS::AddValue( const float time, const type &value )` add a timed/value pair to the spline returns the index to the inserted pair
+- method `virtual int idCurve_NURBS::AddValue( const float time, const type &value, const float weight )` add a timed/value pair to the spline returns the index to the inserted pair
+- method `virtual type idCurve_NURBS::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_NURBS::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_NURBS::GetCurrentValue( const float time ) const` get the value for the given time
+- method `virtual void idCurve_NURBS::Clear( void )`
+- method `virtual void idCurve_NURBS::RemoveIndex( const int index )`
+- member `idList<float> idCurve_NURBS::weights`
+- class `class idCurve_NaturalCubicSpline : idCurve_Spline<type>` Cubic Interpolating Spline template. The curve goes through all the knots.
+- method `idCurve_NaturalCubicSpline::idCurve_NaturalCubicSpline<type>( void )` idCurve_NaturalCubicSpline::idCurve_NaturalCubicSpline
+- method `virtual type idCurve_NaturalCubicSpline::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_NaturalCubicSpline::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_NaturalCubicSpline::GetCurrentValue( const float time ) const` get the value for the given time
+- method `virtual void idCurve_NaturalCubicSpline::Clear( void )`
+- method `void idCurve_NaturalCubicSpline::Setup( void ) const`
+- method `void idCurve_NaturalCubicSpline::SetupClamped( void ) const`
+- method `void idCurve_NaturalCubicSpline::SetupClosed( void ) const`
+- method `void idCurve_NaturalCubicSpline::SetupFree( void ) const`
+- member `idList<type> idCurve_NaturalCubicSpline::b`
+- member `idList<type> idCurve_NaturalCubicSpline::c`
+- member `idList<type> idCurve_NaturalCubicSpline::d`
+- class `class idCurve_NonUniformBSpline : idCurve_BSpline<type>` Non-Uniform Non-Rational B-Spline (NUBS) template.
+- method `idCurve_NonUniformBSpline::idCurve_NonUniformBSpline<type>( void )` idCurve_NonUniformBSpline::idCurve_NonUniformBSpline
+- method `virtual type idCurve_NonUniformBSpline::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_NonUniformBSpline::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_NonUniformBSpline::GetCurrentValue( const float time ) const` get the value for the given time
+- method `void idCurve_NonUniformBSpline::Basis( const int index, const int order, const float t, float *bvals ) const` spline basis functions
+- method `void idCurve_NonUniformBSpline::BasisFirstDerivative( const int index, const int order, const float t, float *bvals ) const` first derivative of spline basis functions
+- method `void idCurve_NonUniformBSpline::BasisSecondDerivative( const int index, const int order, const float t, float *bvals ) const` second derivative of spline basis functions
+- class `class idCurve_QuadraticBezier : idCurve<type>` Quadratic Bezier Curve template. Should always have exactly three knots.
+- method `idCurve_QuadraticBezier::idCurve_QuadraticBezier<type>( void )` idCurve_QuadraticBezier::idCurve_QuadraticBezier
+- method `virtual type idCurve_QuadraticBezier::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_QuadraticBezier::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_QuadraticBezier::GetCurrentValue( const float time ) const` get the value for the given time
+- method `void idCurve_QuadraticBezier::Basis( const float t, float *bvals ) const` quadratic bezier basis functions
+- method `void idCurve_QuadraticBezier::BasisFirstDerivative( const float t, float *bvals ) const` first derivative of quadratic bezier basis functions
+- method `void idCurve_QuadraticBezier::BasisSecondDerivative( const float t, float *bvals ) const` second derivative of quadratic bezier basis functions
+- class `class idCurve_Spline : idCurve<type>` Spline base template.
+- enum `enum idCurve_Spline::boundary_t`
+- method `float idCurve_Spline::ClampedTime( const float t ) const` return the clamped time based on the boundary type
+- method `float idCurve_Spline::TimeForIndex( const int index ) const` get the value for the given time
+- method `idCurve_Spline::idCurve_Spline<type>( void )` idCurve_Spline::idCurve_Spline
+- method `type idCurve_Spline::ValueForIndex( const int index ) const` get the value for the given time
+- method `virtual bool idCurve_Spline::IsDone( const float time ) const`
+- method `virtual boundary_t idCurve_Spline::GetBoundaryType( void ) const`
+- method `virtual float idCurve_Spline::GetCloseTime( void )`
+- method `virtual void idCurve_Spline::SetBoundaryType( const boundary_t bt )`
+- method `virtual void idCurve_Spline::SetCloseTime( const float t )`
+- member `boundary_t idCurve_Spline::boundaryType`
+- member `float idCurve_Spline::closeTime`
+- constant `idCurve_Spline::BT_CLAMPED = 0`
+- constant `idCurve_Spline::BT_CLOSED = 0`
+- constant `idCurve_Spline::BT_FREE = 0`
+- class `class idCurve_UniformCubicBSpline : idCurve_BSpline<type>` Uniform Non-Rational Cubic B-Spline template.
+- method `idCurve_UniformCubicBSpline::idCurve_UniformCubicBSpline<type>( void )` idCurve_UniformCubicBSpline::idCurve_UniformCubicBSpline
+- method `virtual type idCurve_UniformCubicBSpline::GetCurrentFirstDerivative( const float time ) const` get the first derivative for the given time
+- method `virtual type idCurve_UniformCubicBSpline::GetCurrentSecondDerivative( const float time ) const` get the second derivative for the given time
+- method `virtual type idCurve_UniformCubicBSpline::GetCurrentValue( const float time ) const` get the value for the given time
+- method `void idCurve_UniformCubicBSpline::Basis( const int index, const float t, float *bvals ) const` spline basis functions
+- method `void idCurve_UniformCubicBSpline::BasisFirstDerivative( const int index, const float t, float *bvals ) const` first derivative of spline basis functions
+- method `void idCurve_UniformCubicBSpline::BasisSecondDerivative( const int index, const float t, float *bvals ) const` second derivative of spline basis functions
+
+## neo/idlib/math/Extrapolate.h
+
+- enum `enum extrapolation_t` Extrapolation
+- typedef `typedef enum extrapolation_t extrapolation_t` Extrapolation
+- constant `EXTRAPOLATION_ACCELLINEAR = 4` linear acceleration, covered distance = duration * 0.001 * ( baseSpeed + 0.5 * speed )
+- constant `EXTRAPOLATION_ACCELSINE = 16` sinusoidal acceleration, covered distance = duration * 0.001 * ( baseSpeed + sqrt( 0.5 ) * speed )
+- constant `EXTRAPOLATION_DECELLINEAR = 8` linear deceleration, covered distance = duration * 0.001 * ( baseSpeed + 0.5 * speed )
+- constant `EXTRAPOLATION_DECELSINE = 32` sinusoidal deceleration, covered distance = duration * 0.001 * ( baseSpeed + sqrt( 0.5 ) * speed )
+- constant `EXTRAPOLATION_LINEAR = 2` linear extrapolation, covered distance = duration * 0.001 * ( baseSpeed + speed )
+- constant `EXTRAPOLATION_NONE = 1` no extrapolation, covered distance = duration * 0.001 * ( baseSpeed )
+- constant `EXTRAPOLATION_NOSTOP = 64` do not stop at startTime + duration
+- class `class idExtrapolate`
+- method `bool idExtrapolate::IsDone( float time ) const`
+- method `const type &idExtrapolate::GetBaseSpeed( void ) const`
+- method `const type &idExtrapolate::GetSpeed( void ) const`
+- method `const type &idExtrapolate::GetStartValue( void ) const`
+- method `extrapolation_t idExtrapolate::GetExtrapolationType( void ) const`
+- method `float idExtrapolate::GetDuration( void ) const`
+- method `float idExtrapolate::GetEndTime( void ) const`
+- method `float idExtrapolate::GetStartTime( void ) const`
+- method `idExtrapolate::idExtrapolate<type>( void )` idExtrapolate::idExtrapolate
+- method `type idExtrapolate::GetCurrentSpeed( float time ) const`
+- method `type idExtrapolate::GetCurrentValue( float time ) const`
+- method `void idExtrapolate::Init( const float startTime, const float duration, const type &startValue, const type &baseSpeed, const type &speed, const extrapolation_t extrapolationType )`
+- method `void idExtrapolate::SetStartTime( float time )`
+- method `void idExtrapolate::SetStartValue( const type &value )`
+- member `extrapolation_t idExtrapolate::extrapolationType`
+- member `float idExtrapolate::currentTime`
+- member `float idExtrapolate::duration`
+- member `float idExtrapolate::startTime`
+- member `type idExtrapolate::baseSpeed`
+- member `type idExtrapolate::currentValue`
+- member `type idExtrapolate::speed`
+- member `type idExtrapolate::startValue`
+
+## neo/idlib/math/Interpolate.h
+
+- class `class idInterpolate` Linear interpolation.
+- method `bool idInterpolate::IsDone( float time ) const`
+- method `const type &idInterpolate::GetEndValue( void ) const`
+- method `const type &idInterpolate::GetStartValue( void ) const`
+- method `float idInterpolate::GetDuration( void ) const`
+- method `float idInterpolate::GetEndTime( void ) const`
+- method `float idInterpolate::GetStartTime( void ) const`
+- method `idInterpolate::idInterpolate<type>( void )` idInterpolate::idInterpolate
+- method `type idInterpolate::GetCurrentValue( float time ) const`
+- method `void idInterpolate::Init( const float startTime, const float duration, const type &startValue, const type &endValue )`
+- method `void idInterpolate::SetDuration( float duration )`
+- method `void idInterpolate::SetEndValue( const type &endValue )`
+- method `void idInterpolate::SetStartTime( float time )`
+- method `void idInterpolate::SetStartValue( const type &startValue )`
+- member `float idInterpolate::currentTime`
+- member `float idInterpolate::duration`
+- member `float idInterpolate::startTime`
+- member `type idInterpolate::currentValue`
+- member `type idInterpolate::endValue`
+- member `type idInterpolate::startValue`
+- class `class idInterpolateAccelDecelLinear` Continuous interpolation with linear acceleration and deceleration phase. The velocity is continuous but the acceleration is not.
+- method `bool idInterpolateAccelDecelLinear::IsDone( float time ) const`
+- method `const type &idInterpolateAccelDecelLinear::GetEndValue( void ) const`
+- method `const type &idInterpolateAccelDecelLinear::GetStartValue( void ) const`
+- method `float idInterpolateAccelDecelLinear::GetAcceleration( void ) const`
+- method `float idInterpolateAccelDecelLinear::GetDeceleration( void ) const`
+- method `float idInterpolateAccelDecelLinear::GetDuration( void ) const`
+- method `float idInterpolateAccelDecelLinear::GetEndTime( void ) const`
+- method `float idInterpolateAccelDecelLinear::GetStartTime( void ) const`
+- method `idInterpolateAccelDecelLinear::idInterpolateAccelDecelLinear<type>( void )` idInterpolateAccelDecelLinear::idInterpolateAccelDecelLinear
+- method `type idInterpolateAccelDecelLinear::GetCurrentSpeed( float time ) const`
+- method `type idInterpolateAccelDecelLinear::GetCurrentValue( float time ) const`
+- method `void idInterpolateAccelDecelLinear::Init( const float startTime, const float accelTime, const float decelTime, const float duration, const type &startValue, const type &endValue )`
+- method `void idInterpolateAccelDecelLinear::Invalidate( void )`
+- method `void idInterpolateAccelDecelLinear::SetEndValue( const type &endValue )`
+- method `void idInterpolateAccelDecelLinear::SetPhase( float time ) const`
+- method `void idInterpolateAccelDecelLinear::SetStartTime( float time )`
+- method `void idInterpolateAccelDecelLinear::SetStartValue( const type &startValue )`
+- member `float idInterpolateAccelDecelLinear::accelTime`
+- member `float idInterpolateAccelDecelLinear::decelTime`
+- member `float idInterpolateAccelDecelLinear::linearTime`
+- member `float idInterpolateAccelDecelLinear::startTime`
+- member `idExtrapolate<type> idInterpolateAccelDecelLinear::extrapolate`
+- member `type idInterpolateAccelDecelLinear::endValue`
+- member `type idInterpolateAccelDecelLinear::startValue`
+- class `class idInterpolateAccelDecelSine` Continuous interpolation with sinusoidal acceleration and deceleration phase. Both the velocity and acceleration are continuous.
+- method `bool idInterpolateAccelDecelSine::IsDone( float time ) const`
+- method `const type &idInterpolateAccelDecelSine::GetEndValue( void ) const`
+- method `const type &idInterpolateAccelDecelSine::GetStartValue( void ) const`
+- method `float idInterpolateAccelDecelSine::GetAcceleration( void ) const`
+- method `float idInterpolateAccelDecelSine::GetDeceleration( void ) const`
+- method `float idInterpolateAccelDecelSine::GetDuration( void ) const`
+- method `float idInterpolateAccelDecelSine::GetEndTime( void ) const`
+- method `float idInterpolateAccelDecelSine::GetStartTime( void ) const`
+- method `idInterpolateAccelDecelSine::idInterpolateAccelDecelSine<type>( void )` idInterpolateAccelDecelSine::idInterpolateAccelDecelSine
+- method `type idInterpolateAccelDecelSine::GetCurrentSpeed( float time ) const`
+- method `type idInterpolateAccelDecelSine::GetCurrentValue( float time ) const`
+- method `void idInterpolateAccelDecelSine::Init( const float startTime, const float accelTime, const float decelTime, const float duration, const type &startValue, const type &endValue )`
+- method `void idInterpolateAccelDecelSine::Invalidate( void )`
+- method `void idInterpolateAccelDecelSine::SetEndValue( const type &endValue )`
+- method `void idInterpolateAccelDecelSine::SetPhase( float time ) const`
+- method `void idInterpolateAccelDecelSine::SetStartTime( float time )`
+- method `void idInterpolateAccelDecelSine::SetStartValue( const type &startValue )`
+- member `float idInterpolateAccelDecelSine::accelTime`
+- member `float idInterpolateAccelDecelSine::decelTime`
+- member `float idInterpolateAccelDecelSine::linearTime`
+- member `float idInterpolateAccelDecelSine::startTime`
+- member `idExtrapolate<type> idInterpolateAccelDecelSine::extrapolate`
+- member `type idInterpolateAccelDecelSine::endValue`
+- member `type idInterpolateAccelDecelSine::startValue`
+
+## neo/idlib/math/Lcp.cpp
+
+- constant `const float LCP_ACCEL_EPSILON`
+- constant `const float LCP_BOUND_EPSILON`
+- constant `const float LCP_DELTA_ACCEL_EPSILON`
+- constant `const float LCP_DELTA_FORCE_EPSILON`
+- cvar `lcp_showFailures "0"` show LCP solver failures
+- method `idLCP::~idLCP( void )`
+- method `static idLCP *idLCP::AllocSquare( void )` A must be a square matrix
+- method `static idLCP *idLCP::AllocSymmetric( void )` A must be a symmetric matrix
+- method `virtual int idLCP::GetMaxIterations( void )`
+- method `virtual void idLCP::SetMaxIterations( int max )`
+- class `class idLCP_Square : idLCP`
+- method `bool idLCP_Square::FactorClamped( void )`
+- method `virtual bool idLCP_Square::Solve( const idMatX &o_m, idVecX &o_x, const idVecX &o_b, const idVecX &o_lo, const idVecX &o_hi, const int *o_boxIndex )`
+- method `void idLCP_Square::AddClamped( int r )`
+- method `void idLCP_Square::CalcAccelDelta( int d )` modifies this->delta_a and uses this->delta_f
+- method `void idLCP_Square::CalcForceDelta( int d, float dir )` modifies this->delta_f
+- method `void idLCP_Square::ChangeAccel( int d, float step )` modifies this->a and uses this->delta_a
+- method `void idLCP_Square::ChangeForce( int d, float step )` modifies this->f and uses this->delta_f
+- method `void idLCP_Square::GetMaxStep( int d, float dir, float &maxStep, int &limit, int &limitSide ) const`
+- method `void idLCP_Square::RemoveClamped( int r )`
+- method `void idLCP_Square::SolveClamped( idVecX &x, const float *b )`
+- method `void idLCP_Square::Swap( int i, int j )`
+- member `bool idLCP_Square::padded` set to true if the rows of the initial matrix are 16 byte padded
+- member `float **idLCP_Square::rowPtrs` pointers to the rows of m
+- member `idMatX idLCP_Square::clamped` LU factored sub matrix for clamped variables
+- member `idMatX idLCP_Square::m` original matrix
+- member `idVecX idLCP_Square::a` force and acceleration
+- member `idVecX idLCP_Square::b` right hand side
+- member `idVecX idLCP_Square::delta_a` delta force and delta acceleration
+- member `idVecX idLCP_Square::delta_f` delta force and delta acceleration
+- member `idVecX idLCP_Square::diagonal` reciprocal of diagonal of U of the LU factored sub matrix for clamped variables
+- member `idVecX idLCP_Square::f` force and acceleration
+- member `idVecX idLCP_Square::hi` low and high bounds
+- member `idVecX idLCP_Square::lo` low and high bounds
+- member `int *idLCP_Square::boxIndex` box index
+- member `int *idLCP_Square::permuted` index to keep track of the permutation
+- member `int *idLCP_Square::side` tells if a variable is at the low boundary = -1, high boundary = 1 or inbetween = 0
+- member `int idLCP_Square::numClamped` number of clamped variables
+- member `int idLCP_Square::numUnbounded` number of unbounded variables
+- class `class idLCP_Symmetric : idLCP`
+- method `bool idLCP_Symmetric::FactorClamped( void )`
+- method `virtual bool idLCP_Symmetric::Solve( const idMatX &o_m, idVecX &o_x, const idVecX &o_b, const idVecX &o_lo, const idVecX &o_hi, const int *o_boxIndex )`
+- method `void idLCP_Symmetric::AddClamped( int r, bool useSolveCache )`
+- method `void idLCP_Symmetric::CalcAccelDelta( int d )` modifies this->delta_a and uses this->delta_f
+- method `void idLCP_Symmetric::CalcForceDelta( int d, float dir )` modifies this->delta_f
+- method `void idLCP_Symmetric::ChangeAccel( int d, float step )` modifies this->a and uses this->delta_a
+- method `void idLCP_Symmetric::ChangeForce( int d, float step )` modifies this->f and uses this->delta_f
+- method `void idLCP_Symmetric::GetMaxStep( int d, float dir, float &maxStep, int &limit, int &limitSide ) const`
+- method `void idLCP_Symmetric::RemoveClamped( int r )`
+- method `void idLCP_Symmetric::SolveClamped( idVecX &x, const float *b )`
+- method `void idLCP_Symmetric::Swap( int i, int j )`
+- member `bool idLCP_Symmetric::padded` set to true if the rows of the initial matrix are 16 byte padded
+- member `float **idLCP_Symmetric::rowPtrs` pointers to the rows of m
+- member `idMatX idLCP_Symmetric::clamped` LDLt factored sub matrix for clamped variables
+- member `idMatX idLCP_Symmetric::m` original matrix
+- member `idVecX idLCP_Symmetric::a` force and acceleration
+- member `idVecX idLCP_Symmetric::b` right hand side
+- member `idVecX idLCP_Symmetric::delta_a` delta force and delta acceleration
+- member `idVecX idLCP_Symmetric::delta_f` delta force and delta acceleration
+- member `idVecX idLCP_Symmetric::diagonal` reciprocal of diagonal of LDLt factored sub matrix for clamped variables
+- member `idVecX idLCP_Symmetric::f` force and acceleration
+- member `idVecX idLCP_Symmetric::hi` low and high bounds
+- member `idVecX idLCP_Symmetric::lo` low and high bounds
+- member `idVecX idLCP_Symmetric::solveCache1` intermediate result cached in SolveClamped
+- member `idVecX idLCP_Symmetric::solveCache2` "
+- member `int *idLCP_Symmetric::boxIndex` box index
+- member `int *idLCP_Symmetric::permuted` index to keep track of the permutation
+- member `int *idLCP_Symmetric::side` tells if a variable is at the low boundary = -1, high boundary = 1 or inbetween = 0
+- member `int idLCP_Symmetric::clampedChangeStart` lowest row/column changed in the clamped matrix during an iteration
+- member `int idLCP_Symmetric::numClamped` number of clamped variables
+- member `int idLCP_Symmetric::numUnbounded` number of unbounded variables
+
+## neo/idlib/math/Lcp.h
+
+- class `class idLCP` Box Constrained Mixed Linear Complementarity Problem solver A is a matrix of dimension n*n and x, b, lo, hi are vectors of dimension n Solve: Ax = b + t, where t is a vector of dimension n, with complementarity condition: (x[i] - lo[i]) * (x[i] - hi[i]) * t[i] = 0 such that for each 0 &lt;= i &lt; n one of the following holds: 1. lo[i] &lt; x[i] &lt; hi[i], t[i] == 0 2. x[i] == lo[i], t[i] >= 0 3. x[i] == ...
+- method `virtual bool idLCP::Solve( const idMatX &A, idVecX &x, const idVecX &b, const idVecX &lo, const idVecX &hi, const int *boxIndex )`
+- member `int idLCP::maxIterations`
+
+## neo/idlib/math/Math.cpp
+
+- method `static float idMath::BitsToFloat( int i, int exponentBits, int mantissaBits )`
+- method `static int idMath::FloatToBits( float f, int exponentBits, int mantissaBits )`
+- method `static void idMath::Init( void )`
+
+## neo/idlib/math/Math.h
+
+- function `T Cube( T x )`
+- function `T Max3( T x, T y, T z )`
+- function `T Min3( T x, T y, T z )`
+- function `T Sign( T f )`
+- function `T Square( T x )`
+- function `int Max3Index( T x, T y, T z )`
+- function `int MaxIndex( T x, T y )`
+- function `int Min3Index( T x, T y, T z )`
+- function `int MinIndex( T x, T y )`
+- macro `#define ANGLE2BYTE(x)`
+- macro `#define ANGLE2SHORT(x)`
+- macro `#define BYTE2ANGLE(x)`
+- macro `#define DEG2RAD(a)`
+- macro `#define FLOATNOTZERO(f)`
+- macro `#define FLOATSIGNBITNOTSET(f)`
+- macro `#define FLOATSIGNBITSET(f)`
+- macro `#define FLOAT_IS_DENORMAL(x)`
+- macro `#define FLOAT_IS_IND(x)`
+- macro `#define FLOAT_IS_INF(x)`
+- macro `#define FLOAT_IS_NAN(x)`
+- macro `#define IEEE_DBLE_EXPONENT_BIAS`
+- macro `#define IEEE_DBLE_EXPONENT_BITS`
+- macro `#define IEEE_DBLE_MANTISSA_BITS`
+- macro `#define IEEE_DBLE_SIGN_BIT`
+- macro `#define IEEE_DBL_EXPONENT_BIAS`
+- macro `#define IEEE_DBL_EXPONENT_BITS`
+- macro `#define IEEE_DBL_MANTISSA_BITS`
+- macro `#define IEEE_DBL_SIGN_BIT`
+- macro `#define IEEE_FLT_EXPONENT_BIAS`
+- macro `#define IEEE_FLT_EXPONENT_BITS`
+- macro `#define IEEE_FLT_MANTISSA_BITS`
+- macro `#define IEEE_FLT_SIGN_BIT`
+- macro `#define INTSIGNBITNOTSET(i)`
+- macro `#define INTSIGNBITSET(i)`
+- macro `#define MS2SEC(t)`
+- macro `#define RAD2DEG(a)`
+- macro `#define SEC2MS(t)`
+- macro `#define SHORT2ANGLE(x)`
+- class `class idMath`
+- method `static bool idMath::IsPowerOfTwo( int x )` returns true if x is a power of 2
+- method `static double idMath::ACos64( float a )` arc cosine with 64 bits precision
+- method `static double idMath::ASin64( float a )` arc sine with 64 bits precision
+- method `static double idMath::ATan64( float a )` arc tangent with 64 bits precision
+- method `static double idMath::ATan64( float y, float x )` arc tangent with 64 bits precision
+- method `static double idMath::Cos64( float a )` cosine with 64 bits precision
+- method `static double idMath::Exp64( float f )` e raised to the power f with 64 bits precision
+- method `static double idMath::InvSqrt64( float x )` inverse square root with 64 bits precision, returns huge number when x == 0.0
+- method `static double idMath::Log64( float f )` natural logarithm with 64 bits precision
+- method `static double idMath::Pow64( float x, float y )` x raised to the power y with 64 bits precision
+- method `static double idMath::Sin64( float a )` sine with 64 bits precision
+- method `static double idMath::Sqrt64( float x )` square root with 64 bits precision
+- method `static double idMath::Tan64( float a )` tangent with 64 bits precision
+- method `static float idMath::ACos( float a )` arc cosine with 32 bits precision, input is clamped to [-1, 1] to avoid a silent NaN
+- method `static float idMath::ACos16( float a )` arc cosine with 16 bits precision, maximum absolute error is 6.7626e-05
+- method `static float idMath::ASin( float a )` arc sine with 32 bits precision, input is clamped to [-1, 1] to avoid a silent NaN
+- method `static float idMath::ASin16( float a )` arc sine with 16 bits precision, maximum absolute error is 6.7626e-05
+- method `static float idMath::ATan( float a )` arc tangent with 32 bits precision
+- method `static float idMath::ATan( float y, float x )` arc tangent with 32 bits precision
+- method `static float idMath::ATan16( float a )` arc tangent with 16 bits precision, maximum absolute error is 1.3593e-08
+- method `static float idMath::ATan16( float y, float x )` arc tangent with 16 bits precision, maximum absolute error is 1.3593e-08
+- method `static float idMath::AngleDelta( float angle1, float angle2 )`
+- method `static float idMath::AngleNormalize180( float angle )`
+- method `static float idMath::AngleNormalize360( float angle )`
+- method `static float idMath::Ceil( float f )` returns the smallest integer that is greater than or equal to the given value
+- method `static float idMath::ClampFloat( float min, float max, float value )`
+- method `static float idMath::Cos( float a )` cosine with 32 bits precision
+- method `static float idMath::Cos16( float a )` cosine with 16 bits precision, maximum absolute error is 2.3082e-09
+- method `static float idMath::Exp( float f )` e raised to the power f with 32 bits precision
+- method `static float idMath::Exp16( float f )` e raised to the power f with 16 bits precision
+- method `static float idMath::Fabs( float f )` returns the absolute value of the floating point value
+- method `static float idMath::Floor( float f )` returns the largest integer that is less than or equal to the given value
+- method `static float idMath::InvSqrt( float x )` inverse square root with 32 bits precision, returns huge number when x == 0.0
+- method `static float idMath::InvSqrt16( float x )` inverse square root with 16 bits precision, returns huge number when x == 0.0
+- method `static float idMath::Log( float f )` natural logarithm with 32 bits precision
+- method `static float idMath::Log16( float f )` natural logarithm with 16 bits precision
+- method `static float idMath::Pow( float x, float y )` x raised to the power y with 32 bits precision
+- method `static float idMath::Pow16( float x, float y )` x raised to the power y with 16 bits precision
+- method `static float idMath::RSqrt( float x )` reciprocal square root, returns huge number when x == 0.0
+- method `static float idMath::Rint( float f )` returns the nearest integer
+- method `static float idMath::Sin( float a )` sine with 32 bits precision
+- method `static float idMath::Sin16( float a )` sine with 16 bits precision, maximum absolute error is 2.3082e-09
+- method `static float idMath::Sqrt( float x )` square root with 32 bits precision
+- method `static float idMath::Sqrt16( float x )` square root with 16 bits precision
+- method `static float idMath::Tan( float a )` tangent with 32 bits precision
+- method `static float idMath::Tan16( float a )` tangent with 16 bits precision, maximum absolute error is 1.8897e-08
+- method `static int idMath::Abs( int x )` returns the absolute value of the integer value (for reference only)
+- method `static int idMath::BitCount( int x )` returns the number of 1 bits in x
+- method `static int idMath::BitReverse( int x )` returns the bit reverse of x
+- method `static int idMath::BitsForFloat( float f )` minumum number of bits required to represent ceil( f )
+- method `static int idMath::BitsForInteger( int i )` minumum number of bits required to represent i
+- method `static int idMath::CeilPowerOfTwo( int x )` round x up to the nearest power of 2
+- method `static int idMath::ClampInt( int min, int max, int value )`
+- method `static int idMath::FloatHash( const float *array, const int numFloats )`
+- method `static int idMath::FloorPowerOfTwo( int x )` round x down to the nearest power of 2
+- method `static int idMath::Ftoi( float f )` float to int conversion
+- method `static int idMath::FtoiFast( float f )` fast float to int conversion but uses current FPU round mode (default round nearest)
+- method `static int idMath::ILog2( float f )` integral base-2 logarithm of the floating point value
+- method `static int idMath::ILog2( int i )` integral base-2 logarithm of the integer value
+- method `static int idMath::IPow( int x, int y )` integral x raised to the power y
+- method `static int idMath::MaskForFloatSign( float f )` returns 0x00000000 if x >= 0.0f and returns 0xFFFFFFFF if x &lt;= -0.0f
+- method `static int idMath::MaskForIntegerSign( int i )` returns 0x00000000 if x >= 0 and returns 0xFFFFFFFF if x &lt; 0
+- method `static short idMath::ClampShort( int i )`
+- method `static signed char idMath::ClampChar( int i )`
+- method `static unsigned int idMath::Ftol( float f )` float to int conversion
+- method `static unsigned int idMath::FtolFast( float )` fast float to int conversion but uses current FPU round mode (default round nearest)
+- method `static void idMath::SinCos( float a, float &s, float &c )` sine and cosine with 32 bits precision
+- method `static void idMath::SinCos16( float a, float &s, float &c )` sine and cosine with 16 bits precision
+- method `static void idMath::SinCos64( float a, double &s, double &c )` sine and cosine with 64 bits precision
+- variable `static bool idMath::initialized`
+- variable `static dword[512] idMath::iSqrt`
+- constant `idMath::EXP_BIAS = 127`
+- constant `idMath::EXP_POS = 23`
+- constant `idMath::LOOKUP_BITS = 8`
+- constant `idMath::LOOKUP_MASK = 511`
+- constant `idMath::LOOKUP_POS = 15`
+- constant `idMath::SEED_POS = 15`
+- constant `idMath::SQRT_TABLE_SIZE = 512`
+- constant `static const float idMath::E` e
+- constant `static const float idMath::FLT_EPSILON` smallest positive number such that 1.0+FLT_EPSILON != 1.0
+- constant `static const float idMath::HALF_PI` pi / 2
+- constant `static const float idMath::INFINITY` huge number which should be larger than any valid number used
+- constant `static const float idMath::M_DEG2RAD` degrees to radians multiplier
+- constant `static const float idMath::M_MS2SEC` milliseconds to seconds multiplier
+- constant `static const float idMath::M_RAD2DEG` radians to degrees multiplier
+- constant `static const float idMath::M_SEC2MS` seconds to milliseconds multiplier
+- constant `static const float idMath::ONEFOURTH_PI` pi / 4
+- constant `static const float idMath::PI` pi
+- constant `static const float idMath::SQRT_1OVER2` sqrt( 1 / 2 )
+- constant `static const float idMath::SQRT_1OVER3` sqrt( 1 / 3 )
+- constant `static const float idMath::SQRT_THREE` sqrt( 3 )
+- constant `static const float idMath::SQRT_TWO` sqrt( 2 )
+- constant `static const float idMath::TWO_PI` pi * 2
+- struct `struct idMath::_flint`
+- member `dword idMath::_flint::i`
+- member `float idMath::_flint::f`
+
+## neo/idlib/math/Matrix.cpp
+
+- method `bool idMat2::InverseFastSelf( void )` returns false if determinant is zero
+- method `bool idMat2::InverseSelf( void )` returns false if determinant is zero
+- method `const char *idMat2::ToString( int precision ) const`
+- method `bool idMat3::InverseFastSelf( void )` returns false if determinant is zero
+- method `bool idMat3::InverseSelf( void )` returns false if determinant is zero
+- method `const char *idMat3::ToString( int precision ) const`
+- method `float idMat3::Determinant( void ) const`
+- method `idAngles idMat3::ToAngles( void ) const`
+- method `idCQuat idMat3::ToCQuat( void ) const`
+- method `idMat3 &idMat3::InertiaRotateSelf( const idMat3 &rotation )`
+- method `idMat3 &idMat3::InertiaTranslateSelf( const float mass, const idVec3 &centerOfMass, const idVec3 &translation )`
+- method `idMat3 idMat3::InertiaRotate( const idMat3 &rotation ) const`
+- method `idMat3 idMat3::InertiaTranslate( const float mass, const idVec3 &centerOfMass, const idVec3 &translation ) const`
+- method `idQuat idMat3::ToQuat( void ) const`
+- method `idRotation idMat3::ToRotation( void ) const`
+- method `idVec3 idMat3::ToAngularVelocity( void ) const`
+- method `bool idMat4::InverseFastSelf( void )` returns false if determinant is zero
+- method `bool idMat4::InverseSelf( void )` returns false if determinant is zero
+- method `const char *idMat4::ToString( int precision ) const`
+- method `float idMat4::Determinant( void ) const`
+- method `idMat4 &idMat4::TransposeSelf( void )`
+- method `idMat4 idMat4::Transpose( void ) const` returns transpose
+- method `bool idMat5::InverseFastSelf( void )` returns false if determinant is zero
+- method `bool idMat5::InverseSelf( void )` returns false if determinant is zero
+- method `const char *idMat5::ToString( int precision ) const`
+- method `float idMat5::Determinant( void ) const`
+- method `idMat5 &idMat5::TransposeSelf( void )`
+- method `idMat5 idMat5::Transpose( void ) const` returns transpose
+- method `bool idMat6::InverseFastSelf( void )` returns false if determinant is zero
+- method `bool idMat6::InverseSelf( void )` returns false if determinant is zero
+- method `const char *idMat6::ToString( int precision ) const`
+- method `float idMat6::Determinant( void ) const`
+- method `idMat6 &idMat6::TransposeSelf( void )`
+- method `idMat6 idMat6::Transpose( void ) const` returns transpose
+- method `bool idMatX::Cholesky_Factor( void )` in-place Cholesky factorization: LL' L is a triangular matrix stored in the lower triangle. The upper triangle is not cleared. The initial matrix has to be symmetric positive definite.
+- method `bool idMatX::Cholesky_UpdateDecrement( const idVecX &v, int r )` Updates the in-place Cholesky factorization to obtain the factors for the matrix with row r and column r removed. v should store the row of the original matrix.
+- method `bool idMatX::Cholesky_UpdateIncrement( const idVecX &v )` Updates the in-place Cholesky factorization to obtain the factors for the matrix: [ A a ] [ a b ] where: a = v[0,numRows-1], b = v[numRows]
+- method `bool idMatX::Cholesky_UpdateRankOne( const idVecX &v, float alpha, int offset )` Updates the in-place Cholesky factorization to obtain the factors for the matrix: LL' + alpha * v * v' If offset > 0 only the lower right corner starting at (offset, offset) is updated.
+- method `bool idMatX::Cholesky_UpdateRowColumn( const idVecX &v, int r )` Updates the in-place Cholesky factorization to obtain the factors for the matrix: [ 0 a 0 ] LL' + [ a b c ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1]
+- method `bool idMatX::Eigen_Solve( idVecX &realEigenValues, idVecX &imaginaryEigenValues )` Determine eigen values and eigen vectors for a square matrix. The eigen values are stored in 'realEigenValues' and 'imaginaryEigenValues'. Column i of the original matrix will store the eigen vector corresponding to the realEigenValues[i] and imaginaryEigenValues[i].
+- method `bool idMatX::Eigen_SolveSymmetric( idVecX &eigenValues )` Determine eigen values and eigen vectors for a symmetric matrix. The eigen values are stored in 'eigenValues'. Column i of the original matrix will store the eigen vector corresponding to the eigenValues[i]. The initial matrix has to be symmetric.
+- method `bool idMatX::Eigen_SolveSymmetricTriDiagonal( idVecX &eigenValues )` Determine eigen values and eigen vectors for a symmetric tri-diagonal matrix. The eigen values are stored in 'eigenValues'. Column i of the original matrix will store the eigen vector corresponding to the eigenValues[i]. The initial matrix has to be symmetric tri-diagonal.
+- method `bool idMatX::HessenbergToRealSchur( idMatX &H, idVecX &realEigenValues, idVecX &imaginaryEigenValues )` Reduction from Hessenberg to real Schur form.
+- method `bool idMatX::InverseSelfGeneric( void )`
+- method `bool idMatX::Inverse_GaussJordan( void )` in-place inversion using Gauss-Jordan elimination
+- method `bool idMatX::Inverse_UpdateDecrement( const idVecX &v, const idVecX &w, int r )` Updates the in-place inverse to obtain the inverse of the matrix with row r and column r removed. v and w should store the column and row of the original matrix respectively.
+- method `bool idMatX::Inverse_UpdateIncrement( const idVecX &v, const idVecX &w )` Updates the in-place inverse to obtain the inverse for the matrix: [ A a ] [ c b ] where: a = v[0,numRows-1], b = v[numRows], c = w[0,numColumns-1], w[numColumns] = 0
+- method `bool idMatX::Inverse_UpdateRankOne( const idVecX &v, const idVecX &w, float alpha )` Updates the in-place inverse using the Sherman-Morrison formula to obtain the inverse for the matrix: A + alpha * v * w'
+- method `bool idMatX::Inverse_UpdateRowColumn( const idVecX &v, const idVecX &w, int r )` Updates the in-place inverse to obtain the inverse for the matrix: [ 0 a 0 ] A + [ d b e ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1], d = w[0,r-1], w[r] = 0.0f, e = w[r+1,numColumns-1]
+- method `bool idMatX::IsOrthogonal( const float epsilon ) const` returns true if (*this) * this->Transpose() == Identity
+- method `bool idMatX::IsOrthonormal( const float epsilon ) const` returns true if (*this) * this->Transpose() == Identity and the length of each column vector is 1
+- method `bool idMatX::IsPMatrix( const float epsilon ) const` returns true if the matrix is a P-matrix A square matrix is a P-matrix if all its principal minors are positive.
+- method `bool idMatX::IsPositiveDefinite( const float epsilon ) const` returns true if the matrix is Positive Definite (PD) A square matrix M of order n is said to be PD if y'My > 0 for all vectors y of dimension n, y != 0.
+- method `bool idMatX::IsPositiveSemiDefinite( const float epsilon ) const` returns true if the matrix is Positive Semi Definite (PSD) A square matrix M of order n is said to be PSD if y'My >= 0 for all vectors y of dimension n, y != 0.
+- method `bool idMatX::IsSymmetricPositiveDefinite( const float epsilon ) const` returns true if the matrix is Symmetric Positive Definite (PD)
+- method `bool idMatX::IsSymmetricPositiveSemiDefinite( const float epsilon ) const` returns true if the matrix is Symmetric Positive Semi Definite (PSD)
+- method `bool idMatX::IsZMatrix( const float epsilon ) const` returns true if the matrix is a Z-matrix A square matrix M is a Z-matrix if M[i][j] &lt;= 0 for all i != j.
+- method `bool idMatX::LDLT_Factor( void )` in-place factorization: LDL' L is a triangular matrix stored in the lower triangle. L has ones on the diagonal that are not stored. D is a diagonal matrix stored on the diagonal. The upper triangle is not cleared. The initial matrix has to be symmetric.
+- method `bool idMatX::LDLT_UpdateDecrement( const idVecX &v, int r )` Updates the in-place LDL' factorization to obtain the factors for the matrix with row r and column r removed. v should store the row of the original matrix.
+- method `bool idMatX::LDLT_UpdateIncrement( const idVecX &v )` Updates the in-place LDL' factorization to obtain the factors for the matrix: [ A a ] [ a b ] where: a = v[0,numRows-1], b = v[numRows]
+- method `bool idMatX::LDLT_UpdateRankOne( const idVecX &v, float alpha, int offset )` Updates the in-place LDL' factorization to obtain the factors for the matrix: LDL' + alpha * v * v' If offset > 0 only the lower right corner starting at (offset, offset) is updated.
+- method `bool idMatX::LDLT_UpdateRowColumn( const idVecX &v, int r )` Updates the in-place LDL' factorization to obtain the factors for the matrix: [ 0 a 0 ] LDL' + [ a b c ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1]
+- method `bool idMatX::LU_Factor( int *index, float *det )` in-place factorization: LU L is a triangular matrix stored in the lower triangle. L has ones on the diagonal that are not stored. U is a triangular matrix stored in the upper triangle. If index != NULL partial pivoting is used for numerical stability. If index != NULL it must point to an array of numRow integers and is used to keep track of the row permutation. If det != NULL the determinant ...
+- method `bool idMatX::LU_UpdateDecrement( const idVecX &v, const idVecX &w, const idVecX &u, int r, int *index )` Updates the in-place LU factorization to obtain the factors for the matrix with row r and column r removed. v and w should store the column and row of the original matrix respectively. If index != NULL then u should store row index[r] of the original matrix. If index == NULL then u = w.
+- method `bool idMatX::LU_UpdateIncrement( const idVecX &v, const idVecX &w, int *index )` Updates the in-place LU factorization to obtain the factors for the matrix: [ A a ] [ c b ] where: a = v[0,numRows-1], b = v[numRows], c = w[0,numColumns-1], w[numColumns] = 0
+- method `bool idMatX::LU_UpdateRankOne( const idVecX &v, const idVecX &w, float alpha, int *index )` Updates the in-place LU factorization to obtain the factors for the matrix: LU + alpha * v * w'
+- method `bool idMatX::LU_UpdateRowColumn( const idVecX &v, const idVecX &w, int r, int *index )` Updates the in-place LU factorization to obtain the factors for the matrix: [ 0 a 0 ] LU + [ d b e ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1], d = w[0,r-1], w[r] = 0.0f, e = w[r+1,numColumns-1]
+- method `bool idMatX::LowerTriangularInverse( void )` in-place inversion, returns false if determinant is zero
+- method `bool idMatX::QL( idVecX &diag, idVecX &subd )` QL algorithm with implicit shifts to determine the eigenvalues and eigenvectors of a symmetric tri-diagonal matrix. diag contains the diagonal elements of the symmetric tri-diagonal matrix on input and is overwritten with the eigenvalues. subd contains the off-diagonal elements of the symmetric tri-diagonal matrix and is destroyed. This matrix has to be either the identity matrix to determine ...
+- method `bool idMatX::QR_Factor( idVecX &c, idVecX &d )` in-place factorization: QR Q is an orthogonal matrix represented as a product of Householder matrices stored in the lower triangle and c. R is a triangular matrix stored in the upper triangle except for the diagonal elements which are stored in d. The initial matrix has to be square.
+- method `bool idMatX::QR_UpdateDecrement( idMatX &R, const idVecX &v, const idVecX &w, int r )` Updates the unpacked QR factorization to obtain the factors for the matrix with row r and column r removed. v and w should store the column and row of the original matrix respectively.
+- method `bool idMatX::QR_UpdateIncrement( idMatX &R, const idVecX &v, const idVecX &w )` Updates the unpacked QR factorization to obtain the factors for the matrix: [ A a ] [ c b ] where: a = v[0,numRows-1], b = v[numRows], c = w[0,numColumns-1], w[numColumns] = 0
+- method `bool idMatX::QR_UpdateRankOne( idMatX &R, const idVecX &v, const idVecX &w, float alpha )` Updates the unpacked QR factorization to obtain the factors for the matrix: QR + alpha * v * w'
+- method `bool idMatX::QR_UpdateRowColumn( idMatX &R, const idVecX &v, const idVecX &w, int r )` Updates the unpacked QR factorization to obtain the factors for the matrix: [ 0 a 0 ] QR + [ d b e ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1], d = w[0,r-1], w[r] = 0.0f, e = w[r+1,numColumns-1]
+- method `bool idMatX::SVD_Factor( idVecX &w, idMatX &V )` in-place factorization: U * Diag(w) * V.Transpose() known as the Singular Value Decomposition. U is a column-orthogonal matrix which overwrites the original matrix. w is a diagonal matrix with all elements >= 0 which are the singular values. V is the transpose of an orthogonal matrix.
+- method `bool idMatX::TriDiagonal_Solve( idVecX &x, const idVecX &b ) const` Solve Ax = b with A being tridiagonal.
+- method `bool idMatX::UpperTriangularInverse( void )` in-place inversion, returns false if determinant is zero
+- method `const char *idMatX::ToString( int precision ) const`
+- method `float idMatX::DeterminantGeneric( void ) const`
+- method `float idMatX::Pythag( float a, float b ) const` Computes (a^2 + b^2)^1/2 without underflow or overflow.
+- method `idMatX &idMatX::RemoveColumn( int r )` remove a column
+- method `idMatX &idMatX::RemoveRow( int r )` remove a row
+- method `idMatX &idMatX::RemoveRowColumn( int r )` remove a row and column
+- method `static void idMatX::Test( void )`
+- method `void idMatX::ChangeSize( int rows, int columns, bool makeZero )` change the size keeping data intact where possible
+- method `void idMatX::Cholesky_Inverse( idMatX &inv ) const` Calculates the inverse of the matrix which is factored in-place as: LL'
+- method `void idMatX::Cholesky_MultiplyFactors( idMatX &m ) const` Multiplies the factors of the in-place Cholesky factorization to form the original matrix.
+- method `void idMatX::Cholesky_Solve( idVecX &x, const idVecX &b ) const` Solve Ax = b with A factored in-place as: LL'
+- method `void idMatX::ComplexDivision( float xr, float xi, float yr, float yi, float &cdivr, float &cdivi )` Complex scalar division.
+- method `void idMatX::Eigen_SortDecreasing( idVecX &eigenValues )`
+- method `void idMatX::Eigen_SortIncreasing( idVecX &eigenValues )`
+- method `void idMatX::HessenbergReduction( idMatX &H )` Reduction to Hessenberg form.
+- method `void idMatX::HouseholderReduction( idVecX &diag, idVecX &subd )` Householder reduction to symmetric tri-diagonal form. The original matrix is replaced by an orthogonal matrix effecting the accumulated householder transformations. The diagonal elements of the diagonal matrix are stored in diag. The off-diagonal elements of the diagonal matrix are stored in subd. The initial matrix has to be symmetric.
+- method `void idMatX::Inverse_Solve( idVecX &x, const idVecX &b ) const` Solve Ax = b with A inverted
+- method `void idMatX::LDLT_Inverse( idMatX &inv ) const` Calculates the inverse of the matrix which is factored in-place as: LDL'
+- method `void idMatX::LDLT_MultiplyFactors( idMatX &m ) const` Multiplies the factors of the in-place LDL' factorization to form the original matrix.
+- method `void idMatX::LDLT_Solve( idVecX &x, const idVecX &b ) const` Solve Ax = b with A factored in-place as: LDL'
+- method `void idMatX::LDLT_UnpackFactors( idMatX &L, idMatX &D ) const` Unpacks the in-place LDL' factorization.
+- method `void idMatX::LU_Inverse( idMatX &inv, const int *index ) const` Calculates the inverse of the matrix which is factored in-place as LU
+- method `void idMatX::LU_MultiplyFactors( idMatX &m, const int *index ) const` Multiplies the factors of the in-place LU factorization to form the original matrix.
+- method `void idMatX::LU_Solve( idVecX &x, const idVecX &b, const int *index ) const` Solve Ax = b with A factored in-place as: LU
+- method `void idMatX::LU_UnpackFactors( idMatX &L, idMatX &U ) const` Unpacks the in-place LU factorization.
+- method `void idMatX::QR_Inverse( idMatX &inv, const idVecX &c, const idVecX &d ) const` Calculates the inverse of the matrix which is factored in-place as: QR
+- method `void idMatX::QR_MultiplyFactors( idMatX &m, const idVecX &c, const idVecX &d ) const` Multiplies the factors of the in-place QR factorization to form the original matrix.
+- method `void idMatX::QR_Rotate( idMatX &R, int i, float a, float b )` Performs a Jacobi rotation on the rows i and i+1 of the unpacked QR factors.
+- method `void idMatX::QR_Solve( idVecX &x, const idVecX &b, const idMatX &R ) const` Solve Ax = b with A factored as: QR
+- method `void idMatX::QR_Solve( idVecX &x, const idVecX &b, const idVecX &c, const idVecX &d ) const` Solve Ax = b with A factored in-place as: QR
+- method `void idMatX::QR_UnpackFactors( idMatX &Q, idMatX &R, const idVecX &c, const idVecX &d ) const` Unpacks the in-place QR factorization.
+- method `void idMatX::SVD_BiDiag( idVecX &w, idVecX &rv1, float &anorm )`
+- method `void idMatX::SVD_InitialWV( idVecX &w, idMatX &V, idVecX &rv1 )`
+- method `void idMatX::SVD_Inverse( idMatX &inv, const idVecX &w, const idMatX &V ) const` Calculates the inverse of the matrix which is factored in-place as: U * Diag(w) * V.Transpose()
+- method `void idMatX::SVD_MultiplyFactors( idMatX &m, const idVecX &w, const idMatX &V ) const` Multiplies the factors of the in-place SVD factorization to form the original matrix.
+- method `void idMatX::SVD_Solve( idVecX &x, const idVecX &b, const idVecX &w, const idMatX &V ) const` Solve Ax = b with A factored as: U * Diag(w) * V.Transpose()
+- method `void idMatX::TriDiagonal_ClearTriangles( void )`
+- method `void idMatX::TriDiagonal_Inverse( idMatX &inv ) const` Calculates the inverse of a tri-diagonal matrix.
+- method `void idMatX::Update_Decrement( int r )` Updates the matrix to obtain a matrix with row r and column r removed.
+- method `void idMatX::Update_Increment( const idVecX &v, const idVecX &w )` Updates the matrix to obtain the matrix: [ A a ] [ c b ] where: a = v[0,numRows-1], b = v[numRows], c = w[0,numColumns-1]], w[numColumns] = 0
+- method `void idMatX::Update_IncrementSymmetric( const idVecX &v )` Updates the matrix to obtain the matrix: [ A a ] [ a b ] where: a = v[0,numRows-1], b = v[numRows]
+- method `void idMatX::Update_RankOne( const idVecX &v, const idVecX &w, float alpha )` Updates the matrix to obtain the matrix: A + alpha * v * w'
+- method `void idMatX::Update_RankOneSymmetric( const idVecX &v, float alpha )` Updates the matrix to obtain the matrix: A + alpha * v * v'
+- method `void idMatX::Update_RowColumn( const idVecX &v, const idVecX &w, int r )` Updates the matrix to obtain the matrix: [ 0 a 0 ] A + [ d b e ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1], d = w[0,r-1], w[r] = 0.0f, e = w[r+1,numColumns-1]
+- method `void idMatX::Update_RowColumnSymmetric( const idVecX &v, int r )` Updates the matrix to obtain the matrix: [ 0 a 0 ] A + [ a b c ] [ 0 c 0 ] where: a = v[0,r-1], b = v[r], c = v[r+1,numRows-1]
+
+## neo/idlib/math/Matrix.h
+
+- function `idMat2 operator*( const float a, const idMat2 &mat )`
+- function `idMat3 SkewSymmetric( const idVec3 &src )`
+- function `idMat3 operator*( const float a, const idMat3 &mat )`
+- function `idMat4 operator*( const float a, const idMat4 &mat )`
+- function `idMat5 operator*( const float a, const idMat5 &mat )`
+- function `idMat6 operator*( const float a, const idMat6 &mat )`
+- function `idMatX operator*( const float a, const idMatX &m )`
+- function `idVec2 &operator*=( idVec2 &vec, const idMat2 &mat )`
+- function `idVec2 operator*( const idVec2 &vec, const idMat2 &mat )`
+- function `idVec3 &operator*=( idVec3 &vec, const idMat3 &mat )`
+- function `idVec3 &operator*=( idVec3 &vec, const idMat4 &mat )`
+- function `idVec3 operator*( const idVec3 &vec, const idMat3 &mat )`
+- function `idVec3 operator*( const idVec3 &vec, const idMat4 &mat )`
+- function `idVec4 &operator*=( idVec4 &vec, const idMat4 &mat )`
+- function `idVec4 operator*( const idVec4 &vec, const idMat4 &mat )`
+- function `idVec5 &operator*=( idVec5 &vec, const idMat5 &mat )`
+- function `idVec5 operator*( const idVec5 &vec, const idMat5 &mat )`
+- function `idVec6 &operator*=( idVec6 &vec, const idMat6 &mat )`
+- function `idVec6 operator*( const idVec6 &vec, const idMat6 &mat )`
+- function `idVecX &operator*=( idVecX &vec, const idMatX &m )`
+- function `idVecX operator*( const idVecX &vec, const idMatX &m )`
+- function `void TransposeMultiply( const idMat3 &transpose, const idMat3 &b, idMat3 &dst )`
+- variable `idMat2 mat2_identity`
+- variable `idMat2 mat2_zero`
+- variable `idMat3 mat3_identity`
+- variable `idMat3 mat3_zero`
+- variable `idMat4 mat4_identity`
+- variable `idMat4 mat4_zero`
+- variable `idMat5 mat5_identity`
+- variable `idMat5 mat5_zero`
+- variable `idMat6 mat6_identity`
+- variable `idMat6 mat6_zero`
+- macro `#define MATRIX_EPSILON` Matrix classes, all matrices are row-major except idMat3
+- macro `#define MATRIX_INVERSE_EPSILON` Matrix classes, all matrices are row-major except idMat3
+- macro `#define MATX_ALLOCA( n )`
+- macro `#define MATX_CLEAREND()`
+- macro `#define MATX_MAX_TEMP`
+- macro `#define MATX_QUAD( x )`
+- macro `#define mat2_default`
+- macro `#define mat3_default`
+- macro `#define mat4_default`
+- macro `#define mat5_default`
+- macro `#define mat6_default`
+- class `class idMat2`
+- method `bool idMat2::Compare( const idMat2 &a ) const` exact compare, no epsilon
+- method `bool idMat2::Compare( const idMat2 &a, const float epsilon ) const` compare with epsilon
+- method `bool idMat2::IsDiagonal( const float epsilon ) const`
+- method `bool idMat2::IsIdentity( const float epsilon ) const`
+- method `bool idMat2::IsSymmetric( const float epsilon ) const`
+- method `bool idMat2::operator!=( const idMat2 &a ) const` exact compare, no epsilon
+- method `bool idMat2::operator==( const idMat2 &a ) const` exact compare, no epsilon
+- method `const float *idMat2::ToFloatPtr( void ) const`
+- method `const idVec2 &idMat2::operator[]( int index ) const`
+- method `float *idMat2::ToFloatPtr( void )`
+- method `float idMat2::Determinant( void ) const`
+- method `float idMat2::Trace( void ) const`
+- method `idMat2 &idMat2::TransposeSelf( void )`
+- method `idMat2 &idMat2::operator*=( const float a )`
+- method `idMat2 &idMat2::operator*=( const idMat2 &a )`
+- method `idMat2 &idMat2::operator+=( const idMat2 &a )`
+- method `idMat2 &idMat2::operator-=( const idMat2 &a )`
+- method `idMat2 idMat2::Inverse( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat2 idMat2::InverseFast( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat2 idMat2::Transpose( void ) const` returns transpose
+- method `idMat2 idMat2::operator*( const float a ) const`
+- method `idMat2 idMat2::operator*( const idMat2 &a ) const`
+- method `idMat2 idMat2::operator+( const idMat2 &a ) const`
+- method `idMat2 idMat2::operator-( const idMat2 &a ) const`
+- method `idMat2 idMat2::operator-( void ) const`
+- method `idMat2::idMat2( const float xx, const float xy, const float yx, const float yy )`
+- method `idMat2::idMat2( const float[2][2] src )`
+- method `idMat2::idMat2( const idVec2 &x, const idVec2 &y )`
+- method `idMat2::idMat2( void )`
+- method `idVec2 &idMat2::operator[]( int index )`
+- method `idVec2 idMat2::operator*( const idVec2 &vec ) const`
+- method `int idMat2::GetDimension( void ) const`
+- method `void idMat2::Identity( void )`
+- method `void idMat2::Zero( void )`
+- member `idVec2[2] idMat2::mat`
+- class `class idMat3`
+- method `bool idMat3::Compare( const idMat3 &a ) const` exact compare, no epsilon
+- method `bool idMat3::Compare( const idMat3 &a, const float epsilon ) const` compare with epsilon
+- method `bool idMat3::FixDegeneracies( void )` fix degenerate axial cases
+- method `bool idMat3::FixDenormals( void )` change tiny numbers to zero
+- method `bool idMat3::IsDiagonal( const float epsilon ) const`
+- method `bool idMat3::IsIdentity( const float epsilon ) const`
+- method `bool idMat3::IsRotated( void ) const`
+- method `bool idMat3::IsSymmetric( const float epsilon ) const`
+- method `bool idMat3::operator!=( const idMat3 &a ) const` exact compare, no epsilon
+- method `bool idMat3::operator==( const idMat3 &a ) const` exact compare, no epsilon
+- method `const float *idMat3::ToFloatPtr( void ) const`
+- method `const idVec3 &idMat3::operator[]( int index ) const`
+- method `float *idMat3::ToFloatPtr( void )`
+- method `float idMat3::Trace( void ) const`
+- method `idMat3 &idMat3::OrthoNormalizeSelf( void )`
+- method `idMat3 &idMat3::TransposeSelf( void )`
+- method `idMat3 &idMat3::operator*=( const float a )`
+- method `idMat3 &idMat3::operator*=( const idMat3 &a )`
+- method `idMat3 &idMat3::operator+=( const idMat3 &a )`
+- method `idMat3 &idMat3::operator-=( const idMat3 &a )`
+- method `idMat3 idMat3::Inverse( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat3 idMat3::InverseFast( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat3 idMat3::OrthoNormalize( void ) const`
+- method `idMat3 idMat3::Transpose( void ) const` returns transpose
+- method `idMat3 idMat3::TransposeMultiply( const idMat3 &b ) const`
+- method `idMat3 idMat3::operator*( const float a ) const`
+- method `idMat3 idMat3::operator*( const idMat3 &a ) const`
+- method `idMat3 idMat3::operator+( const idMat3 &a ) const`
+- method `idMat3 idMat3::operator-( const idMat3 &a ) const`
+- method `idMat3 idMat3::operator-( void ) const`
+- method `idMat3::idMat3( const float xx, const float xy, const float xz, const float yx, const float yy, const float yz, const float zx, const float zy, const float zz )`
+- method `idMat3::idMat3( const float[3][3] src )`
+- method `idMat3::idMat3( const idVec3 &x, const idVec3 &y, const idVec3 &z )`
+- method `idMat3::idMat3( void )`
+- method `idMat4 idMat3::ToMat4( void ) const`
+- method `idVec3 &idMat3::operator[]( int index )`
+- method `idVec3 idMat3::operator*( const idVec3 &vec ) const`
+- method `int idMat3::GetDimension( void ) const`
+- method `void idMat3::Identity( void )`
+- method `void idMat3::ProjectVector( const idVec3 &src, idVec3 &dst ) const`
+- method `void idMat3::UnprojectVector( const idVec3 &src, idVec3 &dst ) const`
+- method `void idMat3::Zero( void )`
+- member `idVec3[3] idMat3::mat`
+- class `class idMat4`
+- method `bool idMat4::Compare( const idMat4 &a ) const` exact compare, no epsilon
+- method `bool idMat4::Compare( const idMat4 &a, const float epsilon ) const` compare with epsilon
+- method `bool idMat4::IsDiagonal( const float epsilon ) const`
+- method `bool idMat4::IsIdentity( const float epsilon ) const`
+- method `bool idMat4::IsRotated( void ) const`
+- method `bool idMat4::IsSymmetric( const float epsilon ) const`
+- method `bool idMat4::operator!=( const idMat4 &a ) const` exact compare, no epsilon
+- method `bool idMat4::operator==( const idMat4 &a ) const` exact compare, no epsilon
+- method `const float *idMat4::ToFloatPtr( void ) const`
+- method `const idVec4 &idMat4::operator[]( int index ) const`
+- method `float *idMat4::ToFloatPtr( void )`
+- method `float idMat4::Trace( void ) const`
+- method `idMat4 &idMat4::operator*=( const float a )`
+- method `idMat4 &idMat4::operator*=( const idMat4 &a )`
+- method `idMat4 &idMat4::operator+=( const idMat4 &a )`
+- method `idMat4 &idMat4::operator-=( const idMat4 &a )`
+- method `idMat4 idMat4::Inverse( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat4 idMat4::InverseFast( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat4 idMat4::TransposeMultiply( const idMat4 &b ) const`
+- method `idMat4 idMat4::operator*( const float a ) const`
+- method `idMat4 idMat4::operator*( const idMat4 &a ) const`
+- method `idMat4 idMat4::operator+( const idMat4 &a ) const`
+- method `idMat4 idMat4::operator-( const idMat4 &a ) const`
+- method `idMat4::idMat4( const float xx, const float xy, const float xz, const float xw, const float yx, const float yy, const float yz, const float yw, const float zx, const float zy, const float zz, const float zw, const float wx, const float wy, const float wz, const float ww )`
+- method `idMat4::idMat4( const float[4][4] src )`
+- method `idMat4::idMat4( const idMat3 &rotation, const idVec3 &translation )`
+- method `idMat4::idMat4( const idVec4 &x, const idVec4 &y, const idVec4 &z, const idVec4 &w )`
+- method `idMat4::idMat4( void )`
+- method `idVec3 idMat4::operator*( const idVec3 &vec ) const`
+- method `idVec4 &idMat4::operator[]( int index )`
+- method `idVec4 idMat4::operator*( const idVec4 &vec ) const`
+- method `int idMat4::GetDimension( void ) const`
+- method `void idMat4::Identity( void )`
+- method `void idMat4::ProjectVector( const idVec4 &src, idVec4 &dst ) const`
+- method `void idMat4::UnprojectVector( const idVec4 &src, idVec4 &dst ) const`
+- method `void idMat4::Zero( void )`
+- member `idVec4[4] idMat4::mat`
+- class `class idMat5`
+- method `bool idMat5::Compare( const idMat5 &a ) const` exact compare, no epsilon
+- method `bool idMat5::Compare( const idMat5 &a, const float epsilon ) const` compare with epsilon
+- method `bool idMat5::IsDiagonal( const float epsilon ) const`
+- method `bool idMat5::IsIdentity( const float epsilon ) const`
+- method `bool idMat5::IsSymmetric( const float epsilon ) const`
+- method `bool idMat5::operator!=( const idMat5 &a ) const` exact compare, no epsilon
+- method `bool idMat5::operator==( const idMat5 &a ) const` exact compare, no epsilon
+- method `const float *idMat5::ToFloatPtr( void ) const`
+- method `const idVec5 &idMat5::operator[]( int index ) const`
+- method `float *idMat5::ToFloatPtr( void )`
+- method `float idMat5::Trace( void ) const`
+- method `idMat5 &idMat5::operator*=( const float a )`
+- method `idMat5 &idMat5::operator*=( const idMat5 &a )`
+- method `idMat5 &idMat5::operator+=( const idMat5 &a )`
+- method `idMat5 &idMat5::operator-=( const idMat5 &a )`
+- method `idMat5 idMat5::Inverse( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat5 idMat5::InverseFast( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat5 idMat5::operator*( const float a ) const`
+- method `idMat5 idMat5::operator*( const idMat5 &a ) const`
+- method `idMat5 idMat5::operator+( const idMat5 &a ) const`
+- method `idMat5 idMat5::operator-( const idMat5 &a ) const`
+- method `idMat5::idMat5( const float[5][5] src )`
+- method `idMat5::idMat5( const idVec5 &v0, const idVec5 &v1, const idVec5 &v2, const idVec5 &v3, const idVec5 &v4 )`
+- method `idMat5::idMat5( void )`
+- method `idVec5 &idMat5::operator[]( int index )`
+- method `idVec5 idMat5::operator*( const idVec5 &vec ) const`
+- method `int idMat5::GetDimension( void ) const`
+- method `void idMat5::Identity( void )`
+- method `void idMat5::Zero( void )`
+- member `idVec5[5] idMat5::mat`
+- class `class idMat6`
+- method `bool idMat6::Compare( const idMat6 &a ) const` exact compare, no epsilon
+- method `bool idMat6::Compare( const idMat6 &a, const float epsilon ) const` compare with epsilon
+- method `bool idMat6::IsDiagonal( const float epsilon ) const`
+- method `bool idMat6::IsIdentity( const float epsilon ) const`
+- method `bool idMat6::IsSymmetric( const float epsilon ) const`
+- method `bool idMat6::operator!=( const idMat6 &a ) const` exact compare, no epsilon
+- method `bool idMat6::operator==( const idMat6 &a ) const` exact compare, no epsilon
+- method `const float *idMat6::ToFloatPtr( void ) const`
+- method `const idVec6 &idMat6::operator[]( int index ) const`
+- method `float *idMat6::ToFloatPtr( void )`
+- method `float idMat6::Trace( void ) const`
+- method `idMat3 idMat6::SubMat3( int n ) const`
+- method `idMat6 &idMat6::operator*=( const float a )`
+- method `idMat6 &idMat6::operator*=( const idMat6 &a )`
+- method `idMat6 &idMat6::operator+=( const idMat6 &a )`
+- method `idMat6 &idMat6::operator-=( const idMat6 &a )`
+- method `idMat6 idMat6::Inverse( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat6 idMat6::InverseFast( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMat6 idMat6::operator*( const float a ) const`
+- method `idMat6 idMat6::operator*( const idMat6 &a ) const`
+- method `idMat6 idMat6::operator+( const idMat6 &a ) const`
+- method `idMat6 idMat6::operator-( const idMat6 &a ) const`
+- method `idMat6::idMat6( const float[6][6] src )`
+- method `idMat6::idMat6( const idMat3 &m0, const idMat3 &m1, const idMat3 &m2, const idMat3 &m3 )`
+- method `idMat6::idMat6( const idVec6 &v0, const idVec6 &v1, const idVec6 &v2, const idVec6 &v3, const idVec6 &v4, const idVec6 &v5 )`
+- method `idMat6::idMat6( void )`
+- method `idVec6 &idMat6::operator[]( int index )`
+- method `idVec6 idMat6::operator*( const idVec6 &vec ) const`
+- method `int idMat6::GetDimension( void ) const`
+- method `void idMat6::Identity( void )`
+- method `void idMat6::Zero( void )`
+- member `idVec6[6] idMat6::mat`
+- class `class idMatX`
+- method `bool idMatX::Compare( const idMatX &a ) const` exact compare, no epsilon
+- method `bool idMatX::Compare( const idMatX &a, const float epsilon ) const` compare with epsilon
+- method `bool idMatX::InverseFastSelf( void )` returns false if determinant is zero
+- method `bool idMatX::InverseSelf( void )` returns false if determinant is zero
+- method `bool idMatX::IsDiagonal( const float epsilon ) const`
+- method `bool idMatX::IsIdentity( const float epsilon ) const`
+- method `bool idMatX::IsSquare( void ) const`
+- method `bool idMatX::IsSymmetric( const float epsilon ) const`
+- method `bool idMatX::IsTriDiagonal( const float epsilon ) const`
+- method `bool idMatX::IsZero( const float epsilon ) const`
+- method `bool idMatX::operator!=( const idMatX &a ) const` exact compare, no epsilon
+- method `bool idMatX::operator==( const idMatX &a ) const` exact compare, no epsilon
+- method `const float *idMatX::ToFloatPtr( void ) const` pointer to const matrix float array
+- method `const float *idMatX::operator[]( int index ) const`
+- method `const idVec6 &idMatX::SubVec6( int row ) const` interpret beginning of row as a const idVec6
+- method `const idVecX idMatX::SubVecX( int row ) const` interpret complete row as a const idVecX
+- method `float *idMatX::ToFloatPtr( void )` pointer to matrix float array
+- method `float *idMatX::operator[]( int index )`
+- method `float idMatX::Determinant( void ) const` returns determinant of matrix
+- method `float idMatX::MaxDifference( const idMatX &m ) const` return maximum element difference between this and m
+- method `float idMatX::Trace( void ) const` returns product of diagonal elements
+- method `idMatX &idMatX::SwapColumns( int r1, int r2 )` swap columns
+- method `idMatX &idMatX::SwapRows( int r1, int r2 )` swap rows
+- method `idMatX &idMatX::SwapRowsColumns( int r1, int r2 )` swap rows and columns
+- method `idMatX &idMatX::TransposeSelf( void )` transposes the matrix itself
+- method `idMatX &idMatX::operator*=( const float a )`
+- method `idMatX &idMatX::operator*=( const idMatX &a )`
+- method `idMatX &idMatX::operator+=( const idMatX &a )`
+- method `idMatX &idMatX::operator-=( const idMatX &a )`
+- method `idMatX &idMatX::operator=( const idMatX &a )`
+- method `idMatX idMatX::Inverse( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMatX idMatX::InverseFast( void ) const` returns the inverse ( m * m.Inverse() = identity )
+- method `idMatX idMatX::Multiply( const idMatX &a ) const` (*this) * a
+- method `idMatX idMatX::Transpose( void ) const` returns transpose
+- method `idMatX idMatX::TransposeMultiply( const idMatX &a ) const` this->Transpose() * a
+- method `idMatX idMatX::operator*( const float a ) const`
+- method `idMatX idMatX::operator*( const idMatX &a ) const`
+- method `idMatX idMatX::operator+( const idMatX &a ) const`
+- method `idMatX idMatX::operator-( const idMatX &a ) const`
+- method `idMatX::idMatX( int rows, int columns )`
+- method `idMatX::idMatX( int rows, int columns, float *src )`
+- method `idMatX::idMatX( void )`
+- method `idMatX::~idMatX( void )`
+- method `idVec6 &idMatX::SubVec6( int row )` interpret beginning of row as an idVec6
+- method `idVecX idMatX::Multiply( const idVecX &vec ) const` (*this) * vec
+- method `idVecX idMatX::SubVecX( int row )` interpret complete row as an idVecX
+- method `idVecX idMatX::TransposeMultiply( const idVecX &vec ) const` this->Transpose() * vec
+- method `idVecX idMatX::operator*( const idVecX &vec ) const`
+- method `int idMatX::GetDimension( void ) const` returns total number of values in matrix
+- method `int idMatX::GetNumColumns( void ) const` get the number of columns
+- method `int idMatX::GetNumRows( void ) const` get the number of rows
+- method `void idMatX::Clamp( float min, float max )` clamp all values
+- method `void idMatX::ClearLowerTriangle( void )` clear the lower triangle
+- method `void idMatX::ClearUpperTriangle( void )` clear the upper triangle
+- method `void idMatX::Diag( const idVecX &v )` create diagonal matrix from vector
+- method `void idMatX::Identity( int rows, int columns )` set size and clear to identity matrix
+- method `void idMatX::Identity( void )` clear to identity matrix
+- method `void idMatX::Multiply( idMatX &dst, const idMatX &a ) const` dst = (*this) * a
+- method `void idMatX::Multiply( idVecX &dst, const idVecX &vec ) const` dst = (*this) * vec
+- method `void idMatX::MultiplyAdd( idVecX &dst, const idVecX &vec ) const` dst += (*this) * vec
+- method `void idMatX::MultiplySub( idVecX &dst, const idVecX &vec ) const` dst -= (*this) * vec
+- method `void idMatX::Negate( void )` (*this) = - (*this)
+- method `void idMatX::Random( int rows, int columns, int seed, float l, float u )`
+- method `void idMatX::Random( int seed, float l, float u )` fill matrix with random values
+- method `void idMatX::Set( const idMat3 &m1, const idMat3 &m2 )`
+- method `void idMatX::Set( const idMat3 &m1, const idMat3 &m2, const idMat3 &m3, const idMat3 &m4 )`
+- method `void idMatX::Set( int rows, int columns, const float *src )`
+- method `void idMatX::SetData( int rows, int columns, float *data )` set float array pointer
+- method `void idMatX::SetSize( int rows, int columns )` set the number of rows/columns
+- method `void idMatX::SetTempSize( int rows, int columns )`
+- method `void idMatX::SquareSubMatrix( const idMatX &m, int size )` get square sub-matrix from 0,0 to size,size
+- method `void idMatX::TransposeMultiply( idMatX &dst, const idMatX &a ) const` dst = this->Transpose() * a
+- method `void idMatX::TransposeMultiply( idVecX &dst, const idVecX &vec ) const` dst = this->Transpose() * vec
+- method `void idMatX::TransposeMultiplyAdd( idVecX &dst, const idVecX &vec ) const` dst += this->Transpose() * vec
+- method `void idMatX::TransposeMultiplySub( idVecX &dst, const idVecX &vec ) const` dst -= this->Transpose() * vec
+- method `void idMatX::Zero( int rows, int columns )` set size and clear matrix
+- method `void idMatX::Zero( void )` clear matrix
+- variable `static float *idMatX::tempPtr` pointer to 16 byte aligned temporary memory
+- variable `static float[1028] idMatX::temp` used to store intermediate results
+- variable `static int idMatX::tempIndex` index into memory pool, wraps around
+- member `float *idMatX::mat` memory the matrix is stored
+- member `int idMatX::alloced` floats allocated, if -1 then mat points to data set with SetData
+- member `int idMatX::numColumns` number of columns
+- member `int idMatX::numRows` number of rows
+
+## neo/idlib/math/Ode.cpp
+
+- method `idODE_Euler::idODE_Euler( const int dim, deriveFunction_t dr, const void *ud )`
+- method `idODE_Euler::~idODE_Euler( void )`
+- method `virtual float idODE_Euler::Evaluate( const float *state, float *newState, float t0, float t1 )`
+- method `idODE_Midpoint::idODE_Midpoint( const int dim, deriveFunction_t dr, const void *ud )`
+- method `idODE_Midpoint::~idODE_Midpoint( void )`
+- method `virtual float idODE_Midpoint::Evaluate( const float *state, float *newState, float t0, float t1 )`
+- method `idODE_RK4::idODE_RK4( const int dim, deriveFunction_t dr, const void *ud )`
+- method `idODE_RK4::~idODE_RK4( void )`
+- method `virtual float idODE_RK4::Evaluate( const float *state, float *newState, float t0, float t1 )`
+- method `idODE_RK4Adaptive::idODE_RK4Adaptive( const int dim, deriveFunction_t dr, const void *ud )`
+- method `idODE_RK4Adaptive::~idODE_RK4Adaptive( void )`
+- method `virtual float idODE_RK4Adaptive::Evaluate( const float *state, float *newState, float t0, float t1 )`
+- method `void idODE_RK4Adaptive::SetMaxError( const float err )`
+
+## neo/idlib/math/Ode.h
+
+- typedef `typedef void (*)(const float, const void *, const float *, float *) deriveFunction_t`
+- class `class idODE`
+- method `idODE::~idODE( void )`
+- method `virtual float idODE::Evaluate( const float *state, float *newState, float t0, float t1 )`
+- member `const void *idODE::userData` client data
+- member `deriveFunction_t idODE::derive` derive function
+- member `int idODE::dimension` dimension in floats allocated for
+- class `class idODE_Euler : idODE`
+- method `idODE_Euler::idODE_Euler( const int dim, const deriveFunction_t dr, const void *ud )`
+- member `float *idODE_Euler::derivatives` space to store derivatives
+- class `class idODE_Midpoint : idODE`
+- method `idODE_Midpoint::idODE_Midpoint( const int dim, const deriveFunction_t dr, const void *ud )`
+- member `float *idODE_Midpoint::derivatives` space to store derivatives
+- member `float *idODE_Midpoint::tmpState`
+- class `class idODE_RK4 : idODE`
+- method `idODE_RK4::idODE_RK4( const int dim, const deriveFunction_t dr, const void *ud )`
+- member `float *idODE_RK4::d1` derivatives
+- member `float *idODE_RK4::d2`
+- member `float *idODE_RK4::d3`
+- member `float *idODE_RK4::d4`
+- member `float *idODE_RK4::tmpState`
+- class `class idODE_RK4Adaptive : idODE`
+- method `idODE_RK4Adaptive::idODE_RK4Adaptive( const int dim, const deriveFunction_t dr, const void *ud )`
+- member `float *idODE_RK4Adaptive::d1` derivatives
+- member `float *idODE_RK4Adaptive::d1half`
+- member `float *idODE_RK4Adaptive::d2`
+- member `float *idODE_RK4Adaptive::d3`
+- member `float *idODE_RK4Adaptive::d4`
+- member `float *idODE_RK4Adaptive::tmpState`
+- member `float idODE_RK4Adaptive::maxError` maximum allowed error
+
+## neo/idlib/math/Plane.cpp
+
+- method `bool idPlane::HeightFit( const idVec3 *points, const int numPoints )`
+- method `bool idPlane::PlaneIntersection( const idPlane &plane, idVec3 &start, idVec3 &dir ) const`
+- method `const char *idPlane::ToString( int precision ) const`
+- method `int idPlane::Type( void ) const` returns plane type
+
+## neo/idlib/math/Plane.h
+
+- variable `idPlane plane_origin`
+- macro `#define DEGENERATE_DIST_EPSILON`
+- macro `#define ON_EPSILON`
+- macro `#define PLANESIDE_BACK`
+- macro `#define PLANESIDE_CROSS`
+- macro `#define PLANESIDE_FRONT` plane sides
+- macro `#define PLANESIDE_ON`
+- macro `#define PLANETYPE_NEGX`
+- macro `#define PLANETYPE_NEGY`
+- macro `#define PLANETYPE_NEGZ`
+- macro `#define PLANETYPE_NONAXIAL`
+- macro `#define PLANETYPE_TRUEAXIAL` all types &lt; 6 are true axial planes
+- macro `#define PLANETYPE_X` plane types
+- macro `#define PLANETYPE_Y`
+- macro `#define PLANETYPE_Z`
+- macro `#define PLANETYPE_ZEROX`
+- macro `#define PLANETYPE_ZEROY`
+- macro `#define PLANETYPE_ZEROZ`
+- macro `#define SIDE_BACK`
+- macro `#define SIDE_CROSS`
+- macro `#define SIDE_FRONT`
+- macro `#define SIDE_ON`
+- macro `#define plane_zero`
+- class `class idPlane`
+- method `bool idPlane::Compare( const idPlane &p ) const` exact compare, no epsilon
+- method `bool idPlane::Compare( const idPlane &p, const float epsilon ) const` compare with epsilon
+- method `bool idPlane::Compare( const idPlane &p, const float normalEps, const float distEps ) const` compare with epsilon
+- method `bool idPlane::FixDegeneracies( float distEpsilon )` fix degenerate normal and dist
+- method `bool idPlane::FixDegenerateNormal( void )` fix degenerate normal
+- method `bool idPlane::FromPoints( const idVec3 &p1, const idVec3 &p2, const idVec3 &p3, bool fixDegenerate )`
+- method `bool idPlane::FromVecs( const idVec3 &dir1, const idVec3 &dir2, const idVec3 &p, bool fixDegenerate )`
+- method `bool idPlane::LineIntersection( const idVec3 &start, const idVec3 &end ) const`
+- method `bool idPlane::RayIntersection( const idVec3 &start, const idVec3 &dir, float &scale ) const` intersection point is start + dir * scale
+- method `bool idPlane::operator!=( const idPlane &p ) const` exact compare, no epsilon
+- method `bool idPlane::operator==( const idPlane &p ) const` exact compare, no epsilon
+- method `const float *idPlane::ToFloatPtr( void ) const`
+- method `const idVec3 &idPlane::Normal( void ) const` reference to const normal
+- method `const idVec4 &idPlane::ToVec4( void ) const`
+- method `float &idPlane::operator[]( int index )`
+- method `float *idPlane::ToFloatPtr( void )`
+- method `float idPlane::Dist( void ) const` returns: -d
+- method `float idPlane::Distance( const idVec3 &v ) const`
+- method `float idPlane::Normalize( bool fixDegenerate )` only normalizes the plane normal, does not adjust d
+- method `float idPlane::operator[]( int index ) const`
+- method `idPlane &idPlane::RotateSelf( const idVec3 &origin, const idMat3 &axis )`
+- method `idPlane &idPlane::TranslateSelf( const idVec3 &translation )`
+- method `idPlane &idPlane::operator*=( const idMat3 &m )` Normal() *= m
+- method `idPlane &idPlane::operator=( const idVec3 &v )` sets normal and sets idPlane::d to zero
+- method `idPlane idPlane::Rotate( const idVec3 &origin, const idMat3 &axis ) const`
+- method `idPlane idPlane::Translate( const idVec3 &translation ) const`
+- method `idPlane idPlane::operator+( const idPlane &p ) const` add plane equations
+- method `idPlane idPlane::operator-( const idPlane &p ) const` subtract plane equations
+- method `idPlane idPlane::operator-( void ) const` flips plane
+- method `idPlane::idPlane( const idVec3 &normal, const float dist )`
+- method `idPlane::idPlane( float a, float b, float c, float d )`
+- method `idPlane::idPlane( void )`
+- method `idVec3 &idPlane::Normal( void )` reference to normal
+- method `idVec4 &idPlane::ToVec4( void )`
+- method `int idPlane::GetDimension( void ) const`
+- method `int idPlane::Side( const idVec3 &v, const float epsilon ) const`
+- method `void idPlane::FitThroughPoint( const idVec3 &p )` assumes normal is valid
+- method `void idPlane::SetDist( const float dist )` sets: d = -dist
+- method `void idPlane::SetNormal( const idVec3 &normal )` sets the normal
+- method `void idPlane::Zero( void )` zero plane
+- member `float idPlane::a`
+- member `float idPlane::b`
+- member `float idPlane::c`
+- member `float idPlane::d`
+
+## neo/idlib/math/Pluecker.cpp
+
+- method `bool idPluecker::FromPlanes( const idPlane &p1, const idPlane &p2 )` pluecker coordinate for the intersection of two planes
+- method `const char *idPluecker::ToString( int precision ) const`
+- method `float idPluecker::Distance3DSqr( const idPluecker &a ) const` calculates square of shortest distance between the two 3D lines represented by their pluecker coordinates
+
+## neo/idlib/math/Pluecker.h
+
+- variable `idPluecker pluecker_origin`
+- macro `#define pluecker_zero`
+- class `class idPluecker` Pluecker coordinate
+- method `bool idPluecker::Compare( const idPluecker &a ) const` exact compare, no epsilon
+- method `bool idPluecker::Compare( const idPluecker &a, const float epsilon ) const` compare with epsilon
+- method `bool idPluecker::ToLine( idVec3 &start, idVec3 &end ) const` pluecker to line
+- method `bool idPluecker::ToRay( idVec3 &start, idVec3 &dir ) const` pluecker to ray
+- method `bool idPluecker::operator!=( const idPluecker &a ) const` exact compare, no epsilon
+- method `bool idPluecker::operator==( const idPluecker &a ) const` exact compare, no epsilon
+- method `const float *idPluecker::ToFloatPtr( void ) const`
+- method `float &idPluecker::operator[]( const int index )`
+- method `float *idPluecker::ToFloatPtr( void )`
+- method `float idPluecker::Length( void ) const` pluecker length
+- method `float idPluecker::LengthSqr( void ) const` pluecker squared length
+- method `float idPluecker::NormalizeSelf( void )` pluecker normalize
+- method `float idPluecker::PermutedInnerProduct( const idPluecker &a ) const` pluecker permuted inner product
+- method `float idPluecker::operator*( const idPluecker &a ) const` permuted inner product
+- method `float idPluecker::operator[]( const int index ) const`
+- method `idPluecker &idPluecker::operator*=( const float a )`
+- method `idPluecker &idPluecker::operator+=( const idPluecker &a )`
+- method `idPluecker &idPluecker::operator-=( const idPluecker &a )`
+- method `idPluecker &idPluecker::operator/=( const float a )`
+- method `idPluecker idPluecker::Normalize( void ) const` pluecker normalize
+- method `idPluecker idPluecker::operator*( const float a ) const`
+- method `idPluecker idPluecker::operator+( const idPluecker &a ) const`
+- method `idPluecker idPluecker::operator-( const idPluecker &a ) const`
+- method `idPluecker idPluecker::operator-( void ) const` flips the direction
+- method `idPluecker idPluecker::operator/( const float a ) const`
+- method `idPluecker::idPluecker( const float *a )`
+- method `idPluecker::idPluecker( const float a1, const float a2, const float a3, const float a4, const float a5, const float a6 )`
+- method `idPluecker::idPluecker( const idVec3 &start, const idVec3 &end )`
+- method `idPluecker::idPluecker( void )`
+- method `int idPluecker::GetDimension( void ) const`
+- method `void idPluecker::FromLine( const idVec3 &start, const idVec3 &end )` pluecker from line
+- method `void idPluecker::FromRay( const idVec3 &start, const idVec3 &dir )` pluecker from ray
+- method `void idPluecker::Set( const float a1, const float a2, const float a3, const float a4, const float a5, const float a6 )`
+- method `void idPluecker::ToDir( idVec3 &dir ) const` pluecker to direction
+- method `void idPluecker::Zero( void )`
+- member `float[6] idPluecker::p`
+
+## neo/idlib/math/Polynomial.cpp
+
+- constant `const float EPSILON`
+- method `const char *idPolynomial::ToString( int precision ) const`
+- method `int idPolynomial::GetRoots( float *roots ) const` get the real roots
+- method `int idPolynomial::GetRoots( idComplex *roots ) const` get all roots
+- method `int idPolynomial::Laguer( const idComplex *coef, const int degree, idComplex &r ) const`
+- method `static void idPolynomial::Test( void )`
+
+## neo/idlib/math/Polynomial.h
+
+- class `class idPolynomial` Polynomial of arbitrary degree with real coefficients.
+- method `bool idPolynomial::Compare( const idPolynomial &p ) const` exact compare, no epsilon
+- method `bool idPolynomial::Compare( const idPolynomial &p, const float epsilon ) const` compare with epsilon
+- method `bool idPolynomial::operator!=( const idPolynomial &p ) const` exact compare, no epsilon
+- method `bool idPolynomial::operator==( const idPolynomial &p ) const` exact compare, no epsilon
+- method `const float *idPolynomial::ToFloatPtr( void ) const`
+- method `float &idPolynomial::operator[]( int index )`
+- method `float *idPolynomial::ToFloatPtr( void )`
+- method `float idPolynomial::GetValue( const float x ) const` evaluate the polynomial with the given real value
+- method `float idPolynomial::operator[]( int index ) const`
+- method `idComplex idPolynomial::GetValue( const idComplex &x ) const` evaluate the polynomial with the given complex value
+- method `idPolynomial &idPolynomial::operator*=( const float s )`
+- method `idPolynomial &idPolynomial::operator+=( const idPolynomial &p )`
+- method `idPolynomial &idPolynomial::operator-=( const idPolynomial &p )`
+- method `idPolynomial &idPolynomial::operator/=( const float s )`
+- method `idPolynomial &idPolynomial::operator=( const idPolynomial &p )`
+- method `idPolynomial idPolynomial::GetAntiDerivative( void ) const` get the anti derivative of the polynomial
+- method `idPolynomial idPolynomial::GetDerivative( void ) const` get the first derivative of the polynomial
+- method `idPolynomial idPolynomial::operator*( const float s ) const`
+- method `idPolynomial idPolynomial::operator+( const idPolynomial &p ) const`
+- method `idPolynomial idPolynomial::operator-( const idPolynomial &p ) const`
+- method `idPolynomial idPolynomial::operator-( void ) const`
+- method `idPolynomial idPolynomial::operator/( const float s ) const`
+- method `idPolynomial::idPolynomial( float a, float b )`
+- method `idPolynomial::idPolynomial( float a, float b, float c )`
+- method `idPolynomial::idPolynomial( float a, float b, float c, float d )`
+- method `idPolynomial::idPolynomial( float a, float b, float c, float d, float e )`
+- method `idPolynomial::idPolynomial( int d )`
+- method `idPolynomial::idPolynomial( void )`
+- method `idPolynomial::~idPolynomial( void )` DG: don't leak coefficient's memory!
+- method `int idPolynomial::GetDegree( void ) const` get the degree of the polynomial
+- method `int idPolynomial::GetDimension( void ) const` get the degree of the polynomial
+- method `static int idPolynomial::GetRoots1( float a, float b, float *roots )`
+- method `static int idPolynomial::GetRoots2( float a, float b, float c, float *roots )`
+- method `static int idPolynomial::GetRoots3( float a, float b, float c, float d, float *roots )`
+- method `static int idPolynomial::GetRoots4( float a, float b, float c, float d, float e, float *roots )`
+- method `void idPolynomial::Resize( int d, bool keep )`
+- method `void idPolynomial::Zero( int d )`
+- method `void idPolynomial::Zero( void )`
+- member `float *idPolynomial::coefficient`
+- member `int idPolynomial::allocated`
+- member `int idPolynomial::degree`
+
+## neo/idlib/math/Quat.cpp
+
+- method `const char *idCQuat::ToString( int precision ) const`
+- method `idAngles idCQuat::ToAngles( void ) const`
+- method `idMat3 idCQuat::ToMat3( void ) const`
+- method `idMat4 idCQuat::ToMat4( void ) const`
+- method `idRotation idCQuat::ToRotation( void ) const`
+- method `const char *idQuat::ToString( int precision ) const`
+- method `idAngles idQuat::ToAngles( void ) const`
+- method `idCQuat idQuat::ToCQuat( void ) const`
+- method `idMat3 idQuat::ToMat3( void ) const`
+- method `idMat4 idQuat::ToMat4( void ) const`
+- method `idQuat &idQuat::Slerp( const idQuat &from, const idQuat &to, float t )` Spherical linear interpolation between two quaternions.
+- method `idRotation idQuat::ToRotation( void ) const`
+- method `idVec3 idQuat::ToAngularVelocity( void ) const`
+
+## neo/idlib/math/Quat.h
+
+- function `idQuat operator*( const float a, const idQuat &b )`
+- function `idVec3 operator*( const idVec3 &a, const idQuat &b )`
+- class `class idCQuat` Compressed quaternion
+- method `bool idCQuat::Compare( const idCQuat &a ) const` exact compare, no epsilon
+- method `bool idCQuat::Compare( const idCQuat &a, const float epsilon ) const` compare with epsilon
+- method `bool idCQuat::operator!=( const idCQuat &a ) const` exact compare, no epsilon
+- method `bool idCQuat::operator==( const idCQuat &a ) const` exact compare, no epsilon
+- method `const float *idCQuat::ToFloatPtr( void ) const`
+- method `float &idCQuat::operator[]( int index )`
+- method `float *idCQuat::ToFloatPtr( void )`
+- method `float idCQuat::operator[]( int index ) const`
+- method `idCQuat::idCQuat( float x, float y, float z )`
+- method `idCQuat::idCQuat( void )`
+- method `idQuat idCQuat::ToQuat( void ) const`
+- method `int idCQuat::GetDimension( void ) const`
+- method `void idCQuat::Set( float x, float y, float z )`
+- member `float idCQuat::x`
+- member `float idCQuat::y`
+- member `float idCQuat::z`
+- class `class idQuat`
+- method `bool idQuat::Compare( const idQuat &a ) const` exact compare, no epsilon
+- method `bool idQuat::Compare( const idQuat &a, const float epsilon ) const` compare with epsilon
+- method `bool idQuat::operator!=( const idQuat &a ) const` exact compare, no epsilon
+- method `bool idQuat::operator==( const idQuat &a ) const` exact compare, no epsilon
+- method `const float *idQuat::ToFloatPtr( void ) const`
+- method `float &idQuat::operator[]( int index )`
+- method `float *idQuat::ToFloatPtr( void )`
+- method `float idQuat::CalcW( void ) const`
+- method `float idQuat::Length( void ) const`
+- method `float idQuat::operator[]( int index ) const`
+- method `idQuat &idQuat::Normalize( void )`
+- method `idQuat &idQuat::operator*=( const idQuat &a )`
+- method `idQuat &idQuat::operator*=( float a )`
+- method `idQuat &idQuat::operator+=( const idQuat &a )`
+- method `idQuat &idQuat::operator-=( const idQuat &a )`
+- method `idQuat &idQuat::operator=( const idQuat &a )`
+- method `idQuat idQuat::Inverse( void ) const`
+- method `idQuat idQuat::operator*( const idQuat &a ) const`
+- method `idQuat idQuat::operator*( float a ) const`
+- method `idQuat idQuat::operator+( const idQuat &a ) const`
+- method `idQuat idQuat::operator-( const idQuat &a ) const`
+- method `idQuat idQuat::operator-( void ) const`
+- method `idQuat::idQuat( float x, float y, float z, float w )`
+- method `idQuat::idQuat( void )`
+- method `idVec3 idQuat::operator*( const idVec3 &a ) const`
+- method `int idQuat::GetDimension( void ) const`
+- method `void idQuat::Set( float x, float y, float z, float w )`
+- member `float idQuat::w`
+- member `float idQuat::x`
+- member `float idQuat::y`
+- member `float idQuat::z`
+
+## neo/idlib/math/Random.h
+
+- class `class idRandom2` Random number generator
+- method `float idRandom2::CRandomFloat( void )` random number in the range [-1.0f, 1.0f]
+- method `float idRandom2::RandomFloat( void )` random number in the range [0.0f, 1.0f]
+- method `idRandom2::idRandom2( unsigned int seed )`
+- method `int idRandom2::RandomInt( int max )` random integer in the range [0, max]
+- method `int idRandom2::RandomInt( void )` random integer in the range [0, MAX_RAND]
+- method `unsigned int idRandom2::GetSeed( void ) const`
+- method `void idRandom2::SetSeed( unsigned int seed )`
+- member `unsigned int idRandom2::seed`
+- constant `static const int idRandom2::MAX_RAND`
+- constant `static const unsigned int idRandom2::IEEE_MASK`
+- constant `static const unsigned int idRandom2::IEEE_ONE`
+- class `class idRandom` Random number generator
+- method `float idRandom::CRandomFloat( void )` random number in the range [-1.0f, 1.0f]
+- method `float idRandom::RandomFloat( void )` random number in the range [0.0f, 1.0f]
+- method `idRandom::idRandom( int seed )`
+- method `int idRandom::GetSeed( void ) const`
+- method `int idRandom::RandomInt( int max )` random integer in the range [0, max[
+- method `int idRandom::RandomInt( void )` random integer in the range [0, MAX_RAND]
+- method `void idRandom::SetSeed( int seed )`
+- member `int idRandom::seed`
+- constant `static const int idRandom::MAX_RAND`
+
+## neo/idlib/math/Rotation.cpp
+
+- method `const idMat3 &idRotation::ToMat3( void ) const` idRotation::toMat3
+- method `idAngles idRotation::ToAngles( void ) const`
+- method `idMat4 idRotation::ToMat4( void ) const`
+- method `idQuat idRotation::ToQuat( void ) const`
+- method `idVec3 idRotation::ToAngularVelocity( void ) const`
+- method `void idRotation::Normalize180( void )`
+- method `void idRotation::Normalize360( void )`
+
+## neo/idlib/math/Rotation.h
+
+- function `idRotation operator*( const float s, const idRotation &r )`
+- function `idVec3 &operator*=( idVec3 &v, const idRotation &r )`
+- function `idVec3 operator*( const idVec3 &v, const idRotation &r )`
+- class `class idRotation` Describes a complete rotation in degrees about an abritray axis. A local rotation matrix is stored for fast rotation of multiple points.
+- method `const idVec3 &idRotation::GetOrigin( void ) const`
+- method `const idVec3 &idRotation::GetVec( void ) const`
+- method `float idRotation::GetAngle( void ) const`
+- method `idRotation &idRotation::operator*=( const float s )` scale rotation
+- method `idRotation &idRotation::operator/=( const float s )` scale rotation
+- method `idRotation idRotation::operator*( const float s ) const` scale rotation
+- method `idRotation idRotation::operator-( void ) const` flips rotation
+- method `idRotation idRotation::operator/( const float s ) const` scale rotation
+- method `idRotation::idRotation( const idVec3 &rotationOrigin, const idVec3 &rotationVec, const float rotationAngle )`
+- method `idRotation::idRotation( void )`
+- method `idVec3 idRotation::operator*( const idVec3 &v ) const` rotate vector
+- method `void idRotation::ReCalculateMatrix( void )`
+- method `void idRotation::RotatePoint( idVec3 &point ) const`
+- method `void idRotation::Scale( const float s )`
+- method `void idRotation::Set( const idVec3 &rotationOrigin, const idVec3 &rotationVec, const float rotationAngle )`
+- method `void idRotation::SetAngle( const float rotationAngle )`
+- method `void idRotation::SetOrigin( const idVec3 &rotationOrigin )`
+- method `void idRotation::SetVec( const float x, const float y, const float z )` has to be normalized
+- method `void idRotation::SetVec( const idVec3 &rotationVec )` has to be normalized
+- method `void idRotation::SetVec( float x, float y, float z )`
+- member `bool idRotation::axisValid` true if rotation axis is valid
+- member `float idRotation::angle` angle of rotation in degrees
+- member `idMat3 idRotation::axis` rotation axis
+- member `idVec3 idRotation::origin` origin of rotation
+- member `idVec3 idRotation::vec` normalized vector to rotate around
+
+## neo/idlib/math/Simd.cpp
+
+- function `void GetBaseClocks( void )`
+- function `void PrintClocks( const char *string, int dataCount, int clocks, int otherClocks )`
+- function `void TestAdd( void )`
+- function `void TestBlendJoints( void )`
+- function `void TestClamp( void )`
+- function `void TestCompare( void )`
+- function `void TestConvertJointMatsToJointQuats( void )`
+- function `void TestConvertJointQuatsToJointMats( void )`
+- function `void TestCreateShadowCache( void )`
+- function `void TestDecalPointCull( void )`
+- function `void TestDeriveTangents( void )`
+- function `void TestDeriveTriPlanes( void )`
+- function `void TestDeriveUnsmoothedTangents( void )`
+- function `void TestDiv( void )`
+- function `void TestDot( void )`
+- function `void TestGetSpecularTextureCoords( void )`
+- function `void TestGetTextureSpaceLightVectors( void )`
+- function `void TestMatXLDLTFactor( void )`
+- function `void TestMatXLowerTriangularSolve( void )`
+- function `void TestMatXLowerTriangularSolveTranspose( void )`
+- function `void TestMatXMultiplyAddVecX( void )`
+- function `void TestMatXMultiplyMatX( void )`
+- function `void TestMatXMultiplyVecX( void )`
+- function `void TestMatXTransposeMultiplyAddVecX( void )`
+- function `void TestMatXTransposeMultiplyMatX( void )`
+- function `void TestMatXTransposeMultiplyVecX( void )`
+- function `void TestMath( void )`
+- function `void TestMemcpy( void )`
+- function `void TestMemset( void )`
+- function `void TestMinMax( void )`
+- function `void TestMul( void )`
+- function `void TestMulAdd( void )`
+- function `void TestMulSub( void )`
+- function `void TestNegate( void )` this wasn't previously in the test
+- function `void TestNormalizeTangents( void )`
+- function `void TestOverlayPointCull( void )`
+- function `void TestSoundMixing( void )`
+- function `void TestSoundUpSampling( void )`
+- function `void TestSub( void )`
+- function `void TestTracePointCull( void )`
+- function `void TestTransformJoints( void )`
+- function `void TestTransformVerts( void )`
+- function `void TestUntransformJoints( void )`
+- variable `idSIMDProcessor *generic` pointer to generic SIMD implementation
+- variable `idSIMDProcessor *p_generic`
+- variable `idSIMDProcessor *p_simd`
+- variable `idSIMDProcessor *processor` pointer to SIMD processor
+- variable `int baseClocks`
+- macro `#define COUNT` data count
+- macro `#define GetBest( start, end, best )`
+- macro `#define MATX_LDLT_FACTOR_SOLVE_SIZE`
+- macro `#define MATX_LDLT_SIMD_EPSILON`
+- macro `#define MATX_LTS_SIMD_EPSILON`
+- macro `#define MATX_LTS_SOLVE_SIZE`
+- macro `#define MATX_MATX_SIMD_EPSILON` TestMatXMultiplyMatX
+- macro `#define MATX_SIMD_EPSILON`
+- macro `#define NUMJOINTS` TestTransformVerts
+- macro `#define NUMTESTS` number of tests
+- macro `#define NUMVERTS` TestTransformVerts
+- macro `#define RANDOM_SEED` ((int)idLib::sys->GetClockTicks())
+- macro `#define SOUND_MIX_EPSILON` TestSoundMixing
+- macro `#define SOUND_UPSAMPLE_EPSILON` TestSoundUpSampling
+- macro `#define StartRecordTime( start )`
+- macro `#define StopRecordTime( end )`
+- macro `#define TEST_VALUE_RANGE` TestMatXMultiplyMatX
+- macro `#define TIME_TYPE`
+- method `static void idSIMD::Init( void )`
+- method `static void idSIMD::InitProcessor( const char *module, bool forceGeneric )`
+- method `static void idSIMD::Shutdown( void )`
+- method `static void idSIMD::Test_f( const class idCmdArgs &args )`
+
+## neo/idlib/math/Simd.h
+
+- enum `enum speakerLabel`
+- typedef `typedef enum speakerLabel speakerLabel`
+- variable `idSIMDProcessor *SIMDProcessor` pointer to SIMD processor
+- constant `SPEAKER_BACKLEFT = 4`
+- constant `SPEAKER_BACKRIGHT = 5`
+- constant `SPEAKER_CENTER = 2`
+- constant `SPEAKER_LEFT = 0`
+- constant `SPEAKER_LFE = 3`
+- constant `SPEAKER_RIGHT = 1`
+- constant `const int MIXBUFFER_SAMPLES`
+- macro `#define VPCALL` virtual base class for different SIMD processors
+- class `class idSIMD` Single Instruction Multiple Data (SIMD) For optimal use data should be aligned on a 16 byte boundary. All idSIMDProcessor routines are thread safe.
+- class `class idSIMDProcessor`
+- method `idSIMDProcessor::idSIMDProcessor( void )`
+- method `idSIMDProcessor::~idSIMDProcessor( void )`
+- method `virtual bool idSIMDProcessor::MatX_LDLTFactor( idMatX &mat, idVecX &invDiag, const int n )`
+- method `virtual const char *idSIMDProcessor::GetName( void ) const`
+- method `virtual int idSIMDProcessor::CreateShadowCache( idVec4 *vertexCache, int *vertRemap, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts )`
+- method `virtual int idSIMDProcessor::CreateVertexProgramShadowCache( idVec4 *vertexCache, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMDProcessor::Add( float *dst, const float *src0, const float *src1, const int count )`
+- method `virtual void idSIMDProcessor::Add( float *dst, const float constant, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::Add16( float *dst, const float *src1, const float *src2, const int count )`
+- method `virtual void idSIMDProcessor::AddAssign16( float *dst, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::BlendJoints( idJointQuat *joints, const idJointQuat *blendJoints, const float lerp, const int *index, const int numJoints )` rendering
+- method `virtual void idSIMDProcessor::Clamp( float *dst, const float *src, const float min, const float max, const int count )`
+- method `virtual void idSIMDProcessor::ClampMax( float *dst, const float *src, const float max, const int count )`
+- method `virtual void idSIMDProcessor::ClampMin( float *dst, const float *src, const float min, const int count )`
+- method `virtual void idSIMDProcessor::CmpGE( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpGE( byte *dst, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpGT( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpGT( byte *dst, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpLE( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpLE( byte *dst, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpLT( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::CmpLT( byte *dst, const float *src0, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::ConvertJointMatsToJointQuats( idJointQuat *jointQuats, const idJointMat *jointMats, const int numJoints )`
+- method `virtual void idSIMDProcessor::ConvertJointQuatsToJointMats( idJointMat *jointMats, const idJointQuat *jointQuats, const int numJoints )`
+- method `virtual void idSIMDProcessor::Copy16( float *dst, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::CreateSpecularTextureCoords( idVec4 *texCoords, const idVec3 &lightOrigin, const idVec3 &viewOrigin, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )`
+- method `virtual void idSIMDProcessor::CreateTextureSpaceLightVectors( idVec3 *lightVectors, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )`
+- method `virtual void idSIMDProcessor::DecalPointCull( byte *cullBits, const idPlane *planes, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMDProcessor::DeriveTangents( idPlane *planes, idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )`
+- method `virtual void idSIMDProcessor::DeriveTriPlanes( idPlane *planes, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )`
+- method `virtual void idSIMDProcessor::DeriveUnsmoothedTangents( idDrawVert *verts, const dominantTri_s *dominantTris, const int numVerts )`
+- method `virtual void idSIMDProcessor::Div( float *dst, const float *src0, const float *src1, const int count )`
+- method `virtual void idSIMDProcessor::Div( float *dst, const float constant, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float &dot, const float *src1, const float *src2, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idPlane &constant, const idDrawVert *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idPlane &constant, const idPlane *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idPlane &constant, const idVec3 *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idVec3 &constant, const idDrawVert *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idVec3 &constant, const idPlane *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idVec3 &constant, const idVec3 *src, const int count )`
+- method `virtual void idSIMDProcessor::Dot( float *dst, const idVec3 *src0, const idVec3 *src1, const int count )`
+- method `virtual void idSIMDProcessor::MatX_LowerTriangularSolve( const idMatX &L, float *x, const float *b, const int n, int skip )`
+- method `virtual void idSIMDProcessor::MatX_LowerTriangularSolveTranspose( const idMatX &L, float *x, const float *b, const int n )`
+- method `virtual void idSIMDProcessor::MatX_MultiplyAddVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMDProcessor::MatX_MultiplyMatX( idMatX &dst, const idMatX &m1, const idMatX &m2 )`
+- method `virtual void idSIMDProcessor::MatX_MultiplySubVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMDProcessor::MatX_MultiplyVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )` idMatX operations
+- method `virtual void idSIMDProcessor::MatX_TransposeMultiplyAddVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMDProcessor::MatX_TransposeMultiplyMatX( idMatX &dst, const idMatX &m1, const idMatX &m2 )`
+- method `virtual void idSIMDProcessor::MatX_TransposeMultiplySubVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMDProcessor::MatX_TransposeMultiplyVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMDProcessor::Memcpy( void *dst, const void *src, const int count )`
+- method `virtual void idSIMDProcessor::Memset( void *dst, const int val, const int count )`
+- method `virtual void idSIMDProcessor::MinMax( float &min, float &max, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::MinMax( idVec2 &min, idVec2 &max, const idVec2 *src, const int count )`
+- method `virtual void idSIMDProcessor::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int *indexes, const int count )`
+- method `virtual void idSIMDProcessor::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int count )`
+- method `virtual void idSIMDProcessor::MinMax( idVec3 &min, idVec3 &max, const idVec3 *src, const int count )`
+- method `virtual void idSIMDProcessor::MixSoundSixSpeakerMono( float *mixBuffer, const float *samples, const int numSamples, const float[6] lastV, const float[6] currentV )`
+- method `virtual void idSIMDProcessor::MixSoundSixSpeakerStereo( float *mixBuffer, const float *samples, const int numSamples, const float[6] lastV, const float[6] currentV )`
+- method `virtual void idSIMDProcessor::MixSoundTwoSpeakerMono( float *mixBuffer, const float *samples, const int numSamples, const float[2] lastV, const float[2] currentV )`
+- method `virtual void idSIMDProcessor::MixSoundTwoSpeakerStereo( float *mixBuffer, const float *samples, const int numSamples, const float[2] lastV, const float[2] currentV )`
+- method `virtual void idSIMDProcessor::MixedSoundToSamples( short *samples, const float *mixBuffer, const int numSamples )`
+- method `virtual void idSIMDProcessor::Mul( float *dst, const float *src0, const float *src1, const int count )`
+- method `virtual void idSIMDProcessor::Mul( float *dst, const float constant, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::Mul16( float *dst, const float *src1, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::MulAdd( float *dst, const float *src0, const float *src1, const int count )`
+- method `virtual void idSIMDProcessor::MulAdd( float *dst, const float constant, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::MulAssign16( float *dst, const float constant, const int count )`
+- method `virtual void idSIMDProcessor::MulSub( float *dst, const float *src0, const float *src1, const int count )`
+- method `virtual void idSIMDProcessor::MulSub( float *dst, const float constant, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::Negate16( float *dst, const int count )`
+- method `virtual void idSIMDProcessor::NormalizeTangents( idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMDProcessor::OverlayPointCull( byte *cullBits, idVec2 *texCoords, const idPlane *planes, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMDProcessor::Sub( float *dst, const float *src0, const float *src1, const int count )`
+- method `virtual void idSIMDProcessor::Sub( float *dst, const float constant, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::Sub16( float *dst, const float *src1, const float *src2, const int count )`
+- method `virtual void idSIMDProcessor::SubAssign16( float *dst, const float *src, const int count )`
+- method `virtual void idSIMDProcessor::TracePointCull( byte *cullBits, byte &totalOr, const float radius, const idPlane *planes, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMDProcessor::TransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint )`
+- method `virtual void idSIMDProcessor::TransformVerts( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idVec4 *weights, const int *index, const int numWeights )`
+- method `virtual void idSIMDProcessor::UntransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint )`
+- method `virtual void idSIMDProcessor::UpSampleOGGTo44kHz( float *dest, const float *const *ogg, const int numSamples, const int kHz, const int numChannels )`
+- method `virtual void idSIMDProcessor::UpSamplePCMTo44kHz( float *dest, const short *pcm, const int numSamples, const int kHz, const int numChannels )` sound mixing
+- method `virtual void idSIMDProcessor::Zero16( float *dst, const int count )` these assume 16 byte aligned and 16 byte padded memory
+- member `int idSIMDProcessor::cpuid`
+
+## neo/idlib/math/SimdSoA.cpp (ours)
+
+- typedef `typedef bool soaMask_t`
+- typedef `typedef float soaFloat_t` Scalar level: the reference
+- function `static bool SOA_NO_BITS( const int *p, int bits )`
+- function `static double SoA_Seconds( void )`
+- function `static int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits )`
+- function `static int SOA_STORE_NOT_MASK( unsigned char *out, bool m )`
+- function `static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible )`
+- function `static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible )`
+- function `static int SoA_DetectLevel( void )`
+- function `static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap )`
+- function `static int SoA_TestCollisionLevel( int level, double &ms )` The kernels of the collision detection. The sides have to be those of idPluecker to the last bit: many of the lines here share an end point, so that the sign hangs on the rounding. Returns the number of wrong answers.
+- function `static int SoA_Width( int level )` Vector part [0, vecEnd) at the current level, the tail always in scalar code
+- function `static unsigned int SoA_SplitPairsLevel( int level, unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `static void SoA_CullBoxGroupsLevel( int level, const boxGroupQuery_t &query, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )`
+- function `static void SoA_LerpLevel( int level, const float *a, const float *b, float t, float *out, int num )`
+- function `static void SoA_LineSidesLevel( int level, const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )`
+- function `static void SoA_TransformLevel( int level, const float[12] m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int num )`
+- variable `static int soaLevel` Dispatch
+- variable `static int soaSupported`
+- macro `#define SOA_ABS( a )`
+- macro `#define SOA_ADD( a, b )`
+- macro `#define SOA_CMPGT( a, b )`
+- macro `#define SOA_FMA( a, b, c )`
+- macro `#define SOA_FN( name )`
+- macro `#define SOA_LINKAGE`
+- macro `#define SOA_LOAD( p )`
+- macro `#define SOA_MASK_ALL( m )`
+- macro `#define SOA_MASK_NONE()`
+- macro `#define SOA_MASK_OR( a, b )`
+- macro `#define SOA_MUL( a, b )`
+- macro `#define SOA_NOT_MASK_BITS( m )`
+- macro `#define SOA_SET1( x )`
+- macro `#define SOA_SIGN_BITS( a )`
+- macro `#define SOA_STORE( p, v )`
+- macro `#define SOA_SUB( a, b )`
+- macro `#define SOA_W`
+- macro `#define SOA_X86`
+- method `static bool idSIMDSoA::Test( void (*)(const char *) print )` compares every available level against the scalar reference on random data and times them; print is called with each output line. Returns false if a level gave different results.
+- method `static const char *idSIMDSoA::GetLevelName( int level )`
+- method `static int idSIMDSoA::CullBoxes( const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible )` boxes entirely in front of any plane are culled; up to 32 planes
+- method `static int idSIMDSoA::CullSpheres( const idPlane *planes, int numPlanes, const spheresSoA_t &spheres, unsigned char *visible )`
+- method `static int idSIMDSoA::GetLevel( void )`
+- method `static int idSIMDSoA::GetSupportedLevel( void )` what the CPU could do
+- method `static int idSIMDSoA::OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap )` oriented box (rows of 'axis' are its axes, 'extents' its half sizes) against many AABBs, for light / decal binning into grid cells. Separating axis test on the 6 face axes: exact for no overlap along those axes, conservative otherwise (may report an overlap of boxes that only the 9 edge axes would separate).
+- method `static unsigned int idSIMDSoA::SplitPairs( unsigned int sides, const unsigned int *pairMasks, int num )` bit k is set when sides has exactly one of the two bits of pairMasks[k]; num is rounded up like in linesSoA_t
+- method `static void idSIMDSoA::CullBoxGroups( const boxGroupQuery_t &query, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests groups of 8 boxes, bit k of passed[i] is set when box k of group i isn't thrown out
+- method `static void idSIMDSoA::Init( int maxLevel )` picks the best level the CPU and OS support, at most maxLevel (-1 = no limit). Also called lazily.
+- method `static void idSIMDSoA::Lerp( const float *a, const float *b, float t, float *out, int num )` out = a + ( b - a ) * t, e.g. blending two animation poses stored as SoA float streams
+- method `static void idSIMDSoA::LineSides( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` for each of the numPl lines pl (6 Pluecker coordinates each): bit k of sides[i] = the sign bit of pl[i].PermutedInnerProduct( lines[k] ), to the last bit the number idPluecker calculates
+- method `static void idSIMDSoA::TransformPoints( const float[12] m, const float *x, const float *y, const float *z, float *outX, float *outY, float *outZ, int num )` out = m * (x, y, z, 1) for a row major 3x4 matrix (rows: x, y, z; column 3 = translation)
+
+## neo/idlib/math/SimdSoA.h (ours)
+
+- typedef `typedef struct boundsSoA_t boundsSoA_t`
+- typedef `typedef struct boxGroupQuery_t boxGroupQuery_t` What the boxes of a group are tested against. A box is thrown out when it has none of the contents, it doesn't touch mins / maxs, its plane faces along dir: normal * dir > dirSlack, it is further than slabDist from one of the slab planes, all of the box center +- extents is on one side of its plane, by more than sideSlack. The slacks make up for rounding: a box that a careful test would keep ...
+- typedef `typedef struct boxGroupSoA_t boxGroupSoA_t`
+- typedef `typedef struct linesSoA_t linesSoA_t`
+- typedef `typedef struct spheresSoA_t spheresSoA_t`
+- constant `const int SOA_BOX_GROUP` Eight boxes with a plane each, side by side: the polygons or brushes of a collision model (cm/). The fixed width keeps the fields of the same eight on neighbouring cache lines at every level; SSE4.1 does them in two halves.
+- constant `const int SOA_MAX_LINES` Up to 32 lines in Pluecker coordinates, p[k] holds coordinate k of all of them. num is rounded up to a multiple of 8 by the kernels, the places up to there have to hold numbers.
+- struct `struct boundsSoA_t`
+- member `const float *boundsSoA_t::maxX`
+- member `const float *boundsSoA_t::maxY`
+- member `const float *boundsSoA_t::maxZ`
+- member `const float *boundsSoA_t::minX`
+- member `const float *boundsSoA_t::minY`
+- member `const float *boundsSoA_t::minZ`
+- member `int boundsSoA_t::num`
+- struct `struct boxGroupQuery_t` What the boxes of a group are tested against. A box is thrown out when it has none of the contents, it doesn't touch mins / maxs, its plane faces along dir: normal * dir > dirSlack, it is further than slabDist from one of the slab planes, all of the box center +- extents is on one side of its plane, by more than sideSlack. The slacks make up for rounding: a box that a careful test would keep ...
+- member `float boxGroupQuery_t::dirSlack`
+- member `float boxGroupQuery_t::sideSlack`
+- member `float[2] boxGroupQuery_t::slabDist`
+- member `float[2][4] boxGroupQuery_t::slab`
+- member `float[3] boxGroupQuery_t::center`
+- member `float[3] boxGroupQuery_t::dir`
+- member `float[3] boxGroupQuery_t::extents`
+- member `float[3] boxGroupQuery_t::maxs`
+- member `float[3] boxGroupQuery_t::mins`
+- member `int boxGroupQuery_t::contents`
+- struct `struct boxGroupSoA_t`
+- member `float[8] boxGroupSoA_t::maxX`
+- member `float[8] boxGroupSoA_t::maxY`
+- member `float[8] boxGroupSoA_t::maxZ`
+- member `float[8] boxGroupSoA_t::minX`
+- member `float[8] boxGroupSoA_t::minY`
+- member `float[8] boxGroupSoA_t::minZ`
+- member `float[8] boxGroupSoA_t::normalX`
+- member `float[8] boxGroupSoA_t::normalY`
+- member `float[8] boxGroupSoA_t::normalZ`
+- member `float[8] boxGroupSoA_t::planeD`
+- member `int[8] boxGroupSoA_t::contents` 0 for an empty place: never passes
+- class `class idSIMDSoA` The kernels. Each call goes to the fastest version the processor can run.
+- constant `idSIMDSoA::LEVEL_AVX2 = 2`
+- constant `idSIMDSoA::LEVEL_SCALAR = 0`
+- constant `idSIMDSoA::LEVEL_SSE41 = 1`
+- struct `struct linesSoA_t`
+- member `float[6][32] linesSoA_t::p`
+- member `int linesSoA_t::num`
+- struct `struct spheresSoA_t`
+- member `const float *spheresSoA_t::radius`
+- member `const float *spheresSoA_t::x`
+- member `const float *spheresSoA_t::y`
+- member `const float *spheresSoA_t::z`
+- member `int spheresSoA_t::num`
+
+## neo/idlib/math/SimdSoA_AVX2.cpp (ours)
+
+- typedef `typedef __m256 soaFloat_t`
+- typedef `typedef __m256 soaMask_t`
+- function `bool SoA_HaveAVX2Kernels( void )`
+- function `static __m256 SOA_NO_BITS( const int *p, int bits )` lanes whose integer has none of the bits
+- function `static int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits )` one bit for each lane that has some, but not all, of its own bits in 'bits'
+- function `static int SOA_STORE_NOT_MASK( unsigned char *out, __m256 m )` writes 1 for lanes NOT set in the mask, returns how many
+- macro `#define SOA_ABS( a )`
+- macro `#define SOA_ADD( a, b )`
+- macro `#define SOA_CMPGT( a, b )`
+- macro `#define SOA_FMA( a, b, c )`
+- macro `#define SOA_FN( name )`
+- macro `#define SOA_LOAD( p )`
+- macro `#define SOA_MASK_ALL( m )`
+- macro `#define SOA_MASK_NONE()`
+- macro `#define SOA_MASK_OR( a, b )`
+- macro `#define SOA_MUL( a, b )`
+- macro `#define SOA_NOT_MASK_BITS( m )`
+- macro `#define SOA_SET1( x )`
+- macro `#define SOA_SIGN_BITS( a )`
+- macro `#define SOA_STORE( p, v )`
+- macro `#define SOA_SUB( a, b )`
+- macro `#define SOA_W`
+
+## neo/idlib/math/SimdSoA_SSE41.cpp (ours)
+
+- typedef `typedef __m128 soaFloat_t`
+- typedef `typedef __m128 soaMask_t`
+- function `bool SoA_HaveSSE41Kernels( void )` true when the file was compiled with the instruction set (false on other architectures / compilers)
+- function `static __m128 SOA_NO_BITS( const int *p, int bits )` lanes whose integer has none of the bits
+- function `static int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits )` one bit for each lane that has some, but not all, of its own bits in 'bits'
+- function `static int SOA_STORE_NOT_MASK( unsigned char *out, __m128 m )` writes 1 for lanes NOT set in the mask, returns how many
+- macro `#define SOA_ABS( a )`
+- macro `#define SOA_ADD( a, b )`
+- macro `#define SOA_CMPGT( a, b )`
+- macro `#define SOA_FMA( a, b, c )`
+- macro `#define SOA_FN( name )`
+- macro `#define SOA_LOAD( p )`
+- macro `#define SOA_MASK_ALL( m )`
+- macro `#define SOA_MASK_NONE()`
+- macro `#define SOA_MASK_OR( a, b )`
+- macro `#define SOA_MUL( a, b )`
+- macro `#define SOA_NOT_MASK_BITS( m )`
+- macro `#define SOA_SET1( x )`
+- macro `#define SOA_SIGN_BITS( a )`
+- macro `#define SOA_STORE( p, v )`
+- macro `#define SOA_SUB( a, b )`
+- macro `#define SOA_W`
+
+## neo/idlib/math/SimdSoA_kernels.inl (ours)
+
+- function `int CullBoxes_AVX2( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
+- function `int CullBoxes_SSE41( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
+- function `int CullSpheres_AVX2( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
+- function `int CullSpheres_SSE41( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
+- function `int OBBOverlapsBoxes_AVX2( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
+- function `int OBBOverlapsBoxes_SSE41( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
+- function `static int CullBoxes_Scalar( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
+- function `static int CullSpheres_Scalar( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
+- function `static int OBBOverlapsBoxes_Scalar( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
+- function `static unsigned int SplitPairs_Scalar( unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `static void CullBoxGroups_Scalar( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests the cheap and most telling things first: most groups are done after the contents and the bounds
+- function `static void Lerp_Scalar( const float *a, const float *b, float t, float *out, int begin, int end )`
+- function `static void LineSides_Scalar( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` The products are added in the order of idPluecker::PermutedInnerProduct, and without fused multiply-add: the sign has to be the one that function gives, also when the lines (nearly) touch.
+- function `static void TransformPoints_Scalar( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
+- function `unsigned int SplitPairs_AVX2( unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `unsigned int SplitPairs_SSE41( unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `void CullBoxGroups_AVX2( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests the cheap and most telling things first: most groups are done after the contents and the bounds
+- function `void CullBoxGroups_SSE41( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests the cheap and most telling things first: most groups are done after the contents and the bounds
+- function `void Lerp_AVX2( const float *a, const float *b, float t, float *out, int begin, int end )`
+- function `void Lerp_SSE41( const float *a, const float *b, float t, float *out, int begin, int end )`
+- function `void LineSides_AVX2( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` The products are added in the order of idPluecker::PermutedInnerProduct, and without fused multiply-add: the sign has to be the one that function gives, also when the lines (nearly) touch.
+- function `void LineSides_SSE41( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` The products are added in the order of idPluecker::PermutedInnerProduct, and without fused multiply-add: the sign has to be the one that function gives, also when the lines (nearly) touch.
+- function `void TransformPoints_AVX2( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
+- function `void TransformPoints_SSE41( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
+
+## neo/idlib/math/SimdSoA_local.h (ours)
+
+- macro `#define SOA_DECLARE_LEVEL( suffix )`
+
+## neo/idlib/math/Simd_3DNow.cpp
+
+- macro `#define BLOCK_PREFETCH_COPY` no limit for movq/movntq w/block prefetch
+- macro `#define CACHEBLOCK` number of 64-byte blocks (cache lines) for block prefetch
+- macro `#define IN_CACHE_COPY` upper limit for movq/movq copy w/SW prefetch
+- macro `#define TINY_BLOCK_COPY` upper limit for movsd type copy
+- macro `#define UNCACHED_COPY` upper limit for movq/movntq w/SW prefetch
+
+## neo/idlib/math/Simd_3DNow.h
+
+- class `class idSIMD_3DNow : idSIMD_MMX` 3DNow! implementation of idSIMDProcessor
+
+## neo/idlib/math/Simd_AltiVec.cpp
+
+- macro `#define ALIGNED_STORE2( ADDR, V0, V1 )` Aligned storing floats
+- macro `#define ALIGNED_STORE3( ADDR, V0, V1, V2 )`
+- macro `#define ALIGNED_STORE4( ADDR, V0, V1, V2, V3 )`
+- macro `#define ALIGNED_STORE6( ADDR, V0, V1, V2, V3, V4, V5 )`
+- macro `#define ALIGNED_STORE8( ADDR, V0, V1, V2, V3, V4, V5, V6, V7 )`
+- macro `#define DRAWVERT_OFFSET` 60 bytes, 15 floats at 4 bytes each
+- macro `#define IDVEC4_OFFSET` 16 bytes each, 4 floats
+- macro `#define IS_16BYTE_ALIGNED( x )` Alignment tests
+- macro `#define NOT_16BYTE_ALIGNED( x )`
+- macro `#define PLANE_OFFSET` 16 bytes each, 4 floats
+- macro `#define UNALIGNED_STORE1( ADDR, V0 )` Unaligned storing floats. These assume that we can trash the input
+- macro `#define UNALIGNED_STORE2( ADDR, V0, V1 )`
+- macro `#define UNALIGNED_STORE3( ADDR, V0, V1, V2 )`
+- macro `#define UNALIGNED_STORE4( ADDR, V0, V1, V2, V3 )`
+- macro `#define UNALIGNED_STORE6( ADDR, V0, V1, V2, V3, V4, V5 )`
+- macro `#define UNALIGNED_STORE9( ADDR, V0, V1, V2, V3, V4, V5, V6, V7, V8 )`
+
+## neo/idlib/math/Simd_AltiVec.h
+
+- class `class idSIMD_AltiVec : idSIMD_Generic`
+
+## neo/idlib/math/Simd_Generic.cpp
+
+- macro `#define NODEFAULT`
+- macro `#define NSKIP( n, s )`
+- macro `#define OPER(X)` IEEE 32 bits float sign bit
+- macro `#define UNROLL1(Y)`
+- macro `#define UNROLL2(Y)`
+- macro `#define UNROLL4(Y)`
+- macro `#define UNROLL8(Y)`
+- method `virtual bool idSIMD_Generic::MatX_LDLTFactor( idMatX &mat, idVecX &invDiag, const int n )` in-place factorization LDL' of the n * n sub-matrix of mat the reciprocal of the diagonal elements are stored in invDiag
+- method `virtual const char *idSIMD_Generic::GetName( void ) const`
+- method `virtual int idSIMD_Generic::CreateShadowCache( idVec4 *vertexCache, int *vertRemap, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts )`
+- method `virtual int idSIMD_Generic::CreateVertexProgramShadowCache( idVec4 *vertexCache, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMD_Generic::Add( float *dst, const float *src0, const float *src1, const int count )` dst[i] = src0[i] + src1[i];
+- method `virtual void idSIMD_Generic::Add( float *dst, const float constant, const float *src, const int count )` dst[i] = constant + src[i];
+- method `virtual void idSIMD_Generic::Add16( float *dst, const float *src1, const float *src2, const int count )`
+- method `virtual void idSIMD_Generic::AddAssign16( float *dst, const float *src, const int count )`
+- method `virtual void idSIMD_Generic::BlendJoints( idJointQuat *joints, const idJointQuat *blendJoints, const float lerp, const int *index, const int numJoints )`
+- method `virtual void idSIMD_Generic::Clamp( float *dst, const float *src, const float min, const float max, const int count )`
+- method `virtual void idSIMD_Generic::ClampMax( float *dst, const float *src, const float max, const int count )`
+- method `virtual void idSIMD_Generic::ClampMin( float *dst, const float *src, const float min, const int count )`
+- method `virtual void idSIMD_Generic::CmpGE( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )` dst[i] |= ( src0[i] >= constant ) &lt;&lt; bitNum;
+- method `virtual void idSIMD_Generic::CmpGE( byte *dst, const float *src0, const float constant, const int count )` dst[i] = src0[i] >= constant;
+- method `virtual void idSIMD_Generic::CmpGT( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )` dst[i] |= ( src0[i] > constant ) &lt;&lt; bitNum;
+- method `virtual void idSIMD_Generic::CmpGT( byte *dst, const float *src0, const float constant, const int count )` dst[i] = src0[i] > constant;
+- method `virtual void idSIMD_Generic::CmpLE( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )` dst[i] |= ( src0[i] &lt;= constant ) &lt;&lt; bitNum;
+- method `virtual void idSIMD_Generic::CmpLE( byte *dst, const float *src0, const float constant, const int count )` dst[i] = src0[i] &lt;= constant;
+- method `virtual void idSIMD_Generic::CmpLT( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )` dst[i] |= ( src0[i] &lt; constant ) &lt;&lt; bitNum;
+- method `virtual void idSIMD_Generic::CmpLT( byte *dst, const float *src0, const float constant, const int count )` dst[i] = src0[i] &lt; constant;
+- method `virtual void idSIMD_Generic::ConvertJointMatsToJointQuats( idJointQuat *jointQuats, const idJointMat *jointMats, const int numJoints )`
+- method `virtual void idSIMD_Generic::ConvertJointQuatsToJointMats( idJointMat *jointMats, const idJointQuat *jointQuats, const int numJoints )`
+- method `virtual void idSIMD_Generic::Copy16( float *dst, const float *src, const int count )`
+- method `virtual void idSIMD_Generic::CreateSpecularTextureCoords( idVec4 *texCoords, const idVec3 &lightOrigin, const idVec3 &viewOrigin, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )` Calculates specular texture coordinates for the given triangle vertices. For each vertex the normalized direction towards the light origin is added to the normalized direction towards the view origin and the result is projected onto texture space. The texture coordinates are only calculated for the vertices referenced by the indexes.
+- method `virtual void idSIMD_Generic::CreateTextureSpaceLightVectors( idVec3 *lightVectors, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )` Calculates light vectors in texture space for the given triangle vertices. For each vertex the direction towards the light origin is projected onto texture space. The light vectors are only calculated for the vertices referenced by the indexes.
+- method `virtual void idSIMD_Generic::DecalPointCull( byte *cullBits, const idPlane *planes, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMD_Generic::DeriveTangents( idPlane *planes, idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )` Derives the normal and orthogonal tangent vectors for the triangle vertices. For each vertex the normal and tangent vectors are derived from all triangles using the vertex which results in smooth tangents across the mesh. In the process the triangle planes are calculated as well.
+- method `virtual void idSIMD_Generic::DeriveTriPlanes( idPlane *planes, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes )` Derives a plane equation for each triangle.
+- method `virtual void idSIMD_Generic::DeriveUnsmoothedTangents( idDrawVert *verts, const dominantTri_s *dominantTris, const int numVerts )` Derives the normal and orthogonal tangent vectors for the triangle vertices. For each vertex the normal and tangent vectors are derived from a single dominant triangle.
+- method `virtual void idSIMD_Generic::Div( float *dst, const float *src0, const float *src1, const int count )` dst[i] = src0[i] / src1[i];
+- method `virtual void idSIMD_Generic::Div( float *dst, const float constant, const float *src, const int count )` dst[i] = constant / divisor[i];
+- method `virtual void idSIMD_Generic::Dot( float &dot, const float *src1, const float *src2, const int count )` dot = src1[0] * src2[0] + src1[1] * src2[1] + src1[2] * src2[2] + ...
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idPlane &constant, const idDrawVert *src, const int count )` dst[i] = constant.Normal() * src[i].xyz + constant[3];
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idPlane &constant, const idPlane *src, const int count )` dst[i] = constant.Normal() * src[i].Normal() + constant[3] * src[i][3];
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idPlane &constant, const idVec3 *src, const int count )` dst[i] = constant.Normal() * src[i] + constant[3];
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idVec3 &constant, const idDrawVert *src, const int count )` dst[i] = constant * src[i].xyz;
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idVec3 &constant, const idPlane *src, const int count )` dst[i] = constant * src[i].Normal() + src[i][3];
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idVec3 &constant, const idVec3 *src, const int count )` dst[i] = constant * src[i];
+- method `virtual void idSIMD_Generic::Dot( float *dst, const idVec3 *src0, const idVec3 *src1, const int count )` dst[i] = src0[i] * src1[i];
+- method `virtual void idSIMD_Generic::MatX_LowerTriangularSolve( const idMatX &L, float *x, const float *b, const int n, int skip )` solves x in Lx = b for the n * n sub-matrix of L if skip > 0 the first skip elements of x are assumed to be valid already L has to be a lower triangular matrix with (implicit) ones on the diagonal x == b is allowed
+- method `virtual void idSIMD_Generic::MatX_LowerTriangularSolveTranspose( const idMatX &L, float *x, const float *b, const int n )` solves x in L'x = b for the n * n sub-matrix of L L has to be a lower triangular matrix with (implicit) ones on the diagonal x == b is allowed
+- method `virtual void idSIMD_Generic::MatX_MultiplyAddVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMD_Generic::MatX_MultiplyMatX( idMatX &dst, const idMatX &m1, const idMatX &m2 )` optimizes the following matrix multiplications: NxN * Nx6 6xN * Nx6 Nx6 * 6xN 6x6 * 6xN with N in the range [1-6].
+- method `virtual void idSIMD_Generic::MatX_MultiplySubVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMD_Generic::MatX_MultiplyVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMD_Generic::MatX_TransposeMultiplyAddVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMD_Generic::MatX_TransposeMultiplyMatX( idMatX &dst, const idMatX &m1, const idMatX &m2 )` optimizes the following tranpose matrix multiplications: Nx6 * NxN 6xN * 6x6 with N in the range [1-6].
+- method `virtual void idSIMD_Generic::MatX_TransposeMultiplySubVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMD_Generic::MatX_TransposeMultiplyVecX( idVecX &dst, const idMatX &mat, const idVecX &vec )`
+- method `virtual void idSIMD_Generic::Memcpy( void *dst, const void *src, const int count )`
+- method `virtual void idSIMD_Generic::Memset( void *dst, const int val, const int count )`
+- method `virtual void idSIMD_Generic::MinMax( float &min, float &max, const float *src, const int count )`
+- method `virtual void idSIMD_Generic::MinMax( idVec2 &min, idVec2 &max, const idVec2 *src, const int count )`
+- method `virtual void idSIMD_Generic::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int *indexes, const int count )`
+- method `virtual void idSIMD_Generic::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int count )`
+- method `virtual void idSIMD_Generic::MinMax( idVec3 &min, idVec3 &max, const idVec3 *src, const int count )`
+- method `virtual void idSIMD_Generic::MixSoundSixSpeakerMono( float *mixBuffer, const float *samples, const int numSamples, const float[6] lastV, const float[6] currentV )`
+- method `virtual void idSIMD_Generic::MixSoundSixSpeakerStereo( float *mixBuffer, const float *samples, const int numSamples, const float[6] lastV, const float[6] currentV )`
+- method `virtual void idSIMD_Generic::MixSoundTwoSpeakerMono( float *mixBuffer, const float *samples, const int numSamples, const float[2] lastV, const float[2] currentV )`
+- method `virtual void idSIMD_Generic::MixSoundTwoSpeakerStereo( float *mixBuffer, const float *samples, const int numSamples, const float[2] lastV, const float[2] currentV )`
+- method `virtual void idSIMD_Generic::MixedSoundToSamples( short *samples, const float *mixBuffer, const int numSamples )`
+- method `virtual void idSIMD_Generic::Mul( float *dst, const float *src0, const float *src1, const int count )` dst[i] = src0[i] * src1[i];
+- method `virtual void idSIMD_Generic::Mul( float *dst, const float constant, const float *src, const int count )` dst[i] = constant * src[i];
+- method `virtual void idSIMD_Generic::Mul16( float *dst, const float *src1, const float constant, const int count )`
+- method `virtual void idSIMD_Generic::MulAdd( float *dst, const float *src0, const float *src1, const int count )` dst[i] += src0[i] * src1[i];
+- method `virtual void idSIMD_Generic::MulAdd( float *dst, const float constant, const float *src, const int count )` dst[i] += constant * src[i];
+- method `virtual void idSIMD_Generic::MulAssign16( float *dst, const float constant, const int count )`
+- method `virtual void idSIMD_Generic::MulSub( float *dst, const float *src0, const float *src1, const int count )` dst[i] -= src0[i] * src1[i];
+- method `virtual void idSIMD_Generic::MulSub( float *dst, const float constant, const float *src, const int count )` dst[i] -= constant * src[i];
+- method `virtual void idSIMD_Generic::Negate16( float *dst, const int count )`
+- method `virtual void idSIMD_Generic::NormalizeTangents( idDrawVert *verts, const int numVerts )` Normalizes each vertex normal and projects and normalizes the tangent vectors onto the plane orthogonal to the vertex normal.
+- method `virtual void idSIMD_Generic::OverlayPointCull( byte *cullBits, idVec2 *texCoords, const idPlane *planes, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMD_Generic::Sub( float *dst, const float *src0, const float *src1, const int count )` dst[i] = src0[i] - src1[i];
+- method `virtual void idSIMD_Generic::Sub( float *dst, const float constant, const float *src, const int count )` dst[i] = constant - src[i];
+- method `virtual void idSIMD_Generic::Sub16( float *dst, const float *src1, const float *src2, const int count )`
+- method `virtual void idSIMD_Generic::SubAssign16( float *dst, const float *src, const int count )`
+- method `virtual void idSIMD_Generic::TracePointCull( byte *cullBits, byte &totalOr, const float radius, const idPlane *planes, const idDrawVert *verts, const int numVerts )`
+- method `virtual void idSIMD_Generic::TransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint )`
+- method `virtual void idSIMD_Generic::TransformVerts( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idVec4 *weights, const int *index, int numWeights )`
+- method `virtual void idSIMD_Generic::UntransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint )`
+- method `virtual void idSIMD_Generic::UpSampleOGGTo44kHz( float *dest, const float *const *ogg, const int numSamples, const int kHz, const int numChannels )` Duplicate samples for 44kHz output.
+- method `virtual void idSIMD_Generic::UpSamplePCMTo44kHz( float *dest, const short *pcm, const int numSamples, const int kHz, const int numChannels )` Duplicate samples for 44kHz output.
+- method `virtual void idSIMD_Generic::Zero16( float *dst, const int count )`
+
+## neo/idlib/math/Simd_Generic.h
+
+- class `class idSIMD_Generic : idSIMDProcessor` Generic implementation of idSIMDProcessor
+- method `virtual void idSIMD_Generic::TransformVerts( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idVec4 *weights, const int *index, const int numWeights )`
+
+## neo/idlib/math/Simd_MMX.cpp
+
+- macro `#define EMMS_INSTRUCTION`
+- method `virtual const char *idSIMD_MMX::GetName( void ) const`
+
+## neo/idlib/math/Simd_MMX.h
+
+- class `class idSIMD_MMX : idSIMD_Generic` MMX implementation of idSIMDProcessor
+
+## neo/idlib/math/Simd_SSE.cpp
+
+- macro `#define ALIGN4_INIT1( X, INIT )`
+- macro `#define ALIGN4_INIT4( X, I0, I1, I2, I3 )`
+- macro `#define ALIGN8_INIT1( X, INIT )`
+- macro `#define COMPAREBITCONSTANT( DST, BITNUM, SRC0, CONSTANT, COUNT, CMP, CMPSIMD, DOFLIP )`
+- macro `#define COMPARECONSTANT( DST, SRC0, CONSTANT, COUNT, CMP, CMPSIMD, DOFLIP )`
+- macro `#define DRAWVERT_COLOR_OFFSET`
+- macro `#define DRAWVERT_NORMAL_OFFSET`
+- macro `#define DRAWVERT_SIZE`
+- macro `#define DRAWVERT_ST_OFFSET`
+- macro `#define DRAWVERT_TANGENT0_OFFSET`
+- macro `#define DRAWVERT_TANGENT1_OFFSET`
+- macro `#define DRAWVERT_XYZ_OFFSET`
+- macro `#define DUAL_OP(SRC, DEST)`
+- macro `#define FLIP` cmpeqps == Equal cmpneqps != Not Equal cmpltps &lt; Less Than cmpnltps >= Not Less Than cmpnleps > Not Less Or Equal
+- macro `#define JOINTMAT_SIZE`
+- macro `#define JOINTQUAT_SIZE`
+- macro `#define JOINTWEIGHT_SIZE`
+- macro `#define KADDDS1( DST,SRC )`
+- macro `#define KADDDS4( DST,SRC )`
+- macro `#define KADDDSS1( DST, SRC0, SRC1 )`
+- macro `#define KADDDSS4( DST, SRC0, SRC1 )`
+- macro `#define KALUDSS1( OP, DST, SRC0, SRC1 )` general ALU operation
+- macro `#define KALUDSS4( OP, DST, SRC0, SRC1 )`
+- macro `#define KANDREGDSV( DST, SRC0, VALUE )` this is used in vector4 implementation to shift constant V4
+- macro `#define KDIVDS1( DST,SRC )`
+- macro `#define KDIVDS4( DST,SRC )`
+- macro `#define KDIVDSS1( DST, SRC0, SRC1 )`
+- macro `#define KDIVDSS4( DST, SRC0, SRC1 )`
+- macro `#define KEXPANDFLOAT( DST, SRC )` this is used in vector4 code to operate with float arrays as sources
+- macro `#define KF2IDS1( SRC0 )`
+- macro `#define KF2IDS4( SRC0 )`
+- macro `#define KFLOATINITD( DST, COUNT, PRE, POST )`
+- macro `#define KFLOATINITDS( DST, SRC0, COUNT, PRE, POST )`
+- macro `#define KFLOATINITDS_NA( DST, SRC0, COUNT, PRE, POST )`
+- macro `#define KFLOATINITD_NA( DST, COUNT, PRE, POST )`
+- macro `#define KFLOATINITS( SRC0, COUNT, PRE, POST )` with alignment
+- macro `#define KFLOATINITS_NA( SRC0, COUNT, PRE, POST )` without alignment (pre==0)
+- macro `#define KFLOATOPER( OPER, OPER4, COUNT )` handles pre & post leftovers
+- macro `#define KFLOAT_AA( ALUOP, DST, SRC0, SRC1, COUNT )` operate on two float arrays
+- macro `#define KFLOAT_CA( ALUOP, DST, SRC, CONSTANT, COUNT )` operate on a constant and a float array
+- macro `#define KISQRTDS1( DST,SRC0 )`
+- macro `#define KISQRTDS4( DST,SRC0 )`
+- macro `#define KMAXDS1( DST, SRC0 )`
+- macro `#define KMINDS1( DST, SRC0 )`
+- macro `#define KMOVDS1( DST, SRC0 )` when OPER is called: edx = s0 esi = s1 edi = d ebx = index*4 xmm0 & xmm1 must not be trashed
+- macro `#define KMOVDS4( DST, SRC0 )`
+- macro `#define KMULDS1( DST,SRC )`
+- macro `#define KMULDS4( DST,SRC )`
+- macro `#define KMULDSS1( DST, SRC0, SRC1 )`
+- macro `#define KMULDSS4( DST, SRC0, SRC1 )`
+- macro `#define KSUBDS1( DST,SRC )`
+- macro `#define KSUBDS4( DST,SRC )`
+- macro `#define KSUBDSS1( DST, SRC0, SRC1 )`
+- macro `#define KSUBDSS4( DST, SRC0, SRC1 )`
+- macro `#define MULADD_FEW( OPER )`
+- macro `#define MUL_2xN_2x2_INIT`
+- macro `#define MUL_2xN_2x2_ROW2( N, row )`
+- macro `#define MUL_3xN_3x3_INIT`
+- macro `#define MUL_3xN_3x3_INIT_ROW4`
+- macro `#define MUL_3xN_3x3_INIT_ROW4_ROW`
+- macro `#define MUL_3xN_3x3_INIT_ROW4_ROW4`
+- macro `#define MUL_3xN_3x3_ROW( N, row )`
+- macro `#define MUL_3xN_3x3_ROW4( N, row )`
+- macro `#define MUL_4xN_4x4_INIT`
+- macro `#define MUL_4xN_4x4_ROW( N, row )`
+- macro `#define MUL_5xN_5x5_INIT`
+- macro `#define MUL_5xN_5x5_ROW( N, row )`
+- macro `#define MUL_6xN_6x6_FIRST4COLUMNS_INIT`
+- macro `#define MUL_6xN_6x6_FIRST4COLUMNS_ROW( N, row )`
+- macro `#define MUL_6xN_6x6_LAST2COLUMNS_INIT`
+- macro `#define MUL_6xN_6x6_LAST2COLUMNS_ROW( N, row )`
+- macro `#define MUL_6xN_6x6_LAST2COLUMNS_ROW2( N, row )`
+- macro `#define MUL_Nx2_2x6_INIT`
+- macro `#define MUL_Nx2_2x6_ROW2( row )`
+- macro `#define MUL_Nx3_3x6_FIRST4COLUMNS_INIT`
+- macro `#define MUL_Nx3_3x6_FIRST4COLUMNS_ROW( row )`
+- macro `#define MUL_Nx3_3x6_LAST2COLUMNS_ROW6`
+- macro `#define MUL_Nx4_4x6_FIRST4COLUMNS_INIT`
+- macro `#define MUL_Nx4_4x6_FIRST4COLUMNS_ROW( row )`
+- macro `#define MUL_Nx4_4x6_LAST2COLUMNS_INIT`
+- macro `#define MUL_Nx4_4x6_LAST2COLUMNS_ROW2( row )`
+- macro `#define MUL_Nx5_5x6_FIRST4COLUMNS_INIT`
+- macro `#define MUL_Nx5_5x6_FIRST4COLUMNS_ROW( row )`
+- macro `#define MUL_Nx5_5x6_LAST2COLUMNS_INIT`
+- macro `#define MUL_Nx5_5x6_LAST2COLUMNS_ROW( row )`
+- macro `#define MUL_Nx5_5x6_LAST2COLUMNS_ROW2( row )`
+- macro `#define MUL_Nx6_6x2_INIT`
+- macro `#define MUL_Nx6_6x2_ROW2( row )`
+- macro `#define MUL_Nx6_6x3_INIT`
+- macro `#define MUL_Nx6_6x3_ROW( row )`
+- macro `#define MUL_Nx6_6x4_INIT`
+- macro `#define MUL_Nx6_6x4_ROW( row )`
+- macro `#define MUL_Nx6_6x5_INIT`
+- macro `#define MUL_Nx6_6x5_ROW( row )`
+- macro `#define NSKIP( n, s )`
+- macro `#define R_SHUFFLEPS( x, y, z, w )`
+- macro `#define SHUFFLEPS( x, y, z, w )`
+- macro `#define SINGLE_OP(SRC, DEST)`
+- macro `#define STORE1( offset, reg1, reg2 )`
+- macro `#define STORE2HI( offset, reg1, reg2 )`
+- macro `#define STORE2LO( offset, reg1, reg2 )`
+- macro `#define STORE4( offset, reg1, reg2 )`
+- macro `#define STOREC`
+- macro `#define TRANPOSE_4x4_FROM_MEMORY( address, reg0, reg1, reg2, reg3, reg4 )` transpose a 4x4 matrix from memory into 4 xmm registers (reg4 is temporary)
+- macro `#define TRANPOSE_4x4_TO_MEMORY( address, reg0, reg1, reg2, reg3, reg4 )` transpose a 4x4 matrix to memory from 4 xmm registers (reg4 is temporary)
+- macro `#define TRANSPOSE_4x3( reg0, reg1, reg2, reg3 )` transpose a 4x3 matrix loaded into 3 xmm registers (reg3 is temporary)
+- macro `#define TRANSPOSE_4x3_FROM_MEMORY( address, reg0, reg1, reg2, reg3 )` transpose a 4x3 matrix from memory into 3 xmm registers (reg3 is temporary)
+- macro `#define TRANSPOSE_4x3_TO_MEMORY( address, reg0, reg1, reg2, reg3 )` transpose a 4x3 matrix to memory from 3 xmm registers (reg3 is temporary)
+- macro `#define TRANSPOSE_4x4( reg0, reg1, reg2, reg3, reg4 )` transpose a 4x4 matrix loaded into 4 xmm registers (reg4 is temporary)
+- method `virtual const char *idSIMD_SSE::GetName( void ) const`
+- method `virtual void idSIMD_SSE::Dot( float *dst, const idPlane &constant, const idDrawVert *src, const int count )` dst[i] = constant.Normal() * src[i].xyz + constant[3];
+- method `virtual void idSIMD_SSE::Dot( float *dst, const idVec3 &constant, const idPlane *src, const int count )` dst[i] = constant * src[i].Normal() + src[i][3];
+- method `virtual void idSIMD_SSE::MinMax( idVec3 &min, idVec3 &max, const idDrawVert *src, const int *indexes, const int count )`
+
+## neo/idlib/math/Simd_SSE.h
+
+- class `class idSIMD_SSE : idSIMD_MMX` SSE implementation of idSIMDProcessor
+
+## neo/idlib/math/Simd_SSE2.cpp
+
+- macro `#define ALIGN4_INIT1( X, INIT )`
+- macro `#define ALIGN4_INIT4( X, I0, I1, I2, I3 )`
+- macro `#define ALIGN8_INIT1( X, INIT )`
+- macro `#define R_SHUFFLEPD( x, y )`
+- macro `#define R_SHUFFLEPS( x, y, z, w )`
+- macro `#define SHUFFLEPD( x, y )`
+- macro `#define SHUFFLEPS( x, y, z, w )`
+- method `virtual const char *idSIMD_SSE2::GetName( void ) const`
+- method `virtual void idSIMD_SSE2::CmpLT( byte *dst, const byte bitNum, const float *src0, const float constant, const int count )` dst[i] |= ( src0[i] &lt; constant ) &lt;&lt; bitNum;
+
+## neo/idlib/math/Simd_SSE2.h
+
+- class `class idSIMD_SSE2 : idSIMD_SSE` SSE2 implementation of idSIMDProcessor
+
+## neo/idlib/math/Simd_SSE3.cpp
+
+- macro `#define ADDRESS_ADDC( reg0, constant )`
+- macro `#define ADDRESS_ADDR( reg0, reg1 )`
+- macro `#define ADDRESS_ADDRC( reg0, reg1, constant )`
+- macro `#define ADDRESS_SCALEADDR( reg0, reg1, scale )`
+- macro `#define ADDRESS_SCALEADDRC( reg0, reg1, scale, constant )`
+- macro `#define DRAWVERT_COLOR_OFFSET`
+- macro `#define DRAWVERT_NORMAL_OFFSET`
+- macro `#define DRAWVERT_SIZE`
+- macro `#define DRAWVERT_ST_OFFSET`
+- macro `#define DRAWVERT_TANGENT0_OFFSET`
+- macro `#define DRAWVERT_TANGENT1_OFFSET`
+- macro `#define DRAWVERT_XYZ_OFFSET`
+- macro `#define JOINTMAT_SIZE`
+- macro `#define JOINTQUAT_SIZE`
+- macro `#define JOINTWEIGHT_SIZE`
+- macro `#define RSCALE( s )`
+- macro `#define R_SHUFFLEPD( x, y )`
+- macro `#define R_SHUFFLEPS( x, y, z, w )`
+- macro `#define SHUFFLEPD( x, y )`
+- macro `#define SHUFFLEPS( x, y, z, w )`
+- macro `#define _eax` The first argument of an instruction macro is the destination and the second argument is the source operand. The destination operand can be _xmm0 to _xmm7 only. The source operand can be any one of the registers _xmm0 to _xmm7 or _eax, _ecx, _edx, _esp, _ebp, _ebx, _esi, or _edi that contains the effective address. For instance: haddps xmm0, xmm1 becomes: haddps( _xmm0, _xmm1 ) and: haddps ...
+- macro `#define _ebp`
+- macro `#define _ebx`
+- macro `#define _ecx` The first argument of an instruction macro is the destination and the second argument is the source operand. The destination operand can be _xmm0 to _xmm7 only. The source operand can be any one of the registers _xmm0 to _xmm7 or _eax, _ecx, _edx, _esp, _ebp, _ebx, _esi, or _edi that contains the effective address. For instance: haddps xmm0, xmm1 becomes: haddps( _xmm0, _xmm1 ) and: haddps ...
+- macro `#define _edi`
+- macro `#define _edx`
+- macro `#define _esi`
+- macro `#define _esp`
+- macro `#define _xmm0`
+- macro `#define _xmm1`
+- macro `#define _xmm2`
+- macro `#define _xmm3`
+- macro `#define _xmm4`
+- macro `#define _xmm5`
+- macro `#define _xmm6`
+- macro `#define _xmm7`
+- macro `#define addsubpd( dst, src )` Packed Double-FP Add/Subtract ( dst[0]=dst[0]+src[0], dst[1]=dst[1]-src[1] )
+- macro `#define addsubps( dst, src )` Packed Single-FP Add/Subtract ( dst[0]=dst[0]+src[0], dst[1]=dst[1]-src[1], dst[2]=dst[2]+src[2], dst[3]=dst[3]-src[3] )
+- macro `#define haddpd( dst, src )` Packed Double-FP Horizontal Add ( dst[0]=dst[0]+dst[1], dst[1]=src[0]+src[1] )
+- macro `#define haddps( dst, src )` Packed Single-FP Horizontal Add ( dst[0]=dst[0]+dst[1], dst[1]=dst[2]+dst[3], dst[2]=src[0]+src[1], dst[3]=src[2]+src[3] )
+- macro `#define hsubpd( dst, src )` Packed Double-FP Horizontal Subtract ( dst[0]=dst[0]-dst[1], dst[1]=src[0]-src[1] )
+- macro `#define hsubps( dst, src )` Packed Single-FP Horizontal Subtract ( dst[0]=dst[0]-dst[1], dst[1]=dst[2]-dst[3], dst[2]=src[0]-src[1], dst[3]=src[2]-src[3] )
+- macro `#define lddqu( dst, src )` Load Unaligned Integer 128 bits
+- macro `#define movdhdup( dst, src )` Move One Double-FP High and Duplicate ( dst[0]=src[1], dst[1]=src[1] )
+- macro `#define movdldup( dst, src )` Move One Double-FP Low and Duplicate ( dst[0]=src[0], dst[1]=src[0] )
+- macro `#define movshdup( dst, src )` Move Packed Single-FP High and Duplicate ( dst[0]=src[1], dst[1]=src[1], dst[2]=src[3], dst[3]=src[3] )
+- macro `#define movsldup( dst, src )` Move Packed Single-FP Low and Duplicate ( dst[0]=src[0], dst[1]=src[0], dst[2]=src[2], dst[3]=src[2] )
+
+## neo/idlib/math/Simd_SSE3.h
+
+- class `class idSIMD_SSE3 : idSIMD_SSE2` SSE3 implementation of idSIMDProcessor
+
+## neo/idlib/math/Vector.cpp
+
+- macro `#define LERP_DELTA` SLerp Spherical linear interpolation from v1 to v2. Vectors are expected to be normalized.
+- method `const char *idVec2::ToString( int precision ) const`
+- method `void idVec2::Lerp( const idVec2 &v1, const idVec2 &v2, const float l )` Linearly inperpolates one vector to another.
+- method `const char *idVec3::ToString( int precision ) const`
+- method `float idVec3::ToPitch( void ) const`
+- method `float idVec3::ToYaw( void ) const`
+- method `idAngles idVec3::ToAngles( void ) const`
+- method `idMat3 idVec3::ToMat3( void ) const` vector should be normalized
+- method `idPolar3 idVec3::ToPolar( void ) const`
+- method `void idVec3::Lerp( const idVec3 &v1, const idVec3 &v2, const float l )` Linearly inperpolates one vector to another.
+- method `void idVec3::ProjectSelfOntoSphere( const float radius )` Projects the z component onto a sphere.
+- method `void idVec3::SLerp( const idVec3 &v1, const idVec3 &v2, const float l )` Spherical linear interpolation from v1 to v2. Vectors are expected to be normalized.
+- method `const char *idVec4::ToString( int precision ) const`
+- method `void idVec4::Lerp( const idVec4 &v1, const idVec4 &v2, const float l )` Linearly inperpolates one vector to another.
+- method `const char *idVec5::ToString( int precision ) const`
+- method `void idVec5::Lerp( const idVec5 &v1, const idVec5 &v2, const float l )`
+- method `const char *idVec6::ToString( int precision ) const`
+- method `const char *idVecX::ToString( int precision ) const`
+
+## neo/idlib/math/Vector.h
+
+- function `idVec2 operator*( const float a, const idVec2 b )`
+- function `idVec3 operator*( const float a, const idVec3 b )`
+- function `idVec4 operator*( const float a, const idVec4 b )`
+- function `idVec6 operator*( const float a, const idVec6 b )`
+- function `idVecX operator*( const float a, const idVecX b )`
+- variable `idVec2 vec2_origin`
+- variable `idVec3 vec3_origin`
+- variable `idVec4 vec4_origin`
+- variable `idVec5 vec5_origin`
+- variable `idVec6 vec6_infinity`
+- variable `idVec6 vec6_origin`
+- macro `#define DotProduct( a, b)` Old 3D vector macros, should no longer be used.
+- macro `#define VECTOR_EPSILON` Vector classes
+- macro `#define VECX_ALLOCA( n )`
+- macro `#define VECX_CLEAREND()`
+- macro `#define VECX_MAX_TEMP`
+- macro `#define VECX_QUAD( x )`
+- macro `#define VectorAdd( a, b, c )`
+- macro `#define VectorCopy( a, b )`
+- macro `#define VectorMA( v, s, b, o )`
+- macro `#define VectorScale( v, s, o )`
+- macro `#define VectorSubtract( a, b, c )` Old 3D vector macros, should no longer be used.
+- macro `#define vec2_zero`
+- macro `#define vec3_zero`
+- macro `#define vec4_zero`
+- macro `#define vec5_zero`
+- macro `#define vec6_zero`
+- class `class idPolar3`
+- method `float &idPolar3::operator[]( const int index )`
+- method `float idPolar3::operator[]( const int index ) const`
+- method `idPolar3 &idPolar3::operator=( const idPolar3 &a )`
+- method `idPolar3 idPolar3::operator-( void ) const`
+- method `idPolar3::idPolar3( const float radius, const float theta, const float phi )`
+- method `idPolar3::idPolar3( void )`
+- method `idVec3 idPolar3::ToVec3( void ) const`
+- method `void idPolar3::Set( const float radius, const float theta, const float phi )`
+- member `float idPolar3::phi`
+- member `float idPolar3::radius`
+- member `float idPolar3::theta`
+- class `class idVec2`
+- method `bool idVec2::Compare( const idVec2 &a ) const` exact compare, no epsilon
+- method `bool idVec2::Compare( const idVec2 &a, const float epsilon ) const` compare with epsilon
+- method `bool idVec2::operator!=( const idVec2 &a ) const` exact compare, no epsilon
+- method `bool idVec2::operator==( const idVec2 &a ) const` exact compare, no epsilon
+- method `const float *idVec2::ToFloatPtr( void ) const`
+- method `float &idVec2::operator[]( int index )`
+- method `float *idVec2::ToFloatPtr( void )`
+- method `float idVec2::Length( void ) const`
+- method `float idVec2::LengthFast( void ) const`
+- method `float idVec2::LengthSqr( void ) const`
+- method `float idVec2::Normalize( void )` returns length
+- method `float idVec2::NormalizeFast( void )` returns length
+- method `float idVec2::operator*( const idVec2 &a ) const`
+- method `float idVec2::operator[]( int index ) const`
+- method `idVec2 &idVec2::Truncate( float length )` cap length
+- method `idVec2 &idVec2::operator*=( const float a )`
+- method `idVec2 &idVec2::operator+=( const idVec2 &a )`
+- method `idVec2 &idVec2::operator-=( const idVec2 &a )`
+- method `idVec2 &idVec2::operator/=( const float a )`
+- method `idVec2 &idVec2::operator/=( const idVec2 &a )`
+- method `idVec2 idVec2::operator*( const float a ) const`
+- method `idVec2 idVec2::operator+( const idVec2 &a ) const`
+- method `idVec2 idVec2::operator-( const idVec2 &a ) const`
+- method `idVec2 idVec2::operator-( void ) const`
+- method `idVec2 idVec2::operator/( const float a ) const`
+- method `idVec2::idVec2( const float x, const float y )`
+- method `idVec2::idVec2( void )`
+- method `int idVec2::GetDimension( void ) const`
+- method `void idVec2::Clamp( const idVec2 &min, const idVec2 &max )`
+- method `void idVec2::Set( const float x, const float y )`
+- method `void idVec2::Snap( void )` snap to closest integer value
+- method `void idVec2::SnapInt( void )` snap towards integer (floor)
+- method `void idVec2::Zero( void )`
+- member `float idVec2::x`
+- member `float idVec2::y`
+- class `class idVec3`
+- method `bool idVec3::Compare( const idVec3 &a ) const` exact compare, no epsilon
+- method `bool idVec3::Compare( const idVec3 &a, const float epsilon ) const` compare with epsilon
+- method `bool idVec3::FixDegenerateNormal( void )` fix degenerate axial cases
+- method `bool idVec3::FixDenormals( void )` change tiny numbers to zero
+- method `bool idVec3::ProjectAlongPlane( const idVec3 &normal, const float epsilon, const float overBounce )`
+- method `bool idVec3::operator!=( const idVec3 &a ) const` exact compare, no epsilon
+- method `bool idVec3::operator==( const idVec3 &a ) const` exact compare, no epsilon
+- method `const float *idVec3::ToFloatPtr( void ) const`
+- method `const idVec2 &idVec3::ToVec2( void ) const`
+- method `float &idVec3::operator[]( const int index )`
+- method `float *idVec3::ToFloatPtr( void )`
+- method `float idVec3::Length( void ) const`
+- method `float idVec3::LengthFast( void ) const`
+- method `float idVec3::LengthSqr( void ) const`
+- method `float idVec3::Normalize( void )` returns length
+- method `float idVec3::NormalizeFast( void )` returns length
+- method `float idVec3::operator*( const idVec3 &a ) const`
+- method `float idVec3::operator[]( const int index ) const`
+- method `idVec2 &idVec3::ToVec2( void )`
+- method `idVec3 &idVec3::Cross( const idVec3 &a, const idVec3 &b )`
+- method `idVec3 &idVec3::Truncate( float length )` cap length
+- method `idVec3 &idVec3::operator*=( const float a )`
+- method `idVec3 &idVec3::operator+=( const idVec3 &a )`
+- method `idVec3 &idVec3::operator-=( const idVec3 &a )`
+- method `idVec3 &idVec3::operator/=( const float a )`
+- method `idVec3 &idVec3::operator/=( const idVec3 &a )`
+- method `idVec3 &idVec3::operator=( const idVec3 &a )` required because of a msvc 6 & 7 bug
+- method `idVec3 idVec3::Cross( const idVec3 &a ) const`
+- method `idVec3 idVec3::operator*( const float a ) const`
+- method `idVec3 idVec3::operator+( const idVec3 &a ) const`
+- method `idVec3 idVec3::operator-( const idVec3 &a ) const`
+- method `idVec3 idVec3::operator-( void ) const`
+- method `idVec3 idVec3::operator/( const float a ) const`
+- method `idVec3::idVec3( const float x, const float y, const float z )`
+- method `idVec3::idVec3( void )`
+- method `int idVec3::GetDimension( void ) const`
+- method `void idVec3::Clamp( const idVec3 &min, const idVec3 &max )`
+- method `void idVec3::NormalVectors( idVec3 &left, idVec3 &down ) const` vector should be normalized
+- method `void idVec3::OrthogonalBasis( idVec3 &left, idVec3 &up ) const`
+- method `void idVec3::ProjectOntoPlane( const idVec3 &normal, const float overBounce )`
+- method `void idVec3::Set( const float x, const float y, const float z )`
+- method `void idVec3::Snap( void )` snap to closest integer value
+- method `void idVec3::SnapInt( void )` snap towards integer (floor)
+- method `void idVec3::Zero( void )`
+- member `float idVec3::x`
+- member `float idVec3::y`
+- member `float idVec3::z`
+- class `class idVec4`
+- method `bool idVec4::Compare( const idVec4 &a ) const` exact compare, no epsilon
+- method `bool idVec4::Compare( const idVec4 &a, const float epsilon ) const` compare with epsilon
+- method `bool idVec4::operator!=( const idVec4 &a ) const` exact compare, no epsilon
+- method `bool idVec4::operator==( const idVec4 &a ) const` exact compare, no epsilon
+- method `const float *idVec4::ToFloatPtr( void ) const`
+- method `const idVec2 &idVec4::ToVec2( void ) const`
+- method `const idVec3 &idVec4::ToVec3( void ) const`
+- method `float &idVec4::operator[]( const int index )`
+- method `float &idVec4::operator[]( int index )`
+- method `float *idVec4::ToFloatPtr( void )`
+- method `float idVec4::Length( void ) const`
+- method `float idVec4::LengthSqr( void ) const`
+- method `float idVec4::Normalize( void )` returns length
+- method `float idVec4::NormalizeFast( void )` returns length
+- method `float idVec4::operator*( const idVec4 &a ) const`
+- method `float idVec4::operator[]( const int index ) const`
+- method `float idVec4::operator[]( int index ) const`
+- method `idVec2 &idVec4::ToVec2( void )`
+- method `idVec3 &idVec4::ToVec3( void )`
+- method `idVec4 &idVec4::operator*=( const float a )`
+- method `idVec4 &idVec4::operator+=( const idVec4 &a )`
+- method `idVec4 &idVec4::operator-=( const idVec4 &a )`
+- method `idVec4 &idVec4::operator/=( const float a )`
+- method `idVec4 &idVec4::operator/=( const idVec4 &a )`
+- method `idVec4 idVec4::operator*( const float a ) const`
+- method `idVec4 idVec4::operator+( const idVec4 &a ) const`
+- method `idVec4 idVec4::operator-( const idVec4 &a ) const`
+- method `idVec4 idVec4::operator-( void ) const`
+- method `idVec4 idVec4::operator/( const float a ) const`
+- method `idVec4::idVec4( const float x, const float y, const float z, const float w )`
+- method `idVec4::idVec4( void )`
+- method `int idVec4::GetDimension( void ) const`
+- method `void idVec4::Set( const float x, const float y, const float z, const float w )`
+- method `void idVec4::Zero( void )`
+- member `float idVec4::w`
+- member `float idVec4::x`
+- member `float idVec4::y`
+- member `float idVec4::z`
+- class `class idVec5`
+- method `const float *idVec5::ToFloatPtr( void ) const`
+- method `const idVec3 &idVec5::ToVec3( void ) const`
+- method `float &idVec5::operator[]( int index )`
+- method `float *idVec5::ToFloatPtr( void )`
+- method `float idVec5::operator[]( int index ) const`
+- method `idVec3 &idVec5::ToVec3( void )`
+- method `idVec5 &idVec5::operator=( const idVec3 &a )`
+- method `idVec5::idVec5( const float x, const float y, const float z, const float s, const float t )`
+- method `idVec5::idVec5( const idVec3 &xyz, const idVec2 &st )`
+- method `idVec5::idVec5( void )`
+- method `int idVec5::GetDimension( void ) const`
+- member `float idVec5::s`
+- member `float idVec5::t`
+- member `float idVec5::x`
+- member `float idVec5::y`
+- member `float idVec5::z`
+- class `class idVec6`
+- method `bool idVec6::Compare( const idVec6 &a ) const` exact compare, no epsilon
+- method `bool idVec6::Compare( const idVec6 &a, const float epsilon ) const` compare with epsilon
+- method `bool idVec6::operator!=( const idVec6 &a ) const` exact compare, no epsilon
+- method `bool idVec6::operator==( const idVec6 &a ) const` exact compare, no epsilon
+- method `const float *idVec6::ToFloatPtr( void ) const`
+- method `const idVec3 &idVec6::SubVec3( int index ) const`
+- method `float &idVec6::operator[]( const int index )`
+- method `float *idVec6::ToFloatPtr( void )`
+- method `float idVec6::Length( void ) const`
+- method `float idVec6::LengthSqr( void ) const`
+- method `float idVec6::Normalize( void )` returns length
+- method `float idVec6::NormalizeFast( void )` returns length
+- method `float idVec6::operator*( const idVec6 &a ) const`
+- method `float idVec6::operator[]( const int index ) const`
+- method `idVec3 &idVec6::SubVec3( int index )`
+- method `idVec6 &idVec6::operator*=( const float a )`
+- method `idVec6 &idVec6::operator+=( const idVec6 &a )`
+- method `idVec6 &idVec6::operator-=( const idVec6 &a )`
+- method `idVec6 &idVec6::operator/=( const float a )`
+- method `idVec6 idVec6::operator*( const float a ) const`
+- method `idVec6 idVec6::operator+( const idVec6 &a ) const`
+- method `idVec6 idVec6::operator-( const idVec6 &a ) const`
+- method `idVec6 idVec6::operator-( void ) const`
+- method `idVec6 idVec6::operator/( const float a ) const`
+- method `idVec6::idVec6( const float *a )`
+- method `idVec6::idVec6( const float a1, const float a2, const float a3, const float a4, const float a5, const float a6 )`
+- method `idVec6::idVec6( void )`
+- method `int idVec6::GetDimension( void ) const`
+- method `void idVec6::Set( const float a1, const float a2, const float a3, const float a4, const float a5, const float a6 )`
+- method `void idVec6::Zero( void )`
+- member `float[6] idVec6::p`
+- class `class idVecX`
+- method `bool idVecX::Compare( const idVecX &a ) const` exact compare, no epsilon
+- method `bool idVecX::Compare( const idVecX &a, const float epsilon ) const` compare with epsilon
+- method `bool idVecX::operator!=( const idVecX &a ) const` exact compare, no epsilon
+- method `bool idVecX::operator==( const idVecX &a ) const` exact compare, no epsilon
+- method `const float *idVecX::ToFloatPtr( void ) const`
+- method `const idVec3 &idVecX::SubVec3( int index ) const`
+- method `const idVec6 &idVecX::SubVec6( int index ) const`
+- method `float &idVecX::operator[]( const int index )`
+- method `float *idVecX::ToFloatPtr( void )`
+- method `float idVecX::Length( void ) const`
+- method `float idVecX::LengthSqr( void ) const`
+- method `float idVecX::NormalizeSelf( void )`
+- method `float idVecX::operator*( const idVecX &a ) const`
+- method `float idVecX::operator[]( const int index ) const`
+- method `idVec3 &idVecX::SubVec3( int index )`
+- method `idVec6 &idVecX::SubVec6( int index )`
+- method `idVecX &idVecX::SwapElements( int e1, int e2 )`
+- method `idVecX &idVecX::operator*=( const float a )`
+- method `idVecX &idVecX::operator+=( const idVecX &a )`
+- method `idVecX &idVecX::operator-=( const idVecX &a )`
+- method `idVecX &idVecX::operator/=( const float a )`
+- method `idVecX &idVecX::operator=( const idVecX &a )`
+- method `idVecX idVecX::Normalize( void ) const`
+- method `idVecX idVecX::operator*( const float a ) const`
+- method `idVecX idVecX::operator+( const idVecX &a ) const`
+- method `idVecX idVecX::operator-( const idVecX &a ) const`
+- method `idVecX idVecX::operator-( void ) const`
+- method `idVecX idVecX::operator/( const float a ) const`
+- method `idVecX::idVecX( int length )`
+- method `idVecX::idVecX( int length, float *data )`
+- method `idVecX::idVecX( void )`
+- method `idVecX::~idVecX( void )`
+- method `int idVecX::GetDimension( void ) const`
+- method `int idVecX::GetSize( void ) const`
+- method `void idVecX::ChangeSize( int size, bool makeZero )`
+- method `void idVecX::Clamp( float min, float max )`
+- method `void idVecX::Negate( void )`
+- method `void idVecX::Random( int length, int seed, float l, float u )`
+- method `void idVecX::Random( int seed, float l, float u )`
+- method `void idVecX::SetData( int length, float *data )`
+- method `void idVecX::SetSize( int size )`
+- method `void idVecX::SetTempSize( int size )`
+- method `void idVecX::Zero( int length )`
+- method `void idVecX::Zero( void )`
+- variable `static float *idVecX::tempPtr` pointer to 16 byte aligned temporary memory
+- variable `static float[1028] idVecX::temp` used to store intermediate results
+- variable `static int idVecX::tempIndex` index into memory pool, wraps around
+- member `float *idVecX::p` memory the vector is stored
+- member `int idVecX::alloced` if -1 p points to data set with SetData
+- member `int idVecX::size` size of the vector

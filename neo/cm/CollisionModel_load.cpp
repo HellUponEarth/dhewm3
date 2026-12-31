@@ -401,6 +401,8 @@ void idCollisionModelManagerLocal::FreeModel( cm_model_t *model ) {
 	Mem_Free( model->polygonBlock );
 	// free block allocated brushes
 	Mem_Free( model->brushBlock );
+	// Code Modification - Wide Collision
+	Mem_Free( model->refGroups );
 	// free edges
 	Mem_Free( model->edges );
 	// free vertices
@@ -563,6 +565,7 @@ cm_model_t *idCollisionModelManagerLocal::AllocModel( void ) {
 	model->brushRefBlocks = NULL;
 	model->polygonBlock = NULL;
 	model->brushBlock = NULL;
+	model->refGroups = NULL;	// Code Modification - Wide Collision
 	model->numPolygons = model->polygonMemory =
 	model->numBrushes = model->brushMemory =
 	model->numNodes = model->numBrushRefs =
@@ -1707,7 +1710,6 @@ void idCollisionModelManagerLocal::FindInternalEdgesOnPolygon( cm_model_t *model
 		dir1 = (*v2) - (*v1);
 		dir2 = p1->plane.Normal().Cross( dir1 );
 		if ( p2->plane.Normal() * dir2 < 0 ) {
-			//continue;
 			break;
 		}
 		// if the edge was not shared
@@ -1774,31 +1776,6 @@ void idCollisionModelManagerLocal::FindInternalPolygonEdges( cm_model_t *model, 
 
 /*
 =============
-idCollisionModelManagerLocal::FindContainedEdges
-=============
-*/
-void idCollisionModelManagerLocal::FindContainedEdges( cm_model_t *model, cm_polygon_t *p ) {
-	int i, edgeNum;
-	cm_edge_t *edge;
-	idFixedWinding w;
-
-	for ( i = 0; i < p->numEdges; i++ ) {
-		edgeNum = p->edges[i];
-		edge = model->edges + abs(edgeNum);
-		if ( edge->internal ) {
-			continue;
-		}
-		w.Clear();
-		w += model->vertices[edge->vertexNum[INTSIGNBITSET(edgeNum)]].p;
-		w += model->vertices[edge->vertexNum[INTSIGNBITNOTSET(edgeNum)]].p;
-		if ( ChoppedAwayByProcBSP( w, p->plane, p->contents ) ) {
-			edge->internal = true;
-		}
-	}
-}
-
-/*
-=============
 idCollisionModelManagerLocal::FindInternalEdges
 =============
 */
@@ -1817,7 +1794,6 @@ void idCollisionModelManagerLocal::FindInternalEdges( cm_model_t *model, cm_node
 
 			FindInternalPolygonEdges( model, model->node, p );
 
-			//FindContainedEdges( model, p );
 		}
 		// if leaf node
 		if ( node->planeType == -1 ) {
@@ -2286,13 +2262,6 @@ ID_INLINE int idCollisionModelManagerLocal::HashVec(const idVec3 &vec, int& hash
 	return y * VERTEX_HASH_BOXSIZE + x;
 	*/
 
-#if 0 // original code
-	int x, y, z;
-	x = (((int) (vec[0] - cm_modelBounds[0].x + 0.5)) + 2) >> 2;
-	y = (((int) (vec[1] - cm_modelBounds[0].y + 0.5)) + 2) >> 2;
-	z = (((int) (vec[2] - cm_modelBounds[0].z + 0.5)) + 2) >> 2;
-	return (x + y * VERTEX_HASH_BOXSIZE + z) & (VERTEX_HASH_SIZE-1);
-#else // DG: adjusted code for potentially multiple hashes
 	idVec3 offs(vec.x - cm_modelBounds[0].x, vec.y - cm_modelBounds[0].y, vec.z - cm_modelBounds[0].z);
 	// in the original calculation for the "real" hash, 0.38 is added before casting to int etc
 	// do two checks here: 0.38 +/- 0.1 (VERTEX_EPSILON)
@@ -2354,7 +2323,6 @@ ID_INLINE int idCollisionModelManagerLocal::HashVec(const idVec3 &vec, int& hash
 		return 3;
 	}
 
-#endif
 }
 
 
@@ -3040,6 +3008,138 @@ void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model ) {
 	}
 }
 
+// Code Modification - Wide Collision
+/*
+================
+CM_NumRefGroups
+================
+*/
+template< class ref_t >
+static int CM_NumRefGroups( const ref_t *refs ) {
+	int num = 0;
+
+	for ( ; refs; refs = refs->next ) {
+		num++;
+	}
+	return num < CM_MIN_GROUP_REFS ? 0 : ( num + SOA_BOX_GROUP - 1 ) / SOA_BOX_GROUP;
+}
+
+/*
+================
+CM_SetGroupItem
+================
+*/
+static void CM_SetGroupItem( const cm_refGroups_t *groups, int num, void *item, const idBounds &bounds, const idPlane &plane, int contents ) {
+	boxGroupSoA_t &g = groups->boxes[num / SOA_BOX_GROUP];
+	const int i = num % SOA_BOX_GROUP;
+
+	g.minX[i] = bounds[0][0];
+	g.minY[i] = bounds[0][1];
+	g.minZ[i] = bounds[0][2];
+	g.maxX[i] = bounds[1][0];
+	g.maxY[i] = bounds[1][1];
+	g.maxZ[i] = bounds[1][2];
+	g.normalX[i] = plane[0];
+	g.normalY[i] = plane[1];
+	g.normalZ[i] = plane[2];
+	g.planeD[i] = plane[3];
+	g.contents[i] = contents;
+	groups->items[num] = item;
+}
+
+/*
+================
+CM_CountRefGroups_r
+================
+*/
+static void CM_CountRefGroups_r( const cm_node_t *node, int &numLists, int &numGroups ) {
+	for ( ; node; node = node->children[1] ) {
+		const int polygonGroups = CM_NumRefGroups( node->polygons );
+		const int brushGroups = CM_NumRefGroups( node->brushes );
+		numLists += ( polygonGroups > 0 ) + ( brushGroups > 0 );
+		numGroups += polygonGroups + brushGroups;
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_CountRefGroups_r( node->children[0], numLists, numGroups );
+	}
+}
+
+/*
+================
+CM_FillRefGroups_r
+
+  takes the memory for the groups of each node from lists, boxes and items
+================
+*/
+static void CM_FillRefGroups_r( cm_node_t *node, cm_refGroups_t *&lists, boxGroupSoA_t *&boxes, void **&items ) {
+	const idPlane noPlane( 0.0f, 0.0f, 0.0f, 0.0f );	// a brush has no single plane, this one never throws it out
+	int i;
+
+	for ( ; node; node = node->children[1] ) {
+		for ( int brushes = 0; brushes < 2; brushes++ ) {
+			const int num = brushes ? CM_NumRefGroups( node->brushes ) : CM_NumRefGroups( node->polygons );
+			if ( num == 0 ) {
+				continue;
+			}
+			cm_refGroups_t *groups = lists++;
+			groups->numGroups = num;
+			groups->boxes = boxes;
+			groups->items = items;
+			boxes += num;
+			items += num * SOA_BOX_GROUP;
+			i = 0;
+			if ( brushes ) {
+				for ( const cm_brushRef_t *bref = node->brushes; bref; bref = bref->next ) {
+					CM_SetGroupItem( groups, i++, bref->b, bref->b->bounds, noPlane, bref->b->contents );
+				}
+				node->brushGroups = groups;
+			} else {
+				for ( const cm_polygonRef_t *pref = node->polygons; pref; pref = pref->next ) {
+					CM_SetGroupItem( groups, i++, pref->p, pref->p->bounds, pref->p->plane, pref->p->contents );
+				}
+				node->polygonGroups = groups;
+			}
+		}
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_FillRefGroups_r( node->children[0], lists, boxes, items );
+	}
+}
+
+/*
+================
+idCollisionModelManagerLocal::GroupReferences
+
+  Call this when the polygons, brushes and nodes of a model are final: nothing may change them afterwards.
+================
+*/
+void idCollisionModelManagerLocal::GroupReferences( cm_model_t *model ) {
+	const int cacheLine = 64;
+	int numLists = 0, numGroups = 0;
+
+	if ( idSIMDSoA::GetSupportedLevel() == idSIMDSoA::LEVEL_SCALAR ) {
+		return;
+	}
+	CM_CountRefGroups_r( model->node, numLists, numGroups );
+	if ( numGroups == 0 ) {
+		return;
+	}
+
+	const int size = numLists * sizeof( cm_refGroups_t ) + numGroups * SOA_BOX_GROUP * sizeof( void * ) +
+						cacheLine + numGroups * sizeof( boxGroupSoA_t );
+	model->refGroups = Mem_ClearedAlloc( size );
+	model->usedMemory += size;
+
+	cm_refGroups_t *lists = (cm_refGroups_t *)model->refGroups;
+	void **items = (void **)( lists + numLists );
+	// the boxes start on a cache line
+	boxGroupSoA_t *boxes = (boxGroupSoA_t *)( ( (size_t)( items + numGroups * SOA_BOX_GROUP ) + cacheLine - 1 ) & ~(size_t)( cacheLine - 1 ) );
+	CM_FillRefGroups_r( model->node, lists, boxes, items );
+}
+// End of Code Modification - Wide Collision
+
 /*
 ================
 idCollisionModelManagerLocal::FinishModel
@@ -3056,9 +3156,6 @@ void idCollisionModelManagerLocal::FinishModel( cm_model_t *model ) {
 	checkCount++;
 	CalculateEdgeNormals( model, model->node );
 
-	//common->Printf( "%s vertex hash spread is %d\n", model->name.c_str(), cm_vertexHash->GetSpread() );
-	//common->Printf( "%s edge hash spread is %d\n", model->name.c_str(), cm_edgeHash->GetSpread() );
-
 	// remove all unused vertices and edges
 	OptimizeArrays( model );
 	// get model bounds from brush and polygon bounds
@@ -3073,6 +3170,8 @@ void idCollisionModelManagerLocal::FinishModel( cm_model_t *model ) {
 						model->numNodes * sizeof(cm_node_t) +
 						model->numPolygonRefs * sizeof(cm_polygonRef_t) +
 						model->numBrushRefs * sizeof(cm_brushRef_t);
+	// Code Modification - Wide Collision
+	GroupReferences( model );
 }
 
 /*
@@ -3094,7 +3193,8 @@ cm_model_t *idCollisionModelManagerLocal::LoadRenderModel( const char *fileName 
 
 	// only load ASE and LWO models
 	idStr( fileName ).ExtractFileExtension( extension );
-	if ( ( extension.Icmp( "ase" ) != 0 ) && ( extension.Icmp( "lwo" ) != 0 ) && ( extension.Icmp( "ma" ) != 0 ) ) {
+	if ( ( extension.Icmp( "ase" ) != 0 ) && ( extension.Icmp( "lwo" ) != 0 ) && ( extension.Icmp( "ma" ) != 0 )
+			&& ( extension.Icmp( "iqm" ) != 0 ) ) {	// Code Modification - IQM Models
 		return NULL;
 	}
 
@@ -3597,32 +3697,18 @@ bool idCollisionModelManagerLocal::GetModelPolygon( cmHandle_t model, int polygo
 	assert(0 && "if this is ever called, it must be fixed first!"); // DG: see below
 	return false;
 
-#if 0
-	int i, edgeNum;
-	cm_polygon_t *poly;
-
-	if ( model < 0 || model > MAX_SUBMODELS || model >= numModels || !models[model] ) {
-		common->Printf( "idCollisionModelManagerLocal::GetModelPolygon: invalid model handle\n" );
-		return false;
-	}
-
-	// FIXME: DG: WTF is this, casting an int to a pointer?! we're lucky this is unused..
-	//   (it's called by idClip::GetModelContactFeature() which is called by
-	//    idClip()::DrawModelContactFeatuer(), but that is never called)
-	poly = *reinterpret_cast<cm_polygon_t **>(&polygonNum);
-	winding.Clear();
-	for ( i = 0; i < poly->numEdges; i++ ) {
-		edgeNum = poly->edges[i];
-		winding += models[model]->vertices[ models[model]->edges[abs(edgeNum)].vertexNum[INTSIGNBITSET(edgeNum)] ].p;
-	}
-
-	return true;
-#endif // 0
 }
 
-// Code Modification - Jolt Physics: polygons are shared between the nodes of the model's spatial tree,
-// so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked
-// against the polygon plane rather than assumed, so the triangles face like the polygons.
+// Code Modification - Jolt Physics
+/*
+====================
+CM_CollectPolygons
+
+	Polygons are shared between the nodes of the model's spatial tree,
+	so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked
+	against the polygon plane rather than assumed, so the triangles face like the polygons.
+====================
+*/
 static void CM_CollectPolygons( const cm_node_t *node, idList<const cm_polygon_t *> &list ) {
 	while ( node ) {
 		for ( const cm_polygonRef_t *ref = node->polygons; ref; ref = ref->next ) {

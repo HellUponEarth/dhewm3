@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What the posix code offers to the platform's own main.cpp.
+
+===============================================================================
+*/
+
 #ifndef __SYS_POSIX__
 #define __SYS_POSIX__
 
@@ -33,16 +41,14 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/sys_public.h"
 
-const char*	Posix_Cwd( void );
 
 const char* Posix_GetExePath();
 const char* Posix_GetSavePath();
 
 void		Posix_Exit( int ret );
-void		Posix_SetExit(int ret); // override the exit code
 void		Posix_SetExitSpawn( const char *exeName ); // set the process to be spawned when we quit
 
-void		Posix_InitSignalHandlers( void ); // also opens/creates dhewm3.log
+void		Posix_InitSignalHandlers( bool effectPreview = false ); // also opens/creates dhewm3log.txt. Code Modification - Effect Preview: or its own log, it can run beside the game
 void		Posix_InitConsoleInput( void );
 void		Posix_Shutdown( void );
 

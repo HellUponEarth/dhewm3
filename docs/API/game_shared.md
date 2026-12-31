@@ -1,0 +1,3838 @@
+# game_shared
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game_shared/BendDoor.cpp (ours)
+
+- typedef `typedef struct bendBlow_s bendBlow_t`
+- typedef `typedef struct bendModel_s bendModel_t`
+- variable `static const bendModel_t[1] bendModels`
+- variable `static const char *bendDoor_SnapshotName`
+- constant `static const float BEND_EDGE_SIZE` the lattice is about 7 wide, finer triangles show nothing more
+- constant `static const float DOOR_BREAK_DIST`
+- constant `static const idBendLattice::bendMaterial_t doorMetal` chosen on the door of Administration: it buckles, drags the frame along, and about a third of its rim comes out of the frame on the last two blows
+- constant `static const idBendLattice::bendMaterial_t frameMetal`
+- constant `static const int BLOW_HOLD_TIME`
+- constant `static const int BLOW_RISE_TIME`
+- cvar `g_bendDoors "1"` the door a demon beats in is bent by the blows, different every time. 0 = original animation. Costs about 2 ms of processor time per frame while it bends, takes effect when the scene starts, single player only
+- struct `struct bendBlow_s`
+- member `idVec3 bendBlow_s::center` y = how deep it goes
+- member `idVec3 bendBlow_s::radius`
+- member `int bendBlow_s::time` after the animation has started, this is where its sounds are
+- struct `struct bendModel_s`
+- member `bendBlow_t[4] bendModel_s::blows`
+- member `const char *bendModel_s::model`
+- member `idBounds bendModel_s::door`
+- member `idBounds bendModel_s::frame`
+- member `int bendModel_s::numBlows`
+- member `int[3] bendModel_s::doorCells`
+- member `int[3] bendModel_s::frameCells`
+- method `bool idBendDoor::Init( void )`
+- method `bool idBendDoor::LoadSurfaces( const char *fileName )` The renderer may keep the vertexes on the graphics card only, so read them from the file.
+- method `bool idBendDoor::SetPushers( const int time )` Returns true as long as there are blows to come.
+- method `idBendDoor::idBendDoor( void )`
+- method `idBendDoor::~idBendDoor( void )`
+- method `static bool idBendDoor::ModelCallback( renderEntity_t *renderEntity, const renderView_t *renderView )`
+- method `static idBendDoor *idBendDoor::Create( idAnimatedEntity *owner )` NULL if the model isn't in the table. The door must be in its undamaged pose
+- method `static idBendDoor *idBendDoor::Restore( idRestoreGame *savefile, idAnimatedEntity *owner )` Everything but the bend itself is made again from the model.
+- method `void idBendDoor::BuildLattice( void )` The frame is grid 0, held by the wall around it, the door is grid 1, held by the frame.
+- method `void idBendDoor::Present( void )`
+- method `void idBendDoor::Save( idSaveGame *savefile ) const`
+- method `void idBendDoor::SetTangents( bendSurface_t &surf ) const` Smooth over all vertexes in the same place, as the renderer does for animated models.
+- method `void idBendDoor::Subdivide( bendSurface_t &surf ) const` Always halves an edge in the middle and stops at the same length everywhere, so triangles on both sides of an edge end up with the same corners.
+- method `void idBendDoor::Think( void )`
+- method `void idBendDoor::UpdateModel( void )`
+
+## neo/game_shared/BendDoor.h (ours)
+
+- class `class idBendDoor` Bend Door The door a demon beats in. The original is an animation that jumps between four dents someone modelled. The animation still runs, it has the sounds and the timing, but what is drawn is the undamaged door on a lattice of metal, and the blows bend it. Which models can do this, where they are hit and when is in a table in BendDoor.cpp.
+- typedef `typedef struct bendSurface_s idBendDoor::bendSurface_t`
+- typedef `typedef struct bendVert_s idBendDoor::bendVert_t`
+- member `bool idBendDoor::asleep`
+- member `bool idBendDoor::changed`
+- member `const struct bendModel_s *idBendDoor::type`
+- member `idAnimatedEntity *idBendDoor::self`
+- member `idBendLattice idBendDoor::lattice`
+- member `idBounds idBendDoor::bounds`
+- member `idList<bendSurface_t> idBendDoor::surfaces`
+- member `idList<idJointMat> idBendDoor::joints` the undamaged pose
+- member `int idBendDoor::seed` of the places that are hit
+- member `int idBendDoor::startTime`
+- member `qhandle_t idBendDoor::modelDefHandle`
+- member `renderEntity_t idBendDoor::renderEntity`
+- struct `struct idBendDoor::bendSurface_s`
+- member `bool idBendDoor::bendSurface_s::rigid` screens and lamps don't bend, they go along
+- member `const idMaterial *idBendDoor::bendSurface_s::material`
+- member `idList<bendVert_t> idBendDoor::bendSurface_s::verts`
+- member `idList<int> idBendDoor::bendSurface_s::indexes`
+- member `int idBendDoor::bendSurface_s::grid`
+- struct `struct idBendDoor::bendVert_s`
+- member `float idBendDoor::bendVert_s::bitangentSign`
+- member `idVec2 idBendDoor::bendVert_s::st`
+- member `idVec3 idBendDoor::bendVert_s::normal`
+- member `idVec3 idBendDoor::bendVert_s::tangent`
+- member `idVec3 idBendDoor::bendVert_s::xyz`
+
+## neo/game_shared/BendLattice.cpp (ours)
+
+- function `static idMat3 TurnMatrix( const idQuat &q )` Columns are the turned axes
+- function `static idVec3 MulRows( const idMat3 &m, const idVec3 &v )` m v with the usual meaning. idMat3 * idVec3 multiplies by the transpose
+- function `static void AddOuter( idMat3 &m, const idVec3 &a, const idVec3 &b, const float scale )` m += scale * a b^T. idMat3 is stored by rows, m[row][column]
+- constant `static const float ATTACH_STIFFNESS`
+- constant `static const float BEND_DAMPING` per second
+- constant `static const float BEND_MAX_LASTING` beyond that the tetrahedra would fold over
+- constant `static const float BEND_POISSON`
+- constant `static const float PUSH_STIFFNESS`
+- constant `static const float SOLVER_PRECISION`
+- constant `static const int MAX_SOLVER_STEPS`
+- method `idBendLattice::idBendLattice( void )`
+- method `int idBendLattice::AddGrid( const idBounds &bounds, const int[3] cells, const byte *filled, const bendMaterial_t &material )` filled has one byte per cell, x runs fastest, then y, then z
+- method `int idBendLattice::FindBlock( const int row, const int column ) const`
+- method `void idBendLattice::AddTet( const int a, const int b, const int c, const int d, const bendMaterial_t &material )`
+- method `void idBendLattice::Attach( const int grid, const idBounds &inside, const int toGrid, const float breakDist )` nodes of a grid that lie on the outside of the bounds hang on to another grid
+- method `void idBendLattice::BuildMatrixPattern( void )` Which nodes pull at which. This only changes when something tears off
+- method `void idBendLattice::Clear( void )`
+- method `void idBendLattice::Deform( const int grid, const idVec3 &rest, idVec3 &pos, idMat3 &gradient ) const` Quadratic splines over the nodes along x and z: straight interpolation would show the lattice in the reflections. Across the thickness straight lines are right.
+- method `void idBendLattice::FillUnused( void )` Corners that no metal reaches still take part in Deform. They follow what is next to them
+- method `void idBendLattice::Multiply( const idList<idVec3> &x, idList<idVec3> &result ) const`
+- method `void idBendLattice::Pin( const int grid, const idBounds &bounds )` nodes of a grid that lie in the bounds don't move any more
+- method `void idBendLattice::RestoreState( idRestoreGame *savefile )` Reads everything even if the lattice has changed since then: what follows in the file has to be found
+- method `void idBendLattice::SaveState( idSaveGame *savefile ) const` not the lattice itself, the owner builds that again
+- method `void idBendLattice::Step( const float deltaTime )` Solves ( mass + dt^2 stiffness ) velocity = mass * old velocity + dt * forces
+
+## neo/game_shared/BendLattice.h (ours)
+
+- class `class idBendLattice` Bend Lattice Metal that dents where it is hit and stays that way. No game code in here: BendDoor.cpp is what turns a door of the level into this and draws it. The metal is filled with tetrahedra. Each one knows how it was shaped, pulls back to that shape, and gives up for good on whatever is beyond what it can take. That is the finite element method, with - the turning of each tetrahedron ...
+- typedef `typedef struct bendAttachment_s idBendLattice::bendAttachment_t`
+- typedef `typedef struct bendGrid_s idBendLattice::bendGrid_t`
+- typedef `typedef struct bendMaterial_s idBendLattice::bendMaterial_t`
+- typedef `typedef struct bendNode_s idBendLattice::bendNode_t`
+- typedef `typedef struct bendPusher_s idBendLattice::bendPusher_t` a rounded thing that presses into the metal along y, the way a head or a fist does
+- typedef `typedef struct bendTet_s idBendLattice::bendTet_t`
+- method `float idBendLattice::MaxSpeed( void ) const`
+- method `int idBendLattice::NumAttachments( void ) const`
+- method `int idBendLattice::NumNodes( void ) const`
+- method `int idBendLattice::NumTets( void ) const`
+- member `bool idBendLattice::matrixValid`
+- member `float idBendLattice::maxSpeed`
+- member `idList<bendAttachment_t> idBendLattice::attachments`
+- member `idList<bendGrid_t> idBendLattice::grids`
+- member `idList<bendNode_t> idBendLattice::nodes`
+- member `idList<bendPusher_t> idBendLattice::pushers` set before each step
+- member `idList<bendTet_t> idBendLattice::tets`
+- member `idList<idMat3> idBendLattice::blocks`
+- member `idList<int> idBendLattice::attachBlock` 81 per attachment, the node itself is the ninth
+- member `idList<int> idBendLattice::blockColumn`
+- member `idList<int> idBendLattice::rowStart` the system matrix: 3x3 blocks, rows sorted by node
+- member `idList<int> idBendLattice::tetBlock` 16 per tetrahedron: which block its corner pairs go to
+- struct `struct idBendLattice::bendAttachment_s`
+- member `float idBendLattice::bendAttachment_s::breakDist`
+- member `float[8] idBendLattice::bendAttachment_s::weight`
+- member `int idBendLattice::bendAttachment_s::node`
+- member `int[8] idBendLattice::bendAttachment_s::to`
+- struct `struct idBendLattice::bendGrid_s`
+- member `idBounds idBendLattice::bendGrid_s::bounds`
+- member `idVec3 idBendLattice::bendGrid_s::cellSize`
+- member `int idBendLattice::bendGrid_s::firstNode`
+- member `int[3] idBendLattice::bendGrid_s::cells`
+- struct `struct idBendLattice::bendMaterial_s`
+- member `float idBendLattice::bendMaterial_s::stiffness` resistance to stretching, per weight
+- member `float idBendLattice::bendMaterial_s::weight` per volume, only the ratios between grids matter
+- member `float idBendLattice::bendMaterial_s::yield` strain up to which it springs back
+- struct `struct idBendLattice::bendNode_s`
+- member `bool idBendLattice::bendNode_s::pinned`
+- member `bool idBendLattice::bendNode_s::used`
+- member `float idBendLattice::bendNode_s::backY` y of the side that is pushed
+- member `float idBendLattice::bendNode_s::mass`
+- member `idVec3 idBendLattice::bendNode_s::pos`
+- member `idVec3 idBendLattice::bendNode_s::rest`
+- member `idVec3 idBendLattice::bendNode_s::vel`
+- struct `struct idBendLattice::bendPusher_s` a rounded thing that presses into the metal along y, the way a head or a fist does
+- member `idVec3 idBendLattice::bendPusher_s::center`
+- member `idVec3 idBendLattice::bendPusher_s::radius`
+- struct `struct idBendLattice::bendTet_s`
+- member `float idBendLattice::bendTet_s::lambda`
+- member `float idBendLattice::bendTet_s::mu`
+- member `float idBendLattice::bendTet_s::volume`
+- member `float idBendLattice::bendTet_s::yield`
+- member `float[6] idBendLattice::bendTet_s::lasting` bend that stays: xx yy zz xy yz zx
+- member `idQuat idBendLattice::bendTet_s::turn`
+- member `idVec3[4] idBendLattice::bendTet_s::shape` how each corner stretches it: gradients of the four weights
+- member `int[4] idBendLattice::bendTet_s::n`
+
+## neo/game_shared/Bleeding.cpp (ours)
+
+- variable `static const char *BLEED_KEY` "&lt;blood> &lt;lost> &lt;joint>"
+- constant `static const int BLEED_STEP` ms; health is a whole number, no need to do this every frame
+- cvar `g_bleedDamage "0.5"` blood an enemy loses after a hit, as a share of the hit's damage: enemies bleed to death (0 = original, no bleeding)
+- cvar `g_bleedLimb "0.6"` blood an enemy loses when a limb comes off, as a share of its full health (needs g_bleedDamage above 0)
+- cvar `g_bleedTime "14"` seconds a wound costs an enemy blood; most of it is lost in the first third
+- method `bleeder_t &idBleeding::Find( idActor *actor )`
+- method `bool idBleeding::Bleed( bleeder_t &b, float share )` Returns false once this enemy is done bleeding.
+- method `static bool idBleeding::CanBleed( idActor *actor )`
+- method `static void idBleeding::Store( idActor *actor, const bleeder_t &b )` For savegames, at every change: the game can be saved right after a hit.
+- method `void idBleeding::Clear( void )` map start / shutdown
+- method `void idBleeding::Hit( idActor *actor, idEntity *attacker, int damage, int location )` idActor::Damage, after the damage was applied
+- method `void idBleeding::LimbLost( idActor *actor )` a limb came off
+- method `void idBleeding::Restore( idActor *actor )` after a savegame was loaded
+- method `void idBleeding::Think( void )` once per game frame
+
+## neo/game_shared/Bleeding.h (ours)
+
+- variable `idBleeding bleeding`
+- class `class idBleeding` Every enemy that is losing blood, and how much it has lost.
+- typedef `typedef struct bleeder_t idBleeding::bleeder_t`
+- method `idBleeding::idBleeding( void )`
+- member `idList<bleeder_t> idBleeding::bleeders`
+- member `int idBleeding::lastTime`
+- member `int idBleeding::nextTime`
+- struct `struct idBleeding::bleeder_t`
+- member `float idBleeding::bleeder_t::blood` health it is still going to lose
+- member `float idBleeding::bleeder_t::lost` lost, but not yet a whole point of health
+- member `idEntityPtr<idEntity> idBleeding::bleeder_t::actor`
+- member `idEntityPtr<idEntity> idBleeding::bleeder_t::attacker`
+- member `int idBleeding::bleeder_t::location` joint of the last hit
+
+## neo/game_shared/BloodFluid.cpp (ours)
+
+- typedef `typedef struct fluidCandidate_s fluidCandidate_t`
+- typedef `typedef struct woundForce_s woundForce_t` What is left of the force of a wound, as shares of a normal one. The heart loses pressure with the blood: the first spurts are the hardest, every later one is weaker, and at the end the wound only drips.
+- function `static double StainMsec( void )` The game's own clocks stand still during a frame or only count whole milliseconds
+- function `static float FluidDropSize( void )` The engine's r_bloodDropSize; engines before it had drops of 1.2.
+- function `static float JetRate( float flow )`
+- function `static float LineToPiece( const idVec3 &origin, const idVec3 &dir, const idVec3 &a, const idVec3 &b )` How far a line passes from the piece a..b
+- function `static float PourRate( float flow )` Particles per second at the standard amount. Not in proportion to the flow, or one big hole would take all the blood there is.
+- function `static float ReachSpeed( void )` The hardest spurt lands about that far away on a floor below, or on the same height when it is aimed well.
+- function `static int FluidCompareCandidates( const fluidCandidate_t *a, const fluidCandidate_t *b )`
+- function `static int FluidTriangles( cmHandle_t handle, idList<float> &points, int &numPoints, idList<int> &indexes, idList<const idMaterial *> &materials )` The solid triangles of a collision model; returns their number
+- function `static woundForce_t WoundForce( float left, float total )`
+- variable `static const char *FLUID_MATERIAL`
+- variable `static const char *FLUID_MATERIAL_GREEN`
+- variable `static idBloodFluid greenFluid`
+- constant `static const float FLUID_BURST_PARTICLES` per unit of amount
+- constant `static const float FLUID_BURST_RATE` particles per second of one burst
+- constant `static const float FLUID_JET_PARTICLES` of a jet at its peak, per second
+- constant `static const float FLUID_JET_TIME` share of a heartbeat: short spurts with a pause between them
+- constant `static const float FLUID_MAX_FLOW`
+- constant `static const float FLUID_MAX_STEP` longer frames slow the blood down instead
+- constant `static const float FLUID_PARTICLES_PER_FLOW` of the pour, per second; see ThinkWounds
+- constant `static const float FLUID_PARTICLE_VOLUME` cubic units, of drops of size 1
+- constant `static const float FLUID_VIEW_DISTANCE`
+- constant `static const float STAIN_MAX_MSEC` at once
+- constant `static const float STAIN_TIME_SHARE` of the real time, for making stains
+- constant `static const float UNITS_PER_METRE` the engine's own scale, DOOM_TO_METERS
+- constant `static const int FLUID_GREEN_DROPS` the processor moves them: enough for a nest of spiders
+- constant `static const int FLUID_MAX_SURFACES` small drops make small pieces of surface, so there are many
+- cvar `g_bloodArteries "1"` 3D blood: hits in the throat, an armpit or the groin open an artery that sprays blood everywhere; how much of it, 0 = they bleed like any other wound
+- cvar `g_bloodArterySpeed "1.75"` 3D blood: metres per second of an artery's hardest spurts at the Standard amount of gore, 4 times that at 16X; the last ones have six sevenths of it. 0 = as hard as it can, across the room
+- cvar `g_bloodFluid "1"` wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)
+- cvar `g_bloodFluidDebug "0"` 3D blood: prints particles, vertices and time once per second
+- cvar `g_bloodFluidDecals "24"` 3D blood: most decals made per frame; more wait their turn
+- cvar `g_bloodFluidDetail "0.8"` 3D blood: size of a cell of the surface mesh, about a unit; smaller is smoother and costs more
+- cvar `g_bloodFluidJets "1"` 3D blood: strength of the pulsing sprays out of wounds, 0 = wounds only pour
+- cvar `g_bloodFluidMaxDrops "8192"` 3D blood: most particles at a time; when it gets full, the oldest resting blood dries up at once
+- cvar `g_bloodFluidPour "0.5"` 3D blood: how much comes out of a wound; g_gore raises it too
+- cvar `g_bloodFluidReach "18"` 3D blood: how far a wound spurts, in units (18 = the width of a pair of shoulders); 0 = across the room
+- cvar `g_bloodFluidStayTime "30"` 3D blood: seconds blood that lies still stays 3D before only its decal is left
+- cvar `g_bloodFluidStepTime "10"` 3D blood: when a step takes its threads longer than this, the particle limit goes down by itself
+- cvar `g_bloodFluidWeaken "1"` 3D blood: how fast the spurts of a wound lose their force; they start strong and each one is weaker, higher = sooner, 0 = about the same force until the wound is dry
+- cvar `g_bloodWoundSpeed "0.3"` 3D blood: metres per second at which blood wells out of a wound, so it runs down the body; only arteries spray. 0 = every wound spurts, see g_bloodFluidReach
+- struct `struct fluidCandidate_s`
+- member `float fluidCandidate_s::dist`
+- member `idClipModel *fluidCandidate_s::clip`
+- method `bool idBloodFluid::HitsArtery( const bloodWound_t &wound, const idVec3 &out ) const` The great arteries near the skin are in the throat, the armpits and the groin. Monsters of every size have joints there with nearly the same names, so the places come from the skeleton as it stands now, and the size from the width of its shoulders. What counts is the way of the shot through the body, as the wound is on the skin.
+- method `bool idBloodFluid::Replaces( void )` true = the fluid works and is the only blood; false = the stock blood effects show
+- method `bool idBloodFluid::Start( void )` Gives the level to the engine's fluid. Done in the first frame of a map, not with the first wound, so it is part of the load time.
+- method `bool idBloodFluid::WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const` Where the space a wound is stored in is now
+- method `idBloodFluid *idBloodFluid::FluidOf( const idEntity *ent )` The fluid for the blood of ent, NULL when it has none. With an old gore pack all blood is red.
+- method `idBloodFluid::idBloodFluid( bloodKind_t kind )`
+- method `int idBloodFluid::MaxDrops( void ) const`
+- method `int idBloodFluid::MeshForModel( cmHandle_t handle )`
+- method `static bool idBloodFluid::Enabled( void )`
+- method `static float idBloodFluid::Reach( void )` how far blood leaves a body, in units; 0 = as far as its pressure takes it. A blast ( Burst ) has no limit.
+- method `static float idBloodFluid::WoundSpeed( void )` units per second at which blood wells out of a wound that isn't an artery; 0 = every wound spurts
+- method `void idBloodFluid::AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count )`
+- method `void idBloodFluid::AddWound( const bloodWound_t &wound )` a wound starts bleeding. Wounds closer than one radius on the same joint are merged into one.
+- method `void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount, bool blast )` blood thrown out of ent at once; spread 0 = a jet along dir, 1 = a half sphere; amount on the scale of flow
+- method `void idBloodFluid::Clear( void )` map start / shutdown and savegame load: drops everything
+- method `void idBloodFluid::FindColliders( const idVec3 &viewOrigin )` Doors, lifts, static models and corpses near the blood. Living monsters are left out: their clip model is one upright box around the whole body, and blood running down the air around them would look worse than none.
+- method `void idBloodFluid::MoveWounds( idEntity *from, idEntity *to, const idList<jointHandle_t> &joints )` a body was split: wounds of from on these joints go on bleeding on to, which has the same skeleton
+- method `void idBloodFluid::Test( const idVec3 &origin, const idVec3 &dir, float flow, float seconds )` bloodFluidTest: puts a bleeding wound where the player looks
+- method `void idBloodFluid::Think( void )` once per game frame, from idGoreManager::Think
+- method `void idBloodFluid::ThinkBursts( float dt )` A burst of a few thousand particles in one frame would start with all of them inside each other. It comes out over some frames instead, a gush instead of a pop.
+- method `void idBloodFluid::ThinkStains( void )`
+- method `void idBloodFluid::ThinkWounds( float dt )`
+- method `void idBloodFluid::UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfaces )` One render entity per piece of the surface
+- struct `struct woundForce_s` What is left of the force of a wound, as shares of a normal one. The heart loses pressure with the blood: the first spurts are the hardest, every later one is weaker, and at the end the wound only drips.
+- member `float woundForce_s::jet` amount; falls faster than the speed, so late spurts are thinner too
+- member `float woundForce_s::jetSpeed`
+- member `float woundForce_s::pour` amount
+- member `float woundForce_s::pulse` speed of the heartbeat
+
+## neo/game_shared/BloodFluid.h (ours)
+
+- typedef `typedef struct bloodWound_s bloodWound_t`
+- variable `idBloodFluid bloodFluid` See BloodFluid.h for the description.
+- struct `struct bloodWound_s`
+- method `bloodWound_s::bloodWound_s( void )`
+- member `bool bloodWound_s::through` a shot came out here, which had gone in at entry
+- member `float bloodWound_s::flow` 1 = a bullet hole, about 4 = a big carved hole, about 10 = a body cut in two
+- member `float bloodWound_s::radius` size of the opening in units (box carves: half the smaller side)
+- member `float bloodWound_s::seconds` how long it bleeds; the flow thins out towards the end
+- member `idEntity *bloodWound_s::ent` bleeds for as long as it exists; NULL = a fixed place in the world
+- member `idVec3 bloodWound_s::dir` world space, now: out of the body, the way the blood leaves
+- member `idVec3 bloodWound_s::entry`
+- member `idVec3 bloodWound_s::origin` world space, now
+- member `jointHandle_t bloodWound_s::joint` the wound follows this joint; INVALID_JOINT = follows the entity itself (gibs)
+- class `class idBloodFluid` The game's side of the 3D blood: which wounds bleed, how hard, and what the liquid leaves behind.
+- typedef `typedef struct fluidBurst_s idBloodFluid::fluidBurst_t` blood thrown out at once, on its way out
+- typedef `typedef struct fluidMesh_s idBloodFluid::fluidMesh_t` a door or lift model, kept until the map ends
+- typedef `typedef struct fluidWound_s idBloodFluid::fluidWound_t`
+- member `bool idBloodFluid::levelChecked` for something that bleeds this color
+- member `bool idBloodFluid::running` the level is loaded into the service
+- member `bool idBloodFluid::serviceChecked`
+- member `const bloodKind_t idBloodFluid::kind`
+- member `const idMaterial *idBloodFluid::material`
+- member `double idBloodFluid::stainClock` see ThinkStains() real time of the last call, in milliseconds
+- member `float idBloodFluid::dropSize` that it was loaded for
+- member `float idBloodFluid::pendingTime` not simulated yet
+- member `float idBloodFluid::stainMsec` time that may be spent on stains now
+- member `idFluidService *idBloodFluid::service`
+- member `idList<fluidBurst_t> idBloodFluid::bursts`
+- member `idList<fluidCollider_t> idBloodFluid::colliders`
+- member `idList<fluidEmit_t> idBloodFluid::emits` not handed over yet
+- member `idList<fluidMesh_t> idBloodFluid::meshes`
+- member `idList<fluidStain_t> idBloodFluid::stains` waiting for their decal
+- member `idList<fluidWound_t> idBloodFluid::wounds`
+- member `idList<idBounds> idBloodFluid::surfaceBounds`
+- member `idList<qhandle_t> idBloodFluid::surfaceDefs` by surface index, -1 = none
+- member `idRandom idBloodFluid::rnd`
+- member `int idBloodFluid::lastTime`
+- member `int idBloodFluid::nextBodyRun`
+- member `int idBloodFluid::nextReport`
+- constant `idBloodFluid::MAX_BURSTS = 96`
+- constant `idBloodFluid::MAX_EMITS = 256`
+- constant `idBloodFluid::MAX_JETS = 12`
+- constant `idBloodFluid::MAX_JETS_PER_ENTITY = 4`
+- constant `idBloodFluid::MAX_STAINS = 1536`
+- constant `idBloodFluid::MAX_WOUNDS = 64`
+- constant `idBloodFluid::MAX_WOUNDS_PER_ENTITY = 10`
+- struct `struct idBloodFluid::fluidBurst_s` blood thrown out at once, on its way out
+- member `float idBloodFluid::fluidBurst_s::radius`
+- member `float idBloodFluid::fluidBurst_s::speed`
+- member `float idBloodFluid::fluidBurst_s::spread`
+- member `idVec3 idBloodFluid::fluidBurst_s::dir`
+- member `idVec3 idBloodFluid::fluidBurst_s::origin`
+- member `int idBloodFluid::fluidBurst_s::count`
+- struct `struct idBloodFluid::fluidMesh_s` a door or lift model, kept until the map ends
+- member `cmHandle_t idBloodFluid::fluidMesh_s::handle`
+- member `int idBloodFluid::fluidMesh_s::mesh`
+- struct `struct idBloodFluid::fluidWound_s`
+- member `bool idBloodFluid::fluidWound_s::artery` sprays when other wounds only well
+- member `bool idBloodFluid::fluidWound_s::attached` has an entity: ends when that is gone
+- member `bool idBloodFluid::fluidWound_s::jet` sprays in pulses, besides pouring
+- member `float idBloodFluid::fluidWound_s::flow`
+- member `float idBloodFluid::fluidWound_s::fraction` of a particle not emitted yet
+- member `float idBloodFluid::fluidWound_s::jetFraction`
+- member `float idBloodFluid::fluidWound_s::left`
+- member `float idBloodFluid::fluidWound_s::phase` of the pulse
+- member `float idBloodFluid::fluidWound_s::radius`
+- member `float idBloodFluid::fluidWound_s::strayFraction`
+- member `float idBloodFluid::fluidWound_s::total` seconds
+- member `idEntityPtr<idEntity> idBloodFluid::fluidWound_s::ent`
+- member `idVec3 idBloodFluid::fluidWound_s::lastOrigin` world, to give the blood the motion of the body
+- member `idVec3 idBloodFluid::fluidWound_s::localDir`
+- member `idVec3 idBloodFluid::fluidWound_s::localJetDir`
+- member `idVec3 idBloodFluid::fluidWound_s::localOrigin` in the space of the joint, the entity or the world
+- member `int idBloodFluid::fluidWound_s::beats` so far
+- member `jointHandle_t idBloodFluid::fluidWound_s::joint`
+
+## neo/game_shared/BloodTracks.cpp (ours)
+
+- function `static int BloodSquare( const idHashIndex &hash, int x, int y )`
+- constant `static const float BLOOD_MAX_RADIUS` so that the squares around a foot are enough
+- constant `static const float BLOOD_SQUARE` side of a square of the hash
+- constant `static const float BOOT_LENGTH`
+- constant `static const float FOOT_SIDE` from the middle of the player
+- constant `static const float GUN_RANGE` blood flies this far
+- constant `static const float SMEAR_JUMP`
+- constant `static const float SMEAR_STEP` one decal per
+- constant `static const float STRIDE_CROUCH`
+- constant `static const float STRIDE_RUN`
+- constant `static const float STRIDE_WALK` from one foot to the other, units
+- constant `static const float WET_DRY` too little for a print: about ten steps of each foot
+- constant `static const float WET_PRINT` what one print leaves on the foot
+- constant `static const int GUN_DRY_TIME` decalInfo of the gun materials
+- constant `static const int GUN_PER_FRAME`
+- cvar `g_bloodOnGun "1"` how much blood close kills splash onto the player's gun and hands; it dries within a minute (0 = none, needs g_gore)
+- cvar `g_bloodTracks "2"` bloody foot prints, and smears behind what drags itself along the floor (needs g_gore): 0 = off, 1 = prints of the player only, 2 = of monsters too
+- method `bool idBloodTracks::Enabled( void )`
+- method `bool idBloodTracks::FindFloor( const idVec3 &pos, const idEntity *ignore, trace_t &tr ) const` Gratings are not solid, the clip brush on them is what one walks on
+- method `bool idBloodTracks::IsDragging( const idEntity *ent ) const`
+- method `bool idBloodTracks::PlaceSplash( idWeapon *weapon )` The place is looked for from the player's eyes, so that every splash is one the player can see. Blood that only hit the far side of the gun would be true to life and wasted.
+- method `bool idBloodTracks::Walk( walker_t &walker )` Returns false when there is nothing left to do for this one
+- method `const idMaterial *idBloodTracks::Material( const char *name, bloodKind_t kind ) const`
+- method `float idBloodTracks::BloodAt( const idVec3 &pos, float radius, bloodKind_t &kind ) const` how much of it a foot of this radius would step into, 0..1
+- method `idBloodTracks::idBloodTracks( void )`
+- method `void idBloodTracks::AddBlood( const idVec3 &pos, float radius, float strength, bloodKind_t kind )` there is blood on the floor now ( idGoreManager::FluidStain )
+- method `void idBloodTracks::Clear( void )`
+- method `void idBloodTracks::Drag( const idEntity *ent, int part, const idVec3 &point, float width, bool bleeds )` Something drags along the floor. Call it whenever the thing moves, for every spot that touches the floor: part tells them apart. point may be 10 units above the floor. bleeds: it leaves blood of its own; otherwise it only spreads what it was dragged through. Works at any speed, also for a whole way at once; after a jump of more than 60 units a new smear begins.
+- method `void idBloodTracks::DrawSplash( const splash_t &splash, const renderEntity_t *re ) const` From a splash in the space of its joint to the model as it is posed now
+- method `void idBloodTracks::FindWalkers( void )` Who came to blood. Looks at a quarter of them per 60 Hz tic: nobody crosses a pool in less.
+- method `void idBloodTracks::InitWalker( walker_t &walker, idActor *actor )`
+- method `void idBloodTracks::Precache( bloodKind_t kind ) const` while a level loads ( idGoreManager::Precache )
+- method `void idBloodTracks::Project( const idMaterial *material, const idVec3 &pos, const idVec3 &normal, const idVec3 &ahead, float length, float width, bool mirrored )` The top of the picture points ahead. idGameLocal::ProjectDecal only knows squares that are turned at random.
+- method `void idBloodTracks::Splash( const idVec3 &origin, float amount, bloodKind_t kind )` blood bursts out of a body here ( idBloodFluid::Burst ); amount on the scale of that call
+- method `void idBloodTracks::Step( walker_t &walker, int foot, const idVec3 &pos )` A foot comes down at pos
+- method `void idBloodTracks::Think( void )` once per game frame, after everything has moved ( idGoreManager::Think )
+- method `void idBloodTracks::ThinkGun( void )`
+
+## neo/game_shared/BloodTracks.h (ours)
+
+- variable `idBloodTracks bloodTracks`
+- class `class idBloodTracks` Remembers where blood lies on the floor and who carries it further, see above.
+- typedef `typedef struct blood_t idBloodTracks::blood_t`
+- typedef `typedef struct drag_t idBloodTracks::drag_t`
+- typedef `typedef struct foot_t idBloodTracks::foot_t`
+- typedef `typedef struct splash_t idBloodTracks::splash_t`
+- typedef `typedef struct walker_t idBloodTracks::walker_t` somebody with wet feet, or close to blood
+- member `bloodKind_t idBloodTracks::newKind`
+- member `bool idBloodTracks::available`
+- member `bool idBloodTracks::checked` for the pack
+- member `const idRenderModel *idBloodTracks::gun`
+- member `idHashIndex idBloodTracks::bloodHash` by square of the floor
+- member `idList<blood_t> idBloodTracks::blood`
+- member `idList<drag_t> idBloodTracks::drags`
+- member `idList<splash_t> idBloodTracks::splashes`
+- member `idList<walker_t> idBloodTracks::walkers`
+- member `idRandom idBloodTracks::rnd`
+- member `int idBloodTracks::newSplashes` waiting for a place on the gun
+- member `int idBloodTracks::newTime`
+- member `int idBloodTracks::nextBlood`
+- member `qhandle_t idBloodTracks::gunHandle` that has the splashes now
+- constant `idBloodTracks::MAX_BLOOD = 4096` stains on floors that are remembered, the oldest go first
+- constant `idBloodTracks::MAX_DRAGS = 128`
+- constant `idBloodTracks::MAX_FEET = 6`
+- constant `idBloodTracks::MAX_SPLASHES = 20` on one gun: two decals each, and a block of the view takes 64 ( r_decalVolumesPerBlock )
+- constant `idBloodTracks::PRINT_BOOT = 0`
+- constant `idBloodTracks::PRINT_CLAW = 1`
+- constant `idBloodTracks::PRINT_POINT = 2`
+- struct `struct idBloodTracks::blood_t`
+- member `bloodKind_t idBloodTracks::blood_t::kind`
+- member `float idBloodTracks::blood_t::radius`
+- member `float idBloodTracks::blood_t::strength`
+- member `idVec3 idBloodTracks::blood_t::pos`
+- struct `struct idBloodTracks::drag_t`
+- member `bloodKind_t idBloodTracks::drag_t::kind`
+- member `float idBloodTracks::drag_t::wet`
+- member `idVec3 idBloodTracks::drag_t::last`
+- member `int idBloodTracks::drag_t::part`
+- member `int idBloodTracks::drag_t::spawnId`
+- member `int idBloodTracks::drag_t::time`
+- struct `struct idBloodTracks::foot_t`
+- member `bloodKind_t idBloodTracks::foot_t::kind`
+- member `bool idBloodTracks::foot_t::lifted`
+- member `float idBloodTracks::foot_t::lowest` height above the monster's origin when it stands
+- member `float idBloodTracks::foot_t::wet` 1 = just stepped into a pool
+- member `jointHandle_t idBloodTracks::foot_t::joint` INVALID_JOINT = steps by distance
+- struct `struct idBloodTracks::splash_t`
+- member `bloodKind_t idBloodTracks::splash_t::kind`
+- member `const idRenderModel *idBloodTracks::splash_t::gun`
+- member `float idBloodTracks::splash_t::angle`
+- member `float idBloodTracks::splash_t::size`
+- member `idVec3 idBloodTracks::splash_t::dir`
+- member `idVec3 idBloodTracks::splash_t::pos` in the space of the joint
+- member `int idBloodTracks::splash_t::picture`
+- member `int idBloodTracks::splash_t::time`
+- member `jointHandle_t idBloodTracks::splash_t::joint`
+- struct `struct idBloodTracks::walker_t` somebody with wet feet, or close to blood
+- member `float idBloodTracks::walker_t::length` of a print
+- member `float idBloodTracks::walker_t::travelled` since the last step
+- member `foot_t[6] idBloodTracks::walker_t::feet`
+- member `idEntityPtr<idActor> idBloodTracks::walker_t::actor`
+- member `idVec3 idBloodTracks::walker_t::lastPos`
+- member `int idBloodTracks::walker_t::nextFoot`
+- member `int idBloodTracks::walker_t::numFeet`
+- member `int idBloodTracks::walker_t::print` PRINT_*
+
+## neo/game_shared/Cloth.cpp (ours)
+
+- variable `static const char *clothSnapshotName`
+- constant `static const float CLOTH_COLLISION_OFFSET` keep particles this far from walls
+- constant `static const int CLOTH_MAX_PARTICLES_SIDE`
+- constant `static const int CLOTH_STEP_MSEC` fixed simulation step
+- cvar `g_cloth "1"` simulate cloth entities (idCloth); 0 = they hang still in their rest pose. Original maps have no cloth entities, so this has no effect on them.
+- cvar `g_clothCollision "1"` let cloth entities collide with the world and with moving entities (one point trace per moving particle and step)
+- cvar `g_clothMaxSteps "4"` maximum cloth simulation steps per game frame, catching up after hitches
+- method `bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const`
+- method `idCloth::idCloth( void )`
+- method `idCloth::~idCloth( void )`
+- method `static bool idCloth::ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView )`
+- method `static idClass *idCloth::CreateInstance( void )`
+- method `virtual idTypeInfo *idCloth::GetType( void ) const`
+- method `virtual void idCloth::ClientPredictionThink( void )` Clients simulate their own cloth; it is visual only.
+- method `virtual void idCloth::Present( void )`
+- method `virtual void idCloth::Think( void )`
+- method `void idCloth::AddConstraint( int a, int b, float stiffness )`
+- method `void idCloth::GatherPushers( void )` Collects the moving entities near the cloth as vertical cylinders.
+- method `void idCloth::InitCloth( void )`
+- method `void idCloth::Restore( idRestoreGame *savefile )`
+- method `void idCloth::Save( idSaveGame *savefile ) const` The cloth state is purely visual, so only the spawn args (saved by idEntity) are needed to rebuild it; the cloth restarts from its rest pose after loading.
+- method `void idCloth::Simulate( void )`
+- method `void idCloth::Spawn( void )`
+- method `void idCloth::Step( float dt, float time )`
+- method `void idCloth::UpdateBounds( void )`
+- method `void idCloth::UpdateNormals( void )`
+
+## neo/game_shared/Cloth.h (ours)
+
+- class `class idCloth : idEntity` A rectangular piece of cloth (flag, banner, curtain) simulated as a grid of Verlet particles held together by distance constraints. The cloth hangs from the entity origin: its width runs along the entity's left (+y) axis, centered on the origin, and it hangs down along -z, facing the entity's forward (+x) axis. Pinned particles follow the entity, so binding the cloth to a mover works. The ...
+- method `int idCloth::Index( int x, int y ) const`
+- variable `static idEventFunc<idCloth>[] idCloth::eventCallbacks`
+- variable `static idTypeInfo idCloth::Type`
+- member `bool idCloth::changed`
+- member `bool idCloth::collideActors`
+- member `bool idCloth::collideWorld`
+- member `bool idCloth::twoSided`
+- member `const idMaterial *idCloth::material`
+- member `float idCloth::damping` fraction of velocity lost per step
+- member `float idCloth::gravityScale`
+- member `float idCloth::height`
+- member `float idCloth::turbulence`
+- member `float idCloth::width`
+- member `float idCloth::windScale`
+- member `idBounds idCloth::localBounds`
+- member `idList<clothConstraint_t> idCloth::constraints`
+- member `idList<clothPusher_t> idCloth::pushers`
+- member `idList<float> idCloth::invMass` 0 = pinned to the entity
+- member `idList<idVec3> idCloth::normals` world space vertex normals of the last step
+- member `idList<idVec3> idCloth::pos` current world positions
+- member `idList<idVec3> idCloth::prevPos` world positions of the previous step (Verlet velocity)
+- member `idList<idVec3> idCloth::restLocal` state particle positions in entity space at rest
+- member `idVec3 idCloth::wind` world space wind velocity
+- member `int idCloth::iterations` constraint relaxation iterations per step
+- member `int idCloth::lastRenderEntityUpdate`
+- member `int idCloth::numX` parameters particles along the width / height
+- member `int idCloth::numY` parameters particles along the width / height
+- member `int idCloth::timeAccumulator`
+- struct `struct idCloth::clothConstraint_t`
+- member `float idCloth::clothConstraint_t::restLength`
+- member `float idCloth::clothConstraint_t::stiffness`
+- member `int idCloth::clothConstraint_t::a`
+- member `int idCloth::clothConstraint_t::b`
+- struct `struct idCloth::clothPusher_t`
+- member `float idCloth::clothPusher_t::maxZ`
+- member `float idCloth::clothPusher_t::minZ`
+- member `float idCloth::clothPusher_t::radius`
+- member `idVec3 idCloth::clothPusher_t::center`
+
+## neo/game_shared/Coop.cpp (ours)
+
+- function `static bool IsWeaponWorldModel( const idEntity *ent )` The weapon in the hands of a player as others see it. idWeapon spawns it without a def and sets it up itself.
+- function `static float FiniteFloat( float f, float limit )`
+- function `static idEntity *FindSpawnId( int spawnId )` The entity with this spawn id, or NULL. Takes anything the network may bring.
+- function `static idMat3 ReadAxis( const idBitMsgDelta &msg )`
+- function `static idPlayer *GetPlayer( int clientNum )`
+- function `static idVec3 ReadVec3( const idBitMsgDelta &msg )`
+- function `static void WriteAxis( const idMat3 &axis, idBitMsgDelta &msg )` / ReadAxis
+- function `static void WriteVec3( const idVec3 &v, idBitMsgDelta &msg )` / ReadVec3
+- variable `static const char *COOP_FIRST_MAP`
+- variable `static const char *COOP_PROGRESS_FILE`
+- variable `static const char *[18] serverOnlyArgs` spawn arguments that only mean something to the server, or that a snapshot sends anyway
+- constant `COOP_CLIENT_ACK = 0`
+- constant `COOP_CLIENT_PDA = 1`
+- constant `COOP_CLIENT_REGROUP = 2`
+- constant `COOP_SERVER_LEVEL = 0`
+- constant `COOP_SERVER_RECORD = 1`
+- constant `static const float GATHER_DISTANCE` players further apart than this are brought together after a cutscene
+- constant `static const float MAX_COORD`
+- constant `static const float MOVE_SMOOTH_TIME` ms
+- constant `static const float MOVE_SNAP_DISTANCE` a monster this far from its new place was teleported
+- constant `static const float SNAPSHOT_HUGE_MODEL` idCoop::InSnapshot A lamp is seen long before the room it hangs in, and heard sounds need no line of sight. A ship that flies across the sky is in more areas than an entity can remember, and it takes everything along that hangs on it.
+- constant `static const int BIND_BITS` idCoop::BindInfo What an entity hangs on, as one number: master, kind of bind, joint or body.
+- constant `static const int COOP_PROGRESS_VERSION`
+- constant `static const int MAX_CARRIED_ITEMS`
+- constant `static const int MAX_STRING`
+- constant `static const int MOVE_MAX_LEAD` ms a monster keeps its speed without news
+- constant `static const int RECORDS_IN_FLIGHT` bytes of records a client hasn't confirmed; the channel holds 16384
+- constant `static const int SNAPSHOT_FULL` MAX_MESSAGE_SIZE is 16384, the reliable messages and the pvs need room too
+- constant `static const int SNAPSHOT_NEW_ENTITIES` entities a client doesn't know yet, per snapshot
+- cvar `g_coopDebug "0"` co-op: print what is sent and received
+- cvar `g_coopFriendlyFire "0"` co-op: 1 = players hurt each other
+- cvar `g_coopShareWeapons "1"` co-op: 1 = a weapon somebody picks up is given to everybody
+- method `bool idCoop::AllowsDamage( const idEntity *victim, const idEntity *attacker ) const`
+- method `bool idCoop::AllowsFrameCommand( const idEntity *ent, int command ) const` Animations call these on both sides. A client only takes what is seen and heard, attacks and triggers are the server's, and its effects are entities of their own.
+- method `bool idCoop::BroadcastsSound( const idEntity *ent ) const` The campaign's code never asks for its sounds to be sent. Those of players, weapons, doors and projectiles are made by the client itself, and so are those of animations.
+- method `bool idCoop::HasOwnPhysicsState( const idEntity *ent ) const` id's snapshot code says where these are.
+- method `bool idCoop::HasOwnState( const idEntity *ent ) const` id's snapshot code says everything about these.
+- method `bool idCoop::HidesStale( idEntity *ent )` The server has nothing to say about an entity this player should see: true if it isn't there any more. Walls and doors stay, a monster has walked away.
+- method `bool idCoop::InSnapshot( idEntity *ent ) const` sent even if no player is near
+- method `bool idCoop::IsClient( void ) const` true if this game is only the picture of the server's
+- method `bool idCoop::IsLocal( const idEntity *ent ) const`
+- method `bool idCoop::IsRemote( const idPlayer *player ) const` on the server: a player at another computer
+- method `bool idCoop::IsSent( const idEntity *ent ) const`
+- method `bool idCoop::IsServer( void ) const`
+- method `bool idCoop::LoadProgress( idStr &map )`
+- method `bool idCoop::Predicts( const idEntity *ent ) const` These run again for every frame the client is ahead of the server; all others are only drawn where they were.
+- method `bool idCoop::RunsScript( const idEntity *ent ) const` Players and their weapons are predicted by the client, with their scripts.
+- method `bool idCoop::SendsEntity( int clientNum, const idEntity *ent, bool known, int snapshotSize )` Everything a client knows is sent as soon as it changes. New entities come a few at a time, or the first snapshot of a level would not fit into a message.
+- method `bool idCoop::Share( idPlayer *player, coopCall_t call, const char *text, const char *text2, const char *text3, const idDict *dict )` The campaign gives "the player" a PDA, a key or an objective. Here everybody gets it: two players can't open a door whose key went out of the game with a third.
+- method `bool idCoop::SpawnNear( idPlayer *player, idVec3 &origin, idAngles &angles )` Next to somebody who is alive; players walk through each other, so there is always room. Only the first one takes the level's start and sets off what is waiting there.
+- method `coopRecord_t *idCoop::NewRecord( coopRecordType_t type, idBitMsg &msg, const char *key, int client )` Write into msg, then call EndRecord.
+- method `idCoop::idCoop( void )`
+- method `idPlayer *idCoop::FirstPlayer( void ) const`
+- method `idVec3 idCoop::BesidePlayer( const idPlayer *player, const idPlayer *other ) const` Players don't block each other, but nobody wants to look out of somebody else's head. The first place next to the other player with a floor and nothing in between, their own place if there is none.
+- method `int idCoop::BindInfo( const idEntity *ent ) const`
+- method `int idCoop::LocalEntityNumber( void )` The server counts from the bottom, so what only the client has (heads, things in monsters' hands) goes to the top.
+- method `static bool idCoop::HasGui( const idEntity *ent )`
+- method `static bool idCoop::IsCosmeticFrameCommand( int command )`
+- method `static bool idCoop::IsSharedKey( const char *key )` Of idInventory::GetPersistantData: what all players have together.
+- method `static void idCoop::Dump_f( const idCmdArgs &args )` Run it on the server and on a client: what differs between the files is what the client shows wrongly.
+- method `static void idCoop::Host_f( const idCmdArgs &args )`
+- method `static void idCoop::Regroup_f( const idCmdArgs &args )`
+- method `void idCoop::AddSpawnArgs( int spawnId, idDict &args )` client: before an entity is spawned
+- method `void idCoop::ApplyCall( idPlayer *player, int call, const char *text, const char *text2, const char *text3, const idDict *dict )` The same on the server and on the computer of the player.
+- method `void idCoop::BeforeSpawn( int clientNum )` What a player starts with: what they had in the last level, else what the saved game says about them, else the same as the others.
+- method `void idCoop::BeginMap( void )` the level
+- method `void idCoop::BeginSnapshot( int clientNum )` snapshots
+- method `void idCoop::ChangeLevel( const char *map )`
+- method `void idCoop::CinematicChanged( bool begins )` A cutscene moves the player who started it. The others must not stay behind on the wrong side of it.
+- method `void idCoop::ClientBegin( int clientNum )` messages server: right after the player was spawned
+- method `void idCoop::ClientLeft( int clientNum )`
+- method `void idCoop::ClientReadLevel( const idBitMsg &msg )`
+- method `void idCoop::ClientReadMessage( const idBitMsg &msg )`
+- method `void idCoop::ClientReadRecord( const idBitMsg &msg )`
+- method `void idCoop::ClientThink( void )` What the server's entities do in between snapshots, once per frame.
+- method `void idCoop::Died( idPlayer *player )`
+- method `void idCoop::EndRecord( coopRecord_t *record, const idBitMsg &msg )`
+- method `void idCoop::EndSnapshot( int clientNum )`
+- method `void idCoop::EntityRemoved( idEntity *ent )`
+- method `void idCoop::EntitySpawned( idEntity *ent )` entities
+- method `void idCoop::Fade( const idVec4 &color, int msec )`
+- method `void idCoop::Free( void )` The game library goes away. Its strings do so before this object.
+- method `void idCoop::GuiClick( const idPlayer *player, const idEntity *ent, idUserInterface *gui, bool down )`
+- method `void idCoop::GuiParm( const idEntity *ent, const char *key, const char *value )`
+- method `void idCoop::GuiTrigger( const idEntity *ent )` The time goes along: for somebody who joins later, a film on a screen is already halfway through.
+- method `void idCoop::MapPopulated( void )` Whatever the entities of a client still wanted to do on their own, the server does it.
+- method `void idCoop::MapSpawned( void )` Client and server must have come to the same entities by now, or every number after the difference is wrong.
+- method `void idCoop::Message( const char *text )`
+- method `void idCoop::ModelChanged( const idEntity *ent, const char *model )`
+- method `void idCoop::MoveActor( idActor *actor )` idAI::Think without the thinking.
+- method `void idCoop::Music( const char *name )`
+- method `void idCoop::PDAToggled( idPlayer *player )` The PDA is a screen on the player's own computer. The server has to know that the player stands still.
+- method `void idCoop::ReadAnim( idAnimator *animator, int channel, const idBitMsgDelta &msg )`
+- method `void idCoop::ReadEntity( idEntity *ent, const idBitMsgDelta &msg )`
+- method `void idCoop::ReadGameState( const idBitMsgDelta &msg )`
+- method `void idCoop::Regroup( idPlayer *player )` For whoever is behind a door that won't open again.
+- method `void idCoop::RemoveRecord( const char *key )`
+- method `void idCoop::Respawn( idPlayer *player )` Back with everything they had. The level goes on as it is, there is no saved game to go back to.
+- method `void idCoop::RunFrame( void )` server, at the end of a game frame
+- method `void idCoop::SaveProgress( const char *map )`
+- method `void idCoop::SendInventory( int clientNum )` Everything a player owns, as RestoreInventory reads it. Ammo and weapons are in every snapshot, the rest only changes through Share.
+- method `void idCoop::SendRecords( int clientNum )`
+- method `void idCoop::SendSpawnArgs( const idEntity *ent )`
+- method `void idCoop::ServerReadMessage( int clientNum, const idBitMsg &msg )`
+- method `void idCoop::SetBind( idEntity *ent, int info )`
+- method `void idCoop::SetCamera( int entityNum, int startTime )` idGameLocal::SetCamera without what only the server may do: ending the fight and starting what comes next.
+- method `void idCoop::ShareWeapons( idPlayer *finder, const idDict &item )`
+- method `void idCoop::ShareWith( idPlayer *other, coopCall_t call, const idStr[3] copy, idDict *inv )` One player gets it, on the server and on their own computer.
+- method `void idCoop::Shutdown( void )` The level is over. What the players carry stays for the next one.
+- method `void idCoop::WriteAnim( const idAnimator *animator, int channel, idBitMsgDelta &msg ) const` The newest animation of a channel. The older ones only fade out, the client has them from before.
+- method `void idCoop::WriteEntity( const idEntity *ent, idBitMsgDelta &msg ) const` Comes after the entity's own WriteToSnapshot. One entity has MAX_ENTITY_STATE_SIZE bytes for all of it.
+- method `void idCoop::WriteGameState( idBitMsgDelta &msg ) const`
+
+## neo/game_shared/Coop.h (ours)
+
+- enum `enum coopCall_t` what the campaign does to "the player", done to every player instead
+- enum `enum coopRecordType_t`
+- typedef `typedef enum coopCall_t coopCall_t` what the campaign does to "the player", done to every player instead
+- typedef `typedef enum coopRecordType_t coopRecordType_t`
+- variable `idCoop coop`
+- constant `COOP_CALL_COMPLETE_OBJECTIVE = 7`
+- constant `COOP_CALL_GIVE_EMAIL = 2`
+- constant `COOP_CALL_GIVE_ITEM = 4` something to carry, like a key card
+- constant `COOP_CALL_GIVE_OBJECTIVE = 6`
+- constant `COOP_CALL_GIVE_PDA = 3`
+- constant `COOP_CALL_GIVE_SECURITY = 1`
+- constant `COOP_CALL_GIVE_VIDEO = 0`
+- constant `COOP_CALL_HIDE_OBJECTIVE = 8`
+- constant `COOP_CALL_HIDE_TIP = 10`
+- constant `COOP_CALL_INFLUENCE_LEVEL = 11` the visions of hell
+- constant `COOP_CALL_INFLUENCE_VIEW = 12`
+- constant `COOP_CALL_REMOVE_ITEM = 5`
+- constant `COOP_CALL_SET_PDA = 13`
+- constant `COOP_CALL_SHOW_TIP = 9`
+- constant `COOP_NUM_CALLS = 14`
+- constant `COOP_NUM_RECORDS = 10`
+- constant `COOP_RECORD_CALL = 7` coopCall_t for this player
+- constant `COOP_RECORD_FADE = 5` the picture fades to a colour
+- constant `COOP_RECORD_GUICLICK = 4` another player used a screen
+- constant `COOP_RECORD_GUIPARM = 2` a script wrote to a screen
+- constant `COOP_RECORD_GUITRIGGER = 3` a trigger started what a screen shows
+- constant `COOP_RECORD_INVENTORY = 8` the whole inventory, in pieces
+- constant `COOP_RECORD_MESSAGE = 9` a line of text
+- constant `COOP_RECORD_MODEL = 1` an entity got another model
+- constant `COOP_RECORD_MUSIC = 6`
+- constant `COOP_RECORD_SPAWNARGS = 0` what an entity was spawned with beyond its def, sent before its first snapshot
+- struct `struct coopRecord_t`
+- member `byte[1024] coopRecord_t::data`
+- member `idStr coopRecord_t::key` empty = happens once, later joiners never hear of it
+- member `int coopRecord_t::client` -1 = every player
+- member `int coopRecord_t::sequence` records are sent in this order
+- member `int coopRecord_t::size`
+- class `class idCoop`
+- method `void idCoop::BeginAttachments( void )` attachments belong to their body on both sides and are never sent
+- method `void idCoop::EndAttachments( void )`
+- member `bool idCoop::applying` a shared call is being done to one player
+- member `bool idCoop::changingLevel`
+- member `bool idCoop::hasSafeOrigin`
+- member `bool idCoop::inFrameCommand` an animation is calling: every computer does it for itself
+- member `bool idCoop::ready` the level is populated
+- member `bool[32] idCoop::hasCarried`
+- member `bool[4096] idCoop::stale` client: hidden, because the server has nothing to say about it
+- member `idAngles idCoop::safeAngles`
+- member `idDict idCoop::inventory` client: pieces of the inventory so far
+- member `idDict[32] idCoop::carried` what the players take along to the next level
+- member `idHashTable<idDict> idCoop::spawnArgsFor` client: spawn arguments that arrived ahead of the entity
+- member `idHashTable<int> idCoop::argsSequence` spawn id -> sequence of its spawn arguments
+- member `idList<byte> idCoop::local` client: entity numbers that exist only here
+- member `idList<coopRecord_t *> idCoop::records`
+- member `idList<int> idCoop::mapSpawnIds` which entities the level started with
+- member `idList<move_t> idCoop::moves`
+- member `idList<savedPlayer_t> idCoop::saved` from the file of the last co-op game
+- member `idVec3 idCoop::safeOrigin` where somebody last stood alive
+- member `int idCoop::attaching`
+- member `int idCoop::bytesConfirmed`
+- member `int idCoop::bytesReceived` client
+- member `int idCoop::cameraEntity`
+- member `int idCoop::cameraStart`
+- member `int idCoop::gatherTime` a cutscene ended: bring everybody together, 0 = no
+- member `int idCoop::mapChecksum`
+- member `int idCoop::newInSnapshot`
+- member `int idCoop::nextSafeTime`
+- member `int idCoop::nextSequence`
+- member `int idCoop::ownSkill` client: g_skill before the game was joined, -1 = not changed
+- member `int idCoop::snapshotIndex`
+- member `int[32] idCoop::bytesAcked`
+- member `int[32] idCoop::bytesSent` of records; what isn't confirmed yet is limited
+- member `int[32] idCoop::firstInSnapshot` entities that didn't fit take turns
+- member `int[32] idCoop::joinSequence` older records without a key are none of its business
+- member `int[32] idCoop::sentSequence` this client has every record before it
+- constant `idCoop::CLIENTS = 32` checked against MAX_CLIENTS in Coop.cpp, this header comes before it
+- struct `struct idCoop::move_t` client: where a monster was in the newest snapshot, it walks there
+- member `idQuat idCoop::move_t::axis`
+- member `idVec3 idCoop::move_t::origin`
+- member `idVec3 idCoop::move_t::velocity`
+- member `int idCoop::move_t::spawnId`
+- member `int idCoop::move_t::time`
+- struct `struct idCoop::savedPlayer_t`
+- member `idDict idCoop::savedPlayer_t::info`
+- member `idStr idCoop::savedPlayer_t::name`
+
+## neo/game_shared/DeathThroes.cpp (ours)
+
+- variable `static const char *PASSED_KEY` the player walked past already: one chance per body
+- constant `static const float REACH_DIST`
+- constant `static const float SCARE_FAR`
+- constant `static const float SCARE_GAP` it never comes closer to the player than this
+- constant `static const float SCARE_NEAR` closer and it would come up inside the player
+- constant `static const float WALK_PAST_DIST`
+- constant `static const int FALL_TIME` it drops first
+- constant `static const int LOOK_TIME`
+- constant `static const int MAX_DYING` each keeps a ragdoll awake
+- constant `static const int SCARE_CALM` since the player was hurt
+- constant `static const int SCARE_RISE`
+- constant `static const int SCARE_TIME`
+- constant `static const int TWITCH_TIME`
+- cvar `g_corpseScare "60"` about every how many minutes of play a dead body jerks up at the player with a scream (0 = never); does no damage
+- cvar `g_corpseScarePlayed "0"` seconds played since the last body jerked up, counted by the game
+- cvar `g_corpseTwitch "0.05"` how many bodies have one spasm when the player walks past (0 = none, 1 = all)
+- cvar `g_slowDeath "0.5"` how many enemies die slowly, twitching and reaching out (0 = none, 1 = all that are still in one piece)
+- cvar `g_slowDeathTime "7"` seconds a slow death takes
+- method `bool idDeathThroes::Dying( throes_t &t, idAI *body, idPlayer *player )` False when it is over. The strength goes out of everything towards the end.
+- method `bool idDeathThroes::FindLimbs( idAI *body, limbs_t &limbs ) const` False when the monster has no such ragdoll, or is not whole enough: the head and an arm have to be there.
+- method `bool idDeathThroes::IsMoving( const idEntity *ent ) const` it is in its throes right now
+- method `bool idDeathThroes::Lurch( idPlayer *player )` the same for whichever body near the player can do it and is in view. False and cheap if there is none.
+- method `bool idDeathThroes::Resting( idAI *body ) const`
+- method `bool idDeathThroes::ScareNow( idAI *body )` For whoever decides when to frighten the player: this body does it now, or it is not able to and the answer is false. A scare needs a body at rest, still in one piece, 75 to 135 units away on the same floor, with room above. It does not ask whether there is a fight or whether the player looks.
+- method `bool idDeathThroes::Seen( idPlayer *player, idAI *body, float minDot ) const` The body is in front of the player and nothing is in between. minDot is the cosine of the angle.
+- method `bool idDeathThroes::Test( const char *what )` for tests: "die", "twitch" or "scare", on the closest body that can do it. False if there is none.
+- method `bool idDeathThroes::TwitchNow( idAI *body )`
+- method `float idDeathThroes::LurchHours( void ) const` average hours of play between two scares, 0 = the player wants none
+- method `static void idDeathThroes::Eyes( idAI *body, bool lit )` The glow of the eyes, see idAI::Killed.
+- method `static void idDeathThroes::Gasp( idAI *body )` the voices
+- method `static void idDeathThroes::Scream( idAI *body )` Without the gore sound pack it shouts what it shouts when it sees the player.
+- method `throes_t &idDeathThroes::Start( idAI *body, kind_t kind, int msec )`
+- method `void idDeathThroes::Clear( void )`
+- method `void idDeathThroes::Jerk( throes_t &t, idAI *body, int num, float speed )` A muscle pulls this body of the ragdoll up and to a side for a moment. One push would not do: the joints and the floor swallow it within the frame.
+- method `void idDeathThroes::Killed( idAI *body, int location )` the ragdoll of this monster has just started
+- method `void idDeathThroes::Look( idPlayer *player )` Which bodies is the player near?
+- method `void idDeathThroes::Pull( throes_t &t, idAI *body )` Every frame, for the jerks that still go on.
+- method `void idDeathThroes::Scare( throes_t &t, idAI *body )` The body is pulled up by hips, chest, head and hands as if by strings, and let go.
+- method `void idDeathThroes::Think( void )`
+- method `void idDeathThroes::Twitch( throes_t &t, idAI *body )` One spasm. The muscles of the ragdoll pull it back to the way it lay.
+
+## neo/game_shared/DeathThroes.h (ours)
+
+- variable `idDeathThroes deathThroes`
+- class `class idDeathThroes` Slow deaths, and bodies that are not as dead as they look. - An enemy that is killed can take a few seconds to die on the floor: hands and feet twitch, the chest still heaves, and some reach for the player who stands close by. g_slowDeath, g_slowDeathTime - Rarely a body has one spasm as the player walks past, and lies as it did before. g_corpseTwitch - About once per hour of play a body near ...
+- enum `enum idDeathThroes::kind_t`
+- method `idDeathThroes::idDeathThroes( void )`
+- method `void idDeathThroes::SetDirected( bool on )` true: the calls above decide when a body jerks up at the player (idHorrorDirector). The small spasms go on
+- member `bool idDeathThroes::directed` stays when a level is cleared
+- member `idList<throes_t> idDeathThroes::throes`
+- member `int idDeathThroes::nextLook`
+- member `int idDeathThroes::playedMsec` not yet in the cvar
+- constant `idDeathThroes::DYING = 0`
+- constant `idDeathThroes::LEFT = 0`
+- constant `idDeathThroes::MAX_JERKS = 8`
+- constant `idDeathThroes::RIGHT = 1`
+- constant `idDeathThroes::SCARE = 2`
+- constant `idDeathThroes::SIDES = 2`
+- constant `idDeathThroes::TWITCH = 1`
+- struct `struct idDeathThroes::jerk_t` a body of the ragdoll that is pulled at this speed until endTime
+- member `idVec3 idDeathThroes::jerk_t::velocity`
+- member `int idDeathThroes::jerk_t::endTime`
+- member `int idDeathThroes::jerk_t::num`
+- struct `struct idDeathThroes::limbs_t` numbers of the ragdoll bodies, -1 = gone, or this monster has none
+- member `int idDeathThroes::limbs_t::chest`
+- member `int idDeathThroes::limbs_t::head`
+- member `int idDeathThroes::limbs_t::hips`
+- member `int[2] idDeathThroes::limbs_t::foot`
+- member `int[2] idDeathThroes::limbs_t::hand`
+- member `int[2] idDeathThroes::limbs_t::upperArm`
+- struct `struct idDeathThroes::throes_t`
+- member `bool idDeathThroes::throes_t::gasped`
+- member `float idDeathThroes::throes_t::reach` how far it may come
+- member `idEntityPtr<idAI> idDeathThroes::throes_t::body`
+- member `idVec3 idDeathThroes::throes_t::base` hips when it began
+- member `idVec3 idDeathThroes::throes_t::way` level, towards the player
+- member `int idDeathThroes::throes_t::endTime`
+- member `int idDeathThroes::throes_t::nextTwitch`
+- member `int idDeathThroes::throes_t::reachSide` this hand reaches for the player, -1 = none does
+- member `int idDeathThroes::throes_t::startTime`
+- member `jerk_t[8] idDeathThroes::throes_t::jerks`
+- member `kind_t idDeathThroes::throes_t::kind`
+
+## neo/game_shared/FaceAnim.cpp (ours)
+
+- constant `static const float FACE_AHEAD` seconds: the smoothing's delay, and lips move before one hears them
+- constant `static const float FACE_DRIFTS` of the movement of a talking mouth
+- constant `static const float FACE_FADE` seconds
+- constant `static const float FACE_JAW_ANGLE` degrees at the widest vowel
+- constant `static const float FACE_LIPS_MEET` between the joints of lips that touch, 1 = half the width of the mouth
+- constant `static const float FACE_SMOOTH` seconds
+- constant `static const float FACE_STILL` units; a mouth that moves less all through an animation wasn't animated
+- constant `static const int FACE_ACTIVITY_STEP` frames of an animation, 24 of them are a second
+- cvar `g_talkingFaces "1"` mouths and expressions follow the recorded voices; scales the movement, 0 = original faces
+- cvar `g_talkingFacesBlend "0.6"` where a mouth was animated by hand: how much of its movement follows the voice instead
+- method `idFaceAnim::idFaceAnim( void )`
+- method `idVec3 idFaceAnim::JointOffset( const faceJoint_t &joint ) const` The poses: how far the joint moves in the space of the model (x forward, y left, z up), 1 = half the width of the mouth. The lower lip also goes down with the jaw it hangs on
+- method `void idFaceAnim::Clear( idAnimator *animator )`
+- method `void idFaceAnim::FindJoints( const idAnimator *animator )` Measures the head in the pose it was modelled in, looking along the x axis with the left side on y
+- method `void idFaceAnim::MeasureLipGap( void )` id's artists left the mouth of some heads and in some animations further open than of others
+- method `void idFaceAnim::StudyAnim( const idMD5Anim *md5anim )` Finds out what id's animator did with the mouth, once for each animation that is spoken over
+- method `void idFaceAnim::Update( idAnimatedEntity *head, idEntity *body, bool fierce )` once a frame. head is what has the face, body what else may play the voice; fierce = in a fight or in pain
+
+## neo/game_shared/FaceAnim.h (ours)
+
+- constant `const int FACE_MAX_JOINTS` idFaceAnim Moves the mouth, cheeks and brows of a character with the voice that plays, on top of the head's animation. What the mouth has to do comes from the recording itself (sound/snd_speech.cpp). id animated many lines by hand, a few heads don't move their mouth at all. A still mouth is moved completely by this layer. Where id's mouth moves, the layer takes over part of the movement and ...
+- class `class idFaceAnim`
+- enum `enum idFaceAnim::faceJointType_t`
+- typedef `typedef enum faceJointType_t idFaceAnim::faceJointType_t`
+- typedef `typedef struct faceJoint_t idFaceAnim::faceJoint_t`
+- member `bool idFaceAnim::animStill` id didn't move the mouth
+- member `bool idFaceAnim::modified` the joints have modifiers of ours
+- member `bool idFaceAnim::stressed`
+- member `const idMD5Anim *idFaceAnim::anim` what is below belongs to this one
+- member `const idRenderModel *idFaceAnim::model` the joints below belong to this one
+- member `faceJoint_t[32] idFaceAnim::joints`
+- member `float idFaceAnim::brow` 1 up, -1 knitted
+- member `float idFaceAnim::lipGap` what is between the lips there and has to go to close them, 1 = half the width of the mouth
+- member `float idFaceAnim::mouthWidth` half of it, in units
+- member `float idFaceAnim::weight` fades in and out with the voice
+- member `idList<byte> idFaceAnim::activity` how much id's mouth moves, every FACE_ACTIVITY_STEP frames
+- member `idList<int> idFaceAnim::animJoints` the same joints and the jaw, for reading animations
+- member `idQuat idFaceAnim::jawAverage`
+- member `idVec3 idFaceAnim::jawAxis` opens the mouth, in the space of the jaw
+- member `idVec3 idFaceAnim::jawOrigin`
+- member `int idFaceAnim::numJoints`
+- member `jointHandle_t idFaceAnim::jaw`
+- member `speechShape_t idFaceAnim::shape` smoothed
+- constant `idFaceAnim::FACE_BROW = 7`
+- constant `idFaceAnim::FACE_CHEEK = 4`
+- constant `idFaceAnim::FACE_CORNER = 2`
+- constant `idFaceAnim::FACE_LOWER_LIP = 1`
+- constant `idFaceAnim::FACE_NOSTRIL = 6`
+- constant `idFaceAnim::FACE_SMILE = 3`
+- constant `idFaceAnim::FACE_SNEER = 5`
+- constant `idFaceAnim::FACE_UPPER_LID = 8`
+- constant `idFaceAnim::FACE_UPPER_LIP = 0`
+- struct `struct idFaceAnim::faceJoint_t`
+- member `faceJointType_t idFaceAnim::faceJoint_t::type`
+- member `float idFaceAnim::faceJoint_t::height` how much of the up and down movement is left there, 0 at the corners
+- member `float idFaceAnim::faceJoint_t::side` 0 = middle of the face, 1 = left corner of the mouth, -1 = right one
+- member `idMat3 idFaceAnim::faceJoint_t::toParent` from the space of the model to the one the joint's position is in
+- member `idVec3 idFaceAnim::faceJoint_t::average` position in the current animation
+- member `int idFaceAnim::faceJoint_t::index` of the brows, 0 is next to the nose
+- member `jointHandle_t idFaceAnim::faceJoint_t::num`
+
+## neo/game_shared/FireSpread.cpp (ours)
+
+- typedef `typedef struct fuel_t fuel_t`
+- function `static bool IsHot( const char *damageDefName )` Explosions of gunpowder and fuel, and what is thrown as a ball of fire. Not blows on the ground and bursting spiders.
+- function `static const idMaterial *OilMaterial( void )` Made here, so that it works without a pack of its own. NULL = the gore pack isn't there, then no oil is seen or made.
+- function `static float Gap( const idBounds &fire, const idBounds &other )` between two boxes, 0 if they touch. Up counts half, since heat rises, and down double.
+- function `static fuel_t Fuel( propMaterial_t material )`
+- function `static idBounds PropBounds( idEntity *ent )` Many static props collide by brushes around them and have no body of their own.
+- function `static void MakeFlames( const char *model, float scale )` id's fires either burn on a point or fill a room, and give white smoke. These cover the top of a prop, with the black smoke of oil and cloth. The pictures are id's. The live gas takes both over by the names of their materials.
+- constant `const float BARREL_OIL` what one hole lets out
+- constant `const float COLLAPSE_FORCE` units per second, what is burnt through falls and isn't thrown
+- constant `const float FIRE_REACH` sideways; upwards it's twice as far
+- constant `const float FLAME_SPACE` between two flames on something long
+- constant `const float MAX_POOL_RADIUS`
+- constant `const float MOVED`
+- constant `const float OIL_SPEED` square units per second
+- constant `const float POOL_SECONDS`
+- constant `const int COOL_MSEC` what was warmed longer ago is cold again
+- constant `const int FADE_MSEC`
+- constant `const int HEAT_MSEC` a fire looks around that often
+- constant `const int HURT_MSEC`
+- constant `const int MAX_BURNT` the oldest ones forget that they are black, long out of sight
+- constant `const int MAX_POOLS`
+- constant `const int POOL_MSEC`
+- constant `static const char *const FIRE_DAMAGE` 5, no knockback
+- constant `static const char *const FIRE_LIGHT` flickers by itself
+- constant `static const char *const FIRE_SOUND`
+- constant `static const char *const FLAMES_LARGE`
+- constant `static const char *const FLAMES_SMALL`
+- constant `static const char *const OIL_MATERIAL`
+- constant `static const char *const OIL_PICTURE` the outline and ripples of a puddle, from the gore pack
+- constant `static const char *const SCORCH`
+- cvar `g_fireSpread "1"` oil, cloth, paper and wood catch fire from each other, barrels leak oil when they are shot
+- cvar `g_fireSpreadDebug "0"` print what catches fire and what ends
+- cvar `g_fireSpreadLights "3"` how many of them, the nearest ones, light up what is around them
+- cvar `g_fireSpreadMax "10"` how many things burn at the same time; the live smoke and fire of each costs frame time
+- struct `struct fuel_t`
+- member `float fuel_t::seconds` in the middle of a fire until it burns too, 0 = doesn't burn
+- member `int fuel_t::msec` it burns for
+- method `bool idFireSpread::Ignite( idEntity *ent, idEntity *attacker )` Sets something on fire at once. False if it can't burn, has burnt already, or enough is burning.
+- method `bool idFireSpread::IsBurning( const idEntity *ent ) const`
+- method `bool idFireSpread::IsBurnt( const idEntity *ent ) const`
+- method `bool idFireSpread::Place( const fire_t &fire, idBounds &bounds )` false = what burnt is gone
+- method `bool idFireSpread::Start( idEntity *ent, int pool, propMaterial_t material, int msec, idEntity *attacker )`
+- method `idFireSpread::idFireSpread( void )`
+- method `int idFireSpread::AddOil( const idVec3 &above, float area )` Like the pools of blood, but it gathers faster and stays an even disc.
+- method `pool_t *idFireSpread::FindPool( int id )`
+- method `static bool idFireSpread::CanBurn( const idEntity *ent, propMaterial_t &material )` Only props. Items are left alone, or the player loses what they need.
+- method `static bool idFireSpread::Enabled( void )` The clients of a multiplayer or co-op game would be burnt by flames they can't see.
+- method `static void idFireSpread::FreePicture( fire_t &fire )`
+- method `static void idFireSpread::Precache( void )` while a level loads
+- method `void idFireSpread::BulletHit( const char *damageDefName, const trace_t &collision, idEntity *attacker )`
+- method `void idFireSpread::Char( idEntity *ent, float charred )`
+- method `void idFireSpread::Clear( void )`
+- method `void idFireSpread::DrainPool( pool_t &pool, float done )` The oil burns away from the rim inwards; nothing but the scorched floor is left of it.
+- method `void idFireSpread::End( int index )` What is burnt through falls apart, if it is something that breaks and may. The rest stays there, black.
+- method `void idFireSpread::Explosion( const idVec3 &origin, const char *damageDefName, const idDict &damageDef, idEntity *inflictor, idEntity *attacker )`
+- method `void idFireSpread::FindLevelFires( void )` id's fires are emitters with a flame in their name. Some start later, so the search never ends, a few entities per tic.
+- method `void idFireSpread::Heat( idEntity *ent, float heat, idEntity *attacker )`
+- method `void idFireSpread::HeatAround( const idBounds &bounds, float seconds, const idEntity *from, int fromPool, idEntity *attacker, bool onlyMoved )` What a fire does in that many seconds. onlyMoved leaves out what stands where the level put it: id's own fires have burnt next to it all the time, and would have eaten it before the player comes.
+- method `void idFireSpread::HeatPool( pool_t &pool, float heat, idEntity *attacker )`
+- method `void idFireSpread::Hurt( fire_t &fire, const idBounds &bounds )`
+- method `void idFireSpread::PassOn( idEntity *from, idEntity *to, bool burn )` Only a few pieces of one thing should go on burning, or they use up all the fires there may be.
+- method `void idFireSpread::Restore( idRestoreGame *savefile )` The next Think() makes the picture of it again.
+- method `void idFireSpread::Save( idSaveGame *savefile ) const`
+- method `void idFireSpread::Show( fire_t &fire, const idBounds &bounds, bool light, bool sound )`
+- method `void idFireSpread::Splash( const idVec3 &origin, idEntity *attacker )` A barrel burst: some of its oil lands around it, burning.
+- method `void idFireSpread::Think( void )` once per game frame
+- method `void idFireSpread::ThinkOil( void )`
+
+## neo/game_shared/FireSpread.h (ours)
+
+- variable `idFireSpread fireSpread`
+- class `class idFireSpread` Spreading Fire Oil, cloth, paper and wood catch fire, and pass it on. What burns heats what is near it, more above it than beside it and nothing behind a wall. Heat that comes faster than it is lost lights the next thing. PropMaterial() says what a thing is made of, Fuel() how easily that burns and for how long. Fire starts at explosions, burning projectiles and exploding barrels, which throw ...
+- typedef `typedef struct burnt_t idFireSpread::burnt_t`
+- typedef `typedef struct fire_t idFireSpread::fire_t`
+- typedef `typedef struct leak_t idFireSpread::leak_t`
+- typedef `typedef struct pool_t idFireSpread::pool_t` oil on the floor
+- typedef `typedef struct warm_t idFireSpread::warm_t` something that gets warm
+- member `idList<burnt_t> idFireSpread::burnt`
+- member `idList<fire_t> idFireSpread::fires`
+- member `idList<leak_t> idFireSpread::leaks`
+- member `idList<pool_t> idFireSpread::pools`
+- member `idList<warm_t> idFireSpread::warm`
+- member `idRandom idFireSpread::random` never gameLocal.random, that would change the game
+- member `int idFireSpread::lastPool`
+- member `int idFireSpread::nextSearch` entity to look at next for a fire of the level
+- constant `static const int idFireSpread::MAX_FLAMES`
+- struct `struct idFireSpread::burnt_t`
+- member `float idFireSpread::burnt_t::charred`
+- member `idEntityPtr<idEntity> idFireSpread::burnt_t::ent`
+- member `qhandle_t idFireSpread::burnt_t::modelDef` that knows it already
+- struct `struct idFireSpread::fire_t`
+- member `idEntityPtr<idEntity> idFireSpread::fire_t::attacker` who gets the blame
+- member `idEntityPtr<idEntity> idFireSpread::fire_t::ent`
+- member `idSoundEmitter *idFireSpread::fire_t::emitter`
+- member `int idFireSpread::fire_t::endTime`
+- member `int idFireSpread::fire_t::nextHeat`
+- member `int idFireSpread::fire_t::nextHurt`
+- member `int idFireSpread::fire_t::numFlames` not saved, Show() makes them again
+- member `int idFireSpread::fire_t::pool` id of the oil that burns, 0 = ent does
+- member `int idFireSpread::fire_t::startTime`
+- member `propMaterial_t idFireSpread::fire_t::material`
+- member `qhandle_t idFireSpread::fire_t::lightDef`
+- member `qhandle_t[3] idFireSpread::fire_t::flames`
+- struct `struct idFireSpread::leak_t`
+- member `float idFireSpread::leak_t::oil` square units of floor that are left in it
+- member `idEntityPtr<idEntity> idFireSpread::leak_t::barrel`
+- member `idVec3 idFireSpread::leak_t::hole` in the space of the barrel
+- struct `struct idFireSpread::pool_t` oil on the floor
+- member `bool idFireSpread::pool_t::burnt`
+- member `float idFireSpread::pool_t::drawn`
+- member `float idFireSpread::pool_t::full` the radius it spreads to
+- member `float idFireSpread::pool_t::heat`
+- member `float idFireSpread::pool_t::radius`
+- member `idVec3 idFireSpread::pool_t::normal`
+- member `idVec3 idFireSpread::pool_t::origin`
+- member `int idFireSpread::pool_t::id`
+- struct `struct idFireSpread::warm_t` something that gets warm
+- member `float idFireSpread::warm_t::heat` 1 = it catches fire
+- member `idEntityPtr<idEntity> idFireSpread::warm_t::ent`
+- member `int idFireSpread::warm_t::time`
+
+## neo/game_shared/Flesh.cpp (ours)
+
+- variable `idCVar g_tearDangle` how much torn flesh stays dangling from the body by a strand (0 = all of it falls off)
+- constant `static const float FLESH_PULL` of a strand while the piece is torn off, 1/s^2
+- constant `static const float FLESH_RADIUS` of a corner against the level
+- constant `static const float SETTLED_MOVE` units: flesh whose middle stays within this for SETTLED_TIME lies there, even if it creeps
+- constant `static const float SPLAT_SPEED` units/s that the level has to take off a piece for it to be heard
+- constant `static const int FLESH_ITERATIONS`
+- constant `static const int FLESH_STILL_FRAMES`
+- constant `static const int LOOSE_TIME` ms until loose flesh falls off by its own weight
+- constant `static const int MAX_SPLATS` per piece: the landing, and where it slaps down after that
+- constant `static const int SETTLED_TIME` ms
+- constant `static const int STRAND_SHRINK` ms
+- constant `static const int SWING_TIME` ms that dangling flesh swings at most after what it hangs on has moved
+- cvar `g_tearStretch "1"` how far flesh stretches before it splits: lower = small lumps, higher = long strips and big flaps
+- cvar `g_tearWobble "1"` how soft torn flesh is: 0.2 = like rubber, 1 = flesh, 3 = jelly
+- method `bool idTornFlesh::Hinge( void )` The side it hangs on while it is loose. false = nothing to hang on.
+- method `bool idTornFlesh::Hook( idVec3 &out )` Where the strand holds on now. False when there is nothing left to hang on.
+- method `bool idTornFlesh::IsNear( const idVec3 &point ) const`
+- method `bool idTornFlesh::SkinCorner( const softCorner_t &corner, const renderEntity_t *re, idVec3 &world ) const`
+- method `const renderEntity_t *idTornFlesh::BodyPose( void ) const` what it hangs on as it is now, NULL when that is gone
+- method `float idTornFlesh::HangLength( void ) const`
+- method `idTornFlesh::idTornFlesh( void )`
+- method `idTornFlesh::~idTornFlesh( void )`
+- method `idVec3 idTornFlesh::CellCenter( int cell ) const`
+- method `int idTornFlesh::Holding( void ) const`
+- method `static idClass *idTornFlesh::CreateInstance( void )`
+- method `static idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole, const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind )` Owns the model. ops are the holes the body had before this one. dir = the shot, in the world; off = torn off at once instead of hanging loose
+- method `static idTornFlesh *idTornFlesh::SpawnPiece( const idTypeInfo &type, idAnimatedEntity *body, idRenderModel *model, const carveHole_t &hole, const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir )` idTornFlesh::Create idTornFlesh::SpawnPiece Everything that doesn't depend on what the flesh is made of. Owns the model, also when it fails.
+- method `static void idTornFlesh::SquareAxes( idVec3[3] axes, float mirror )` Makes three axes square to each other, each giving way as much as the others, and one unit long. Flat or inverted cells get a valid turn too, so that they unfold again.
+- method `virtual bool idTornFlesh::Homes( idVec3 &out )` False when the piece has nothing to hang on any more.
+- method `virtual idTypeInfo *idTornFlesh::GetType( void ) const`
+- method `virtual idVec3 idTornFlesh::Center( void ) const`
+- method `virtual idVec3 idTornFlesh::SkinHome( void ) const` the middle of the skin of the piece, where it was on the body
+- method `virtual idVec3 idTornFlesh::StrandEnd( int s, bool home ) const`
+- method `virtual void idTornFlesh::Kick( const idVec3 &speed, float stray )` every cell in a direction of its own
+- method `virtual void idTornFlesh::Pose( const idVec3 &out )`
+- method `virtual void idTornFlesh::Push( const idVec3 &speed )`
+- method `virtual void idTornFlesh::Shatter( float share )` only this share of it still holds together
+- method `virtual void idTornFlesh::Shift( const idVec3 &move )`
+- method `virtual void idTornFlesh::Simulate( const idVec3 &out )` Position based dynamics: move everything, then put it right again as well as flesh of this softness does.
+- method `virtual void idTornFlesh::Think( void )`
+- method `virtual void idTornFlesh::Throw( const idVec3 &push, const idVec3 &lead, float stray )` one side comes off first
+- method `void idTornFlesh::CellAxes( int cell, idVec3[3] axes ) const` From the middle of one side of the cell to the middle of the other, as it is now
+- method `void idTornFlesh::Clusters( void )` Which corners are still one: those that a chain of whole faces holds together.
+- method `void idTornFlesh::Collide( const idVec3 &from, idVec3 &to )` Wet flesh sticks more than it slides.
+- method `void idTornFlesh::CountStill( float fastest, int age )` fastest = the longest way a point went in this frame, squared
+- method `void idTornFlesh::Dangle( idAnimatedEntity *from, jointHandle_t joint, const idVec3 &at, const idVec3 &out, bool skin )` Lets go of the wound with all strands but one, which stays on the body: it dangles from there for good, or until that part of the body is torn off too. at = world space; skin = it hangs in front of the skin, not from a stump
+- method `void idTornFlesh::LetGo( void )`
+- method `void idTornFlesh::PoseStrand( int s, const idVec3 &out, const idVec3 &center, idJointMat *mats, idBounds &bounds ) const`
+- method `void idTornFlesh::Restore( idRestoreGame *savefile )`
+- method `void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst )`
+- method `void idTornFlesh::Save( idSaveGame *savefile ) const`
+- method `void idTornFlesh::SetPiece( idRenderModel *model, int numJoints )`
+- method `void idTornFlesh::Shake( const idVec3 &dir )` A hit on flesh that hangs loose
+- method `void idTornFlesh::Snap( int strand )`
+- method `void idTornFlesh::Splat( void )`
+- method `void idTornFlesh::Weld( idVec3 *values ) const` Corners that are one share the average
+
+## neo/game_shared/Flesh.h (ours)
+
+- constant `const int MAX_DANGLING` a piece of flesh that is torn from a body, a soft body of its own. idTearManager ( Tear.h ) adds up the damage each area of a monster takes. When it is about half of what the area can take, the flesh there comes loose: it is cut out of the monster ( idCarveModel::Chunk ) but still hangs on one side of its wound, and sags and shakes with every step and hit. When the area has taken enough, it is ...
+- constant `const int MAX_STRANDS`
+- class `class idTornFlesh : idEntity` One piece of flesh, hanging on or torn off. Made by idTearManager. With g_tearTetra the same piece is made of tetrahedra: idTetFlesh ( TetFlesh.h ) replaces what moves and draws the flesh, and shares how it hangs, rips off, dangles and sleeps.
+- typedef `typedef struct face_s idTornFlesh::face_t`
+- typedef `typedef struct strand_s idTornFlesh::strand_t`
+- method `bool idTornFlesh::Dangles( const idEntity *ent ) const`
+- method `bool idTornFlesh::HangsOn( const idEntity *ent ) const` true while it still hangs in the wound of ent
+- method `bool idTornFlesh::Used( int particle ) const`
+- method `virtual bool idTornFlesh::HasStrand( int s ) const`
+- method `virtual idMat3 idTornFlesh::StrandTurn( int s ) const`
+- method `virtual idVec3 idTornFlesh::StrandCenter( int s ) const`
+- method `virtual int idTornFlesh::NumStrands( void ) const` what the flesh is made of. A strand belongs to a cell here.
+- variable `static idEventFunc<idTornFlesh>[] idTornFlesh::eventCallbacks`
+- variable `static idTypeInfo idTornFlesh::Type`
+- member `bool idTornFlesh::hangSkin`
+- member `face_t[12] idTornFlesh::faces`
+- member `float idTornFlesh::mirror` -1 when the grid's axes are left-handed
+- member `idEntityPtr<idEntity> idTornFlesh::body`
+- member `idEntityPtr<idEntity> idTornFlesh::ground` something that can move away
+- member `idJointMat *idTornFlesh::joints` not saved
+- member `idMat3[9] idTornFlesh::cells` turns bind pose directions into the world
+- member `idVec3 idTornFlesh::groundOrigin`
+- member `idVec3 idTornFlesh::hangAt` in the space of that joint
+- member `idVec3 idTornFlesh::hangOut`
+- member `idVec3 idTornFlesh::hook` where that is now
+- member `idVec3 idTornFlesh::localHinge` loose flesh hangs on this side
+- member `idVec3 idTornFlesh::localOut`
+- member `idVec3 idTornFlesh::settledAt` where its middle was when it last went anywhere, and when that was; not saved
+- member `idVec3[32] idTornFlesh::homes` where the corners would be if nothing had happened
+- member `idVec3[72] idTornFlesh::points`
+- member `idVec3[72] idTornFlesh::velocities`
+- member `int idTornFlesh::hangCell` dangling. In the spawnArgs as well, so that a savegame has it.
+- member `int idTornFlesh::hangOps`
+- member `int idTornFlesh::hookTime` when it moved the last time
+- member `int idTornFlesh::nextSplat`
+- member `int idTornFlesh::numFaces`
+- member `int idTornFlesh::settledTime`
+- member `int idTornFlesh::splats` how often it was heard landing, and when it may be again; not saved
+- member `int idTornFlesh::startTime` of the state
+- member `int idTornFlesh::state`
+- member `int idTornFlesh::stillFrames`
+- member `int[72] idTornFlesh::cluster` the first particle each one is held together with
+- member `jointHandle_t idTornFlesh::hangJoint`
+- member `jointHandle_t idTornFlesh::joint` out of the body, in the space of this joint
+- member `softBody_t idTornFlesh::soft`
+- member `strand_t[14] idTornFlesh::strands`
+- constant `idTornFlesh::FLESH_DANGLING = 3` by one strand
+- constant `idTornFlesh::FLESH_FREE = 2`
+- constant `idTornFlesh::FLESH_LOOSE = 0` hangs in the wound
+- constant `idTornFlesh::FLESH_RIPPING = 1` on its way out, some strands still hold
+- constant `idTornFlesh::MAX_FACES = 12` between neighbours in a 3 x 3 grid
+- constant `idTornFlesh::MAX_PARTICLES = 72`
+- struct `struct idTornFlesh::face_s`
+- member `float idTornFlesh::face_s::limit` tears when the two are this much further apart than at rest
+- member `int idTornFlesh::face_s::bit` the corners with this bit in cell[0] are those without it in cell[1]
+- member `int idTornFlesh::face_s::holds`
+- member `int[2] idTornFlesh::face_s::cell`
+- struct `struct idTornFlesh::strand_s`
+- member `float idTornFlesh::strand_s::reach` snaps when it is stretched to this
+- member `idVec3 idTornFlesh::strand_s::local` where it points to after it snapped, in the space of its cell
+- member `int idTornFlesh::strand_s::holds`
+- member `int idTornFlesh::strand_s::snapTime` or then
+
+## neo/game_shared/GameSteps.cpp (ours)
+
+- variable `const gameRateService_t *gameRate` NULL with an engine that doesn't have it
+- variable `static const char *[3] gameHzValues` not as its list of values: a number with one, set by the config before the game library is loaded, becomes the place in the list
+- cvar `g_gameHz "120"` steps of the game logic a second, from the next level start or load on: 120, or 60 = the original rate, about half the processor time. Everything takes the same time with both. Multiplayer always runs at 60
+- method `float idGameLocal::StepFactor( float factor60 ) const` what a value multiplied by factor60 in every 60 Hz tic is multiplied by in this step
+- method `float idGameLocal::Tic60Seconds( void ) const` how long what only runs with newTic60 has to go on by
+- method `void idGameLocal::InitStepLength( int hz )`
+- method `void idGameLocal::SetGameHz( bool fromSaveGame )` Before a level is loaded. Savegames hold times and the number of the step, both go on from there at the new rate.
+- method `void idGameLocal::UpdateTic60( void )` Wherever framenum changes. The steps with newTic60 fall on the very milliseconds the 60 Hz ones had.
+
+## neo/game_shared/GlassBits.cpp (ours)
+
+- constant `static const float BOUNCE` speed left after a bounce, away from the surface
+- constant `static const float GLINT_HALF_WIDTH`
+- constant `static const float MAX_SPEED`
+- constant `static const float REST_SPEED` bits that hit the floor slower than this stay there
+- constant `static const float SLIDE` and along it
+- constant `static const int LOOK_AHEAD` msec of flight a single trace covers
+- constant `static const int MAX_BITS` per entity, the ones that lie longest make room
+- constant `static const int MAX_BOUNCES`
+- method `bool idGlassBits::Think( const idEntity *owner, idRandom2 &random )` A trace per bit and tic would cost several ms. The way of a bit is known in advance, so a trace along a part of it is good for many tics.
+- method `idGlassBits::idGlassBits( void )`
+- method `int idGlassBits::NumGlints( void ) const`
+- method `static bool idGlassBits::HasGlint( const glassBit_t &bit )` They add up, and where hundreds lie on a window sill it would be a white bar. In a heap only a few catch the light.
+- method `static void idGlassBits::Cut( const glassPoly_t &poly, const float area, idRandom2 &random, idList<glassPoly_t> &pieces )` Always across the longest way through the piece, but never quite straight. The areas differ a lot on purpose: broken glass is a few large pieces and very many small ones.
+- method `void idGlassBits::Add( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin )`
+- method `void idGlassBits::AddGlints( srfTriangles_t *tris, const idVec2 &st, const bool backSides ) const` the light caught in the broken edges, for the surface of the cracks
+- method `void idGlassBits::AddResting( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis )` one bit that already lies still
+- method `void idGlassBits::AddTriangles( srfTriangles_t *tris, const dword color, const bool backSides ) const`
+- method `void idGlassBits::CountTriangles( int &numVerts, int &numIndexes, const bool backSides ) const`
+- method `void idGlassBits::Crumble( const glassPoly_t &poly, const idVec3 &origin, const idMat3 &axis, const float bitArea, const idVec3 &velocity, const float scatter, idRandom2 &random )` breaks a piece up into bits that fly on with its speed and scatter
+- method `void idGlassBits::Restore( idRestoreGame *savefile )`
+- method `void idGlassBits::Save( idSaveGame *savefile ) const`
+- method `float idGlassBits::glassPoly_s::SignedArea( void ) const` > 0 if the corners go around counterclockwise
+- method `idVec2 idGlassBits::glassPoly_s::Center( void ) const`
+
+## neo/game_shared/GlassBits.h (ours)
+
+- constant `const int MAX_GLASS_BIT_POINTS` Glass Bits The thousands of small pieces a pane ends up as. They are cut out of the glass that broke, so together they are exactly that glass. A shard_t of idBrittleFracture has a collision model and a rigid body, about 20 us of work per tic, which is fine for some dozens. A bit is a point that flies, bounces and comes to rest, with the outline of its piece of glass around it. Bits at rest ...
+- class `class idGlassBits`
+- typedef `typedef struct glassBit_s idGlassBits::glassBit_t`
+- typedef `typedef struct glassPoly_s idGlassBits::glassPoly_t` a flat convex piece: x and y in the plane of the glass, z and w = the texture coordinates
+- method `bool idGlassBits::IsMoving( void ) const`
+- method `const idBounds &idGlassBits::GetBounds( void ) const`
+- method `int idGlassBits::Num( void ) const`
+- member `idBounds idGlassBits::bounds`
+- member `idList<glassBit_t> idGlassBits::bits`
+- member `int idGlassBits::numMoving`
+- struct `struct idGlassBits::glassBit_s`
+- member `bool idGlassBits::glassBit_s::willHit` something is in the way at checkTime
+- member `byte idGlassBits::glassBit_s::numPoints`
+- member `idMat3 idGlassBits::glassBit_s::axis`
+- member `idVec3 idGlassBits::glassBit_s::checked` nothing is in the way up to this place
+- member `idVec3 idGlassBits::glassBit_s::hitNormal`
+- member `idVec3 idGlassBits::glassBit_s::origin`
+- member `idVec3 idGlassBits::glassBit_s::spin`
+- member `idVec3 idGlassBits::glassBit_s::velocity`
+- member `idVec4[6] idGlassBits::glassBit_s::points`
+- member `int idGlassBits::glassBit_s::checkTime` time for the next trace, 0 = lies still
+- member `short idGlassBits::glassBit_s::bounces`
+- struct `struct idGlassBits::glassPoly_s` a flat convex piece: x and y in the plane of the glass, z and w = the texture coordinates
+- method `float idGlassBits::glassPoly_s::Area( void ) const`
+- member `idVec4[16] idGlassBits::glassPoly_s::points`
+- member `int idGlassBits::glassPoly_s::numPoints`
+
+## neo/game_shared/GlassPane.cpp (ours)
+
+- function `static void AddBrokenEdge( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec2 &stA, const idVec2 &stB, const idVec3 &normal, const dword color, const bool backSides )` The broken edge shows how thick the glass is.
+- function `static void AddCrack( srfTriangles_t *tris, const idVec3 &a, const idVec3 &b, const idVec3 &normal, const bool backSides )` Light from either side of the pane shows it, and the dark tint of the pane doesn't.
+- function `static void AddGlassQuad( srfTriangles_t *tris, const idVec3 *xyz, const idVec2 *st, const idVec3 &normal, const dword color, const bool backSides )`
+- function `static void GetPoly( const idFixedWinding &w, const idVec3 &origin, const idMat3 &axis, idGlassBits::glassPoly_t &poly )` The winding in the plane of its glass, counterclockwise.
+- variable `static const char *CRACK_MATERIAL` A crack scatters the light that reaches it: white paint, a lit picture that adds to what is behind it. The pictures made for glass take the dark tint of the pane and would leave nothing to see.
+- constant `static const float BLAST_SPEED` how fast an explosion throws them at most
+- constant `static const float CHUNK_AREA` what comes loose breaks up into pieces of about this size
+- constant `static const float CHUNK_SHARE` how many chunks reach the floor in one piece
+- constant `static const float CRACK_HALF_WIDTH`
+- constant `static const float GLASS_HALF_THICKNESS`
+- constant `static const float MAX_SPLINTER_AREA` larger pieces don't stay in the frame
+- constant `static const float MIN_CHUNK_AREA` smaller ones are bits right away
+- constant `static const idVec2 CRACK_ST` on the paint, the middle of the picture is empty
+- constant `static const int BLAST_CRACK_STEPS` nobody sees finer cracks in glass that flies apart, but everybody sees it wait
+- constant `static const int CRACK_STEPS_PER_TIC` for all the glass of the level, about 1 ms each
+- constant `static const int MAX_FALLING_PIECES`
+- constant `static const int MAX_GLASS_PLANES`
+- constant `static const int MAX_SHARD_TIME` msec, in case one never comes to rest
+- constant `static const int MAX_WAITING_HITS`
+- cvar `g_glassBits "3000"` about how many bits a whole window breaks into. Fewer are cheaper
+- method `bool idGlassPane::FindIntruder( idVec3 &point ) const` Someone coming through the pane while a force field of the level breaks it.
+- method `bool idGlassPane::HasRimEdge( const glassPlane_t &plane, const idVec3 &start, const idVec3 &end ) const`
+- method `bool idGlassPane::Init( idBrittleFracture *owner, const idRenderModel *model )` takes the undamaged model of the entity apart. False if it isn't made of flat panes
+- method `bool idGlassPane::ShardLanded( const struct shard_s *shard )` Large ones burst where they hit something. The small ones may slide on, and once they lie still they need no rigid body any more.
+- method `bool idGlassPane::Think( void )` false if nothing is about to happen
+- method `float idGlassPane::BitArea( void ) const` So that the whole window makes about g_glassBits of them. A small one makes fewer, because bits below half a centimeter can't be seen, and a wall of glass makes more.
+- method `idGlassPane::idGlassPane( void )`
+- method `idGlassPane::~idGlassPane( void )`
+- method `int idGlassPane::NearestPlane( const idVec3 &point ) const`
+- method `int idGlassPane::NumBrokenEdges( void ) const` the shards draw themselves, this is what is between them
+- method `void idGlassPane::AddBlast( void )` Puts the pushes of one blast together again. They all point away from the blast, so the place that is pushed most squarely is the one closest to it.
+- method `void idGlassPane::AddBrokenEdges( srfTriangles_t *tris, const renderEntity_t *renderEntity, const bool backSides ) const` For the same surface as the shards.
+- method `void idGlassPane::AddCracks( idRenderModel *model ) const`
+- method `void idGlassPane::AddHit( const idVec3 &point, const idVec3 &dir, const float radius, const float impulse, const float duration, const bool through, const float maxSpeed, const idVec3 &drift )`
+- method `void idGlassPane::DropLoose( const int plane )` The cracks have stopped. What the frame doesn't hold falls, what it barely holds follows a little later.
+- method `void idGlassPane::DropPiece( const int plane, const int piece )` The cracks decide what comes loose. On the way out it breaks up: a part falls as shards, which last until they hit the floor, the rest is bits at once.
+- method `void idGlassPane::GetConvexParts( const glassPlane_t &plane, const int pieceNum, idList<idFixedWinding> &windings ) const` Joins the triangles of a piece into as few convex polygons as a simple search finds. All corners stay, so that polygons next to each other meet without gaps.
+- method `void idGlassPane::OpenSeams( void )` A window bent around a corner is several flat sheets next to each other. There is no frame between them, so nothing may stay hanging there.
+- method `void idGlassPane::Push( idEntity *pusher, const idVec3 &point, const idVec3 &impulse )` The game measures pushes to suit crates and bodies. For the glass only the kind of blow counts: how wide, how sudden, and roughly how hard.
+- method `void idGlassPane::Restore( idRestoreGame *savefile, idBrittleFracture *owner )` In savegame version 2 the pane kept bullet marks and falling pieces itself. They are read over: the pieces were only there for some seconds.
+- method `void idGlassPane::Save( idSaveGame *savefile ) const`
+- method `void idGlassPane::Touch( idEntity *other, const idVec3 &origin )` Broken glass doesn't stop anyone, so whoever walks into it has to clear it away.
+- method `void idGlassPane::UpdateShards( void )` What still stands, as shards.
+
+## neo/game_shared/GlassPane.h (ours)
+
+- class `class idGlassPane`
+- typedef `typedef struct glassHit_s idGlassPane::glassHit_t`
+- typedef `typedef struct glassPlane_s idGlassPane::glassPlane_t`
+- typedef `typedef struct glassPush_s idGlassPane::glassPush_t`
+- typedef `typedef struct looseSpot_s idGlassPane::looseSpot_t` a piece that hangs on for a moment
+- method `const idGlassBits &idGlassPane::GetBits( void ) const`
+- member `bool idGlassPane::standing` the shards are ours, not the ones the entity started with
+- member `idBrittleFracture *idGlassPane::self`
+- member `idGlassBits idGlassPane::bits`
+- member `idList<glassHit_t> idGlassPane::hits` waiting for their turn
+- member `idList<glassPlane_t *> idGlassPane::planes`
+- member `idList<glassPush_t> idGlassPane::pushes` parts of one blast
+- member `idList<looseSpot_t> idGlassPane::loose`
+- member `idRandom2 idGlassPane::random`
+- member `int idGlassPane::soundTime` of the last crash of glass
+- struct `struct idGlassPane::glassHit_s`
+- member `bool idGlassPane::glassHit_s::through`
+- member `float idGlassPane::glassHit_s::duration`
+- member `float idGlassPane::glassHit_s::impulse`
+- member `float idGlassPane::glassHit_s::maxSpeed`
+- member `float idGlassPane::glassHit_s::radius`
+- member `idVec2 idGlassPane::glassHit_s::point`
+- member `idVec3 idGlassPane::glassHit_s::drift`
+- member `int idGlassPane::glassHit_s::plane`
+- struct `struct idGlassPane::glassPlane_s`
+- method `idVec3 idGlassPane::glassPlane_s::Point( const idVec2 &xy ) const`
+- member `float idGlassPane::glassPlane_s::maxSpeed` of what the current hit breaks off
+- member `idGlassSheet idGlassPane::glassPlane_s::sheet`
+- member `idMat3 idGlassPane::glassPlane_s::axis` the glass lies in the first two, the third is its normal
+- member `idVec3 idGlassPane::glassPlane_s::drift` and where that is carried along to
+- member `idVec3 idGlassPane::glassPlane_s::origin`
+- struct `struct idGlassPane::glassPush_s`
+- member `idVec3 idGlassPane::glassPush_s::impulse`
+- member `idVec3 idGlassPane::glassPush_s::point`
+- struct `struct idGlassPane::looseSpot_s` a piece that hangs on for a moment
+- member `idVec2 idGlassPane::looseSpot_s::point`
+- member `int idGlassPane::looseSpot_s::plane`
+- member `int idGlassPane::looseSpot_s::time`
+
+## neo/game_shared/GlassSheet.cpp (ours)
+
+- typedef `typedef struct crackSpot_s crackSpot_t`
+- typedef `typedef struct sheetUnknown_s sheetUnknown_t`
+- function `static float Cross2( const idVec2 &a, const idVec2 &b )`
+- function `static int SortSpots( const void *a, const void *b )`
+- function `static int SortUnknowns( const void *a, const void *b )`
+- function `static void BendRow( const idVec2[3] p, const float[3] sign, const double area, double[3][6] b )` How the six unknowns of a triangle bend it: xx, yy and twice xy. The height of a corner counts through the two edges it ends, see the divergence theorem. Order: three corners, three edges
+- function `static void JoinRoots( idList<int> &parent, const int a, const int b )` The lower number wins, so that the result doesn't depend on the order
+- function `static void SetInnerEdge( idGlassSheet::glassTri_t &to, const int toEdge, const int neighbour )`
+- function `static void SetTriEdge( idGlassSheet::glassTri_t &to, const int toEdge, const idGlassSheet::glassTri_t &from, const int fromEdge )` Copies what is known about one edge of a triangle to another triangle's edge
+- constant `static const double FRAME_CLAMP` and how much it resists tilting: this leaves jagged glass in the frame
+- constant `static const double FRAME_GRIP` spring that holds the rim, per unit of its length
+- constant `static const double GLASS_POISSON`
+- constant `static const double GLASS_STIFFNESS` Ordinary 6 mm window glass, in map units (one inch) and seconds. Only the ratio of stiffness to weight matters. E t^2 / ( 12 ( 1 - v^2 ) density )
+- constant `static const float GLASS_EDGE_STRENGTH` starting at the ground rim
+- constant `static const float GLASS_MAX_BEND` curvature at which an average spot cracks
+- constant `static const float GLASS_TIP_STRENGTH` a crack that has started runs on more easily than a new one starts
+- constant `static const float HIT_EDGE_GROWTH` and how much larger they get per unit of distance
+- constant `static const float HIT_EDGE_SIZE` triangles right at the hit
+- constant `static const int MAX_CRACKS_PER_STEP`
+- constant `static const int MAX_CRACK_STEPS`
+- constant `static const int MAX_SHEET_VERTS`
+- struct `struct crackSpot_s`
+- member `bool crackSpot_s::even` pulled the same in every direction
+- member `bool crackSpot_s::rim`
+- member `float crackSpot_s::load` 1 = this is where it breaks
+- member `idVec2 crackSpot_s::dir` across the pull
+- member `idVec2 crackSpot_s::from` a crack ends here and came this way
+- member `int crackSpot_s::corner`
+- member `int crackSpot_s::numCracked`
+- method `bool idGlassSheet::Crack( void )` solves once and lets the cracks run a bit further
+- method `bool idGlassSheet::FactorAndSolve( idList<double> &rhs )` Cholesky on a matrix that is stored from the first number of each row to its diagonal. The unknowns are sorted along the pane, so the rows stay short.
+- method `bool idGlassSheet::Init( const idList<glassVert_t> &paneVerts, const idList<int> &indexes, const int seed )` a flat pane as triangles. False if it isn't one we can work with
+- method `bool idGlassSheet::InsertVert( const idVec2 &point, const float minDist )` False if that would be too close to what is there already
+- method `float idGlassSheet::EdgeSizeAt( const idVec2 &point ) const`
+- method `float idGlassSheet::TotalArea( void ) const` of the undamaged pane
+- method `float idGlassSheet::TriArea( const int tri ) const`
+- method `idGlassSheet::idGlassSheet( void )`
+- method `int idGlassSheet::CrackFrom( const int corner, const idVec2 &dir, const bool snap )` Lets a crack run one edge further from a corner, as close to 'dir' as the triangles allow. The next corner is moved onto the line if it is free to, so that cracks run straight and not along the triangles. Returns the vertex it ends at, -1 if there is no way
+- method `int idGlassSheet::FindTri( const idVec2 &point ) const` triangle under a point, -1 = a hole or outside
+- method `void idGlassSheet::FindClasses( void )` Every triangle starts with corners of its own. They are the same corner as their neighbour's as long as the edge between them is whole, so a crack comes apart by itself and a dead end of a crack stays together.
+- method `void idGlassSheet::FindPieces( void )` what the cracks have cut the pane into, without what is gone
+- method `void idGlassSheet::Hit( const idVec2 &point, const float radius, const float impulse, const float duration, const bool through )` impulse is speed times area, along the normal or against it. Follow with Crack until it returns false. A hit that goes through leaves a hole of its size
+- method `void idGlassSheet::Legalize_r( const int tri, const int edge, const int depth )` Lawson's edge flips: turns the edge around if that makes the two triangles rounder. Cracks and the rim stay where they are
+- method `void idGlassSheet::Punch( void )` Right under a bullet the glass is ground to grains, and cracks start from there
+- method `void idGlassSheet::Refine( void )` Small triangles at the hit, large ones far away: that is where the detail is, in the bending and in the pieces
+- method `void idGlassSheet::Relink( const int tri, const int from, const int to )` Whoever lies next to 'tri' and thinks that its neighbour is 'from' now has 'to' there
+- method `void idGlassSheet::RemovePiece( const int piece )`
+- method `void idGlassSheet::Restore( idRestoreGame *savefile )`
+- method `void idGlassSheet::Save( idSaveGame *savefile ) const`
+- method `void idGlassSheet::SetCracked( const int tri, const int edge )`
+- method `void idGlassSheet::Solve( void )` One step of the pane's motion with implicit integration: ( mass / dt^2 + stiffness ) * height = push / dt. The mass term keeps a short hit local, and pieces that have come off from flying away to infinity.
+- method `void idGlassSheet::SplitEdge( const int tri, const int edge, const idVec2 &point )`
+- struct `struct sheetUnknown_s`
+- member `bool sheetUnknown_s::isEdge`
+- member `float sheetUnknown_s::key`
+- member `int sheetUnknown_s::slot` corner or edge that owns it
+
+## neo/game_shared/GlassSheet.h (ours)
+
+- class `class idGlassSheet` Glass Sheet Works out where a flat pane of glass cracks when something hits it. No game code in here: GlassPane.cpp is what turns the result into things that fall and are drawn. Glass is far too stiff to simulate from tic to tic, but it doesn't have to be. It hardly bends before it breaks, so one hit is one solve: how does the pane bend during the moment of the hit, and where is it bent more ...
+- typedef `typedef struct glassPiece_s idGlassSheet::glassPiece_t`
+- typedef `typedef struct glassTri_s idGlassSheet::glassTri_t` edge i runs from v[i] to v[( i + 1 ) % 3]
+- typedef `typedef struct glassVert_s idGlassSheet::glassVert_t`
+- method `bool idGlassSheet::IsCracking( void ) const`
+- method `const idVec2 &idGlassSheet::GetHitPoint( void ) const`
+- method `int idGlassSheet::NumCracks( void ) const`
+- method `int idGlassSheet::NumSteps( void ) const`
+- method `int idGlassSheet::NumUnknowns( void ) const`
+- method `void idGlassSheet::StopCracking( void )`
+- member `bool idGlassSheet::cracking`
+- member `float idGlassSheet::hitDuration`
+- member `float idGlassSheet::hitImpulse`
+- member `float idGlassSheet::hitRadius`
+- member `float idGlassSheet::maxEdge` size of the triangles far away from any hit
+- member `idList<double> idGlassSheet::height` the solution
+- member `idList<double> idGlassSheet::matrix`
+- member `idList<glassPiece_t> idGlassSheet::pieces`
+- member `idList<glassTri_t> idGlassSheet::tris`
+- member `idList<glassVert_t> idGlassSheet::verts`
+- member `idList<int> idGlassSheet::cornerClass` scratch of one solve, kept to save the allocations 3 per triangle: corners that still move as one share a number
+- member `idList<int> idGlassSheet::cornerUnknown` 3 per triangle
+- member `idList<int> idGlassSheet::edgeUnknown` 3 per triangle
+- member `idList<int> idGlassSheet::rowFirst`
+- member `idList<int> idGlassSheet::rowStart`
+- member `idRandom2 idGlassSheet::random`
+- member `idVec2 idGlassSheet::hitPoint`
+- member `idVec2 idGlassSheet::stPerX` how the picture on the glass runs
+- member `idVec2 idGlassSheet::stPerY`
+- member `int idGlassSheet::numCracks`
+- member `int idGlassSheet::numSteps`
+- member `int idGlassSheet::numUnknowns`
+- struct `struct idGlassSheet::glassPiece_s`
+- member `float idGlassSheet::glassPiece_s::area`
+- member `float idGlassSheet::glassPiece_s::heldLength` how much of its outline sits in the frame
+- member `float idGlassSheet::glassPiece_s::speed` along the normal, from the hit that broke it off
+- member `idVec2 idGlassSheet::glassPiece_s::center`
+- member `idVec2 idGlassSheet::glassPiece_s::tilt` change of that speed along x and y
+- member `int idGlassSheet::glassPiece_s::firstTri` any triangle of it
+- member `int idGlassSheet::glassPiece_s::numTris`
+- struct `struct idGlassSheet::glassTri_s` edge i runs from v[i] to v[( i + 1 ) % 3]
+- member `bool idGlassSheet::glassTri_s::gone` fell out
+- member `bool[3] idGlassSheet::glassTri_s::cracked`
+- member `bool[3] idGlassSheet::glassTri_s::held` rim only: the frame still grips it here
+- member `int idGlassSheet::glassTri_s::piece`
+- member `int[3] idGlassSheet::glassTri_s::n` triangle on the other side, -1 at the rim
+- member `int[3] idGlassSheet::glassTri_s::v` counter clockwise
+- struct `struct idGlassSheet::glassVert_s`
+- member `float idGlassSheet::glassVert_s::strength` flaws in the glass: 1 = average
+- member `idVec2 idGlassSheet::glassVert_s::st`
+- member `idVec2 idGlassSheet::glassVert_s::xy` in the plane of the pane
+
+## neo/game_shared/Gore.cpp (ours)
+
+- function `static bool SkinTrace( idEntity *ent, const idVec3 &from, const idVec3 &to, modelTrace_t &tr )` Where a line meets the skin of an animated model
+- function `static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind )` Lit and wet; older gore packs only have the unlit ones
+- function `static const idMaterial *GroundDecalMaterial( const char *name, bloodKind_t kind )` A scanned stain for the floor, NULL without the pack
+- function `static idVec3 GoreGravityDir( void )` Direction of gravity (maps can change it)
+- function `static int MaxDecals( void )` Decals projected per frame: each one costs CPU time
+- function `static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &point, const idVec3 &normal, const idVec3 &down, float width, float length, int joint, int shape, int id )` One stain on the skin at a point. down: the long side of it, in world space like the rest
+- constant `static const float CEILING_RANGE` highest ceiling blood is thrown up to
+- constant `static const float POOL_DROP` least blood that shows on the floor, as gorePool_t::blood
+- constant `static const float POOL_RADIUS` largest at g_bloodPools 1 and the Standard amount of gore
+- constant `static const float POOL_SPEED` units per second the edge creeps on
+- constant `static const float SPLAT_SIZE` stains bigger than this are pools
+- constant `static const float SPRAY_SPEED` units per second
+- constant `static const float TRAIL_PIECE` longest straight piece
+- constant `static const float TRAIL_STEP` units
+- constant `static const int GROUND_DROPS` scanned stains in their pack, see tools/gore/scanned_stains.py
+- constant `static const int GROUND_FLOORS`
+- constant `static const int MAX_BODY_SOAKS`
+- constant `static const int MAX_BODY_TRAILS` on one body
+- constant `static const int MAX_POOLS` that can still grow; their stains stay
+- constant `static const int MAX_RUNS`
+- constant `static const int MAX_SOAKS` patches that still grow
+- constant `static const int MAX_TRAILS` blood running down bodies
+- constant `static const int RUN_STEPS`
+- constant `static const int SOAK_TIME` ms between two looks at one
+- constant `static const int TRAIL_STEPS` per frame: each one traces against the model
+- cvar `g_bloodExitWounds "1"` blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)
+- cvar `g_bloodKinds "1"` spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)
+- cvar `g_bloodPools "1"` how large the pools get that spread under bleeding bodies (0 = none)
+- cvar `g_bloodScannedStains "1"` blood leaves stains with scanned shapes on floors (needs zz_d3r_blood_stains.pk4; 0, or without the pack = the drawn ones, as on walls)
+- cvar `g_bodyBlood "1"` how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)
+- cvar `g_bodySoak "1"` how far blood spreads over a body around each wound while it bleeds (0 = a small stain that doesn't grow)
+- cvar `g_gore "1"` how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x
+- method `bool idGoreManager::AddBodyTrail( idEntity *ent, const idVec3 &from, const idVec3 &to, float width, float length, int delay, bloodKind_t kind )` Blood starts to run where the line from..to meets the skin
+- method `bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind )` The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body (1), along the world's down direction as seen from the shot.
+- method `bool idGoreManager::FeedPool( const idVec3 &above, float &blood, bloodKind_t kind )` Blood lands on the floor below a point: in the pool that is there already, or as the start of one. Takes what it used.
+- method `bool idGoreManager::StepTrail( goreTrail_t &trail )` Returns false when the blood has come to its end
+- method `bool idGoreManager::ThinkSoak( goreSoak_t &soak )` Returns false when the wound has run dry
+- method `float idGoreManager::Amount( void ) const` 1, 2, 4, 8 or 16 times the standard amount of blood
+- method `float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed )` Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is no ceiling within CEILING_RANGE).
+- method `float idGoreManager::Spread( void ) const` How far patches and pools spread: 1 at Standard, 2.5 at 16X. Blood covers an area, so sizes grow slower than Amount(). What follows from the size of a wound isn't scaled with it: wounds get larger with g_gore themselves.
+- method `idGoreManager::idGoreManager( void )`
+- method `int idGoreManager::Level( void ) const` g_gore: 0 = off, 1 = Standard to 5 = 16X. What it means for wounds is in GoreLevel.cpp
+- method `static bloodKind_t idGoreManager::BloodOf( const idEntity *ent )` What an entity bleeds. A def can say it with "blood_kind" "red", "green" or "none"; torn off pieces and guts carry the key of their monster. Everything that comes out of a body has to ask here.
+- method `static bloodKind_t idGoreManager::BloodOfArgs( const idDict &args )`
+- method `static bool idGoreManager::Enabled( void )`
+- method `static bool idGoreManager::IsBlood( const char *splatName )` is this mtr_splat_* material red blood (not oil, sparks)?
+- method `static void idGoreManager::SetBlood( idDict &args, bloodKind_t kind )` hands the kind on to something that came off a body
+- method `void idGoreManager::AddSoak( idEntity *ent, const modelTrace_t &tr, float flow, float seconds, int numTrails, bloodKind_t kind )`
+- method `void idGoreManager::AddTrail( idEntity *ent, float seconds )` a piece of a body bleeds while it flies, bounces and slides
+- method `void idGoreManager::BodyBlood( idEntity *ent, const idVec3 &origin, const idVec3 &out, float flow, bloodKind_t kind, float seconds )` a wound soaks what is around it, and its blood runs down the skin and the clothes. out: away from the body seconds: how long it bleeds
+- method `void idGoreManager::Clear( void )` drops all running effects (map start / shutdown, savegame load)
+- method `void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind )` Blood running down the side of a body, as overlays on its animated model, so the streak moves with it. Kept in the model's space so it can still grow once the body has moved.
+- method `void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind )` A place 3D blood flowed over: pools on the floor, soaked stains on the ceiling, drops everywhere else. They join where they overlap.
+- method `void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef )` a body burst, or came apart in an explosion ( idAFEntity_Gibbable::Gib, idTearManager::TearApart )
+- method `void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir )` guts came out of a wound ( idGutStrand::Spill )
+- method `void idGoreManager::Precache( void ) const` The first stain of each kind loaded its pictures in the middle of the fight, and the game waits for the render thread before it touches an image. A list of its own, because the names are put together where the blood lands.
+- method `void idGoreManager::Think( void )` once per game frame
+- method `void idGoreManager::ThinkPools( float dt )`
+- method `void idGoreManager::ThinkRuns( void )`
+- method `void idGoreManager::ThinkSoaks( void )`
+- method `void idGoreManager::ThinkTrails( void )`
+- method `void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, const idDict *damageDef )` A shot that goes through the body takes the blood along: it spurts out of the far side, the way the shot went. Where the shot went in the cloth is only soaked and some drops run down. What doesn't go through, like a fist, makes the blood come out where it hit. With g_bloodWoundSpeed nothing spurts but arteries, which idBloodFluid::AddWound() finds.
+
+## neo/game_shared/Gore.h (ours)
+
+- enum `enum bloodKind_t`
+- typedef `typedef enum bloodKind_t bloodKind_t`
+- variable `idGoreManager goreManager`
+- constant `BLOOD_GREEN = 1` spiders: trites, ticks and the vagary
+- constant `BLOOD_NONE = 2` flying heads: they only explode, without blood, wounds or pieces
+- constant `BLOOD_RED = 0`
+- class `class idGoreManager` What a hit does in blood: pours, sprays, stains and streaks.
+- typedef `typedef struct gorePool_t idGoreManager::gorePool_t`
+- typedef `typedef struct goreRun_t idGoreManager::goreRun_t` a streak that grows down the side of a body in a few steps, as an overlay on its model
+- typedef `typedef struct goreSoak_t idGoreManager::goreSoak_t` The patch of blood around a wound. It grows for as long as the wound bleeds, lets drops run down from it and feeds the pool on the floor below. Kept in the space of the joint like a trail.
+- typedef `typedef struct goreTrail_t idGoreManager::goreTrail_t` A drop that runs down a body. It follows the skin in short steps and leaves a thin soaked trail, made of a few straight pieces: the last one grows until the way bends. All is kept in the space of the joint that moves the skin there, so it goes on while the body walks or falls.
+- member `idList<gorePool_t> idGoreManager::pools`
+- member `idList<goreRun_t> idGoreManager::runs` g_bodyBlood 0
+- member `idList<goreSoak_t> idGoreManager::soaks`
+- member `idList<goreTrail_t> idGoreManager::trails`
+- member `idRandom idGoreManager::rnd`
+- member `int idGoreManager::decalsThisFrame`
+- member `int idGoreManager::lastEntryTime` of the last shot that went through a body
+- member `int idGoreManager::lastSkinId`
+- member `int idGoreManager::lastThinkTime`
+- struct `struct idGoreManager::gorePool_t`
+- member `bloodKind_t idGoreManager::gorePool_t::kind`
+- member `float idGoreManager::gorePool_t::blood` square of the radius that all of it takes up
+- member `float idGoreManager::gorePool_t::checked` up to where there is floor on all sides
+- member `float idGoreManager::gorePool_t::drawn`
+- member `float idGoreManager::gorePool_t::limit`
+- member `float idGoreManager::gorePool_t::radius` now; it follows slowly
+- member `idVec3 idGoreManager::gorePool_t::normal`
+- member `idVec3 idGoreManager::gorePool_t::pos`
+- member `int idGoreManager::gorePool_t::id`
+- struct `struct idGoreManager::goreRun_t` a streak that grows down the side of a body in a few steps, as an overlay on its model
+- member `bloodKind_t idGoreManager::goreRun_t::kind`
+- member `float idGoreManager::goreRun_t::length`
+- member `float idGoreManager::goreRun_t::width`
+- member `idEntityPtr<idEntity> idGoreManager::goreRun_t::ent`
+- member `idVec3 idGoreManager::goreRun_t::dir`
+- member `idVec3 idGoreManager::goreRun_t::pos` top of the streak and the way into the body, in the space of the model
+- member `int idGoreManager::goreRun_t::nextTime`
+- member `int idGoreManager::goreRun_t::step`
+- struct `struct idGoreManager::goreSoak_t` The patch of blood around a wound. It grows for as long as the wound bleeds, lets drops run down from it and feeds the pool on the floor below. Kept in the space of the joint like a trail.
+- member `bloodKind_t idGoreManager::goreSoak_t::kind`
+- member `float idGoreManager::goreSoak_t::drawn`
+- member `float idGoreManager::goreSoak_t::most`
+- member `float idGoreManager::goreSoak_t::owed` blood for the floor that is still too little for a drop
+- member `float idGoreManager::goreSoak_t::tall` length / width
+- member `float idGoreManager::goreSoak_t::width` now, as drawn, and in the end
+- member `idEntityPtr<idEntity> idGoreManager::goreSoak_t::ent`
+- member `idVec3 idGoreManager::goreSoak_t::down` when it began: a body that falls doesn't turn its stains
+- member `idVec3 idGoreManager::goreSoak_t::normal`
+- member `idVec3 idGoreManager::goreSoak_t::pos`
+- member `int idGoreManager::goreSoak_t::endTime`
+- member `int idGoreManager::goreSoak_t::id`
+- member `int idGoreManager::goreSoak_t::nextTime`
+- member `int idGoreManager::goreSoak_t::nextTrail`
+- member `int idGoreManager::goreSoak_t::startTime`
+- member `int idGoreManager::goreSoak_t::trails` still to come
+- member `jointHandle_t idGoreManager::goreSoak_t::joint`
+- struct `struct idGoreManager::goreTrail_t` A drop that runs down a body. It follows the skin in short steps and leaves a thin soaked trail, made of a few straight pieces: the last one grows until the way bends. All is kept in the space of the joint that moves the skin there, so it goes on while the body walks or falls.
+- member `bloodKind_t idGoreManager::goreTrail_t::kind`
+- member `float idGoreManager::goreTrail_t::left` units still to go
+- member `float idGoreManager::goreTrail_t::speed` units per second at first
+- member `float idGoreManager::goreTrail_t::total`
+- member `float idGoreManager::goreTrail_t::width`
+- member `idEntityPtr<idEntity> idGoreManager::goreTrail_t::ent`
+- member `idVec3 idGoreManager::goreTrail_t::normal` out of the body
+- member `idVec3 idGoreManager::goreTrail_t::pos`
+- member `idVec3 idGoreManager::goreTrail_t::start` of the last piece
+- member `int idGoreManager::goreTrail_t::bead`
+- member `int idGoreManager::goreTrail_t::nextTime`
+- member `int idGoreManager::goreTrail_t::piece` ids of the last piece and the drop, see idRenderWorld::ProjectSkinOverlay()
+- member `jointHandle_t idGoreManager::goreTrail_t::joint`
+
+## neo/game_shared/GoreLevel.cpp (ours)
+
+- function `const goreLevel_t &GoreLevel( void )` the row of g_gore. With 0 there is no gore at all, see idTearManager::CanTear
+- variable `static const goreLevel_t[5] goreLevels` 16X has to stay all ones ( and the full counts ): it is the gore as it was before there were levels
+- constant `static const int NUM_GORE_LEVELS`
+
+## neo/game_shared/GoreLevel.h (ours)
+
+- typedef `typedef struct goreLevel_t goreLevel_t` Gore level One setting for all of the gore: g_gore, "Gore Amount" in the menu. Standard is a calm look of its own, in which a weapon marks a body where it hits and only the heavy ones take it apart. 2X, 4X and 8X are the steps up to 16X, where every factor is 1: the look all the g_tear* settings were made for. To tune a level, change its row in GoreLevel.cpp. Blood asks idGoreManager::Amount() ...
+- struct `struct goreLevel_t` Gore level One setting for all of the gore: g_gore, "Gore Amount" in the menu. Standard is a calm look of its own, in which a weapon marks a body where it hits and only the heavy ones take it apart. 2X, 4X and 8X are the steps up to 16X, where every factor is 1: the look all the g_tear* settings were made for. To tune a level, change its row in GoreLevel.cpp. Blood asks idGoreManager::Amount() ...
+- member `float goreLevel_t::boost` how much a shotgun or an explosion tears on top of its damage
+- member `float goreLevel_t::bullet` size of a hole a bullet makes
+- member `float goreLevel_t::dangle` how often flesh or a jaw stays hanging
+- member `float goreLevel_t::dent` how deep a shot or an explosion presses in a metal wall
+- member `float goreLevel_t::exit` how much wider it is on the way out
+- member `float goreLevel_t::gutsOnKill` chance that a killing shot into the body brings the guts out, without a tear
+- member `float goreLevel_t::hole` size of what a shotgun or an explosion tears out
+- member `float goreLevel_t::organs` chance that organs come out of a hole
+- member `float goreLevel_t::parts` how many pieces an explosion or the super shotgun makes of a body
+- member `float goreLevel_t::rip` ragged edges and strands along a cut
+- member `float goreLevel_t::speed` of the parts that fly off
+- member `float goreLevel_t::stretch` how far flesh stretches before it tears
+- member `float goreLevel_t::through` how much harder it is on top of that to blow a hole right through or a body in two
+- member `float goreLevel_t::toughness` damage it takes to tear flesh off or to break a bone
+- member `int goreLevel_t::gutStrands` at once, out of a belly that is open
+- member `int goreLevel_t::organsAtOnce`
+
+## neo/game_shared/GoreSounds.cpp (ours)
+
+- function `static bool Hears( const idVec3 &origin, float range )`
+- function `static bool Louder( const idSoundShader *shader, soundShaderParms_t &parms )` Overrides of 0 mean "as the shader says", so only the volume changes.
+- function `static const idSoundShader *FindShader( const char *name )`
+- variable `static const goreSoundKind_t[9] kinds` in the order of goreSound_t
+- constant `static const float GURGLE_RANGE`
+- constant `static const int GURGLE_PAUSE` between two of them: rare, or it is only a noise
+- constant `static const int GURGLE_WAIT` no longer than this for the player to come near
+- cvar `g_goreSoundVolume "0"` louder or quieter gore sounds, in decibels
+- cvar `g_goreSounds "1"` tearing flesh, breaking bones, dripping blood and dying breaths can be heard (needs the gore sound pack)
+- cvar `g_goreSoundsDebug "0"` print every gore sound
+- cvar `g_gurgleOdds "0.05"` how many of the monsters that die with their head on gurgle until they are gone, one a minute at most (0 = none, 1 = all)
+- struct `struct goreSoundKind_t`
+- member `const char *goreSoundKind_t::shader`
+- member `float goreSoundKind_t::range` units from the player; further away nobody hears it, and it takes up no voice
+- member `int goreSoundKind_t::most` at the same time
+- member `int goreSoundKind_t::pause` msec until the next one of this kind
+- method `bool idGoreSounds::Gasp( idEntity *body )`
+- method `bool idGoreSounds::Play( goreSound_t kind, const idVec3 &origin )` Every sound gets an emitter of its own, which the sound world takes back once it is over. It doesn't belong to the entity, because that is often gone, or in two, a moment later.
+- method `bool idGoreSounds::Scream( idEntity *body )` from the mouth of a body, and moving with it. False if there is no such sound.
+- method `idGoreSounds::idGoreSounds( void )`
+- method `static bool idGoreSounds::CanBreathe( idEntity *body )` With its head on, and not blown to pieces.
+- method `static bool idGoreSounds::Enabled( void )`
+- method `static int idGoreSounds::Voice( idEntity *body, const char *shaderName, int channel )` Returns the length, 0 if there is no such sound.
+- method `void idGoreSounds::Clear( void )` map start / shutdown
+- method `void idGoreSounds::Drip( const idVec3 &origin, const idVec3 &normal )` blood landed here: what it sounds like depends on the surface
+- method `void idGoreSounds::Dying( idAI *body, int deathSound )` a monster has just died; it may take a while until the body knows. deathSound is the length of its death cry.
+- method `void idGoreSounds::Think( void )` once per game frame
+
+## neo/game_shared/GoreSounds.h (ours)
+
+- enum `enum goreSound_t`
+- typedef `typedef enum goreSound_t goreSound_t`
+- variable `idGoreSounds goreSounds`
+- constant `GORE_BONE = 2` a bone breaks
+- constant `GORE_BURST = 3` a body, or a part of it, is blown to pieces
+- constant `GORE_CUT = 0` a blade goes in, a small piece comes off
+- constant `GORE_DRAG = 6` a crawling body pulls itself along
+- constant `GORE_DRIP = 7` blood lands on something hard
+- constant `GORE_DRIP_METAL = 8`
+- constant `GORE_GUTS = 4` something long and wet slips out
+- constant `GORE_NUM_SOUNDS = 9`
+- constant `GORE_SPLAT = 5` a piece lands
+- constant `GORE_TEAR = 1` flesh is ripped out
+- class `class idGoreSounds` Picks and plays the sounds, and keeps them from piling up.
+- member `idList<gurgle_t> idGoreSounds::gurgles`
+- member `idList<int>[9] idGoreSounds::playing` when each one ends
+- member `idRandom idGoreSounds::rnd` never gameLocal.random, that would change the game
+- member `int idGoreSounds::nextGurgle` msec, not before
+- member `int[9] idGoreSounds::nextTime`
+- struct `struct idGoreSounds::gurgle_t`
+- member `idEntityPtr<idEntity> idGoreSounds::gurgle_t::body`
+- member `int idGoreSounds::gurgle_t::endTime` 0 = waits for the death cry to end
+- member `int idGoreSounds::gurgle_t::startTime`
+
+## neo/game_shared/Guts.cpp (ours)
+
+- variable `static const char *GUTS_DEF` comes with the gore pack; a monster's "def_guts" wins
+- variable `static const char *GUTS_GREEN_SKIN`
+- variable `static const char *GUTS_KEY` how often the guts of this monster came out
+- constant `static const float GUT_LINK` distance of two joints in the model
+- constant `static const float GUT_RADIUS`
+- constant `static const float GUT_STAY_TIME` seconds, when bodies don't stay either
+- constant `static const float GUT_THICK` the model is thin next to a monster: fatter reads better from afar
+- constant `static const int GUT_ITERATIONS`
+- constant `static const int GUT_PAYOUT` ms until a strand has slid out of the wound
+- constant `static const int GUT_STILL_FRAMES`
+- constant `static const int GUT_STRANDS` that pour out at a time
+- constant `static const int GUT_WRIGGLE` ms it twitches
+- constant `static const int MAX_GUTS` strands that can lie around; the oldest one goes when there are more
+- constant `static const int MAX_GUT_SPILLS` per monster
+- cvar `g_guts "1"` guts pour out of bellies that are torn open, enemies killed by a hit to the body and bodies torn in half (0 = never)
+- method `bool idGutStrand::FindJoints( void )`
+- method `bool idGutStrand::Wound( idVec3 &wound )` Where the wound is now, or false when nothing holds the strand any more.
+- method `idGutStrand::idGutStrand( void )`
+- method `static bool idGutStrand::IsBelly( idActor *actor, int joint )` By the names of the joints, which all of the game's monsters share more or less
+- method `static idClass *idGutStrand::CreateInstance( void )`
+- method `static idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandle_t joint, const idVec3 &wound, const idVec3 &velocity, bool loop )` NULL when the entityDef is not the intestine model, or not there body NULL = thrown free; wound is a point in the world, axis the one of the joint it hangs from
+- method `static void idGutStrand::Precache( void )` While a level loads: keeps the model and its textures in memory, so that the first spill does not stutter.
+- method `static void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir )` Three strands slump out of the wound. The first comes out towards the shooter, where it is seen, the second is a loop with both ends in the wound, the third goes where the shot left the body.
+- method `virtual idTypeInfo *idGutStrand::GetType( void ) const`
+- method `virtual void idGutStrand::Think( void )`
+- method `void idGutStrand::Pose( void )` Every joint points at the next one, like in the model's bind pose.
+- method `void idGutStrand::Restore( idRestoreGame *savefile )`
+- method `void idGutStrand::Save( idSaveGame *savefile ) const`
+- method `void idGutStrand::Simulate( bool pinned, const idVec3 &wound )`
+
+## neo/game_shared/Guts.h (ours)
+
+- class `class idGutStrand : idAnimatedEntity` One strand, a rope of soft points that moves the joints of its model.
+- method `int idGutStrand::StartTime( void ) const`
+- variable `static idEventFunc<idGutStrand>[] idGutStrand::eventCallbacks`
+- variable `static idTypeInfo idGutStrand::Type`
+- member `bool idGutStrand::loop` both ends are in the wound
+- member `idEntityPtr<idEntity> idGutStrand::body`
+- member `idVec3 idGutStrand::local` wound, in the space of the joint
+- member `idVec3 idGutStrand::side` keeps the skin from twisting from frame to frame
+- member `idVec3[19] idGutStrand::nodes`
+- member `idVec3[19] idGutStrand::velocities`
+- member `int idGutStrand::startTime`
+- member `int idGutStrand::stillFrames`
+- member `jointHandle_t idGutStrand::joint`
+- member `jointHandle_t[19] idGutStrand::gutJoints` not saved
+- constant `static const int idGutStrand::NUM_NODES` joints gut0 .. gut18 of the intestine model
+
+## neo/game_shared/Horror.cpp (ours)
+
+- typedef `typedef struct attacker_t attacker_t` what the director knows about a monster that is after the player
+- variable `static idEcsPool<attacker_t> attackers`
+- constant `static const float HORROR_AMBUSH_DIST` an unseen monster this close makes a lamp fail
+- constant `static const float HORROR_FIGHT_DIST` an attacker further away hasn't begun the fight yet, or has lost the player
+- constant `static const float HORROR_LAMP_FAR`
+- constant `static const float HORROR_LAMP_NEAR` a lamp right over the player leaves him blind
+- constant `static const float HORROR_LAMP_OTHER` another lamp must be this close, or the first one only flickers
+- constant `static const float HORROR_THREAT_DIST`
+- constant `static const float PACE_CLOSE_DIST` who stands this close waits less long, it would look foolish
+- constant `static const float PACE_DESPERATE` strength longest pauses
+- constant `static const float PACE_FULL_CLIPS` this many full clips are plenty
+- constant `static const float PACE_HARM_SEC` how long a hit is remembered
+- constant `static const float PACE_HUNT_DIST`
+- constant `static const float PACE_HUNT_WAY`
+- constant `static const float PACE_STRONG` attacks come sooner
+- constant `static const float PACE_WELL_OFF` no pauses, the original game's pace
+- constant `static const float PEACE_GAP` minutes without a scare once the invasion has begun
+- constant `static const float SCARE_CALM` tension: half a minute after a fight
+- constant `static const float SCARE_PATIENCE` minutes that a scare may wait for its moment
+- constant `static const int HORROR_CHECK_MSEC`
+- constant `static const int PACE_AIM_MSEC` a turn without a shot is over after this
+- constant `static const int PACE_APART_MSEC` between a scare and a hunter, either way
+- constant `static const int PACE_ASKING_MSEC` one that has asked so lately still wants to
+- constant `static const int PACE_CLOSE_WAIT`
+- constant `static const int PACE_DONE_MSEC` or sooner, if it doesn't ask for more
+- constant `static const int PACE_FORGET_MSEC` one that hasn't asked for so long has lost sight of the player
+- constant `static const int PACE_GAP_MSEC` attacks from the start of one attack to the next, for a desperate player
+- constant `static const int PACE_HUNT_MSEC` between two, up to twice as long
+- constant `static const int PACE_LOOK_MSEC` how often one is looked for
+- constant `static const int PACE_LULL_MSEC` a strong player gets no longer pause
+- constant `static const int PACE_MAX_WAIT`
+- constant `static const int PACE_OVER_MSEC` and one with shots this long after the last
+- constant `static const int PACE_QUIET_MSEC` hunters
+- constant `static const int PACE_REACH_MSEC`
+- constant `static const int PACE_STRIKE_MSEC` from one strike at a desperate player to the next, whoever strikes
+- constant `static const int PACE_TURN_MSEC` gunmen stop firing at a desperate player after this
+- constant `static const int PEACE_FADE_MSEC` how long the light takes to go when the invasion begins
+- constant `static const int SCARE_CHECK_MSEC`
+- constant `static const int SCARE_LEVEL_MSEC` the start of a level belongs to the level
+- cvar `g_fear "1"` tells the renderer how hurt and threatened the player is (r_vkFearEffects sets the strength)
+- cvar `g_fightPace "1"` fights follow the player's health and ammunition: pauses between attacks when both run low, sooner attacks when there is plenty; 0 = monsters attack as often as they like, the original behavior
+- cvar `g_inCutscene "0"` internal: a cutscene is playing (r_vkCinematicDOF)
+- cvar `g_lampFailures "1"` lamps buzz and die for a few seconds near unseen monsters and when it has been quiet for too long: 0 = never, 1 = now and then, 2 = twice as often. Lamps that a level's scripts control are left alone
+- cvar `g_scareClock ""` internal: minutes played, when the next scare is due, when each one was last
+- cvar `g_scares "1"` scares in quiet moments (g_scare*): 0 = never, 1 = about every ten minutes, 2 = twice as often
+- cvar `g_showScares "0"` prints what the horror director plans and does
+- struct `struct attacker_t` what the director knows about a monster that is after the player
+- member `bool attacker_t::fired` in this turn
+- member `bool attacker_t::mayWait` it can come closer meanwhile
+- member `int attacker_t::lastAsked`
+- member `int attacker_t::lastSign` last time it was seen attacking
+- member `int attacker_t::nextReachCheck`
+- member `int attacker_t::seenAttack` its lastAttackTime when looked at
+- member `int attacker_t::turnStart` 0 = it isn't attacking
+- member `int attacker_t::waitStart` since when it wants to attack and may not, 0 = it doesn't
+- method `bool idHorrorDirector::IsDeadEnd( idPlayer *player ) const`
+- method `bool idHorrorDirector::IsPeace( void ) const` The stories begin on a base where everything still works, and the first fright belongs to them. Looks at what is in the level, not at something noted earlier, so that it is right in a loaded game too.
+- method `bool idHorrorDirector::IsQuiet( idPlayer *player ) const`
+- method `bool idHorrorDirector::MayAttack( idAI *ai )` asked by a monster that wants to shoot, throw or leap at its enemy and could do it now; false = not yet
+- method `bool idHorrorDirector::MayHunt( idAI *ai, idPlayer *player ) const` A monster that stands or walks about and would come if it heard a shot. Those that a level holds back for a moment of its own stay where they are.
+- method `bool idHorrorDirector::MayStrike( const idAI *ai )` the same for claws, teeth and clubs
+- method `bool idHorrorDirector::StartFailure( idPlayer *player )` Picks a lamp the player can see the light of. False when there is none that may fail.
+- method `float idHorrorDirector::Readiness( int scare ) const` 0 = not yet or switched off
+- method `idHorrorDirector::idHorrorDirector( void )`
+- method `int idHorrorDirector::PickScare( void ) const` The longer ago the likelier, never one that has been a short while ago.
+- method `static bool idHorrorDirector::IsBoss( const idAI *ai )`
+- method `static bool idHorrorDirector::IsOn( int scare )`
+- method `static bool idHorrorDirector::IsWayOpen( const idAI *ai, idPlayer *player )` The map of ways only knows about locked doors. A panel that a script opens later looks open to it, so the way is walked along here.
+- method `static float idHorrorDirector::LightAt( const idVec3 &point )` the light of the lamps that reaches a point, about 0..1 per lamp; without the player's flashlight
+- method `void idHorrorDirector::Begin( idPlayer *player )` The first frame of a level, new or loaded. Still behind the loading screen.
+- method `void idHorrorDirector::Clear( void )` new map, loaded game
+- method `void idHorrorDirector::Direct( idPlayer *player )`
+- method `void idHorrorDirector::HurryAttack( idPlayer *player )` The scripts note in nextAttack when they want to shoot or throw again. Monsters without it only strike or leap.
+- method `void idHorrorDirector::Plan( bool missed )` When the next one is due. Now and then nothing happens for a very long time.
+- method `void idHorrorDirector::PlayerStepped( idPlayer *player, const idSoundShader *sound )`
+- method `void idHorrorDirector::PrintState( void ) const`
+- method `void idHorrorDirector::ReadClock( void )`
+- method `void idHorrorDirector::RunFrame( idPlayer *player )`
+- method `void idHorrorDirector::SendHunter( idPlayer *player )` It has been quiet for long and the player is well off: somebody nearby has heard them.
+- method `void idHorrorDirector::Started( int scare )`
+- method `void idHorrorDirector::TestScare( const char *name, const char *how )` "scare": as soon as it can happen here
+- method `void idHorrorDirector::UpdateFear( idPlayer *player )`
+- method `void idHorrorDirector::UpdateLamps( void )`
+- method `void idHorrorDirector::UpdatePeaceLight( void )` Tells the renderer how much of the light from before the invasion is left (r_vkPeaceLight). A game that was saved after the invasion has no peaceEnd, so it is dark from its first frame.
+- method `void idHorrorDirector::UpdateStrength( idPlayer *player )`
+- method `void idHorrorDirector::UpdateTension( idPlayer *player )`
+- method `void idHorrorDirector::WatchAttacker( idAI *ai )` For everyone who is after the player. Attacks that nobody asked for, like strikes and shots from behind cover, count too.
+- method `void idHorrorDirector::WatchPeace( void )`
+- method `void idHorrorDirector::WriteClock( void )` The engine saves its settings each time one of them changes, so not often.
+
+## neo/game_shared/Horror.h (ours)
+
+- variable `idHorrorDirector horrorDirector`
+- class `class idHorrorDirector` Decides when something happens. What can happen is in Scares.h.
+- method `void idHorrorDirector::TestLamp( void )` "testLampFailure": with the next frame
+- member `bool idHorrorDirector::allowed` on this level
+- member `bool idHorrorDirector::begun` the first frame of the level is over
+- member `bool idHorrorDirector::fighting` an attacker is near
+- member `bool idHorrorDirector::peace` nothing has gone wrong on the base yet
+- member `bool idHorrorDirector::sentCutscene`
+- member `bool idHorrorDirector::switchedOn` it was when the running one began ( the test command starts any )
+- member `bool idHorrorDirector::testLamp`
+- member `double idHorrorDirector::now` g_scareClock, minutes of play
+- member `failingLamp_t[2] idHorrorDirector::lamps`
+- member `float idHorrorDirector::due`
+- member `float idHorrorDirector::fear` 0..1, shown
+- member `float idHorrorDirector::giveUp` minute in which another one is tried
+- member `float idHorrorDirector::recentHarm` health lost lately
+- member `float idHorrorDirector::relief` 0 = attacks come as they like .. 1 = as few as possible
+- member `float idHorrorDirector::sentFear`
+- member `float idHorrorDirector::sentPeace`
+- member `float idHorrorDirector::strength` the pace of fights 0..1, how well the player is off
+- member `float idHorrorDirector::tension` 0..2, rises in a fight, falls afterwards
+- member `float idHorrorDirector::threat` 0..1, wanted
+- member `float idHorrorDirector::written`
+- member `float[6] idHorrorDirector::last`
+- member `int idHorrorDirector::company` NOT_ALONE, BOSS
+- member `int idHorrorDirector::hunterSent` 0 = none yet
+- member `int idHorrorDirector::lastAttack` on the player, by anybody
+- member `int idHorrorDirector::lastDanger` last time an attacker or damage was around
+- member `int idHorrorDirector::lastHealth`
+- member `int idHorrorDirector::lastHurry` when an attack was last brought forward
+- member `int idHorrorDirector::levelStart`
+- member `int idHorrorDirector::nextCheck`
+- member `int idHorrorDirector::nextFailure` not before
+- member `int idHorrorDirector::nextHunter`
+- member `int idHorrorDirector::nextPeaceCheck`
+- member `int idHorrorDirector::nextScareCheck`
+- member `int idHorrorDirector::nextStrike` not before
+- member `int idHorrorDirector::nextTurn` not before
+- member `int idHorrorDirector::numTurns` monsters that are attacking
+- member `int idHorrorDirector::peaceEnd` when that was seen to happen, 0 = not in this session
+- member `int idHorrorDirector::running` index into scares, -1 = none
+- member `int idHorrorDirector::scareEnd` 0 = none yet
+- member `int idHorrorDirector::test` index, -1 = none
+- member `int idHorrorDirector::wanted` the one that waits for its moment, -1 = none
+- constant `idHorrorDirector::BOSS = 2` scares
+- constant `idHorrorDirector::MAX_LAMPS = 2`
+- constant `idHorrorDirector::NOT_ALONE = 1` scares
+- struct `struct idHorrorDirector::failingLamp_t`
+- member `float idHorrorDirector::failingLamp_t::level`
+- member `idEntityPtr<idLight> idHorrorDirector::failingLamp_t::light`
+- member `int idHorrorDirector::failingLamp_t::dieTime` buzz | dark | stutter | over
+- member `int idHorrorDirector::failingLamp_t::end` buzz | dark | stutter | over
+- member `int idHorrorDirector::failingLamp_t::nextChange`
+- member `int idHorrorDirector::failingLamp_t::start` buzz | dark | stutter | over
+- member `int idHorrorDirector::failingLamp_t::wakeTime` buzz | dark | stutter | over
+
+## neo/game_shared/MapGlass.cpp (ours)
+
+- typedef `typedef struct mapGlass_s mapGlass_t`
+- function `bool MapGlass_Spawn( const char *mapName, const idDict &args )` The level was built around glass that never breaks. So whoever could not walk through before still can't, only shots, thrown things and dead bodies get through the hole.
+- variable `static const mapGlass_t[2] mapGlass` To make another window break, add it here. It has to be a func_static that is nothing but flat glass
+- struct `struct mapGlass_s`
+- member `const char *mapGlass_s::entity`
+- member `const char *mapGlass_s::map`
+
+## neo/game_shared/NetSmooth.cpp (ours)
+
+- typedef `typedef struct movedBody_s movedBody_t` The physics stay where they are: only what bullets are tested against moves, so nobody gets pushed, stuck or triggers anything in the past.
+- function `static void NetSmooth_Show( int delay, int age )` the same on the server and on a client, to compare the two
+- function `static void Rewind_Move( idEntity *ent, const idVec3 &center, const idVec3 &place, const idMat3 &turn )` turns the body by turn around center and puts center at place
+- function `static void Rewind_Place( idEntity *ent, const idVec3 &origin, const idMat3 &axis )`
+- variable `static int numMoved`
+- variable `static movedBody_t[64] moved` body and head
+- constant `static const float ERROR_KEEP` of a wrong guess, per frame
+- constant `static const float ERROR_MAX` more than that is shown at once
+- constant `static const float JUMP_DISTANCE` a teleport or respawn is farther than this plus
+- constant `static const float JUMP_SPEED` this many units per msec
+- constant `static const float REWIND_MIN_MOVE` units, less isn't worth moving the body
+- constant `static const float REWIND_MIN_TURN` degrees
+- constant `static const int DELAY_DOWN`
+- constant `static const int DELAY_SNAP`
+- constant `static const int DELAY_UP` msec per frame, slow enough that nobody sees the time bend
+- constant `static const int SEND_AGAIN` the server forgets it at a new map
+- constant `static const int SEND_DIFFERENCE` msec
+- constant `static const int SEND_SOON`
+- cvar `net_clientInterpolate "1"` draw the other players between known places, a little in the past. 0 = guess ahead and correct like the original game
+- cvar `net_showSmoothing "0"` print where the other players are drawn
+- cvar `si_rewind "250"` bullets are tested against where the shooter saw the others, up to so many milliseconds ago. 0 = like the original game
+- method `static void idNetRewind::Begin( const idEntity *shooter, int time )` puts the bodies of the other players where the shooter saw them at that time. Always followed by End
+- method `static void idNetRewind::End( void )`
+- method `static void idNetRewind::ReadViewDelay( int clientNum, const idBitMsg &msg )` a client says how far in the past it draws the others
+- method `static void idNetRewind::Record( void )` the server, after each frame
+- method `bool idNetTrack::Draw( int time )` call for each new frame. Corrects guesses that were wrong without a jerk
+- method `bool idNetTrack::Get( int time, idVec3 &origin, idAngles &angles ) const` where it was, false if nothing is known
+- method `idNetTrack::idNetTrack( void )`
+- method `void idNetTrack::Add( int time, bool known, const idVec3 &origin, const idAngles &angles, const idEntity *carrier )` a place later than the ones after it replaces them: the prediction starts again at every snapshot
+- method `void idNetTrack::Clear( void )`
+- method `void idNetTrack::Resolve( const netPlace_t &place, idVec3 &origin ) const` Lifts are drawn where they are now, so who stands on one is drawn on it and not where the lift was.
+- method `bool idNetView::IsActive( void ) const` Without the server's help everybody would have to aim ahead of what they see, so the original way is the better one there.
+- method `idNetView::idNetView( void )`
+- method `void idNetView::Clear( void )`
+- method `void idNetView::Observe( int age )` how old the newest known place of something is that is drawn in this frame
+- method `void idNetView::Think( void )` after each new frame of the client
+- struct `struct movedBody_s` The physics stay where they are: only what bullets are tested against moves, so nobody gets pushed, stuck or triggers anything in the past.
+- member `idMat3 movedBody_s::oldAxis`
+- member `idVec3 movedBody_s::newOrigin`
+- member `idVec3 movedBody_s::oldOrigin`
+- member `int movedBody_s::entityNumber`
+- member `int movedBody_s::spawnId`
+
+## neo/game_shared/NetSmooth.h (ours)
+
+- typedef `typedef struct netPlace_s netPlace_t` Smooth movement of what other computers control, and fair shots at it. A client is ahead of the newest it knows about the others, so id's code guesses where they are and corrects the guess with every snapshot. That shows as jerks. Here they are drawn a little in the past instead, between places that are known: idNetTrack where one thing was, and where to draw it idNetView how far in the past, ...
+- variable `idNetView netView`
+- class `class idNetRewind`
+- class `class idNetTrack`
+- method `const idAngles &idNetTrack::GetDrawAngles( void ) const`
+- method `const idVec3 &idNetTrack::GetDrawOrigin( void ) const`
+- method `int idNetTrack::GetKnownTime( void ) const`
+- member `idAngles idNetTrack::anglesError`
+- member `idAngles idNetTrack::drawAngles`
+- member `idVec3 idNetTrack::drawOrigin`
+- member `idVec3 idNetTrack::originError` what is left of a wrong guess
+- member `int idNetTrack::drawTime` -1 = not drawn yet
+- member `int idNetTrack::knownTime` of the newest known place
+- member `int idNetTrack::numPlaces`
+- member `netPlace_t[64] idNetTrack::places` oldest first
+- constant `static const int idNetTrack::MAX_PLACES` about a second
+- class `class idNetView`
+- method `int idNetView::GetDelay( void ) const`
+- member `int idNetView::delay` msec
+- member `int idNetView::frameAge` the oldest of this frame, -1 = none
+- member `int idNetView::numAges` all frames so far
+- member `int idNetView::sentDelay` what the server knows
+- member `int idNetView::sentTime`
+- member `int[128] idNetView::ages`
+- constant `static const int idNetView::MAX_AGES` frames, about two seconds
+- struct `struct netPlace_s` Smooth movement of what other computers control, and fair shots at it. A client is ahead of the newest it knows about the others, so id's code guesses where they are and corrects the guess with every snapshot. That shows as jerks. Here they are drawn a little in the past instead, between places that are known: idNetTrack where one thing was, and where to draw it idNetView how far in the past, ...
+- member `bool netPlace_s::known` false: only guessed by the prediction
+- member `idAngles netPlace_s::angles`
+- member `idVec3 netPlace_s::origin` relative to the lift if there is one
+- member `int netPlace_s::carrier` entity number of the lift it stands on, or ENTITYNUM_NONE
+- member `int netPlace_s::time`
+
+## neo/game_shared/Organs.cpp (ours)
+
+- typedef `typedef struct organType_s organType_t`
+- function `static const idDeclModelDef *OrganModel( const idDict *def )`
+- function `static const idDict *OrganDef( int type )`
+- variable `idCVar g_tearDebug` prints every tear and every cut
+- variable `static const char *OUT_KEY` bits of organTypes
+- variable `static const char *SCALE_KEY`
+- variable `static const organType_t[9] organTypes` Their order is the order of the bits in organs_out, which is in savegames: add new ones at the end.
+- constant `static const float DEFLATED`
+- constant `static const float HOLE_PER_ORGAN` units of radius a hole needs for each organ
+- constant `static const float HUMAN_SIZE` cube root of the box of a zombie, whose organs have scale 1
+- constant `static const float LIE_AROUND` seconds, when bodies don't stay either
+- constant `static const float SLAP_SPEED` units per second into the floor or wall from which it is heard
+- constant `static const float SQUEEZED` its size before that
+- constant `static const float STRETCH`
+- constant `static const float STRETCH_RIP` the vessel rips when it is stretched to this
+- constant `static const int BEAT_TIME` ms a heart goes on
+- constant `static const int DEFLATE_TIME` ms a lung takes to lose its air
+- constant `static const int ITERATIONS`
+- constant `static const int MAX_AT_ONCE`
+- constant `static const int NUM_ORGANS`
+- constant `static const int SQUEEZE_TIME` ms until an organ has come through the hole
+- constant `static const int STILL_FRAMES`
+- constant `static const int TYPE_HEART`
+- cvar `g_organs "1"` organs slip out of monsters that are torn open: heart, lungs, stomach, liver, kidneys, spleen, brain (0 = never)
+- cvar `g_organsMax "40"` organs that can lie around in a level; the oldest one goes when there are more
+- method `bool idOrgan::LoadShape( void )` The rest pose comes from the model, "points" of the def is &lt;lump> &lt;vessel> &lt;radius> ...
+- method `bool idOrgan::Wound( idVec3 &wound )` Where the wound is now; false when nothing holds the vessel any more.
+- method `float idOrgan::Size( void ) const` 1 = as big as it was in the body
+- method `idOrgan::idOrgan( void )`
+- method `static idClass *idOrgan::CreateInstance( void )`
+- method `static idOrgan *idOrgan::Throw( int type, idAnimatedEntity *body, jointHandle_t joint, const idVec3 &wound, const idVec3 &velocity, float scale )` NULL without the model. body NULL = lies around by itself
+- method `static void idOrgan::Divide( idAnimatedEntity *body, idAnimatedEntity *part, place_t place )` part was cut off body at place: what is still inside stays in one of them
+- method `static void idOrgan::MakeRoom( void )`
+- method `static void idOrgan::Precache( void )` while a level loads: the first organ must not make the game stutter
+- method `static void idOrgan::Test( const idVec3 &eye, const idMat3 &view, const char *name )` organTest: name = one of organTypes, "" = all
+- method `static void idOrgan::TornOpen( idAnimatedEntity *body, jointHandle_t joint, place_t place, const idVec3 &point, const idVec3 &dir, float radius )` Flesh came off there. point = the wound, dir = where the shot went, both in the world; radius = size of the hole
+- method `virtual idTypeInfo *idOrgan::GetType( void ) const`
+- method `virtual void idOrgan::Think( void )`
+- method `void idOrgan::Beat( void )` Slower and weaker each time
+- method `void idOrgan::Collide( int point, const idVec3 &from )` With one slide along what it hits, and less of it than a dry thing: it sticks
+- method `void idOrgan::KeepShape( float size, float stiffness )` Finds the turn that fits the rest shape best onto where the points are now, and pulls them there. The turn of the last step is where the search starts, so one or two rounds are enough ( M. Mueller et al., "A Robust Method to Extract the Rotational Part of Deformations", MIG 2016 ). The first point of the vessel belongs to the lump: that is how the two hold together.
+- method `void idOrgan::Pose( void )` The joints of the lump turn with it, those of the vessel point along it.
+- method `void idOrgan::Restore( idRestoreGame *savefile )`
+- method `void idOrgan::Save( idSaveGame *savefile ) const`
+- method `void idOrgan::Simulate( bool held, const idVec3 &wound )`
+- struct `struct organType_s`
+- member `bool organType_s::vital` only comes out of the dead
+- member `const char *organType_s::name` entityDef d3remaster_organ_&lt;name>, model and shape are in there
+- member `float organType_s::hold` how likely the vessel never rips
+- member `float organType_s::stiffness` 1 = wood, 0.05 = a wet cloth
+- member `idOrgan::place_t organType_s::place`
+
+## neo/game_shared/Organs.h (ours)
+
+- class `class idOrgan : idAnimatedEntity` The organs in a body: heart, lungs, stomach, liver, kidneys, spleen and brain. When flesh is torn off a chest, a belly or a head ( idTearManager ), what lies behind it slips out of the hole. It hangs there on its blood vessel, sags, swings with every step, and later the vessel rips and it drops. A heart goes on beating for a while and pumps blood out of its torn end. Every organ is in a body ...
+- enum `enum idOrgan::place_t`
+- typedef `typedef enum place_t idOrgan::place_t`
+- variable `static idEventFunc<idOrgan>[] idOrgan::eventCallbacks`
+- variable `static idTypeInfo idOrgan::Type`
+- member `float idOrgan::scale`
+- member `float[20] idOrgan::links` length of the vessel from point i to the next
+- member `float[20] idOrgan::radius`
+- member `idEntityPtr<idEntity> idOrgan::body` the end of the vessel is in the wound of this one
+- member `idQuat idOrgan::turned` the lump, from the model's space to the world
+- member `idVec3 idOrgan::local` the wound, in the space of the joint
+- member `idVec3[20] idOrgan::points`
+- member `idVec3[20] idOrgan::rest`
+- member `idVec3[20] idOrgan::velocities`
+- member `int idOrgan::nextBeat`
+- member `int idOrgan::numLump` points of the lump; the vessel is the rest, from the organ outwards
+- member `int idOrgan::numPoints`
+- member `int idOrgan::ripTime` when the vessel gives way; 0 = it holds
+- member `int idOrgan::startTime`
+- member `int idOrgan::stillFrames`
+- member `int idOrgan::type`
+- member `jointHandle_t idOrgan::joint`
+- member `jointHandle_t[20] idOrgan::joints` from the model, not saved
+- constant `idOrgan::BELLY = 1`
+- constant `idOrgan::CHEST = 0`
+- constant `idOrgan::HEAD = 2`
+- constant `idOrgan::MAX_POINTS = 20`
+- constant `idOrgan::NOWHERE = 3`
+
+## neo/game_shared/PlayBot.cpp (ours)
+
+- enum `enum botGoalType_t`
+- enum `enum botState_t`
+- typedef `typedef enum botGoalType_t botGoalType_t`
+- typedef `typedef enum botState_t botState_t`
+- typedef `typedef struct botGoal_s botGoal_t`
+- typedef `typedef struct botMemory_s botMemory_t` what the bot remembers of something it has tried
+- typedef `typedef struct botPress_t botPress_t` a button that has to be pressed at the right moment, or instead of another one
+- typedef `typedef struct botStage_s botStage_t`
+- variable `const screenButtonsService_t *screenButtons` NULL with an engine that doesn't have it
+- variable `static idPlayBotLocal playBot`
+- constant `BOTGOAL_HUNT = 4` a monster, some doors open when it dies
+- constant `BOTGOAL_NONE = 0`
+- constant `BOTGOAL_PLACE = 5` the next place on the route
+- constant `BOTGOAL_SCREEN = 2`
+- constant `BOTGOAL_TALK = 3`
+- constant `BOTGOAL_TOUCH = 1` a trigger or an item
+- constant `BOTSTATE_CHOOSE = 0`
+- constant `BOTSTATE_GO = 1`
+- constant `BOTSTATE_REST = 3` nothing to do right now
+- constant `BOTSTATE_USE = 2` at the goal
+- constant `static const float FIGHT_DIST`
+- constant `static const float USE_DIST` idPlayer::UpdateFocus reaches 80
+- constant `static const int MAX_BUTTONS`
+- constant `static const int MAX_CINEMATIC` seconds, the longest of id's takes about three minutes
+- constant `static const int NODES_PER_TIC`
+- cvar `g_playBot "0"` a bot plays the level instead of you, to find crashes and dead ends, see docs/PlaytestBot.md
+- cvar `g_playBotDebug "0"` prints everything the bot decides
+- cvar `g_playBotFight "1"` the bot shoots at monsters, 0 = it runs past them
+- cvar `g_playBotPatience "150"` seconds of game time without any progress until the bot calls it a dead end
+- cvar `g_playBotSave "60"` the bot saves the game this often, in seconds of game time, 0 = only at a dead end
+- struct `struct botGoal_s`
+- member `botGoalType_t botGoal_s::type`
+- member `idEntityPtr<idEntity> botGoal_s::ent`
+- member `idVec3 botGoal_s::look`
+- member `int botGoal_s::cost`
+- member `int botGoal_s::key` spawnId of the entity, or minus the number of the place
+- member `int botGoal_s::node`
+- member `int botGoal_s::screen` renderEntity_t::gui
+- struct `struct botMemory_s` what the bot remembers of something it has tried
+- method `botMemory_s::botMemory_s( void )`
+- member `int botMemory_s::fought` milliseconds of shooting at it
+- member `int botMemory_s::nextTime`
+- member `int botMemory_s::tries`
+- member `std::map<std::string, int> botMemory_s::pressed` buttons of a screen
+- struct `struct botPress_t` a button that has to be pressed at the right moment, or instead of another one
+- member `float botPress_t::at`
+- member `float botPress_t::hold` seconds
+- member `float botPress_t::wait` seconds until the next one
+- member `int botPress_t::axis`
+- member `std::string botPress_t::button`
+- member `std::string botPress_t::ent`
+- member `std::string botPress_t::mover` held down until this entity is at the place, "" = just the time
+- struct `struct botStage_s`
+- member `idStr botStage_s::on` entity that opens this part of the route, may be empty
+- member `std::vector<idVec3> botStage_s::points`
+- method `static bool idPlayBot::MayShoot( const idPlayer *player )`
+- method `static idAI *idPlayBot::FocusedCharacter( const idPlayer *player )`
+- method `static idUserInterface *idPlayBot::FocusedScreen( const idPlayer *player )`
+- method `static void idPlayBot::SessionCommand( const char *command )` the game is about to leave the level
+- method `static void idPlayBot::Think( idPlayer *player )` replaces the player's usercmd for this tic
+- class `class idPlayBotLocal`
+- method `bool idPlayBotLocal::FindPlace( const idVec3 &origin, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindPrey( idEntity *ent, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindScreen( idEntity *ent, int screen, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindTalk( idEntity *ent, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindTouch( idEntity *ent, botGoal_t &option )`
+- method `bool idPlayBotLocal::FloorAt( idVec3 &origin ) const` Moves a place of the route to the floor. Some are written down a little too low, below the floor.
+- method `bool idPlayBotLocal::IsEnemy( idEntity *ent ) const` The people of scripted scenes don't count before they attack, even when they are possessed: a scene may wait for them
+- method `bool idPlayBotLocal::IsOnMover( void ) const`
+- method `bool idPlayBotLocal::IsRiding( void ) const` Not if the lift has jammed, with the player between it and the ceiling for example
+- method `bool idPlayBotLocal::IsStanding( void ) const` A slope too steep to walk on touches the player as well, but whoever is put back there only slides down again.
+- method `bool idPlayBotLocal::NextPlace( idVec3 &origin ) const`
+- method `bool idPlayBotLocal::RepeatPresses( const botPress_t &missing )` The button that comes next isn't there, so a step before it failed: the crane missed the barrel. Does everything since the last time that button was pressed again.
+- method `bool idPlayBotLocal::Waiting( void )` True while a player has to wait as well
+- method `const botPress_t *idPlayBotLocal::NextPress( idEntity *ent ) const` The button of this screen that the route asks for next, or NULL
+- method `float idPlayBotLocal::MoverDist( const botPress_t &press ) const` How far the thing that this button moves still has to go, the sign says in which direction
+- method `int idPlayBotLocal::CurrentNode( void )`
+- method `int idPlayBotLocal::WeaponSlot( const char *name ) const`
+- method `static bool idPlayBotLocal::ScreenPoint( idEntity *ent, int screen, float x, float y, idVec3 &point, idVec3 &normal )` Where a point of a screen is in the level. The reverse of idRenderWorldLocal::GuiTrace.
+- method `static int idPlayBotLocal::Digit( const screenButton_t &button )` The digit that a button of a door's keypad enters, -1 = none
+- method `void idPlayBotLocal::Choose( void )`
+- method `void idPlayBotLocal::Consider( botGoal_t &best, const botGoal_t &option, int extraCost )` What was tried already comes back later, after everything else
+- method `void idPlayBotLocal::DeadEnd( void )`
+- method `void idPlayBotLocal::Done( bool worked )` The goal was reached, or can't be
+- method `void idPlayBotLocal::Fight( idAI *prey )` Shoots at the prey, or at the nearest monster in sight if there is none
+- method `void idPlayBotLocal::Finding( const char *kind, const char *text )` Something the person has to look at. text is a complete sentence without quotes.
+- method `void idPlayBotLocal::Follow( void )` Walks along the path, one place after the other
+- method `void idPlayBotLocal::GiveUpWay( const char *why )`
+- method `void idPlayBotLocal::Go( void )`
+- method `void idPlayBotLocal::Hold( void )` Stays exactly at the goal. Some triggers are no larger than a footprint, and may only start to work later.
+- method `void idPlayBotLocal::LoadRoute( void )` playbot/&lt;level>.route holds places on the way to the exit, the bot goes for them before it tries anything else. Lines "stage" or "stage &lt;entity>", each followed by lines "x y z". Without the file the bot looks around by itself. "press &lt;entity> &lt;button> &lt;hold> &lt;wait>" is for puzzles: these buttons of a screen in this order, seconds held down and until the next one. All other buttons of that ...
+- method `void idPlayBotLocal::Log( const char *kind, const char *fmt )` One line of JSON, fmt holds the fields that belong to this kind of message
+- method `void idPlayBotLocal::LookAt( const idVec3 &point )`
+- method `void idPlayBotLocal::MoveSlowly( const idVec3 &to )` The nearer the slower, to stop right there
+- method `void idPlayBotLocal::MoveTo( const idVec3 &dir, bool run )` Moves without turning, so the bot can shoot at something else meanwhile
+- method `void idPlayBotLocal::NextPoint( void )`
+- method `void idPlayBotLocal::OpenWay( void )` Gets the bot past a dead end, so that it doesn't hide everything behind it
+- method `void idPlayBotLocal::Outfit( void )` The bot can't be killed and doesn't run out of ammunition: it looks for faults in the level, not for a challenge. Weapons are handed out only where the level allows any.
+- method `void idPlayBotLocal::Progress( const char *what )`
+- method `void idPlayBotLocal::PutPlayer( const idVec3 &origin )`
+- method `void idPlayBotLocal::Reset( void )` A level has started or a savegame was loaded
+- method `void idPlayBotLocal::SaveGame( const char *name )`
+- method `void idPlayBotLocal::SessionCommand( const char *command )`
+- method `void idPlayBotLocal::SetState( botState_t newState )`
+- method `void idPlayBotLocal::SkipHoles( void )` The routes were written down roughly, some of their places lie outside of the level
+- method `void idPlayBotLocal::Think( idPlayer *player )`
+- method `void idPlayBotLocal::Use( void )`
+- method `void idPlayBotLocal::UseScreen( void )` Presses the buttons one after the other. When one of them sets something in motion the bot looks at the level again first, because the next button may undo it.
+- member `bool idPlayBotLocal::cinematicReported`
+- member `bool idPlayBotLocal::dropped` and it got there by falling, an airlock is no trap
+- member `bool idPlayBotLocal::routeDone`
+- member `botGoal_t idPlayBotLocal::goal`
+- member `botPress_t idPlayBotLocal::pressing` the one that is being done
+- member `botState_t idPlayBotLocal::state`
+- member `float idPlayBotLocal::climbLeft` and how far that was when it last got on
+- member `float idPlayBotLocal::holdTime`
+- member `float idPlayBotLocal::moverSide` where the mover came from
+- member `float idPlayBotLocal::waitTime`
+- member `idAngles idPlayBotLocal::view`
+- member `idPlayBotGrid idPlayBotLocal::grid`
+- member `idPlayer *idPlayBotLocal::player`
+- member `idVec3 idPlayBotLocal::aim`
+- member `idVec3 idPlayBotLocal::airOrigin`
+- member `idVec3 idPlayBotLocal::detourOrigin`
+- member `idVec3 idPlayBotLocal::fallOrigin` put back here after the last fall
+- member `idVec3 idPlayBotLocal::hopDir` the way down from something the bot stands on
+- member `idVec3 idPlayBotLocal::lastOrigin`
+- member `idVec3 idPlayBotLocal::rideOrigin`
+- member `idVec3 idPlayBotLocal::safeOrigin` the last place the bot stood at, see Think
+- member `idVec3 idPlayBotLocal::wideOrigin` where it was before it fell into something
+- member `int idPlayBotLocal::airTime`
+- member `int idPlayBotLocal::changes` grid.NumChanges when the bot came to the screen
+- member `int idPlayBotLocal::cinematicTime` waiting
+- member `int idPlayBotLocal::climbNode` the end of the ladder it is on
+- member `int idPlayBotLocal::digit`
+- member `int idPlayBotLocal::doorState` grid.DoorState before the button
+- member `int idPlayBotLocal::doorTime`
+- member `int idPlayBotLocal::focusTime`
+- member `int idPlayBotLocal::hopTime` until then
+- member `int idPlayBotLocal::jumpTime`
+- member `int idPlayBotLocal::lastFrame`
+- member `int idPlayBotLocal::lastTime`
+- member `int idPlayBotLocal::lostLast`
+- member `int idPlayBotLocal::lostTime` since when the bot is at no place it knows, see Choose
+- member `int idPlayBotLocal::mostReached`
+- member `int idPlayBotLocal::moverTime` when the player last stood on something that moved
+- member `int idPlayBotLocal::nextLogTime`
+- member `int idPlayBotLocal::nextSaveTime`
+- member `int idPlayBotLocal::numDetours` had to choose another way without getting anywhere
+- member `int idPlayBotLocal::numFalls`
+- member `int idPlayBotLocal::numFindings`
+- member `int idPlayBotLocal::numNew` buttons of the screen that were never pressed
+- member `int idPlayBotLocal::numPresses`
+- member `int idPlayBotLocal::numSaves`
+- member `int idPlayBotLocal::pathIndex`
+- member `int idPlayBotLocal::pathTime` when the last place on it was reached
+- member `int idPlayBotLocal::pdaTime`
+- member `int idPlayBotLocal::point`
+- member `int idPlayBotLocal::pressRetries`
+- member `int idPlayBotLocal::pressTime`
+- member `int idPlayBotLocal::progressTime`
+- member `int idPlayBotLocal::rideTime` when the lift below the player last made way
+- member `int idPlayBotLocal::safeTime`
+- member `int idPlayBotLocal::stage`
+- member `int idPlayBotLocal::startTime`
+- member `int idPlayBotLocal::stateTime` when it began
+- member `int idPlayBotLocal::targetHealth`
+- member `int idPlayBotLocal::targetKey` fighting
+- member `int idPlayBotLocal::targetTime`
+- member `int idPlayBotLocal::trapped` how many times in a row there was nothing to do in a small part of the level
+- member `int idPlayBotLocal::weaponSlot`
+- member `int idPlayBotLocal::weaponTime`
+- member `int idPlayBotLocal::wideReached` places it could reach from there
+- member `std::map<int, botMemory_t> idPlayBotLocal::memory`
+- member `std::map<std::string, int> idPlayBotLocal::seen` for idea of what counts as progress
+- member `std::string idPlayBotLocal::button` using a screen
+- member `std::vector<botPress_t> idPlayBotLocal::pressed` the ones done, to repeat a part of a puzzle that failed
+- member `std::vector<botPress_t> idPlayBotLocal::presses` in the order they are needed, gone once done
+- member `std::vector<botStage_t> idPlayBotLocal::stages` the route
+- member `std::vector<int> idPlayBotLocal::path` the way
+- member `usercmd_t idPlayBotLocal::cmd`
+
+## neo/game_shared/PlayBot.h (ours)
+
+- class `class idPlayBot` Plays a level from start to exit instead of the player (g_playBot 1), to find crashes and dead ends. It only uses the controls a player has: it walks, looks, clicks and shoots. Where it can't go on, it writes down where and why, saves the game there, then opens the way by force so that the rest of the level is tested as well. Everything it has to say starts with PLAYBOT in the console; ...
+
+## neo/game_shared/PlayBotGrid.cpp (ours)
+
+- variable `static const int[5] moveCost` on top of the distance, by botMove_t
+- constant `static const float WALKABLE` the steepest floor, as in idPhysics_Player
+- constant `static const int WATCH_TIME` milliseconds between two looks at what moves
+- method `bool idPlayBotGrid::IsDoorLocked( int node ) const` ... and walking up to it doesn't open it
+- method `bool idPlayBotGrid::IsDoorShut( int node ) const` the door is in the way now
+- method `bool idPlayBotGrid::IsLadderShaft( const idVec3 &pos ) const`
+- method `bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int height, int dx, int dy, int side )` Tries to get into the cell beside a place, height units above its floor. Returns true if nothing is left to try.
+- method `botLand_t idPlayBotGrid::Land( const idVec3 &from, float depth, bool crouch, idVec3 &origin ) const` Lets the player down from a point in the air. BOTLAND_HOLE = there is no floor, BOTLAND_STEEP = none to stand on.
+- method `class idDoor *idPlayBotGrid::DoorAt( int node, doorState_t *state ) const` The door in the way at a place. If several leaves are, the one that doesn't open.
+- method `idPlayBotGrid::idPlayBotGrid( void )`
+- method `int idPlayBotGrid::AddNode( const idVec3 &origin, bool crouch, bool always )` Returns the place that is already there, if there is one. -1 = it kills, only a player who is there already gets it (always).
+- method `int idPlayBotGrid::DoorState( void ) const` A number that changes when a door nearby moves, is locked or is unlocked
+- method `int idPlayBotGrid::Nearest( const idVec3 &origin, float maxDist, float maxHeight ) const`
+- method `int idPlayBotGrid::NearestReached( const idVec3 &origin ) const`
+- method `int idPlayBotGrid::Search( int from, bool throughLocked )` cost of the way from there to every place. With throughLocked the locked doors are treated as open. returns the number of places reached
+- method `int idPlayBotGrid::Seed( const idVec3 &origin )` adds a place that nothing leads to yet
+- method `static bool idPlayBotGrid::IsLocked( class idDoor *door )`
+- method `static bool idPlayBotGrid::IsPassable( idEntity *ent )` True for what gets out of the player's way sooner or later
+- method `static class idDoor *idPlayBotGrid::DoorEntity( const botDoor_t &door )`
+- method `static idBounds idPlayBotGrid::PlayerBounds( bool crouch )`
+- method `void idPlayBotGrid::AddEdge( int from, int to, botMove_t move, int extraCost )`
+- method `void idPlayBotGrid::Changed( const idBounds &bounds )` Something appeared, vanished or moved here: forgets the places it blocks and tries the ones around it again
+- method `void idPlayBotGrid::Clear( void )`
+- method `void idPlayBotGrid::DisablePassable( void )`
+- method `void idPlayBotGrid::EnablePassable( void )`
+- method `void idPlayBotGrid::Expand( int index )`
+- method `void idPlayBotGrid::Gap( int index, int dx, int dy )` Looks for a floor behind a hole, at about the same height or as low as the player can fall unhurt
+- method `void idPlayBotGrid::Init( void )` call once the level has spawned
+- method `void idPlayBotGrid::Inside( const idBounds &bounds, std::vector<int> &list ) const` player's box touches the bounds
+- method `void idPlayBotGrid::Ladder( int index, int dx, int dy )` Looks for a ladder and follows it up to the first floor beside it
+- method `void idPlayBotGrid::Path( int to, std::vector<int> &path ) const`
+- method `void idPlayBotGrid::Queue( int node )`
+- method `void idPlayBotGrid::Shaft( int index, int dx, int dy )` A hatch above a ladder may have railings, and the only place to get down between two cells
+- method `void idPlayBotGrid::Update( idPlayer *player, int maxNodes )` fills in more of the level
+- method `void idPlayBotGrid::Watch( void )` Finds what has moved since the last time and stands still again
+- method `void idPlayBotGrid::Write( const char *fileName ) const` To look at outside the game. One line for each place: position, whether the last search reached it, crouching, door, where it leads. Then the doors, each after a #.
+
+## neo/game_shared/PlayBotGrid.h (ours)
+
+- enum `enum botMove_t` Where the player can go, found out by trying it. idAAS can't answer that: its areas are made for monsters 48 units wide, and know no jumps, ladders or vents of the player. So the level is filled with places 16 units apart, starting where the player stands. From each place the player's box is moved to the eight around it with the traces that move the player. Doors, characters and loose things ...
+- typedef `typedef enum botMove_t botMove_t` Where the player can go, found out by trying it. idAAS can't answer that: its areas are made for monsters 48 units wide, and know no jumps, ladders or vents of the player. So the level is filled with places 16 units apart, starting where the player stands. From each place the player's box is moved to the eight around it with the traces that move the player. Doors, characters and loose things ...
+- typedef `typedef struct botEdge_s botEdge_t`
+- typedef `typedef struct botNode_s botNode_t`
+- constant `BOTMOVE_DROP = 1` down a ledge, there may be no way back
+- constant `BOTMOVE_GAP = 3` a running jump over a hole
+- constant `BOTMOVE_JUMP = 2` onto something up to 44 units high
+- constant `BOTMOVE_LADDER = 4`
+- constant `BOTMOVE_WALK = 0`
+- struct `struct botEdge_s`
+- member `botMove_t botEdge_s::move`
+- member `int botEdge_s::cost`
+- member `int botEdge_s::to`
+- struct `struct botNode_s`
+- member `bool botNode_s::crouch` too low to stand
+- member `bool botNode_s::dead` something moved into it
+- member `bool botNode_s::edge` beside a drop: slowly here
+- member `bool botNode_s::hurts` inside a trigger_hurt
+- member `bool botNode_s::queued` waits for Expand
+- member `bool botNode_s::slide` look for ways that aren't straight too
+- member `botEdge_t[16] botNode_s::edges`
+- member `botMove_t botNode_s::parentMove`
+- member `idVec3 botNode_s::foot` where to stand to climb the ladder beside it
+- member `idVec3 botNode_s::pos` origin of a player standing here
+- member `int botNode_s::bannedUntil` the bot got stuck on the way here
+- member `int botNode_s::cost`
+- member `int botNode_s::door` index of a door that goes through this place, -1 = none
+- member `int botNode_s::numEdges`
+- member `int botNode_s::parent`
+- member `int botNode_s::search` last search
+- member `int[2] botNode_s::cell`
+- constant `static const int botNode_s::MAX_EDGES`
+- class `class idPlayBotGrid`
+- enum `enum idPlayBotGrid::botLand_t`
+- enum `enum idPlayBotGrid::doorState_t`
+- typedef `typedef enum botLand_t idPlayBotGrid::botLand_t`
+- typedef `typedef enum doorState_t idPlayBotGrid::doorState_t`
+- typedef `typedef struct botDoor_s idPlayBotGrid::botDoor_t`
+- typedef `typedef struct botHurt_s idPlayBotGrid::botHurt_t`
+- typedef `typedef struct botWatch_s idPlayBotGrid::botWatch_t`
+- method `bool idPlayBotGrid::IsBusy( void ) const`
+- method `bool idPlayBotGrid::IsReached( int node ) const`
+- method `class idDoor *idPlayBotGrid::DoorAt( int node ) const` NULL if there is none
+- method `const botNode_t &idPlayBotGrid::Node( int index ) const`
+- method `int idPlayBotGrid::Num( void ) const`
+- method `int idPlayBotGrid::NumChanges( void ) const` how often something moved nearby
+- method `static int idPlayBotGrid::Key( int x, int y )` neighbours far apart, unlike idHashIndex::GenerateKey
+- method `void idPlayBotGrid::Ban( int node, int until )`
+- member `idHashIndex idPlayBotGrid::hash`
+- member `int idPlayBotGrid::firstQueued`
+- member `int idPlayBotGrid::nextWatchTime`
+- member `int idPlayBotGrid::numChanges`
+- member `int idPlayBotGrid::searchCount`
+- member `std::vector<botDoor_t> idPlayBotGrid::doors`
+- member `std::vector<botHurt_t> idPlayBotGrid::hurts`
+- member `std::vector<botNode_t> idPlayBotGrid::nodes`
+- member `std::vector<botWatch_t> idPlayBotGrid::watches` by entity number
+- member `std::vector<class idClipModel *> idPlayBotGrid::disabled`
+- member `std::vector<int> idPlayBotGrid::queue`
+- constant `idPlayBotGrid::BOTLAND_FLOOR = 0`
+- constant `idPlayBotGrid::BOTLAND_HOLE = 2`
+- constant `idPlayBotGrid::BOTLAND_STEEP = 1`
+- constant `idPlayBotGrid::DOOR_LOCKED = 2`
+- constant `idPlayBotGrid::DOOR_OPEN = 0`
+- constant `idPlayBotGrid::DOOR_SHUT = 1`
+- constant `static const int idPlayBotGrid::CELL`
+- constant `static const int idPlayBotGrid::JUMP` pm_jumpheight
+- constant `static const int idPlayBotGrid::MAX_FALL` a longer fall kills, see idPlayer::CrashLand
+- constant `static const int idPlayBotGrid::MAX_SHAFT` the same with a ladder in it
+- constant `static const int idPlayBotGrid::NEARBY`
+- constant `static const int idPlayBotGrid::STEP` pm_stepsize and a bit
+- struct `struct idPlayBotGrid::botDoor_s`
+- member `bool idPlayBotGrid::botDoor_s::wasOpen` openBounds is known
+- member `idBounds idPlayBotGrid::botDoor_s::bounds` when the level started
+- member `idBounds idPlayBotGrid::botDoor_s::lastBounds` where it was at the last look
+- member `idBounds idPlayBotGrid::botDoor_s::openBounds` where it stands when it is open
+- member `int idPlayBotGrid::botDoor_s::spawnId`
+- struct `struct idPlayBotGrid::botHurt_s`
+- member `bool idPlayBotGrid::botHurt_s::deadly`
+- member `idBounds idPlayBotGrid::botHurt_s::bounds`
+- member `int idPlayBotGrid::botHurt_s::spawnId`
+- struct `struct idPlayBotGrid::botWatch_s`
+- member `idBounds idPlayBotGrid::botWatch_s::bounds`
+- member `idVec3 idPlayBotGrid::botWatch_s::forward`
+- member `idVec3 idPlayBotGrid::botWatch_s::lastForward`
+- member `idVec3 idPlayBotGrid::botWatch_s::lastOrigin` a quarter of a second ago, to see whether it has come to rest
+- member `idVec3 idPlayBotGrid::botWatch_s::origin`
+- member `int idPlayBotGrid::botWatch_s::contents`
+- member `int idPlayBotGrid::botWatch_s::spawnId`
+
+## neo/game_shared/PoseInertia.cpp (ours)
+
+- function `static idQuat Turn( const idQuat &from, const idVec3 &turn )`
+- function `static idVec3 TurnBetween( const idQuat &from, const idQuat &to )` The rotation that leads from one orientation to the other, the short way, as axis * radians.
+- constant `static const float INERTIA_END` rate * time after which nothing is left to see
+- constant `static const float INERTIA_MAX_MOVE` units a joint may jump, more is meant to be a jump
+- constant `static const float INERTIA_MAX_MOVEVEL`
+- constant `static const float INERTIA_MAX_TURNVEL` radians per second
+- constant `static const float INERTIA_RATE` per second; half of the difference is gone after 60 ms, nearly all after 200
+- constant `static const int INERTIA_MAX_GAP` msec without a pose, then the old one says nothing any more
+- constant `static const int INERTIA_MIN_AGE` msec; a monster that just appeared must not ease out of its default pose
+- method `idPoseInertia::idPoseInertia( void )`
+- method `void idPoseInertia::Begin( idJointQuat *pose )` Goes on for one more tic as before, and remembers how far that is from the new animation.
+- method `void idPoseInertia::Decay( idJointQuat *pose )` A critically damped spring pulls the difference to zero, without swinging past it.
+- method `void idPoseInertia::Reset( void )` forgets the pose: a camera cut, a teleport
+- method `void idPoseInertia::Smooth( idJointQuat *pose, int numJoints, int time, int start )` changes the pose the animations give at that time. start is any number that changes when another animation starts. More than one call per tic is fine. The first joint, the origin, keeps its position: monsters walk by it.
+- method `void idPoseInertia::SubtractSpeed( const idJointQuat *pose )`
+
+## neo/game_shared/PoseInertia.h (ours)
+
+- variable `idCVar g_smoothAnims` idPoseInertia A monster that changes from one animation to the next used to snap: scripts ask for blends of 0 to 4 frames, and a blend that is interrupted jumps to another mix of poses. With this the new animation starts exactly when it always did, but the body arrives with the pose and the speed it had. The difference between the two dies out in about a fifth of a second. It works on the ...
+- class `class idPoseInertia`
+- typedef `typedef struct jointOffset_t idPoseInertia::jointOffset_t`
+- member `bool idPoseInertia::active`
+- member `bool idPoseInertia::needSpeed` the speed of the new animation is known one tic after it starts
+- member `idList<idJointQuat> idPoseInertia::firstTarget` what the animations gave in the tic of the change
+- member `idList<idJointQuat>[3] idPoseInertia::poses` as shown in this tic and in the two before
+- member `idList<jointOffset_t> idPoseInertia::offsets`
+- member `int idPoseInertia::firstTime` of the first pose
+- member `int idPoseInertia::numPoses`
+- member `int idPoseInertia::offsetTime`
+- member `int[2] idPoseInertia::starts` of this tic and the one before
+- member `int[3] idPoseInertia::times`
+- struct `struct idPoseInertia::jointOffset_t`
+- member `idVec3 idPoseInertia::jointOffset_t::move` units
+- member `idVec3 idPoseInertia::jointOffset_t::moveVel`
+- member `idVec3 idPoseInertia::jointOffset_t::turn` axis * radians
+- member `idVec3 idPoseInertia::jointOffset_t::turnVel` per second
+
+## neo/game_shared/PrecacheSpawns.cpp (ours)
+
+- function `static bool PrecacheSpawn( const char *name )` Returns true if the name was that of an entityDef that wasn't loaded yet
+- cvar `g_precacheSpawns "1"` load the monsters and items that the scripts of a level can spawn together with the level, 0 = when they are spawned
+- method `void idProgram::PrecacheSpawns( const idMapFile *map )` what the scripts of this level can spawn (PrecacheSpawns.cpp)
+
+## neo/game_shared/ProcAnim.cpp (ours)
+
+- function `static jointHandle_t FindFirstJoint( const idAnimator *animator, const char *override, const char *const *names )`
+- constant `static const float PROC_BREATH_ANGLE` degrees
+- constant `static const float PROC_FLINCH_DAMPING`
+- constant `static const float PROC_FLINCH_MAX_ANGLE`
+- constant `static const float PROC_FLINCH_MAX_KICK`
+- constant `static const float PROC_FLINCH_PER_DAMAGE` degrees per second of kick per point of damage
+- constant `static const float PROC_FLINCH_STIFFNESS` flinch spring: about 1.7 oscillations per second, clearly underdamped so a hit rocks the body
+- constant `static const float PROC_LEAN_FACTOR` degrees of roll per (degrees per second * units per second)
+- constant `static const float PROC_LEAN_MAX_ANGLE`
+- constant `static const float PROC_STAGGER_DAMPING`
+- constant `static const float PROC_STAGGER_MAX`
+- constant `static const float PROC_STAGGER_MAX_PUSH`
+- constant `static const float PROC_STAGGER_PER_DAMAGE` how far the body is pushed over its feet: 3 units for a pistol, 8 for a shotgun units per second
+- constant `static const float PROC_STAGGER_STIFFNESS`
+- cvar `g_livingMonsters "1"` procedural animation layer for monsters (hit flinch, breathing, leaning into turns); 0 = original animations only
+- cvar `g_procAnimBreath "1"` scale of the procedural breathing sway (0 = off)
+- cvar `g_procAnimFlinch "1"` scale of the procedural hit flinch (0 = off)
+- cvar `g_procAnimLean "1"` scale of the procedural leaning into turns (0 = off)
+- cvar `g_procAnimStagger "1"` how far a hit pushes a monster off balance, with its feet staying put (0 = off)
+- method `bool idProceduralAnim::GetJointRotation( jointHandle_t joint, idMat3 &mat ) const` extra model space rotation for the joint; false when the joint isn't driven
+- method `bool idProceduralAnim::IsActive( void ) const` g_livingMonsters is on and at least one joint was found
+- method `idAngles idProceduralAnim::JointAngles( float flinchFrac, float breathFrac, float leanFrac ) const`
+- method `idProceduralAnim::idProceduralAnim( void )`
+- method `void idProceduralAnim::ApplyToJoints( idAnimator *animator, const idList<jointHandle_t> &skipJoints )` sets the modifiers of the driven joints that are not in skipJoints
+- method `void idProceduralAnim::Clear( idAnimator *animator, const idList<jointHandle_t> &skipJoints )` removes the modifiers set by ApplyToJoints (cvar turned off, death)
+- method `void idProceduralAnim::Init( const idAnimator *animator, const idDict &spawnArgs )` finds the joints; "proc_spine_joint" / "proc_head_joint" override the defaults
+- method `void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis, float side )` kicks the springs; dir is the world space direction of the damage, side how far left of the middle it hit
+- method `void idProceduralAnim::Update( int msec, float yaw, float speed )` advances the springs, call once per frame
+
+## neo/game_shared/ProcAnim.h (ours)
+
+- class `class idProceduralAnim` Adds small procedural rotations to the spine and head joints of a monster, on top of whatever animation plays: - hit flinch: a damped spring kicked by each hit, bending the upper body along the direction of the damage - breathing: a slow sway of the chest and head - leaning into turns while moving All rotations are in model space and applied with JOINTMOD_WORLD, the same way the AI's look ...
+- method `const idVec3 &idProceduralAnim::GetShift( void ) const` the hit pushes the body away while the feet stay ( idIK_Walk::SetBodyShift ); model space
+- method `void idProceduralAnim::SetPosture( const idAngles &angles )` how the chest is held for now, on top of the rest ( idWoundReact )
+- member `bool idProceduralAnim::hasLastYaw`
+- member `bool idProceduralAnim::jointsModified`
+- member `float idProceduralAnim::breathPhase` radians
+- member `float idProceduralAnim::breathRate` radians per second
+- member `float idProceduralAnim::lastYaw`
+- member `float idProceduralAnim::lean` roll in degrees
+- member `float idProceduralAnim::twist` yaw in degrees
+- member `float idProceduralAnim::twistVel`
+- member `idAngles idProceduralAnim::posture`
+- member `idVec2 idProceduralAnim::flinch` pitch, roll in degrees
+- member `idVec2 idProceduralAnim::flinchVel` degrees per second
+- member `idVec3 idProceduralAnim::shift` units
+- member `idVec3 idProceduralAnim::shiftVel`
+- member `jointHandle_t idProceduralAnim::headJoint`
+- member `jointHandle_t idProceduralAnim::spineJoint`
+
+## neo/game_shared/PropBreak.cpp (ours)
+
+- enum `enum cutKind_t`
+- typedef `typedef enum cutKind_t cutKind_t`
+- typedef `typedef idList<cutTri_t> chunk_t`
+- typedef `typedef struct breakStyle_t breakStyle_t`
+- typedef `typedef struct cutShape_s cutShape_t` Where to cut: a plane, or a ball if it has a radius. A ragged one wanders by that much, but the chunk needs corners that are close enough for it, see Refine().
+- typedef `typedef struct cutTri_t cutTri_t`
+- typedef `typedef struct fold_s fold_t` How a piece of cardboard is bent: it curls, and has a few creases. In the space of the piece, where it lies flat.
+- function `static bool BlocksWay( const idEntity *prop )` Loose props can be pushed out of the way, so the level can't rely on them. One that is fixed may be there to close a way, unless a player gets over it anyway.
+- function `static bool IsPipe( const idEntity *ent, const idMaterial *material )`
+- function `static bool MustStay( const idEntity *prop )` Whatever a level or a script may still want something from.
+- function `static bool SplitChunk( idList<chunk_t *> &chunks, const int num, const idVec3 &normal, const idVec3 &through, const float ragged, const float phase )` Replaces a chunk of the list by its two halves. False if there was nothing to divide.
+- function `static const breakStyle_t *CanBreak( const idEntity *prop )` Not in co-op: the pieces only exist on the server, the others would see the prop vanish.
+- function `static const breakStyle_t *StyleOf( const propMaterial_t material )`
+- function `static float AreaOf( const chunk_t &chunk )`
+- function `static float SizeOf( const idEntity *prop )` 1 = a crate
+- function `static float Toughness( const breakStyle_t &style, const idEntity *prop )` A higher gore level takes less for the same.
+- function `static idBounds BoundsOf( const chunk_t &chunk )`
+- function `static idDebris *SpawnPiece( const renderEntity_t *looks )`
+- function `static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, const idVec3 &middle, const idVec3 &origin, const idMat3 &axis, const fold_t *fold )` Gives the skin of the prop the thickness its material has: an inside, and a rim where it broke.
+- function `static idVec3 BoxSize( const idBounds &bounds )`
+- function `static idVec3 FaceNormal( const cutTri_t &tri )` Its length is twice the area.
+- function `static int CornerKey( idList<idVec3> &corners, idHashIndex &hash, const idVec3 &p )` The same for corners in the same place, which can have several texture coordinates.
+- function `static int LongestAxis( const idVec3 &size )`
+- function `static void CrumbleTri( idGlassBits &bits, const cutTri_t &tri, const idMat3 &entAxis, const idVec3 &entOrigin, const idVec3 &grain, const float bitArea, const float bitLength, const idVec3 &velocity, const float scatter, idRandom2 &random )` Squeezed while it is cut, for bits that are longer than wide. x of the frame is the grain.
+- function `static void CutChunk( const chunk_t &chunk, const cutShape_t &shape, chunk_t &front, chunk_t &back )`
+- function `static void CutUp( const chunk_t &whole, const breakStyle_t &style, const int numPieces, idRandom2 &random, idList<chunk_t *> &chunks )`
+- function `static void FindFlatScreens( const idBounds &bounds, idList<idEntity *> &screens )` A trace goes through the surface of a screen, so what it finds is the case or the wall behind it.
+- function `static void FrameOf( const chunk_t &chunk, idVec3 &origin, idMat3 &axis )` A piece lies flat in the first two axes of its own space, so that the box it collides with fits.
+- function `static void PunchHole( idList<chunk_t *> &chunks, const idVec3 &center, const float radius, const float phase )`
+- function `static void Refine( chunk_t &chunk, const float longest )` Smaller triangles until no edge is longer. An edge is halved for its length alone, so both its triangles do the same.
+- function `static void TakeSides( const chunk_t &whole, idList<chunk_t *> &chunks, int[6] sideAxis )` One chunk for each side of the box around the prop. By place more than by direction, or the grooves of a detailed model would go with the wrong side.
+- variable `static const breakStyle_t[6] breakStyles`
+- variable `static const char *SCREEN_BACK` behind the glass of a screen, and the glass itself
+- variable `static const char *SCREEN_GLASS`
+- constant `CUT_ANYHOW = 0` shards of any shape
+- constant `CUT_GRAIN = 2` and splits into planks along its longer way
+- constant `CUT_SIDES = 1` each side of a box comes off, tears, gets holes and bends
+- constant `static const float CRATE_SIZE` what the table above is about
+- constant `static const float HOLE_RADIUS` of a shot through cardboard
+- constant `static const float LEAK_CHANCE` of a shot into a pipe
+- constant `static const float MAX_STEP_OVER` a player jumps over this
+- constant `static const float TEAR_STEP` between two corners of a torn edge or a fold
+- constant `static const int MAX_BREAK_BITS` of one prop, a trace or so each
+- constant `static const int MAX_BURNING_PIECES` of a prop that burnt when it broke
+- constant `static const int MAX_PROP_TRIS` cutting more would be a hitch
+- cvar `g_propBreak "1"` crates, boxes and other props break by their material, screens shatter, pipes leak steam (0 = as in the original)
+- cvar `g_propPieces "160"` pieces of broken props that stay in the level, the oldest make room
+- struct `struct breakStyle_t`
+- member `const char *breakStyle_t::bounceSound`
+- member `const char *breakStyle_t::breakSound`
+- member `cutKind_t breakStyle_t::cut`
+- member `float breakStyle_t::bitArea`
+- member `float breakStyle_t::bitLength` how many times longer than wide a bit is
+- member `float breakStyle_t::bounce`
+- member `float breakStyle_t::crumble` share of it that ends up as bits
+- member `float breakStyle_t::mass` of a piece
+- member `float breakStyle_t::thickness` of the walls. 0 = solid
+- member `float breakStyle_t::toughness` damage that a crate of it takes
+- member `int breakStyle_t::numPieces` with a body, of something the size of a crate
+- member `propMaterial_t breakStyle_t::material`
+- struct `struct cutShape_s` cutShape_t Where to cut: a plane, or a ball if it has a radius. A ragged one wanders by that much, but the chunk needs corners that are close enough for it, see Refine().
+- method `float cutShape_s::Distance( const idVec3 &p ) const`
+- member `float cutShape_s::phase`
+- member `float cutShape_s::radius`
+- member `float cutShape_s::ragged`
+- member `idPlane cutShape_s::plane`
+- member `idVec3 cutShape_s::center`
+- struct `struct cutTri_t`
+- member `const idMaterial *cutTri_t::material`
+- member `idDrawVert[3] cutTri_t::v`
+- struct `struct fold_s` fold_t How a piece of cardboard is bent: it curls, and has a few creases. In the space of the piece, where it lies flat.
+- method `void fold_s::Bend( idDrawVert &v ) const`
+- method `void fold_s::Init( const float size, idRandom2 &random )`
+- member `float fold_s::curl` height at one unit from the middle, grows with the square
+- member `float[3] fold_s::creaseAt`
+- member `float[3] fold_s::creaseSlope`
+- member `idVec2 fold_s::curlDir`
+- member `idVec2[3] fold_s::creaseDir`
+- constant `static const int fold_s::NUM_CREASES`
+- method `bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &dir, const float force )` Breaks it no matter how much it takes. False if it has to stay, or isn't something that breaks
+- method `bool idPropBreaker::ShatterScreens( idEntity *prop, const idVec3 &point, const float reach, const idVec3 &dir, const float force )` The screens of an entity within reach. Its glass falls out except for the jagged rest around the edge, and behind it is nothing but black. True if one broke.
+- method `bool idPropBreaker::Wear( idEntity *prop, const float damage, const idVec3 *hit )` True once it has had enough.
+- method `void idPropBreaker::Clear( void )`
+- method `void idPropBreaker::Explosion( const idVec3 &origin, const idDict &damageDef, const float damageScale )`
+- method `void idPropBreaker::Hit( const trace_t &collision, const idVec3 &dir, const char *damageDefName, const float damageScale )` a shot or a blow. Call it after the damage was done
+- method `void idPropBreaker::Litter( idDebris *piece )` The oldest pieces make room for new ones.
+- method `void idPropBreaker::Restore( idRestoreGame *savefile )`
+- method `void idPropBreaker::Save( idSaveGame *savefile ) const`
+
+## neo/game_shared/PropBreak.h (ours)
+
+- function `bool PropBreak_Break( idEntity *prop, const idVec3 &point, const idVec3 &dir, const float force )`
+- variable `idPropBreaker propBreaker`
+- class `class idPropBreaker`
+- typedef `typedef struct wear_t idPropBreaker::wear_t`
+- member `idList<idEntityPtr<idDebris>> idPropBreaker::pieces` oldest first
+- member `idList<wear_t> idPropBreaker::worn` hit, but not broken yet
+- constant `static const int idPropBreaker::MAX_HITS` remembered of one prop
+- struct `struct idPropBreaker::wear_t`
+- member `float idPropBreaker::wear_t::damage`
+- member `idEntityPtr<idEntity> idPropBreaker::wear_t::prop`
+- member `idList<idVec3> idPropBreaker::wear_t::hits` in the space of the prop, cardboard has holes there
+
+## neo/game_shared/PropMaterial.cpp (ours)
+
+- typedef `typedef struct propWord_t propWord_t`
+- function `const char *PropMaterialName( propMaterial_t material )`
+- function `propMaterial_t PropMaterial( const idEntity *ent )` Of a whole thing. Here the name of the model goes before the surface type: a barrel of fuel has metal surfaces.
+- function `propMaterial_t PropMaterial( const idMaterial *material )` Of a surface. Its type is what an artist said, so it goes before the name.
+- function `static bool HasWord( const char *name, const propWord_t &word )` A number or an underscore after a whole word is fine, models are called tbox4 and flag_mars.
+- function `static bool IsLetter( char c )`
+- function `static const idMaterial *LargestSurface( const idRenderModel *model )` The one with the most area, that is what somebody would say the thing is made of.
+- function `static propMaterial_t FromName( const char *name, bool fuel )`
+- function `static propMaterial_t FromSurfaceType( const idMaterial *material )`
+- variable `static const char *const[11] names` in the order of propMaterial_t
+- variable `static const propWord_t[63] words` The first one that is found counts. The folder is part of the name, so the exceptions of a folder come first.
+- struct `struct propWord_t`
+- member `bool propWord_t::whole` not as part of another word: "oil" is in "soil" and "coil"
+- member `const char *propWord_t::text`
+- member `propMaterial_t propWord_t::material`
+
+## neo/game_shared/PropMaterial.h (ours)
+
+- enum `enum propMaterial_t` Prop Material What a thing is made of, for all that depends on it: how it breaks, whether it burns, whether it dents. There is one answer for all of them, so wood that splinters is also wood that catches fire. id's levels hardly say it. Boxes and paper have a surface type, a few hell textures are wood, and nearly all the rest has none. So the name of the model or the material decides, see ...
+- typedef `typedef enum propMaterial_t propMaterial_t` Prop Material What a thing is made of, for all that depends on it: how it breaks, whether it burns, whether it dents. There is one answer for all of them, so wood that splinters is also wood that catches fire. id's levels hardly say it. Boxes and paper have a surface type, a few hell textures are wood, and nearly all the rest has none. So the name of the model or the material decides, see ...
+- constant `PROP_CARDBOARD = 3` and paper
+- constant `PROP_CLOTH = 4` and upholstery, mattresses, carpets
+- constant `PROP_FLESH = 10`
+- constant `PROP_FUEL = 9` a barrel full of it, only for entities: its surfaces are metal
+- constant `PROP_GLASS = 6`
+- constant `PROP_METAL = 1`
+- constant `PROP_NUM_MATERIALS = 11`
+- constant `PROP_PLASTIC = 5`
+- constant `PROP_SCREEN = 7` monitors and computers
+- constant `PROP_STONE = 8` rock, concrete, tiles
+- constant `PROP_UNKNOWN = 0` nothing says it. In a base that is nearly always metal.
+- constant `PROP_WOOD = 2`
+
+## neo/game_shared/PropPiece.cpp (ours)
+
+- variable `static const char *PROP_PIECE_MODEL`
+- method `static bool idDebris::PieceCallback( renderEntity_s *renderEntity, const renderView_s *renderView )`
+- method `static idBounds idDebris::PieceClipBounds( const idBounds &bounds )` The solver has trouble with anything as thin as cardboard. The other way the box is a little smaller than the piece, or nothing that broke out of a prop would have room between the floor and the props beside it.
+- method `void idDebris::FreePiece( void )`
+- method `void idDebris::LaunchPiece( idPropPiece *newPiece, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin, const float mass, const float bounce, const idSoundShader *bounceSound )` Launch() for a piece: nothing about it comes from a def, and it stays where it comes to rest. Bits are in the space of the level and move themselves.
+- method `void idDebris::RestorePiece( idRestoreGame *savefile )`
+- method `void idDebris::SavePiece( idSaveGame *savefile ) const`
+- method `void idDebris::SetPiece( idPropPiece *newPiece )` Takes over the piece.
+- method `void idDebris::ThinkPiece( void )`
+- method `idBounds idPropPiece::GetBounds( void ) const`
+- method `idPropPiece::idPropPiece( void )`
+- method `idPropPiece::~idPropPiece( void )`
+- method `piecePart_t *idPropPiece::PartFor( const idMaterial *material )`
+- method `static int idPropPiece::AddVert( piecePart_t *part, idHashIndex &hash, const idDrawVert &v )` a corner that is there already is used again
+- method `void idPropPiece::FillModel( idRenderModel *model ) const`
+- method `void idPropPiece::Restore( idRestoreGame *savefile )`
+- method `void idPropPiece::Save( idSaveGame *savefile ) const`
+
+## neo/game_shared/PropPiece.h (ours)
+
+- class `class idPropPiece` Prop Piece What an idDebris looks like when it is a piece of something that broke, and not a model from the disk. Either one solid piece that tumbles, or a heap of small bits (GlassBits.h) that fly on their own. PropBreak.cpp cuts them.
+- typedef `typedef struct piecePart_s idPropPiece::piecePart_t`
+- method `bool idPropPiece::HasBits( void ) const`
+- member `const idMaterial *idPropPiece::bitMaterial` NULL = there are none
+- member `idGlassBits idPropPiece::bits`
+- member `idList<piecePart_t *> idPropPiece::parts`
+- member `idRandom2 idPropPiece::random`
+- struct `struct idPropPiece::piecePart_s`
+- member `const idMaterial *idPropPiece::piecePart_s::material`
+- member `idList<idDrawVert> idPropPiece::piecePart_s::verts` only place, texture and normal count
+- member `idList<int> idPropPiece::piecePart_s::indexes`
+
+## neo/game_shared/RemasterExplore.cpp (ours)
+
+- function `static bool ExploreActive( void )`
+- function `static bool GivesSupplies( const idEntity *ent )` Items that hand out ammo, health or armour (weapons, keys, PDAs and the like are never scaled)
+- function `static bool IsStashHolder( const idEntity *ent, float &margin )` The level objects that hold supplies: storage cabinets, gun racks, peg mounts, wall cabinets and lockers; returns how far around their bounds an item still counts as inside
+- function `static bool ResourcesScaled( void )`
+- variable `static const char *MAP_PDAS_KEY` the world's spawn arg with the level's PDA names: kept in a spawn arg so it is saved, because the PDA items themselves are gone once picked up
+- cvar `g_bossHealthScale "1"` health of the bosses (monster_boss_*; 1 = original)
+- cvar `g_enemyDropScale "1"` ammo, health and armour of items monsters drop (1 = original)
+- cvar `g_healthStationNeedsPDA "0"` health stations stay offline until a PDA of the level was picked up (levels without a PDA are unaffected)
+- cvar `g_healthStationScale "1"` charge of the health stations (1 = original), applied when a level starts
+- cvar `g_lateGameMaps "delta4 hell1 delta5 cpu cpuboss site3 caverns1 caverns2 hellhole erebus6 phobos3 phobos4 hell"` levels g_lateGameSupplyScale applies to (map names, space separated)
+- cvar `g_lateGameSupplyScale "1"` extra factor for path pickups and monster drops on the levels in g_lateGameMaps (1 = original)
+- cvar `g_logHealBonus "0"` health given when a new PDA or video disc is found (0 = original)
+- cvar `g_logMaxHealthBonus "0"` maximum health gained for every PDA and video disc found (0 = original)
+- cvar `g_logMaxHealthCap "50"` the most maximum health PDAs and video discs can add
+- cvar `g_monsterHealthScale "1"` health of all monsters except the bosses (1 = original), for monsters that appear from now on
+- cvar `g_pathSupplyScale "1"` ammo, health and armour of open pickups on the main path (1 = original)
+- cvar `g_stashSupplyScale "1"` ammo, health and armour of items in lockers, storage cabinets and gun racks (1 = original)
+- method `static bool idRemasterExplore::HealthStationPowered( idPlayer *player )` false while the health station must stay offline (shows the player why)
+- method `static float idRemasterExplore::SupplyScale( const idItem *item )` the factor an item's ammo, health and armour are given with
+- method `static int idRemasterExplore::ScaleAmount( int amount, float scale )`
+- method `static void idRemasterExplore::LogFound( idPlayer *player )` a new PDA or video was picked up
+- method `static void idRemasterExplore::MapSpawned( void )` once the map's entities are spawned: classifies the items, scales the health stations and notes the level's PDAs
+- method `static void idRemasterExplore::MarkEnemyDrop( idEntity *item )` an item dropped by a monster
+- method `static void idRemasterExplore::ScaleMonsterHealth( idAI *ai )`
+- method `static void idRemasterExplore::UpdateMaxHealth( idPlayer *player )` maximum health from the PDAs and videos found so far; called every frame (cheap)
+
+## neo/game_shared/RemasterExplore.h (ours)
+
+- variable `idCVar g_defaultResources` 1 = the original Doom 3 amounts of ammo, health and armour (ignores the pickup, locker, enemy drop and health station scales)
+- class `class idRemasterExplore` Changes the supplies of a level after it was loaded, see above.
+
+## neo/game_shared/RemasterHud.cpp (ours)
+
+- typedef `typedef struct mapEdge_t mapEdge_t`
+- typedef `typedef struct mapMarker_t mapMarker_t`
+- typedef `typedef struct mapPoly_t mapPoly_t`
+- typedef `typedef struct subtitleCue_t subtitleCue_t`
+- typedef `typedef struct subtitleTrack_t subtitleTrack_t`
+- function `static bool EntityPoint( idEntity *ent, idVec3 &point )` A point where something can be found: the centre of its bounds (triggers sit at the world origin with their brush somewhere else)
+- function `static bool FindTriggerPoint( idEntity *target, idVec3 &point )` What the player has to reach to trigger target: entities that target it, up to three steps back (trigger -> relay -> objective complete). Prefers triggers and the places with real bounds.
+- function `static const idMaterial *WhiteMaterial( void )`
+- function `static float DrawTextCentered( float x, float y, const char *text, const idVec4 &color, float scale )` Text in the console font, centered on x; returns the height used
+- function `static idUserInterface *OverlayGui( void )`
+- function `static void BuildMap( void )` Floor polygons and their outline (walls and ledges) from the player sized AAS of the level
+- function `static void DrawHitmarker( void )`
+- function `static void DrawMap( idPlayer *player )`
+- function `static void DrawSubtitles( void )`
+- function `static void LoadSubtitles( void )` subtitles/&lt;anything>.subs: "sound shader name" { &lt;start seconds> &lt;end seconds> "text" ... }
+- function `static void PixelScale( float &pxW, float &pxH )` Screen pixels per 640x480 virtual unit
+- function `static void UpdateMarkers( idPlayer *player )`
+- variable `static bool hitKill`
+- variable `static bool mapOpen`
+- variable `static bool overlayGuiChecked`
+- variable `static bool subtitlesLoaded`
+- variable `static const subtitleTrack_t *activeTrack`
+- variable `static float mapZoomFactor`
+- variable `static idHudTris hudTris`
+- variable `static idList<idVec3> mapVerts`
+- variable `static idList<mapEdge_t> mapWalls`
+- variable `static idList<mapMarker_t> mapMarkers`
+- variable `static idList<mapPoly_t> mapPolys`
+- variable `static idList<subtitleTrack_t> subtitleTracks`
+- variable `static idStr mapBuiltFor`
+- variable `static idUserInterface *overlayGui` the overlay gui of the d3remaster mod (subtitles, map labels); NULL without the mod, then the console font is used
+- variable `static int activeTrackStart`
+- variable `static int hitTime`
+- variable `static int mapMarkersTime`
+- macro `#define MAP_POINT( v )` north up: world +y is up on the screen, world +x to the right
+- cvar `g_aimAssist "0"` gamepad aim assist strength (0 = off, 1 = normal); single player only, never for the mouse
+- cvar `g_hitmarker "0"` show a hit marker around the crosshair when a shot damages an enemy
+- cvar `g_mapOpacity "0.85"` level map: opacity of its background over the game
+- cvar `g_mapZoom "2048"` level map: world units shown across the height of the screen
+- cvar `g_subtitleScale "1"` size of the subtitles
+- cvar `g_subtitles "0"` show subtitles for PDA audio logs and videos (needs subtitles/*.subs, written by the d3remaster tool)
+- class `class idHudTris` A batch of coloured triangles in 640x480 virtual coordinates
+- method `idHudTris::idHudTris( void )` gui surfaces take their colour only from SetColor (idGuiModel ignores vertex colours and _white has no vertexColor stage), so a batch holds one colour: a new colour draws what is queued first. Batches can be clipped to a rect.
+- method `void idHudTris::AddVert( const idVec2 &p )` white, the colour comes from SetColor
+- method `void idHudTris::Clear( void )`
+- method `void idHudTris::ClearClip( void )`
+- method `void idHudTris::Flush( void )`
+- method `void idHudTris::Line( const idVec2 &a, const idVec2 &b, float width, float pxW, float pxH, const idVec4 &color )` a line of the given width in screen pixels (pxW / pxH: screen pixels per virtual unit)
+- method `void idHudTris::Quad( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec2 &d, const idVec4 &color )`
+- method `void idHudTris::SetClip( float x0, float y0, float x1, float y1 )`
+- method `void idHudTris::Tri( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec4 &color )`
+- member `bool idHudTris::clip`
+- member `float idHudTris::clipX0`
+- member `float idHudTris::clipX1`
+- member `float idHudTris::clipY0`
+- member `float idHudTris::clipY1`
+- member `idList<glIndex_t> idHudTris::indexes`
+- member `idList<idDrawVert> idHudTris::verts`
+- member `idVec4 idHudTris::curColor`
+- method `static bool idRemasterHud::MapOpen( void )`
+- method `static void idRemasterHud::AimAssist( idPlayer *player, idAngles &viewAngles )` called from idPlayer::UpdateViewAngles with the new view angles of this frame; may pull them towards an enemy and sets the stick slowdown for the next frame
+- method `static void idRemasterHud::Clear( void )` map start and shutdown: forget everything that belongs to the old level
+- method `static void idRemasterHud::Draw( idPlayer *player, bool pdaOpen )` drawn after the HUD (pdaOpen: after the PDA, which hides the game view)
+- method `static void idRemasterHud::Hit( bool kill )` the local player's shot damaged an enemy (killed it)
+- method `static void idRemasterHud::Rumble( float low, float high, int ms )` gamepad rumble, 0..1 for both motors
+- method `static void idRemasterHud::StartSubtitles( const char *soundShader )` subtitles of a sound shader that just started on the PDA channel (NULL / unknown = none)
+- method `static void idRemasterHud::StopSubtitles( void )`
+- method `static void idRemasterHud::ToggleMap( bool inPda )` level map the map is shown inside the open PDA only (inPda); it closes with the PDA
+- method `static void idRemasterHud::WeaponRumble( const char *weaponDefName, int numProjectiles )` rumble for a shot of the given weapon entityDef
+- method `static void idRemasterHud::ZoomMap( float factor )`
+- struct `struct mapEdge_t`
+- member `idVec3 mapEdge_t::a`
+- member `idVec3 mapEdge_t::b`
+- struct `struct mapMarker_t`
+- member `bool mapMarker_t::exit`
+- member `idStr mapMarker_t::label`
+- member `idVec3 mapMarker_t::origin`
+- struct `struct mapPoly_t`
+- member `float mapPoly_t::z` average floor height
+- member `int mapPoly_t::firstVert`
+- member `int mapPoly_t::numVerts`
+- struct `struct subtitleCue_t`
+- member `float subtitleCue_t::end`
+- member `float subtitleCue_t::start` seconds from the start of the sound
+- member `idStr subtitleCue_t::text`
+- struct `struct subtitleTrack_t`
+- member `idList<subtitleCue_t> subtitleTrack_t::cues`
+- member `idStr subtitleTrack_t::sound` sound shader name, lower case
+
+## neo/game_shared/RemasterHud.h (ours)
+
+- class `class idRemasterHud` Everything that is drawn over the original HUD, see above.
+
+## neo/game_shared/Scares.cpp (ours)
+
+- function `static bool CanSeePoint( idPlayer *player, const idVec3 &point )`
+- function `static const idSoundShader *ScareSound( const char *name, const char *fallback )` The first of two sounds that this installation has, the bought recordings come in a pack of their own.
+- function `static float Facing( const idPlayer *player, const idVec3 &point )` 1 = the player looks right at the point, seen from above, -1 = it is behind them
+- function `static idVec3 Flat( const idVec3 &dir )` Direction in the plane of the floor
+- function `static int PlayAt( const idSoundShader *shader, const idVec3 &origin, float volume, float maxDistance )` Returns the length in msec, 0 if there is no such sound. volume and distance 0 = as the sound itself says.
+- variable `static const float[4] silenceFades`
+- variable `static const float[4] silenceTimes` seconds after the start at which each part goes, and how long that takes
+- variable `static idScareBody scareBody` All scares. The order is the one of the numbers in g_scareClock: add new ones at the end, and count them in NUM_SCARES (Scares.h).
+- variable `static idScareCorpse scareCorpse`
+- variable `static idScareFlashlight scareFlashlight`
+- variable `static idScareMirror scareMirror`
+- variable `static idScareSilence scareSilence`
+- variable `static idScareSteps scareSteps`
+- constant `static const char *const SILENCE_KEY`
+- constant `static const float BODY_STEP`
+- constant `static const float ON_SCREEN` Facing() above this may be on the screen, also on a wide one
+- constant `static const float SILENCE_CHOSEN`
+- constant `static const float SILENCE_DB`
+- constant `static const float STEPS_BEHIND`
+- constant `static const float STEPS_TRAIL`
+- constant `static const idVec3 BODY_LIFT` a body that is moved falls the last bit, so it settles on the floor
+- constant `static const int BODY_LOOKS` half seconds
+- constant `static const int BODY_UNSEEN_MSEC`
+- constant `static const int NOWHERE` as allowSurfaceInViewID: neither a view nor a mirror has it
+- constant `static const int SMEAR_PART` none of the parts of a body that drag by themselves
+- constant `static const int STEPS_DELAY_MSEC`
+- constant `static const int STEPS_HOLD_MSEC` a monster that has been seen stands still this long
+- constant `static const int STEPS_LAST_MSEC` a player who never turns around
+- constant `static const int TROUBLE_BACK`
+- constant `static const int TROUBLE_CUT`
+- constant `static const int TROUBLE_DEAD`
+- constant `static const int TROUBLE_END`
+- constant `static const int TROUBLE_FAR` msec after the start a bright flash, somebody is there
+- constant `static const int TROUBLE_NEAR` back, somebody is close
+- cvar `g_scareBody "1"` scare: a dead body that the player has seen is gone when they come back, with a smear to where it went
+- cvar `g_scareFlashlight "1"` scare: the flashlight dies for two seconds, never in a fight
+- cvar `g_scareMirror "1"` scare: somebody stands behind the player, in the reflection only
+- cvar `g_scareSilence "1"` scare: the player's steps, the music, the guns and the monsters go silent one after the other. One monster can still be heard, killing it brings the sound back. Voices and videos stay
+- cvar `g_scareSteps "1"` scare: footsteps half a second behind the player's own
+- cvar `g_silenceMinutes "5"` minutes after which the silence ends by itself
+- cvar `g_stepsEnemy "0.13"` footsteps: chance of an enemy behind the player who turns around
+- cvar `g_stepsFace "0.07"` footsteps: chance of nothing at first and a monster in the player's face when they turn back. What the three chances leave is nothing at all
+- cvar `g_stepsVoice "0.25"` footsteps: chance of a voice behind the player who turns around
+- method `bool idFigure::Appear( const idVec3 &spot, float yaw, how_t how )` invisible until Show(), a new monster needs a few tics to find its pose
+- method `idFigure::idFigure( void )`
+- method `static bool idFigure::Room( idVec3 &spot, const idEntity *ignore )` puts spot on the floor; false if a monster doesn't fit there
+- method `static void idFigure::LevelStart( idPlayer *player )`
+- method `static void idFigure::Wake( idAI *ai, idPlayer *player )`
+- method `void idFigure::Move( const idVec3 &spot, float yaw )`
+- method `void idFigure::Release( idPlayer *player )` it wakes up and attacks
+- method `void idFigure::RunFrame( void )` Every tic: its head and what it carries come later than the body, and its script may start a sound.
+- method `void idFigure::Show( bool on )`
+- method `void idFigure::Vanish( void )`
+- class `class idScareBody : idScare` The body that moved Only bodies that the player has looked at count, and only while nobody can see them. It is the one exception from the rule that the dead stay where they fell.
+- method `bool idScareBody::FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, bool &vent ) const` Along the floor to the nearest vent or floor grate, otherwise as far as it goes, into a corner.
+- method `idScareBody::idScareBody( void )`
+- method `static bool idScareBody::Fits( idAI *body, const idVec3 &move )` True if no part of the body would be in a wall, or behind one, after the move.
+- method `static bool idScareBody::IsVent( const idMaterial *material )`
+- method `static bool idScareBody::MakeRoom( idAI *body, const idVec3 &start, idVec3 &goal )` The way is measured from the middle of the body, so the arms and legs may need it to stop earlier.
+- method `static void idScareBody::Smear( const idAI *body, const idVec3 &start, const idVec3 &goal )` The whole way at once: nobody is there to see it.
+- method `virtual bool idScareBody::Missed( void ) const`
+- method `virtual bool idScareBody::Run( idPlayer *player )` Nothing more happens; the next scare waits until this one has been noticed.
+- method `virtual bool idScareBody::Start( idPlayer *player )`
+- method `virtual const char *idScareBody::Name( void ) const`
+- method `virtual float idScareBody::Rest( void ) const`
+- method `virtual float idScareBody::Weight( void ) const`
+- method `virtual void idScareBody::LevelStart( void )`
+- method `virtual void idScareBody::Stop( void )`
+- method `virtual void idScareBody::Watch( idPlayer *player )`
+- method `void idScareBody::Forget( void )`
+- member `bool idScareBody::seen`
+- member `idVec3 idScareBody::from`
+- member `idVec3 idScareBody::to`
+- member `int idScareBody::end`
+- member `known_t[16] idScareBody::known`
+- constant `idScareBody::MAX_BODIES = 16`
+- constant `idScareBody::MAX_STEPS = 18`
+- struct `struct idScareBody::known_t`
+- member `idEntityPtr<idAI> idScareBody::known_t::body`
+- member `int idScareBody::known_t::lastSeen`
+- member `int idScareBody::known_t::looks` Watch() found it on the screen, close by
+- class `class idScareCorpse : idScare` The dead body that jerks up at the player with a scream DeathThroes.cpp moves it and has the setting: g_corpseScare, about every how many minutes. Here is only the moment.
+- method `idScareCorpse::idScareCorpse( void )`
+- method `virtual bool idScareCorpse::First( void ) const`
+- method `virtual bool idScareCorpse::Run( idPlayer *player )`
+- method `virtual bool idScareCorpse::Start( idPlayer *player )`
+- method `virtual const char *idScareCorpse::Name( void ) const`
+- method `virtual float idScareCorpse::Rest( void ) const` it takes a while until a body lies in the right place. The player has set the time, g_scares doesn't change it
+- method `virtual float idScareCorpse::Weight( void ) const`
+- method `virtual void idScareCorpse::Stop( void )`
+- member `int idScareCorpse::end`
+- class `class idScareFlashlight : idScare` Flashlight trouble It flickers, and in one flash somebody stands at the end of the beam. Dark. When the light comes back they are much closer, for a moment. Then nobody is there.
+- method `idScareFlashlight::idScareFlashlight( void )`
+- method `static bool idScareFlashlight::Dark( idVec3 &spot, idPlayer *player )`
+- method `virtual bool idScareFlashlight::Run( idPlayer *player )`
+- method `virtual bool idScareFlashlight::Start( idPlayer *player )`
+- method `virtual const char *idScareFlashlight::Name( void ) const`
+- method `virtual float idScareFlashlight::Rest( void ) const`
+- method `virtual float idScareFlashlight::Weight( void ) const`
+- method `virtual void idScareFlashlight::LevelStart( void )`
+- method `virtual void idScareFlashlight::Stop( void )`
+- method `void idScareFlashlight::SetLevel( float to )`
+- member `bool idScareFlashlight::hasNear`
+- member `float idScareFlashlight::level`
+- member `idEntityPtr<idWeapon> idScareFlashlight::weapon`
+- member `idFigure idScareFlashlight::figure`
+- member `idVec3 idScareFlashlight::nearSpot`
+- member `int idScareFlashlight::nextFlicker`
+- member `int idScareFlashlight::start`
+- class `class idScareMirror : idScare` The wrong reflection The figure isn't in the room, only in mirrors and window glass (ONLY_IN_MIRRORS), with a light that isn't there either.
+- method `idScareMirror::idScareMirror( void )`
+- method `static bool idScareMirror::FindPane( idPlayer *player, modelTrace_t &tr )` A mirror or window that the player looks at rather straight and from close by.
+- method `virtual bool idScareMirror::Missed( void ) const`
+- method `virtual bool idScareMirror::Run( idPlayer *player )`
+- method `virtual bool idScareMirror::Start( idPlayer *player )`
+- method `virtual const char *idScareMirror::Name( void ) const`
+- method `virtual float idScareMirror::Rest( void ) const`
+- method `virtual float idScareMirror::Weight( void ) const`
+- method `virtual void idScareMirror::Stop( void )`
+- member `idFigure idScareMirror::figure`
+- member `idVec3 idScareMirror::pane` what the player looks at
+- member `idVec3 idScareMirror::stood`
+- member `int idScareMirror::shownAt`
+- member `int idScareMirror::start`
+- class `class idScareSilence : idScare` The silence First the player's own steps can't be heard any more, then the music and the machines, then the guns, then the monsters. Then there is one monster in the level that can be heard, louder the closer it is, and killing it brings everything back. The sound system turns the emitters down (idSoundEmitter::Hush) and leaves voices, radio messages and videos alone. This goes on in fights ...
+- enum `enum idScareSilence::part_t` in the order in which they go
+- method `bool idScareSilence::Gone( part_t part ) const`
+- method `idAI *idScareSilence::FindMonster( idPlayer *player ) const` The nearest one that the player can walk to.
+- method `idScareSilence::idScareSilence( void )`
+- method `static int idScareSilence::TravelTime( idPlayer *player, const idAI *ai )` 0 = no way
+- method `static part_t idScareSilence::PartOf( const idEntity *ent, const idPlayer *player )`
+- method `virtual bool idScareSilence::EndsInFight( void ) const`
+- method `virtual bool idScareSilence::Resume( idPlayer *player )`
+- method `virtual bool idScareSilence::Run( idPlayer *player )`
+- method `virtual bool idScareSilence::Start( idPlayer *player )`
+- method `virtual const char *idScareSilence::Name( void ) const`
+- method `virtual float idScareSilence::Rest( void ) const`
+- method `virtual float idScareSilence::Weight( void ) const`
+- method `virtual void idScareSilence::Choose( const char *how )`
+- method `virtual void idScareSilence::Stop( void )`
+- method `void idScareSilence::Growl( idPlayer *player )`
+- method `void idScareSilence::Sweep( idPlayer *player )`
+- method `void idScareSilence::Take( idAI *ai )`
+- member `bool idScareSilence::resumed`
+- member `float idScareSilence::speed` for tests
+- member `idEntityPtr<idAI> idScareSilence::chosen`
+- member `idSoundEmitter *idScareSilence::emitter` its growls, heard from much further away than its other sounds
+- member `int idScareSilence::lostSince` the player can't get to it any more, 0 = they can
+- member `int idScareSilence::nextGrowl`
+- member `int idScareSilence::nextSweep`
+- member `int idScareSilence::start`
+- constant `idScareSilence::AMBIENCE = 1` in the order in which they go
+- constant `idScareSilence::GUN = 2` in the order in which they go
+- constant `idScareSilence::MONSTERS = 3` in the order in which they go
+- constant `idScareSilence::NEVER = 4` in the order in which they go
+- constant `idScareSilence::STEPS = 0` in the order in which they go
+- class `class idScareSteps : idScare` Footsteps The player's own steps come back half a second later, from where they were then. What is there when they turn around is decided at the start.
+- enum `enum idScareSteps::ending_t`
+- enum `enum idScareSteps::stage_t`
+- method `bool idScareSteps::Place( idPlayer *player, const idVec3 &dir, float nearest, float farthest )` Puts the monster in a direction from the player, if there is room and no wall in between.
+- method `bool idScareSteps::RunFace( idPlayer *player )` The player has looked back and found nothing. It comes when they turn around again.
+- method `bool idScareSteps::Say( idPlayer *player, const char *sound )` Right behind the player's head, wherever they look.
+- method `idScareSteps::idScareSteps( void )`
+- method `int idScareSteps::InStage( void ) const`
+- method `virtual bool idScareSteps::Missed( void ) const`
+- method `virtual bool idScareSteps::Run( idPlayer *player )`
+- method `virtual bool idScareSteps::Start( idPlayer *player )` Somebody has to walk for it, and not backwards.
+- method `virtual const char *idScareSteps::Name( void ) const`
+- method `virtual float idScareSteps::Rest( void ) const`
+- method `virtual float idScareSteps::Weight( void ) const`
+- method `virtual void idScareSteps::Choose( const char *how )`
+- method `virtual void idScareSteps::LevelStart( void )`
+- method `virtual void idScareSteps::PlayerStepped( idPlayer *player, const idSoundShader *sound )`
+- method `virtual void idScareSteps::Stop( void )`
+- method `virtual void idScareSteps::Watch( idPlayer *player )`
+- method `void idScareSteps::Follow( idPlayer *player )`
+- method `void idScareSteps::SetStage( stage_t next )`
+- member `bool idScareSteps::said`
+- member `echo_t[4] idScareSteps::echoes`
+- member `ending_t idScareSteps::ending`
+- member `idFigure idScareSteps::figure`
+- member `idVec3 idScareSteps::ahead` where the player looks when they turn back
+- member `idVec3 idScareSteps::spot` where the steps are
+- member `idVec3 idScareSteps::was` and stood
+- member `idVec3[16] idScareSteps::trail` newest first, 12 units apart
+- member `int idScareSteps::chosen` by the test command, -1 = none
+- member `int idScareSteps::heard` echoes
+- member `int idScareSteps::stageStart`
+- member `int idScareSteps::start`
+- member `int idScareSteps::trailLength`
+- member `stage_t idScareSteps::stage`
+- constant `idScareSteps::ENEMY = 2`
+- constant `idScareSteps::FACE = 3`
+- constant `idScareSteps::FOLLOW = 0`
+- constant `idScareSteps::HOLD = 2`
+- constant `idScareSteps::LOOKED = 1`
+- constant `idScareSteps::MAX_ECHOES = 4`
+- constant `idScareSteps::MAX_TRAIL = 16`
+- constant `idScareSteps::NOTHING = 0`
+- constant `idScareSteps::NUM_ENDINGS = 4`
+- constant `idScareSteps::VOICE = 1`
+- struct `struct idScareSteps::echo_t`
+- member `const idSoundShader *idScareSteps::echo_t::sound`
+- member `int idScareSteps::echo_t::time`
+
+## neo/game_shared/Scares.h (ours)
+
+- variable `idScare *const[6] scares`
+- constant `const int NUM_SCARES`
+- class `class idFigure` Somebody who shouldn't be there: a monster of the kinds that the level has anyway, so nothing is loaded. Until Release() it is on the player's side, so it stands still and does nothing, and it makes no sound.
+- enum `enum idFigure::how_t`
+- method `idAI *idFigure::Get( void ) const`
+- method `static bool idFigure::Available( void )` has the level a kind that can be one?
+- method `static bool idFigure::IsFigure( const idEntity *ent )`
+- variable `static idStrList idFigure::kinds`
+- member `bool idFigure::shown`
+- member `how_t idFigure::how`
+- member `idEntityPtr<idAI> idFigure::body`
+- member `int idFigure::lightHandle` lights a mirrored figure, in the mirror only
+- constant `idFigure::GHOST = 0` nothing touches it and it touches nothing
+- constant `idFigure::MIRRORED = 1` a ghost that only shows in mirrors and windows
+- constant `idFigure::MONSTER = 2` solid, and becomes a normal monster with Release()
+- class `class idScare` One kind of scare. To add one, derive from this and list it in Scares.cpp.
+- method `idScare::~idScare( void )`
+- method `virtual bool idScare::EndsInFight( void ) const`
+- method `virtual bool idScare::First( void ) const` needs something that is there only now and then, so it goes first whenever its moment comes
+- method `virtual bool idScare::Missed( void ) const` true if the player never got to see it, so that the next one needn't wait long
+- method `virtual bool idScare::Resume( idPlayer *player )` a game was loaded that was saved in the middle of this one; true = it goes on
+- method `virtual bool idScare::Run( idPlayer *player )` every tic; false = over
+- method `virtual bool idScare::Start( idPlayer *player )` asked twice a second while the director wants this one; false = it can't happen here
+- method `virtual const char *idScare::Name( void ) const`
+- method `virtual float idScare::Rest( void ) const` minutes of play before it may come again
+- method `virtual float idScare::Weight( void ) const` 0 = the player has switched it off, otherwise how readily the director takes it
+- method `virtual void idScare::Choose( const char *how )` for the test command, NULL or a word like the name of an ending
+- method `virtual void idScare::LevelStart( void )` load sounds here
+- method `virtual void idScare::PlayerStepped( idPlayer *player, const idSoundShader *sound )`
+- method `virtual void idScare::Stop( void )` at once, because of a fight, a cutscene or the end of the level
+- method `virtual void idScare::Watch( idPlayer *player )` twice a second during quiet and loud moments alike
+
+## neo/game_shared/Sinew.cpp (ours)
+
+- constant `static const int MAX_SINEWS` entities in a level, the oldest one goes
+- constant `static const int SINEW_ITERATIONS`
+- constant `static const int SINEW_SHRINK` ms
+- constant `static const int SINEW_STILL_FRAMES`
+- constant `static const int SINEW_SWING_TIME` ms after the last move of a body
+- method `bool idSinews::Ends( bool &moved )` Puts both ends of every strand where their bodies are. False when nothing is left.
+- method `bool idSinews::SetPiece( const char *modelName )` modelName: any MD5 mesh, the new one is a copy without its surfaces
+- method `idSinews::idSinews( void )`
+- method `idSinews::~idSinews( void )`
+- method `int idSinews::Owner( idEntity *ent )`
+- method `static idClass *idSinews::CreateInstance( void )`
+- method `static int idSinews::Divide( idAnimatedEntity *ent, idAnimatedEntity *piece, const carveOp_t &nearOp, const carveOp_t &farOp )` Piece came off ent along the cut: gives it the ends that are on its side. Returns how many strands hold both now.
+- method `static void idSinews::Create( idAnimatedEntity *a, idAnimatedEntity *b, const carveTie_t *ties, int num, float stretch )` ties: bind pose, the first end on a, the second one on b
+- method `virtual idTypeInfo *idSinews::GetType( void ) const`
+- method `virtual void idSinews::Think( void )`
+- method `void idSinews::Pose( void )`
+- method `void idSinews::Restore( idRestoreGame *savefile )`
+- method `void idSinews::Save( idSaveGame *savefile ) const`
+- method `void idSinews::Simulate( void )`
+
+## neo/game_shared/Sinew.h (ours)
+
+- class `class idSinews : idEntity` The strands of one cut. They are gone when the last one has snapped and shrunk.
+- typedef `typedef struct sinew_s idSinews::sinew_t`
+- variable `static idEventFunc<idSinews>[] idSinews::eventCallbacks`
+- variable `static idTypeInfo idSinews::Type`
+- member `idEntityPtr<idEntity>[4] idSinews::owners`
+- member `idJointMat *idSinews::joints` not saved
+- member `int idSinews::moveTime` the last time one of the bodies did
+- member `int idSinews::numSinews`
+- member `int idSinews::stillFrames`
+- member `int[4] idSinews::ownerOps` see idTearManager::StillHasJoint; not saved
+- member `sinew_t[16] idSinews::sinews`
+- constant `idSinews::HALF = 4`
+- constant `idSinews::MAX_OWNERS = 4`
+- struct `struct idSinews::sinew_s`
+- member `float idSinews::sinew_s::length` it doesn't get shorter again
+- member `float idSinews::sinew_s::reach` snaps at this
+- member `float idSinews::sinew_s::rest` length when it was new
+- member `idVec3[2] idSinews::sinew_s::local` in the space of that joint
+- member `idVec3[8] idSinews::sinew_s::last`
+- member `idVec3[8] idSinews::sinew_s::points`
+- member `int idSinews::sinew_s::holds`
+- member `int idSinews::sinew_s::snapTime`
+- member `int[2] idSinews::sinew_s::joint`
+- member `int[2] idSinews::sinew_s::owner` -1 = this half is gone
+
+## neo/game_shared/Slash.cpp (ours)
+
+- variable `idCVar g_tearBone` how many times more than the flesh the bone in it takes: then that part of the arm, leg, neck or body bursts and what is beyond it comes off (0 = never)
+- variable `idCVar g_tearCut` the chainsaw cuts bodies open along its path, and the halves sag and hang by their flesh (0 = it tears like other weapons). Costs CPU time on a thread of its own for every cut
+- variable `idCVar g_tearDamage` the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag and hang by their flesh until it gives way. It is a part of idTearManager. Every hit of the blade adds its damage to what the blade has left ( tearBlade_t ). As soon as that is enough for the next slit, a job of the engine's carving thread cuts it: it goes on from the end of the last one towards the blade, ...
+- variable `idCVar g_tearRip` cuts look ripped: ragged edges and strands of flesh that stretch between both sides until they snap (0 = clean cuts, costs less)
+- variable `idCVar g_tearSag` how far cut halves bend open and hang down
+- variable `idCVar g_tearSize` size of the pieces that tear off
+- constant `static const float DEADLY` share of the head or the torso that is cut
+- constant `static const float FLESH_SAG` radians a flap hangs down by its weight
+- constant `static const float SLIT_LENGTH`
+- constant `static const float SLIT_MAX`
+- constant `static const int BLADE_TIME` ms without a hit until the next one is a new cut
+- constant `static const int MAX_CUT_HOLES`
+- constant `static const int MAX_CUT_TASKS`
+- constant `static const int MAX_SLITS` per body, each one adds up to two flaps
+- method `bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint )` Nobody lives without a head, a leg or half of the body. False when the monster is another model now, or gone.
+- method `bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, float energy, bool mouse, const idVec3 *way )` The blade is in the body here. through: where it points, world space. way: where it came from, when that is known. False when this body can't be cut open.
+- method `bool idTearManager::StartSlash( idAnimatedEntity *ent )`
+- method `static int idTearManager::Limbs( idAnimatedEntity *ent, int *limb, int *mode, int &head )` Where arms, legs and the neck begin.
+- method `static jointHandle_t idTearManager::BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint )` the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
+- method `tearBody_t *idTearManager::FindBody( const idEntity *ent )`
+- method `void idTearManager::CloseFlaps( idAnimatedEntity *ent, const idDict &args, int slit )` The body came apart along the cut that ended with this slit. The halves hang on nothing any more, so they straighten up.
+- method `void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result )`
+- method `void idTearManager::FollowPath( idAnimatedEntity *ent )`
+- method `void idTearManager::KillOpened( idAnimatedEntity *ent, const idVec3 &dir, jointHandle_t joint )` The same for a head model of its own, and wherever the blade ended up: an arm in the way saves nobody
+- method `void idTearManager::LinkHead( idAnimatedEntity *ent, const carveSlash_t &slash, int ordinal, bool cutToo )` Many monsters have their head as a model of its own. It has to go along with the half of the neck it sits on, or come apart with it when the cut started up there.
+- method `void idTearManager::Mouse( idPlayer *player )` g_tearMouse: the left button cuts, the right one pulls
+- method `void idTearManager::MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, const idVec3 *way )` A fast swing is over before its first slit is cut. All of it counts: it can go through one leg and on into the other.
+- method `void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls )`
+- method `void idTearManager::MoveFlaps( void )`
+- method `void idTearManager::PoseFlaps( idEntity *ent, idJointMat *joints, int numJoints )` The animation or the ragdoll has moved the skeleton: puts the extra joints where the flaps are.
+- method `void idTearManager::Pull( const idVec3 &eye, const idMat3 &view, bool pulls )` What is grabbed follows the crosshair. Flesh that is pulled farther than it stretches rips off.
+- method `void idTearManager::SaveFlaps( idAnimatedEntity *ent )` The angles are only worth a line in the spawnArgs when nothing moves any more
+- method `void idTearManager::SetFlaps( idAnimatedEntity *ent )` The body has a new model: gives it as many joints as that has, and each new flap a place.
+- method `void idTearManager::SplitFlaps( idAFEntity_Base *ent, idAFEntity_Base *piece, const carveOp_t &farOp, int child, idList<afJointFrame_t> &frames )` The part that comes off may have hung on a flap. Its skeleton doesn't know: the new body starts where the flap was, and is straight again there.
+- method `void idTearManager::StartLinks( void )`
+- method `void idTearManager::Stroke( const idVec4 &line, int frames, bool pull )` tearCut, tearPull: the same for a line on the screen, in degrees from the middle, over some frames
+- method `void idTearManager::ThinkBlades( void )`
+
+## neo/game_shared/SoftTets.cpp (ours)
+
+- variable `static const int[4][3] faceNodes` the nodes of the face opposite of each node
+- constant `static const float COARSE_STEP`
+- constant `static const float MAX_NODE_SPEED`
+- constant `static const float SMALL_STEP` four of them in a frame of 60
+- constant `static const float TEAR_RUNS_ON` what a tear leaves of the strength next to it
+- constant `static const int MAX_SMALL_STEPS`
+- method `bool idSoftTets::Step( const float deltaTime, const idVec3 &gravity, const bool coarse )` moves everything, returns true when something tore. The caller stops nodes at walls
+- method `bool idSoftTets::Tear( void )` A face between two grains gives way when the flesh is stretched too far across it. What it was attached to is weaker then, so a tear runs on
+- method `idSoftTets::idSoftTets( void )`
+- method `idVec3 idSoftTets::Center( void ) const`
+- method `idVec3 idSoftTets::Point( const int tet, const float[4] weight ) const`
+- method `int idSoftTets::AddNode( const idVec3 &rest )` builds the body at rest, returns the index or -1 when it is full
+- method `int idSoftTets::AddTet( const int a, const int b, const int c, const int d, const int grain )`
+- method `void idSoftTets::Clear( void )`
+- method `void idSoftTets::Damp( const float amount )` Takes the speed out of the edges that get longer or shorter. Falling and turning stay as they are
+- method `void idSoftTets::Finish( const softMaterial_t &fromMaterial, const int seed )` call it once after the last tetrahedron. The seed makes every body tear differently
+- method `void idSoftTets::Gradient( const int tet, idVec3[3] columns ) const` columns are where the axes at rest point now, stretched
+- method `void idSoftTets::Shatter( const float chance, idRandom &random )` tears the faces between two grains, each with this chance
+- method `void idSoftTets::Solve( const softTet_t &tet, const float stretchGive, const float squashGive )` Two rules for each tetrahedron: it doesn't want to be longer, and it wants to keep its volume. The second one asks for a little more than the volume, which balances the first at rest. Both are solved together: one after the other, the two big pushes never cancel completely, and a body that lies still would start to turn by itself. give = how much a rule gives way, 0 = not at all
+- method `void idSoftTets::SplitNodes( void )` The tetrahedra around a node that no longer hang together through faces get a node of their own each
+- method `void idSoftTets::TearFace( const int tet, const int face )`
+- method `void idSoftTets::Weigh( void )`
+
+## neo/game_shared/SoftTets.h (ours)
+
+- typedef `typedef struct softMaterial_s softMaterial_t`
+- typedef `typedef struct softNode_s softNode_t`
+- typedef `typedef struct softTet_s softTet_t`
+- typedef `typedef struct softTie_s softTie_t`
+- constant `const int MAX_SOFT_NODES` a node on a tear is doubled
+- constant `const int MAX_SOFT_TETS` Soft Tets Something soft that stretches, then tears where it is pulled the hardest. No game code in here: TetFlesh.cpp fills torn flesh with this and draws it. The body is filled with tetrahedra. Each one resists being stretched and being squashed. They come in grains: a grain never breaks, but the faces between two grains give way when they are stretched too far. Muscle is strong along its ...
+- constant `const int MAX_SOFT_TIES`
+- class `class idSoftTets`
+- method `bool idSoftTets::IsWhole( const int source ) const` true while the node is still in one piece with all of its tetrahedra
+- member `int idSoftTets::numNodes`
+- member `int idSoftTets::numSources` nodes before anything was torn
+- member `int idSoftTets::numTets`
+- member `int idSoftTets::numTies`
+- member `int[320] idSoftTets::copies` how many nodes came from this one
+- member `softMaterial_t idSoftTets::material`
+- member `softNode_t[320] idSoftTets::nodes`
+- member `softTet_t[160] idSoftTets::tets`
+- member `softTie_t[16] idSoftTets::ties`
+- struct `struct softMaterial_s`
+- member `float softMaterial_s::damping` of the wobble, per second
+- member `float softMaterial_s::drag` of all movement, per second
+- member `float softMaterial_s::limitAcross`
+- member `float softMaterial_s::limitAlong` tears when stretched to this, 1 = at rest
+- member `float softMaterial_s::stiffness` against stretching, units^2 / s^2
+- member `float softMaterial_s::volume` against squashing, times stiffness
+- member `idVec3 softMaterial_s::fibre` direction at rest, one unit long
+- struct `struct softNode_s`
+- member `float softNode_s::mass`
+- member `idVec3 softNode_s::pos`
+- member `idVec3 softNode_s::start` where the last step began
+- member `idVec3 softNode_s::vel`
+- member `int softNode_s::source` the node this was split from, as numbered by AddNode
+- struct `struct softTet_s`
+- member `float softTet_s::volume`
+- member `float[4] softTet_s::limit` stretch at which that face tears, 0 = never
+- member `idVec3[4] softTet_s::shape` gradients of the four weights
+- member `short softTet_s::grain`
+- member `short[4] softTet_s::next` across the face opposite of node i, -1 = nothing or torn
+- member `short[4] softTet_s::node`
+- struct `struct softTie_s`
+- member `bool softTie_s::holds`
+- member `float softTie_s::slack` bends freely up to this length
+- member `float softTie_s::strength` 0 to 1, how much of the gap one small step closes
+- member `float[4] softTie_s::weight`
+- member `idVec3 softTie_s::target`
+- member `int softTie_s::tet` the point that is held
+
+## neo/game_shared/SteamLeaks.cpp (ours)
+
+- constant `const float SAME_HOLE`
+- constant `const int LAST_STEAM_MSEC` that long the last particle still flies
+- constant `const int LEAK_MSEC` at strength 1
+- constant `static const char *const STEAM_MODEL` takes its colour from the entity, so it can fade
+- constant `static const char *const STEAM_SOUND`
+- cvar `g_steamLeaks "6"` how many broken pipes blow out steam at the same time (0 = none)
+- method `bool idSteamLeaks::Show( leak_t &leak )` false = its pipe is gone
+- method `static void idSteamLeaks::Free( leak_t &leak )`
+- method `static void idSteamLeaks::Precache( void )` while a level loads
+- method `void idSteamLeaks::Add( const idVec3 &origin, const idVec3 &dir, float strength, idEntity *pipe )` dir points out of the hole, strength 1 = a pipe as thick as an arm. The jet moves with pipe, NULL = the level's own.
+- method `void idSteamLeaks::Clear( void )`
+- method `void idSteamLeaks::Restore( idRestoreGame *savefile )` The picture and the sound start with the next Think().
+- method `void idSteamLeaks::Save( idSaveGame *savefile ) const`
+- method `void idSteamLeaks::Think( void )` once per game frame
+
+## neo/game_shared/SteamLeaks.h (ours)
+
+- variable `idSteamLeaks steamLeaks`
+- class `class idSteamLeaks` Steam Leaks Steam that blows out of a pipe somebody shot a hole into. A leak is one of id's steam particles, which the renderer's live gas takes over by itself (see Vulkan/vk_gas_effects.cpp), so it bends around what stands in its way. The pressure drops until nothing comes out any more. Who breaks a pipe calls Add(), and decides what a pipe is. Only a few leaks blow at the same time, a new ...
+- typedef `typedef struct leak_t idSteamLeaks::leak_t`
+- member `idList<leak_t> idSteamLeaks::leaks`
+- struct `struct idSteamLeaks::leak_t`
+- member `bool idSteamLeaks::leak_t::bound` it had a pipe, so it ends with it
+- member `float idSteamLeaks::leak_t::strength`
+- member `idEntityPtr<idEntity> idSteamLeaks::leak_t::pipe`
+- member `idSoundEmitter *idSteamLeaks::leak_t::emitter`
+- member `idVec3 idSteamLeaks::leak_t::dir`
+- member `idVec3 idSteamLeaks::leak_t::origin` in the space of the pipe
+- member `int idSteamLeaks::leak_t::startTime`
+- member `int idSteamLeaks::leak_t::stopTime` when the last steam leaves the hole
+- member `qhandle_t idSteamLeaks::leak_t::modelDef` -1 = not shown yet, also after loading a game
+
+## neo/game_shared/Tear.cpp (ours)
+
+- function `static bool IsBlade( const idDict &damageDef )` The chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
+- function `static float BulletSize( float damage )` 9 to 20 damage: about as wide as a thumb
+- function `static float HoleSize( void )` of what tears flesh out
+- function `static int Parts( int num )` of a body that is blown apart
+- function `static void AddBodyName( idDict &args, const char *name )` "|a|b|" lists of body names; names can contain spaces
+- function `static void SetCarveBox( idDict &args, const char *bodyName, idBounds skin, int numVerts, bool empty )` The collision box for what is left of a bone: a bit smaller than the skin, like the boxes of the .af files, because the skin is round and a box is not.
+- variable `static const char *CUT_KEY` + name of the joint below the cut
+- variable `static const char *OP_KEY`
+- constant `static const float BLAST_SIZE` units between them
+- constant `static const float BULLET_DAMAGE` a single hit that does more is no bullet
+- constant `static const float HOLLOW_TOUGHNESS` with a hole through it: nothing may walk around without a chest
+- constant `static const float LOOSE_SHARE` of the damage that tears the flesh off: now it hangs loose
+- constant `static const float MAX_EXIT` a shot doesn't come out of a thicker body
+- constant `static const float THINK_MSEC` new models are taken in for this long per frame
+- constant `static const float THROUGH_SHARE` a single hit this much stronger than the flesh goes right through
+- constant `static const float TORSO_TOUGHNESS` of the living, compared with the bones of a leg or the neck
+- constant `static const int APART_PELLETS` of the 20 of the super shotgun
+- constant `static const int BLAST_TIME` ms in which the pellets of one shot arrive
+- constant `static const int BULLET_TIME` ms between the meshes a body gets for its bullet holes: a chaingun would ask for one every frame
+- constant `static const int MAX_HOLES` per body; each one adds a few hundred triangles
+- constant `static const int MAX_LIMBS` parts in a level; bodies stop coming apart after that, none is removed
+- constant `static const int MAX_PELLET_HOLES` single pellets leave the rest for what tears flesh off
+- constant `static const int MAX_QUEUED` an explosion in a crowd
+- constant `static const int MAX_TASKS` bodies in work at once
+- constant `static const int MAX_THROUGH` holes right through a torso, then it gives way
+- cvar `g_tear "1"` soft body tearing: monsters are blown to pieces where they take damage (0 = original). Costs CPU time on a thread of its own when something tears
+- cvar `g_tearBullets "1"` size of the holes that pistol, machine gun and chaingun bullets leave in a body; they tear nothing off (0 = no small holes, enough bullets tear out chunks like other weapons)
+- cvar `g_tearExit "2.4"` how many times wider the hole is where a bullet or a pellet comes out of the body than where it went in (0 = no exit holes; costs less)
+- cvar `g_tearPellets "4"` a shotgun wound has the shape its pellets make: up to this many smaller holes around the big one, which is larger the closer the shot was. Limbs and bodies break where they are hit (-1 = one even hole, breaks through the middle; costs less)
+- cvar `g_tearPieces "128"` torn pieces of flesh that can lie around; the oldest one goes when there are more. Bodies and what came off them always stay
+- cvar `g_tearShotgun "3"` how much harder a close shotgun blast tears than its damage (1 = like any other weapon). A single pellet, from far away, gets nothing extra
+- cvar `g_tearTetra "0"` torn flesh is made of tetrahedra: it stretches, then rips where it is pulled the hardest; 0 = of 3 x 3 soft boxes
+- cvar `g_tearThread "1"` cut the meshes on a thread of their own (0 = in the frame of the hit, for debugging)
+- cvar `g_tearThrow "1"` how fast torn off parts fly along with the shot or away from the explosion
+- method `static idClass *idCarvedPiece::CreateInstance( void )` idCarvedPiece
+- method `virtual idTypeInfo *idCarvedPiece::GetType( void ) const` idCarvedPiece
+- method `virtual void idCarvedPiece::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` It has no health to lose. Hits still push it, bleed and tear it, which the callers of Damage do on their own.
+- method `void idCarvedPiece::Restore( idRestoreGame *savefile )`
+- method `void idCarvedPiece::Save( idSaveGame *savefile ) const`
+- method `void idCarvedPiece::Spawn( void )`
+- method `bool idTearManager::FindExit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, jointHandle_t &exitJoint, idVec3 &exitPoint )` Looks back at the shot from farther and farther behind the skin. From inside a body the trace sees no skin at all, so the first that is seen is where the shot comes out: of the arm that was hit, not of the chest behind it.
+- method `bool idTearManager::FinishTask( int index )` false = still in work. A task that has another step is replaced by a new one at the end of the list.
+- method `bool idTearManager::GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius, float share )` Looks for the skin on the far side along the shot. The flesh there bursts out and a tunnel joins both wounds, wider at the way out. Both are jobs that follow the one for the skin that was hit.
+- method `bool idTearManager::IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const` joint went with a part that came off
+- method `bool idTearManager::MustWait( const tearHit_t &hit )` A blast is complete when its last pellets are there, and bullets are collected for a moment.
+- method `bool idTearManager::StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut )`
+- method `bool idTearManager::StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job )`
+- method `bool idTearManager::WoundOrigin( idEntity *ent, jointHandle_t joint, const idVec3 &local, idVec3 &origin ) const` where a point in the space of a joint is now, for what hangs from it. False when the body or that part of it is gone.
+- method `const idMaterial *idTearManager::FleshMaterial( const idDict &args )` What the inside of this body looks like. It comes with the gore pack (mods/d3remaster).
+- method `float idTearManager::FitPellets( idAnimatedEntity *ent, tearHit_t &hit, idList<idVec3> &strays )` Moves the hit to where most of the pellets are. The others become strays, world space. Returns how close together they all were: 1 = a full blast from point blank.
+- method `idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, int slit, const carveResult_t &result )` Both halves of the mesh are ready: makes two bodies of them. Owns the models.
+- method `idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft, tetraFlesh_t *tetra )`
+- method `idTearManager::idTearManager( void )`
+- method `int idTearManager::FindTask( const idEntity *ent ) const`
+- method `int idTearManager::PelletHoles( idAnimatedEntity *ent, const tearHit_t &hit, const idList<idVec3> &strays, carveHole_t *pits )` Small and deep, one for pellets that are next to each other. Returns how many.
+- method `static bool idTearManager::BlowsApart( const idDict *damageDef )` Nearly every weapon has "gib" in its damage def, the pistol and the flashlight too, so any body that took enough went to pieces as a whole. Now it takes a rocket or the super shotgun of Resurrection of Evil (user 2026-12-29). Any other weapon only does to a body what it does where it hits. "blow_apart" in a damage def overrules the name.
+- method `static bool idTearManager::CanTear( idAnimatedEntity *ent )`
+- method `static bool idTearManager::GoesThrough( const idDict &damageDef )` where a shot into the skin at start leaves the body again, world space. The hole ( ProcessBullets, GoThrough ) and the blood both ask here, so they are in the same place. Only bullets and pellets do, the others stop in the body: ask GoesThrough first.
+- method `static bool idTearManager::IsLiving( const idAnimatedEntity *ent )` A separate head lives as long as its body
+- method `static bool idTearManager::IsShotgun( const idDict &damageDef )` Every damage def knows its own name. All shotguns of the game and Resurrection of Evil have it there.
+- method `static bool idTearManager::JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis )`
+- method `static bool idTearManager::MayCut( idAnimatedEntity *ent, byte *canCut )`
+- method `static bool idTearManager::MaySplit( idAnimatedEntity *ent )` Bones that lead to at least one body of the ragdoll can break. Ribs, fingers and helper joints can't: a part without a body of its own would have nothing to fall down with.
+- method `static bool idTearManager::PlanLineSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan )` A cut that goes anywhere: each half keeps the ragdoll bodies it has skin of, and those between them, so that it falls as one. The skeleton itself stays complete in both, a monster can go on being animated with the joints it has left.
+- method `static bool idTearManager::PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan )` Who gets what when a body is cut: joints, ragdoll bodies and skin.
+- method `static bool idTearManager::ReadOp( const char *text, carveOp_t &op )`
+- method `static bool idTearManager::RendPlan( idAFEntity_Base *ent, carveSlice_t &in, idVec3 &up )` What idCarveModel::PlanRend has to know about a body that is torn in half.
+- method `static bool idTearManager::SlidePoint( const idEntity *self, const idVec3 &from, idVec3 &to, float radius, float slide, trace_t &hit )` moves a point of something soft through the level, with one slide along what it hits. True when hit is what it touched.
+- method `static bool idTearManager::SpineOnly( idAnimatedEntity *ent, byte *canCut )` Leaves only the bones between the hips and the neck in canCut. False when there are none.
+- method `static bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit )` Where a line hits the skin; false when it misses.
+- method `static bool idTearManager::WillBurst( const idEntity *ent, const idDict *damageDef )` Does this damage def make an overkilled body burst? The flying heads still do it with everything, they bleed nothing.
+- method `static float idTearManager::BoneStrength( idAnimatedEntity *ent )` The damage that breaks the bone. Losing the head or a leg kills, so for the living there is no upper limit: it would make short work of the big ones.
+- method `static float idTearManager::FullHealth( idAnimatedEntity *ent )` What the monster spawned with. A separate head counts as a part of its body.
+- method `static float idTearManager::Strength( idAnimatedEntity *ent )` The damage that tears flesh off. Not without limits: a boss should lose some as well, and an imp not to every pellet
+- method `static float idTearManager::ThrowSpeed( float raw )` A pistol drops a limb beside the body, a close shotgun blast or a rocket throws it across the room.
+- method `static idMat3 idTearManager::TurnMatrix( const idVec3 &axis, float angle )` the right handed turn around an axis, in radians: point * matrix
+- method `static idModelCarver *idTearManager::Carver( void )` for idTornFlesh
+- method `static int idTearManager::OrganPlace( idAnimatedEntity *ent, jointHandle_t joint )` Which organs are behind the skin there. A piece of a body has no damage zones any more, so it goes by its joints.
+- method `static int idTearManager::Zone( idAnimatedEntity *ent, jointHandle_t joint )`
+- method `static jointHandle_t idTearManager::LimbAbove( idAnimatedEntity *ent, jointHandle_t joint )` The nearest place where the body can come apart above this joint
+- method `static void idTearManager::AddOp( idDict &args, const carveOp_t &op )`
+- method `static void idTearManager::InitTearTask( tearTask_t &task, const tearHit_t &hit, float radius, bool off, float force )` a tear with one round cut, the caller shapes the hole
+- method `static void idTearManager::Precache( void )` While a level loads. The first hit loaded the textures before, which stopped the game for a moment.
+- method `static void idTearManager::ReadOps( const idDict &args, idList<carveOp_t> &ops )`
+- method `static void idTearManager::WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName )` What a savegame needs to cut the same piece again
+- method `tearArea_t &idTearManager::Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius )` The area that is hit: the nearest one close enough, or a new one around this hit.
+- method `tearBody_t &idTearManager::Body( idEntity *ent )`
+- method `void idTearManager::Add( idAnimatedEntity *ent, const tearHit_t &hit )` Hits that arrive close together in the same frame are one, and so are the pellets of one shotgun blast that hit the same part of the body.
+- method `void idTearManager::AddFlesh( idTornFlesh *piece )`
+- method `void idTearManager::AddOutlet( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &dir, float size )` A shot went in at start and left a hole of that size: a bigger, ragged hole where it comes out. Tears nothing off either.
+- method `void idTearManager::Blast( idEntity *ent, const idVec3 &origin, const idDict &damageDef, float damageScale )` An explosion hits the body in several places at once. A rocket tears whatever is dead by then to pieces.
+- method `void idTearManager::Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings, float flow )`
+- method `void idTearManager::BlowApart( idAnimatedEntity *ent, const idVec3 &dir, float damage, const idDict &damageDef )`
+- method `void idTearManager::Burst( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw, float radius, const tearHit_t *at, int more )` A piece of the limb that starts at this joint is blown out, at a hit or anywhere along it, and the rest comes off. dir in world space.
+- method `void idTearManager::BurstLimbs( idAnimatedEntity *ent, const idVec3 &origin, int num, float damage, float radius )` Up to num limbs burst somewhere along their length, away from origin.
+- method `void idTearManager::CancelTasks( const idEntity *ent )` Ent NULL = all of them
+- method `void idTearManager::Clear( void )`
+- method `void idTearManager::Damaged( idActor *actor, idEntity *attacker, const idVec3 &dir, int damage, int location )` after idActor::Damage: who gets the kill when a head comes off, and the guts of a shot that kills
+- method `void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result )`
+- method `void idTearManager::Forget( idAnimatedEntity *ent )` the entity gets another model: its holes don't fit any more
+- method `void idTearManager::FreeModel( idAnimatedEntity *ent )`
+- method `void idTearManager::Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir )`
+- method `void idTearManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &localOrigin, const idVec3 &localDir, const idDict &damageDef )` a hit on a bleeding surface ( idAnimatedEntity::AddLocalDamageEffect ), everything in joint space
+- method `void idTearManager::HitAttachment( idAnimatedEntity *ent, idEntity *body, const trace_t &collision, const idVec3 &velocity, const char *damageDefName )` Zombies have their head as a model of its own; hits on it are passed on to the body.
+- method `void idTearManager::LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir )` The burst left nothing beyond it, like a head that is blown to pieces: no part comes off, but it is gone all the same.
+- method `void idTearManager::Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius )` What lies behind the flesh that is gone now
+- method `void idTearManager::PartLost( idAFEntity_Base *ent, jointHandle_t joint, const idVec3 &dir )` A living monster reacts to it, see WoundReact.h.
+- method `void idTearManager::Process( const tearHit_t &hit )`
+- method `void idTearManager::ProcessBullets( const tearHit_t &hit )` This bullet and all others that wait for the same body: one small deep hole each, all in one job. They don't count for the flesh or the bone around them, or a body full of holes would lose a limb to the next punch.
+- method `void idTearManager::ProcessBurst( const tearHit_t &hit )`
+- method `void idTearManager::ProcessThrough( const tearHit_t &hit )`
+- method `void idTearManager::Restore( idAnimatedEntity *ent )` a savegame was loaded ( idAnimatedEntity::Restore )
+- method `void idTearManager::SetModel( idAnimatedEntity *ent, idRenderModel *model )`
+- method `void idTearManager::Shred( idAnimatedEntity *ent, const idVec3 &origin, float damage )` Tears a body to pieces: flesh, then whole pieces of the limbs and the body, thrown away from origin. The closer the explosion and the weaker the monster, the more pieces. Every burst is a job of its own, so a crowd comes apart over a few frames, not in one.
+- method `void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const idDict *damageDef )` Bodies stay where they fall (user 2026-12-24), so what used to burst into gibs goes to pieces instead.
+- method `void idTearManager::TearFlesh( idAnimatedEntity *ent, const idVec3 &origin, int num, float amount )` Tears flesh off all over the body, mostly on the side of origin.
+- method `void idTearManager::Test( idEntity *target, float amount, const char *jointName, const char *damageDefName )` tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone, -1 = shotgun blast
+- method `void idTearManager::Think( void )` A hit goes through up to three steps, each a job of the engine's carving thread ( renderer/ModelCarve.h ): the flesh, finding the place where a limb comes off, and the split. Only one job per body at a time, because each needs the model the one before it made.
+- method `void idTearManager::tearHit_s::Init( idEntity *owner, jointHandle_t hitJoint )`
+
+## neo/game_shared/Tear.h (ours)
+
+- enum `enum woundKind_t` What a wound looks like, how it bleeds and what hangs from it depends on the weapon ( Wounds.cpp ).
+- typedef `typedef enum woundKind_t woundKind_t` What a wound looks like, how it bleeds and what hangs from it depends on the weapon ( Wounds.cpp ).
+- variable `idTearManager tearManager`
+- constant `WOUND_BLADE = 4` the chainsaw throws blood out along its blade
+- constant `WOUND_BLUNT = 5` bruised, and breaks the jaw
+- constant `WOUND_BULLET = 0` and everything else that has no kind of its own: small and deep
+- constant `WOUND_EXPLOSION = 3` scorched and ragged
+- constant `WOUND_KINDS = 6`
+- constant `WOUND_PLASMA = 2` charred and blistered; the heat closes it, so it hardly bleeds
+- constant `WOUND_SHOTGUN = 1` peppered and shredded, hangs in strips
+- constant `const int MAX_BLAST_POINTS`
+- class `class idCarvedPiece : idAFEntity_Gibbable` The part of a body that came off. The class has its older name, because savegames know it by that.
+- variable `static idEventFunc<idCarvedPiece>[] idCarvedPiece::eventCallbacks`
+- variable `static idTypeInfo idCarvedPiece::Type`
+- class `class idTearManager` Adds up the damage of every body and decides what comes loose, comes off or falls in two.
+- typedef `typedef struct bladeStep_s idTearManager::bladeStep_t` where the mouse went while the last slit was still being cut
+- typedef `typedef struct flapState_s idTearManager::flapState_t`
+- typedef `typedef struct looseJaw_s idTearManager::looseJaw_t` a jaw that is out of its joint. That it is loose is saved in the spawnArgs, how it swings is not.
+- typedef `typedef struct splitPlan_s idTearManager::splitPlan_t`
+- typedef `typedef struct tearArea_s idTearManager::tearArea_t` how much each part of a body took. Not saved: a loaded game starts to count again.
+- typedef `typedef struct tearBlade_s idTearManager::tearBlade_t`
+- typedef `typedef struct tearBody_s idTearManager::tearBody_t`
+- typedef `typedef struct tearHit_s idTearManager::tearHit_t`
+- typedef `typedef struct tearTask_s idTearManager::tearTask_t`
+- member `bool idTearManager::found`
+- member `bool idTearManager::ignoreHits` a hit on a separate head model is passed on to the body, which must not get a second hole
+- member `bool idTearManager::mouseCuts` last frame
+- member `bool idTearManager::mouseEnters` this swing was off the body before: it comes in from the edge
+- member `bool idTearManager::strokePull`
+- member `bool idTearManager::warned`
+- member `float idTearManager::mouseDist`
+- member `float idTearManager::pullDist`
+- member `idEntityPtr<idEntity> idTearManager::mouseEnt`
+- member `idEntityPtr<idEntity> idTearManager::pulled`
+- member `idList<carveOp_t> idTearManager::linkOps`
+- member `idList<idEntityPtr<idTornFlesh>> idTearManager::flesh` oldest first
+- member `idList<looseJaw_t> idTearManager::jaws`
+- member `idList<tearBody_t> idTearManager::bodies`
+- member `idList<tearHit_t> idTearManager::hits`
+- member `idList<tearHit_t> idTearManager::links` heads that have to follow a cut of their body; ent = the head
+- member `idList<tearTask_t> idTearManager::tasks`
+- member `idVec3 idTearManager::dir`
+- member `idVec3 idTearManager::mouseDir`
+- member `idVec3 idTearManager::point`
+- member `idVec3 idTearManager::pullLocal`
+- member `idVec3 idTearManager::start`
+- member `idVec4 idTearManager::stroke`
+- member `int idTearManager::entityNum`
+- member `int idTearManager::kind` of the weapon at work now: every new hit gets it
+- member `int idTearManager::pullTime` since when it is stretched too far
+- member `int idTearManager::strokeFrame`
+- member `int idTearManager::strokeFrames`
+- member `int idTearManager::testKind`
+- member `int idTearManager::time`
+- member `jointHandle_t idTearManager::joint`
+- member `jointHandle_t idTearManager::mouseJoint` where it touched mouseEnt last
+- member `jointHandle_t idTearManager::pullJoint`
+- member `struct idTearManager::lastExit` the last answer of FindExit, the blood and the hole ask for the same shot
+- constant `idTearManager::STEP_LINK = 3` a separate head follows
+- constant `idTearManager::STEP_SLASH = 2`
+- constant `idTearManager::STEP_SPLIT = 1`
+- constant `idTearManager::STEP_TEAR = 0` a piece of flesh
+- constant `idTearManager::ZONE_ARM = 1`
+- constant `idTearManager::ZONE_BODY = 0` chest, belly, and everything without a damage zone
+- constant `idTearManager::ZONE_HEAD = 2`
+- constant `idTearManager::ZONE_LEGS = 3`
+- struct `struct idTearManager::bladeStep_s` where the mouse went while the last slit was still being cut
+- member `bool idTearManager::bladeStep_s::enters` see mouseEnters
+- member `bool idTearManager::bladeStep_s::moved`
+- member `bool idTearManager::bladeStep_s::outside` beyond the skin
+- member `idVec3 idTearManager::bladeStep_s::through` world space
+- member `idVec3 idTearManager::bladeStep_s::way`
+- member `tearHit_t idTearManager::bladeStep_s::hit`
+- struct `struct idTearManager::flapState_s`
+- member `bool idTearManager::flapState_s::closing` the body came apart there, it straightens up
+- member `bool idTearManager::flapState_s::locked` went with the other half of the body
+- member `bool idTearManager::flapState_s::used`
+- member `float idTearManager::flapState_s::angle`
+- member `float idTearManager::flapState_s::limit`
+- member `float idTearManager::flapState_s::pull` of the mouse, 1/s^2
+- member `float idTearManager::flapState_s::speed`
+- member `idVec3 idTearManager::flapState_s::axis`
+- member `idVec3 idTearManager::flapState_s::center`
+- member `idVec3 idTearManager::flapState_s::lastPos` world space
+- member `idVec3 idTearManager::flapState_s::lastVel`
+- member `idVec3 idTearManager::flapState_s::probe`
+- member `idVec3 idTearManager::flapState_s::tip`
+- member `int idTearManager::flapState_s::joint` the hinge and the rest are in its space
+- member `int idTearManager::flapState_s::link`
+- member `int idTearManager::flapState_s::outer` an extra joint with this flap, to know what carries it; -1 = none
+- member `int idTearManager::flapState_s::still` frames
+- struct `struct idTearManager::looseJaw_s` a jaw that is out of its joint. That it is loose is saved in the spawnArgs, how it swings is not.
+- member `float idTearManager::looseJaw_s::angle`
+- member `float idTearManager::looseJaw_s::speed`
+- member `float idTearManager::looseJaw_s::tilt` one side hangs lower
+- member `idEntityPtr<idEntity> idTearManager::looseJaw_s::ent`
+- member `idMat3 idTearManager::looseJaw_s::toParent`
+- member `idVec3 idTearManager::looseJaw_s::chin` from the joint to the middle of the jaw, all in the space of the joint
+- member `idVec3 idTearManager::looseJaw_s::front`
+- member `idVec3 idTearManager::looseJaw_s::hinge` turning around it to the right opens the mouth
+- member `idVec3 idTearManager::looseJaw_s::lastPos` world space
+- member `idVec3 idTearManager::looseJaw_s::lastVel`
+- member `int idTearManager::looseJaw_s::ops`
+- member `int idTearManager::looseJaw_s::still` frames
+- member `jointHandle_t idTearManager::looseJaw_s::joint`
+- member `jointHandle_t idTearManager::looseJaw_s::parent` the head, and the jaw in it when the mouth is closed
+- struct `struct idTearManager::splitPlan_s`
+- member `bool idTearManager::splitPlan_s::torso`
+- member `byte[256] idTearManager::splitPlan_s::boxOf` see carveJob_t
+- member `byte[256] idTearManager::splitPlan_s::farJoint` comes off
+- member `carveOp_t idTearManager::splitPlan_s::farOp`
+- member `carveOp_t idTearManager::splitPlan_s::nearOp`
+- member `idStr idTearManager::splitPlan_s::farBase`
+- member `idStr idTearManager::splitPlan_s::nearBase` empty = the one it has
+- member `idStrList idTearManager::splitPlan_s::farDrop`
+- member `idStrList idTearManager::splitPlan_s::nearDrop` ragdoll bodies the near half loses
+- member `idStr[12] idTearManager::splitPlan_s::boxName`
+- member `int idTearManager::splitPlan_s::numBoxes` A body that is cut stays with both halves, each with a box around what is left of it.
+- member `int idTearManager::splitPlan_s::vital` joint of the far half nobody lives without, -1 = none
+- member `int[12] idTearManager::splitPlan_s::boxJoint`
+- struct `struct idTearManager::tearArea_s` how much each part of a body took. Not saved: a loaded game starts to count again.
+- member `bool idTearManager::tearArea_s::bone` broken
+- member `bool idTearManager::tearArea_s::through` has a hole that goes through
+- member `float idTearManager::tearArea_s::damage`
+- member `float idTearManager::tearArea_s::raw`
+- member `idVec3 idTearManager::tearArea_s::localOrigin`
+- member `int idTearManager::tearArea_s::tears`
+- member `jointHandle_t idTearManager::tearArea_s::joint`
+- struct `struct idTearManager::tearBlade_s`
+- member `bool idTearManager::tearBlade_s::active`
+- member `bool idTearManager::tearBlade_s::enters` from the edge of the body, however far that is from the first contact
+- member `bool idTearManager::tearBlade_s::head` the head is cut in two as well
+- member `bool idTearManager::tearBlade_s::mouse`
+- member `bool idTearManager::tearBlade_s::open` comes out of the head
+- member `bool idTearManager::tearBlade_s::started` has a first slit
+- member `carveSlash_t idTearManager::tearBlade_s::last`
+- member `float idTearManager::tearBlade_s::coverage`
+- member `float idTearManager::tearBlade_s::energy` damage that has not cut anything yet
+- member `float idTearManager::tearBlade_s::rag` of its slits
+- member `float idTearManager::tearBlade_s::spent`
+- member `idVec3 idTearManager::tearBlade_s::contact`
+- member `idVec3 idTearManager::tearBlade_s::dir`
+- member `idVec3 idTearManager::tearBlade_s::from`
+- member `idVec3 idTearManager::tearBlade_s::through` all in the bind pose
+- member `idVec3 idTearManager::tearBlade_s::worldDir`
+- member `int idTearManager::tearBlade_s::prev`
+- member `int idTearManager::tearBlade_s::steps` without moving
+- member `int idTearManager::tearBlade_s::time` of the last contact
+- member `jointHandle_t idTearManager::tearBlade_s::joint` of the contact
+- struct `struct idTearManager::tearBody_s`
+- member `bool idTearManager::tearBody_s::opened` too far to live, dies when the blade is done
+- member `idEntityPtr<idEntity> idTearManager::tearBody_s::attacker`
+- member `idEntityPtr<idEntity> idTearManager::tearBody_s::ent`
+- member `idList<bladeStep_t> idTearManager::tearBody_s::path`
+- member `idList<flapState_t> idTearManager::tearBody_s::flaps`
+- member `idList<tearArea_t> idTearManager::tearBody_s::areas`
+- member `idVec3 idTearManager::tearBody_s::openDir`
+- member `int idTearManager::tearBody_s::bulletTime` when bullet holes were made last
+- member `int idTearManager::tearBody_s::shredTime` the last explosion
+- member `jointHandle_t idTearManager::tearBody_s::openJoint`
+- member `tearBlade_t idTearManager::tearBody_s::blade`
+- struct `struct idTearManager::tearHit_s`
+- member `bool idTearManager::tearHit_s::anywhere` at a random place of it, not at localOrigin
+- member `bool idTearManager::tearHit_s::apart` of a weapon that blows whole bodies apart
+- member `bool idTearManager::tearHit_s::aside` a limb breaks where it was hit, not through its middle
+- member `bool idTearManager::tearHit_s::bullet` a bullet: leaves a small hole and tears nothing off
+- member `bool idTearManager::tearHit_s::burst` the far side of a hole that goes through: the flesh bursts out
+- member `bool idTearManager::tearHit_s::fleshOnly` breaks no bones and doesn't go through
+- member `bool idTearManager::tearHit_s::forced` this area is torn whatever it took before ( TearApart )
+- member `bool idTearManager::tearHit_s::rend` the body is torn in half at the height of the hit
+- member `float idTearManager::tearHit_s::damage` for the flesh and the arms, with the shotgun's extra strength
+- member `float idTearManager::tearHit_s::outlet` where one comes out again: how wide that hole is, 0 = it goes in here
+- member `float idTearManager::tearHit_s::raw` what the weapon did: for whatever kills when it comes off, and for the throw
+- member `float idTearManager::tearHit_s::spread` how far they are apart
+- member `idEntityPtr<idEntity> idTearManager::tearHit_s::ent`
+- member `idVec3 idTearManager::tearHit_s::exitOrigin`
+- member `idVec3 idTearManager::tearHit_s::localDir`
+- member `idVec3 idTearManager::tearHit_s::localOrigin`
+- member `idVec3 idTearManager::tearHit_s::origin` world space when it was added, to join pellets
+- member `idVec3[16] idTearManager::tearHit_s::points`
+- member `int idTearManager::tearHit_s::kind` woundKind_t
+- member `int idTearManager::tearHit_s::more` bursts in the part that comes off
+- member `int idTearManager::tearHit_s::numPoints` where the pellets hit, world space from origin on: the wound gets its shape from them
+- member `int idTearManager::tearHit_s::pellets` of one shotgun blast in this part of the body; 0 = another weapon
+- member `int idTearManager::tearHit_s::time`
+- member `jointHandle_t idTearManager::tearHit_s::exitJoint` a hole right through, from localOrigin to here
+- member `jointHandle_t idTearManager::tearHit_s::joint`
+- member `jointHandle_t idTearManager::tearHit_s::limb` not a hit, the limb from this joint on bursts; localDir is in world space then
+- struct `struct idTearManager::tearTask_s`
+- method `idTearManager::tearTask_s::tearTask_s( void )`
+- member `bool idTearManager::tearTask_s::off` torn off, not only loose
+- member `bool idTearManager::tearTask_s::onlyPits` op is one of them
+- member `carveCut_t idTearManager::tearTask_s::cut` STEP_SPLIT
+- member `carveHole_t[5] idTearManager::tearTask_s::pits`
+- member `carveOp_t idTearManager::tearTask_s::op` STEP_TEAR
+- member `const idRenderModel *idTearManager::tearTask_s::model` the job is void when the body has another one by now
+- member `float idTearManager::tearTask_s::force`
+- member `float idTearManager::tearTask_s::push`
+- member `float idTearManager::tearTask_s::radius`
+- member `idVec3 idTearManager::tearTask_s::dir` where the part flies to
+- member `int idTearManager::tearTask_s::job` of idModelCarver
+- member `int idTearManager::tearTask_s::numPits` STEP_TEAR: the single pellets around it
+- member `int idTearManager::tearTask_s::slit` STEP_SPLIT: the last one of the cut, -1 = a bone broke
+- member `int idTearManager::tearTask_s::step`
+- member `tearHit_t idTearManager::tearTask_s::hit`
+
+## neo/game_shared/TetFlesh.cpp (ours)
+
+- constant `static const float FLESH_DAMPING`
+- constant `static const float FLESH_STIFFNESS` it sags a little under its own weight
+- constant `static const float FLESH_VOLUME`
+- constant `static const float RESTING_MOVE` units a node next to a wall may want to move in a frame and still rest
+- constant `static const float RIP_TIE` how hard the wound holds on while a piece is torn off, for all of its grains:
+- constant `static const float RIP_TIE_HINGE` hardly at all on one side, hard on the other. It peels off and is drawn out
+- constant `static const float SKIN_RADIUS`
+- constant `static const float SPLAT_SPEED` units/s that the level has to take off a piece for it to be heard
+- constant `static const float STRETCH_ACROSS`
+- constant `static const float STRETCH_ALONG` how much longer it can get before it tears
+- method `bool idTetFlesh::StopAtWalls( const float deltaTime )` Returns true when it hit something hard enough to be heard
+- method `idTetFlesh::idTetFlesh( void )`
+- method `static idClass *idTetFlesh::CreateInstance( void )`
+- method `static idTetFlesh *idTetFlesh::CreateTetra( idAnimatedEntity *body, idRenderModel *model, const tetraFlesh_t &tetra, const carveHole_t &hole, const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind )` see idTornFlesh::Create. Owns the model
+- method `virtual bool idTetFlesh::Homes( idVec3 &out )`
+- method `virtual idTypeInfo *idTetFlesh::GetType( void ) const`
+- method `virtual idVec3 idTetFlesh::SkinHome( void ) const`
+- method `virtual idVec3 idTetFlesh::StrandEnd( int s, bool home ) const`
+- method `virtual void idTetFlesh::Kick( const idVec3 &speed, float stray )` Every grain goes in a direction of its own, that is what pulls them apart
+- method `virtual void idTetFlesh::Pose( const idVec3 &out )` Every joint is a node as one grain sees it. As long as nothing tore there, all the grains around a node share it, and no gap shows between them. A grain that lost a node to its neighbour goes on as if the flesh there still moved along with it
+- method `virtual void idTetFlesh::Push( const idVec3 &speed )`
+- method `virtual void idTetFlesh::Shatter( float share )`
+- method `virtual void idTetFlesh::Shift( const idVec3 &move )`
+- method `virtual void idTetFlesh::Simulate( const idVec3 &out )`
+- method `virtual void idTetFlesh::Throw( const idVec3 &push, const idVec3 &lead, float stray )`
+- method `void idTetFlesh::FindTurns( void )`
+- method `void idTetFlesh::HangInWound( const idVec3 &out, const float deltaTime )` Loose flesh is held at the hinge, and sags further out of the wound on the other side the longer it hangs there
+- method `void idTetFlesh::Restore( idRestoreGame *savefile )` idTornFlesh::Restore came before this one and left the model to us
+- method `void idTetFlesh::Save( idSaveGame *savefile ) const`
+- method `void idTetFlesh::SetTies( void )` The strands: they hold each grain back while the piece is torn off, and snap one after the other. The last one of a piece that dangles bends but doesn't stretch
+
+## neo/game_shared/TetFlesh.h (ours)
+
+- class `class idTetFlesh : idTornFlesh` Tet Flesh A piece of torn flesh made of tetrahedra ( g_tearTetra ). idTornFlesh decides when it hangs loose, rips off, dangles and rests. This class moves the flesh with idSoftTets and poses the model that idCarveModel::FillTetra made of it. It stretches first. Then grains of flesh come off each other where the pull is the strongest, along the muscle rather than across it.
+- method `virtual bool idTetFlesh::HasStrand( int s ) const`
+- method `virtual idMat3 idTetFlesh::StrandTurn( int s ) const`
+- method `virtual idVec3 idTetFlesh::Center( void ) const`
+- method `virtual idVec3 idTetFlesh::StrandCenter( int s ) const`
+- method `virtual int idTetFlesh::NumStrands( void ) const`
+- variable `static idEventFunc<idTetFlesh>[] idTetFlesh::eventCallbacks`
+- variable `static idTypeInfo idTetFlesh::Type`
+- member `idMat3[160] idTetFlesh::turns` turns bind pose directions into the world
+- member `idSoftTets idTetFlesh::flesh`
+- member `idVec3[75] idTetFlesh::nodeHomes` not saved where the nodes would be if nothing had happened
+- member `tetraFlesh_t idTetFlesh::tetra`
+
+## neo/game_shared/Vehicle.cpp (ours)
+
+- function `static bool IsTimeFor( int interval )` Once per interval, however long a step of the game is
+- constant `static const float ACTOR_REACH` how far from the hull an actor that just hit it can be
+- constant `static const float CAMERA_SIZE`
+- constant `static const float DUST_SPEED`
+- constant `static const float ENGINE_SOUND_SPEED` how fast it follows the engine, share per second
+- constant `static const float EXIT_GAP` between the hull and who got out
+- constant `static const float HAND_BRAKE_FORCE` of the rear wheels, times the brakes
+- constant `static const float PARKING_SPEED` slower than this the hand brake holds a vehicle nobody moves
+- constant `static const float ROLLING_BRAKE` share of the brakes that slows it down without any key
+- constant `static const float RUN_OVER_LEAD` seconds it looks ahead, a standing actor stops it like a wall
+- constant `static const float STEER_FAST` share of the steering angle that is left at top speed
+- constant `static const float THROWN_SPEED` a change by more than this in one step was a collision
+- constant `static const float TURN_AROUND_SPEED` faster than this the key for the other direction brakes
+- constant `static const float WHEEL_WIDTH` of its radius, unless the entityDef says it
+- constant `static const int DUST_INTERVAL` milliseconds
+- constant `static const int ENGINE_SOUND_INTERVAL` milliseconds
+- constant `static const int RUN_OVER_AGAIN` milliseconds until the same actor is hurt again
+- cvar `g_vehicleChaseCamera "1"` 1 = see the vehicle you drive from behind, 0 = look out of it; attack switches while driving
+- cvar `g_vehicles "1"` look at a vehicle and press attack to drive it; 0 = vehicles are only scenery
+- method `bool idAFEntity_Vehicle::FindExit( idVec3 &origin ) const` A free place beside the vehicle with nothing solid on the way there, the driver's door first
+- method `bool idAFEntity_Vehicle::GetOut( void )` false: there is no room beside it
+- method `bool idAFEntity_Vehicle::HasChaseCamera( void ) const`
+- method `bool idAFEntity_Vehicle::IsDrivable( void ) const` id's own suspension only stands, there is no engine without Jolt
+- method `float idAFEntity_Vehicle::GetDamageShare( void ) const` what the hull lets through to the driver
+- method `idAFEntity_Vehicle::~idAFEntity_Vehicle( void )` Drivable Vehicles
+- method `static idAFEntity_Vehicle *idAFEntity_Vehicle::DrivenBy( const idEntity *ent )` the vehicle this entity drives, or NULL
+- method `virtual void idAFEntity_Vehicle::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` A shot at the vehicle is a shot at who sits in it, idPlayer::CalcDamagePoints takes off what the hull keeps
+- method `void idAFEntity_Vehicle::DriverKeys( const usercmd_t &cmd, int oldButtons )` Called by the driver every frame
+- method `void idAFEntity_Vehicle::GetChaseView( const idAngles &viewAngles, idVec3 &origin, idMat3 &axis ) const` Behind the vehicle, where the driver looks. They turn along with it (idEntity::UpdateFromPhysics).
+- method `void idAFEntity_Vehicle::GetIn( idPlayer *driver )`
+- method `void idAFEntity_Vehicle::HoldAgainstActors( void )` Nothing moves a living actor, so to the physics an imp that leaps at the vehicle is a wall coming at full speed, which would throw it back. An actor may stop the vehicle, but not push it away.
+- method `void idAFEntity_Vehicle::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_Vehicle::RunOver( void )` Living actors are obstacles that nothing moves, so those in the way are hurt just before the hull reaches them. The dead ones are ragdolls, which it hits by itself.
+- method `void idAFEntity_Vehicle::Save( idSaveGame *savefile ) const` game_shared/Vehicle.cpp
+- method `void idAFEntity_Vehicle::SpawnHeadlights( void )`
+- method `void idAFEntity_Vehicle::SwitchLights( bool on )`
+- method `virtual float idAFEntity_VehicleSimple::GetSteerLimit( void ) const` Full lock at full speed only ends in a spin
+- method `void idAFEntity_VehicleSimple::Drive( void )` the keys, or the hand brake if nobody sits in it
+- method `void idAFEntity_VehicleSimple::RaiseDust( void )`
+- method `void idAFEntity_VehicleSimple::SpawnEngine( void )` From what one can imagine, top speed and accelerations in units, to the torques of an engine and brakes
+- method `bool idActor::IsOutOfSight( void ) const` Hidden from its enemies. A driver is hidden, too, but everybody can see the vehicle.
+- method `void idPlayer::FocusVehicle( idAFEntity_Vehicle *oldVehicle )` Says how to drive the vehicle the player looks at, once per look
+- method `void idPlayer::Weapon_Vehicle( void )` The gun is down, attack gets in
+
+## neo/game_shared/WallDamage.cpp (ours)
+
+- function `static bool CanDent( const idEntity *entity )` What has joints is bent by them, and glass has its own way to break.
+- function `static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall, const idEntity *entity )` Is there wall all around at this depth? Next to an edge the inside of a hole would stick out into the air.
+- function `static bool Flat( const wallHole_t &hole, float depth, bool wall, const idEntity *entity )` Is the wall there everywhere behind a dent, or nowhere in front of it?
+- function `static bool InWall( const idVec3 &p, const idEntity *entity )` Inside of the solid part of the level, or outside of the level. With an entity inside of that, in its own space. Curved surfaces and what isn't made of brushes have no inside.
+- function `static bool IsMetal( const idMaterial *material )` Hardly any wall of the levels says what it is made of. Those of the base are metal.
+- function `static bool IsPliable( const idMaterial *material )` gives way like metal, but doesn't tear like it
+- function `static bool NameHas( const idMaterial *material, const char *const *words, int num )`
+- function `static const idDict *BulletDef( const idProjectile *projectile, const char *damageDefName )` The damage def of a shot from a gun, NULL = not a gun, or an explosion does the work.
+- function `static const idMaterial *LiningOf( const idMaterial *material, bool metal, bool behind )` What the inside looks like. Rock goes on as it is, but behind the paint of a wall there is concrete, or bare metal.
+- function `static float BlastForce( const idDict &damageDef )` 0 = too weak, like the fireball of an imp.
+- function `static float BlastRadius( const idDict &damageDef )` Of the hole
+- function `static float BulletBend( const idProjectile *projectile, const char *damageDefName )` How deep it presses metal in, 0 = not at all
+- function `static float BulletRadius( const idProjectile *projectile, const char *damageDefName )` 0 = this one leaves a normal bullet mark.
+- function `static float Thickness( const idVec3 &point, const idVec3 &dir, bool &room, const idEntity *entity )` Of the wall at this point. room = there is space behind it that somebody can look into.
+- function `static idRenderModel *ModelOf( const idEntity *entity )` NULL = the level
+- function `static int WallGore( void )` The gore level as far as walls are concerned, 0 = they stay as they are.
+- function `static void BendPlate( int index )` Presses something round into a square plate that is held at its edges, and lets go of it. What stays is the dent.
+- function `static void BendPlates( void *data, int begin, int end )`
+- function `static void BreakChip( int index )` Rock doesn't bend, it breaks along planes: a ragged outline, and a bottom that is made of a few tilted faces.
+- function `static void MakeDents( void )`
+- variable `const char *LINING`
+- variable `const char *LINING_METAL`
+- variable `static bool dentsReady`
+- variable `static idVec3[14][289] dents`
+- constant `const float CHIP_DEPTH` of the dent that metal would have
+- constant `const float CHIP_SIZE`
+- constant `const float MAX_BEND` however often the same place is hit
+- constant `const float MAX_THICKNESS` of a wall that a shot goes through
+- constant `const float MIN_BEND` less than that is not worth it
+- constant `const float MIN_BEND_SIZE`
+- constant `const float MIN_RADIUS`
+- constant `const float MIN_ROOM` less space than that behind a wall is only a gap in it
+- constant `const float SOFT_FRONT` what sticks out of a curved thing by less moves along, the modelled walls do by up to 6
+- constant `const int GORE_16X`
+- constant `const int GORE_8X` g_gore
+- constant `const int MAX_CROWD` holes that touch a new one
+- constant `const int MAX_JOINED` the renderer has portals for 128, further ones become craters
+- constant `const int MAX_WALL_HOLES` after that there are only bullet marks
+- constant `const int NUM_CHIPS` after them, what breaks off of rock and concrete
+- constant `const int NUM_DENTS` the first half are small and steep, from bullets, the others wide, from explosions
+- cvar `g_wallHoles "1"` shots dent metal and chip rock, more so at higher gore levels, and blow holes into walls at the two highest: every gun at 16X, at 8X only shotguns and explosions, and not into metal
+- method `bool idWallDamage::HitMetal( const target_t &target, float bend, float bendRadius, float radius )` Presses the metal in, and tears it open if radius isn't 0. With a room behind it the hole goes through. It never gets deeper than MAX_BEND, or half of a wall that has nothing behind it: many shots don't dig a tunnel.
+- method `bool idWallDamage::HitSoft( const target_t &target, float bend, float bendRadius, bool chip )` For what isn't flat, or has edges close by. Nothing is known about its inside, so the dent fades out to all sides and in depth, and whatever lies in there moves along.
+- method `bool idWallDamage::Make( const idVec3 &point, const idVec3 &normal, float radius, const idMaterial *hit )` Goes right through where a room is behind the wall, otherwise it is a crater.
+- method `bool idWallDamage::PassProjectile( idProjectile *projectile, const trace_t &collision, const idVec3 &velocity )` A projectile hit something. True = it flies on through a hole that is there already, and nothing is hit.
+- method `bool idWallDamage::Through( const idVec3 &point, const idVec3 &dir, float size, idVec3 &exit ) const` Does a line that meets a wall at this point go through a hole?
+- method `float idWallDamage::BendAt( const target_t &target, const idVec3 &point ) const` How deep it is pressed in here already
+- method `float idWallDamage::MarkSize( const trace_t &collision ) const` Of a bullet mark. 0 at a hole, where it would hang in the air or paint the inside black, and small in a dent, which it would hide.
+- method `void idWallDamage::Add( const wallHole_t &shape, idEntity *entity )`
+- method `void idWallDamage::BulletHit( const idProjectile *projectile, const char *damageDefName, const trace_t &collision )`
+- method `void idWallDamage::Clear( void )`
+- method `void idWallDamage::Explosion( const idVec3 &origin, const idDict &damageDef )` The closest thing gets it.
+- method `void idWallDamage::FinishPass( idProjectile *projectile )` The physics can't move a body while they evaluate it, so this waits until they are done.
+- method `void idWallDamage::Hit( const trace_t &collision, float bend, float bendRadius, float radius )`
+- method `void idWallDamage::Restore( idRestoreGame *savefile )`
+- method `void idWallDamage::RestoreEntities( void )` when they have their models back
+- method `void idWallDamage::Save( idSaveGame *savefile ) const`
+- method `void idWallDamage::Translation( trace_t &results, const idVec3 &start, const idVec3 &end, const idClipModel *mdl, const idMat3 &axis, int contentMask, const idEntity *passEntity ) const` like idClip::Translation and idClip::TracePoint, but through the holes
+
+## neo/game_shared/WallDamage.h (ours)
+
+- variable `idWallDamage wallDamage`
+- class `class idWallDamage`
+- typedef `typedef struct hole_t idWallDamage::hole_t`
+- typedef `typedef struct target_t idWallDamage::target_t` what was hit, in the space of its model
+- method `idWallDamage::idWallDamage( void )`
+- method `void idWallDamage::TracePoint( trace_t &results, const idVec3 &start, const idVec3 &end, int contentMask, const idEntity *passEntity ) const`
+- member `const idProjectile *idWallDamage::passing`
+- member `idList<hole_t> idWallDamage::holes`
+- member `idList<idEntity *> idWallDamage::waiting` of a savegame, one for each hole, NULL = the level
+- member `idVec3 idWallDamage::passOrigin`
+- member `idVec3 idWallDamage::passVelocity`
+- member `int idWallDamage::numJoined` that lead from one area into another one
+- struct `struct idWallDamage::hole_t`
+- member `idEntityPtr<idEntity> idWallDamage::hole_t::entity` that has the shape's model, if it has one
+- member `int[2] idWallDamage::hole_t::areas` in front and behind
+- member `wallHole_t idWallDamage::hole_t::shape`
+- struct `struct idWallDamage::target_t` what was hit, in the space of its model
+- member `bool idWallDamage::target_t::floor` somebody can stand on it
+- member `const idMaterial *idWallDamage::target_t::material`
+- member `idEntity *idWallDamage::target_t::entity` NULL = the level
+- member `idVec3 idWallDamage::target_t::normal`
+- member `idVec3 idWallDamage::target_t::point`
+
+## neo/game_shared/Watchers.cpp (ours)
+
+- function `static bool IsSevered( const idAnimatedEntity *ent )` The body this head belonged to has lost it, or most of what was below it
+- constant `static const float MAX_PITCH`
+- constant `static const float MAX_YAW`
+- constant `static const float WATCH_DIST`
+- constant `static const int SEARCH_TIME` ms
+- constant `static const int SEVERED_BODIES` a figure with no more ragdoll bodies than this is little more than a head
+- constant `static const int WAKE_TIME` ms until a head that just came off looks up
+- cvar `g_severedEyes "1"` the eyes of severed heads follow the player (0 = they stare). Costs next to nothing
+- method `void idWatchers::Add( idAnimatedEntity *ent )`
+- method `void idWatchers::Clear( void )`
+- method `void idWatchers::Search( void )`
+- method `void idWatchers::Think( void )`
+
+## neo/game_shared/Watchers.h (ours)
+
+- variable `idWatchers watchers`
+- class `class idWatchers` Severed heads whose eyes follow the player. Many heads of the game have eyes that turn towards a joint in front of them ( deform eyeball ); the AI moves that joint while they live. This moves it for heads that came off, slowly at first and in small jerks like real eyes, for as long as the player is near and in sight. When the player goes, the eyes stay where they looked last. Nothing is saved: ...
+- typedef `typedef struct watcher_s idWatchers::watcher_t`
+- member `idList<watcher_t> idWatchers::list`
+- member `int idWatchers::nextSearch`
+- constant `idWatchers::MAX_WATCHERS = 24`
+- struct `struct idWatchers::watcher_s`
+- member `bool idWatchers::watcher_s::sees`
+- member `float idWatchers::watcher_s::reach` from the eye to the aim joint
+- member `idAngles idWatchers::watcher_s::goal`
+- member `idAngles idWatchers::watcher_s::look`
+- member `idEntityPtr<idEntity> idWatchers::watcher_s::ent`
+- member `idVec3 idWatchers::watcher_s::front`
+- member `idVec3 idWatchers::watcher_s::up`
+- member `idVec3[2] idWatchers::watcher_s::eye`
+- member `idVec3[2] idWatchers::watcher_s::last` where the aim joints were put
+- member `int idWatchers::watcher_s::nextLook` when the eyes jump again
+- member `int idWatchers::watcher_s::ops`
+- member `int idWatchers::watcher_s::wakeTime`
+- member `jointHandle_t idWatchers::watcher_s::head` the eyes are in the space of this joint, bind pose
+- member `jointHandle_t[2] idWatchers::watcher_s::aim` what the eyes look at
+
+## neo/game_shared/WoundReact.cpp (ours)
+
+- function `static float Frac( float x )`
+- function `static float Smooth( float x )`
+- function `static idMat3 Between( const idVec3 &from, const idVec3 &to, float part )` The rotation that takes one direction to the other the short way, or a part of it. Row vectors: v * Between( a, b ) = b.
+- function `static idVec3 Elbow( const idVec3 &shoulder, const idVec3 &end, const idVec3 &pole, float len0, float len1 )` Where the middle joint of a limb goes when its end is at this place, bent towards the pole.
+- function `static idVec3 Mix( const idVec3 &a, const idVec3 &b, float part )`
+- function `static void Approach( float &value, float goal, float step )` Moves value towards goal, at most by step
+- variable `static const char *CRAWL_KEY`
+- constant `static const float CRAWL_HEALTH` share of the full health it falls with: enough to be a danger still
+- constant `static const float CRAWL_HEIGHT` of the collision box
+- constant `static const float CRAWL_HIP_X`
+- constant `static const float CRAWL_THICKNESS` from the floor to the middle of the hips
+- constant `static const float CRAWL_TURN` share of the turning speed that is left
+- constant `static const float FALL_TIME`
+- constant `static const float HOLD_DAMAGE` share of the full health a wound needs before it is held
+- constant `static const float LIMP_START` share of the full health in one leg
+- constant `static const float STANCE` share of an arm's cycle in which the hand is on the floor
+- constant `static const int HOLD_AGAIN_TIME` or every shot of a machine gun would do it
+- constant `static const int HOLD_LONG_TIME` a stump or the guts: usually until it dies
+- constant `static const int HOLD_TIME`
+- cvar `g_crawl "1"` a monster that loses a leg goes on crawling until it is shot or bleeds to death; 0 = it dies at once
+- cvar `g_crawlHalf "0.5"` how many of the monsters that are cut in two crawl on with the half that has the head, until they bleed to death (0 = none, 1 = all)
+- cvar `g_crawlSpeed "45"` units per second a monster crawls with both arms (walking zombie: about 45, player: 140)
+- cvar `g_woundLimp "1"` how much monsters limp on a hurt leg (0 = off)
+- cvar `g_woundReact "1"` monsters hold their wounds, limp, and crawl without legs; 0 = original animations only, and losing a leg kills
+- method `bool idWoundReact::Attacking( void ) const`
+- method `bool idWoundReact::Below( jointHandle_t joint, jointHandle_t ancestor ) const`
+- method `bool idWoundReact::Busy( int side ) const` A hand that carries a gun or a chainsaw doesn't let go of it.
+- method `bool idWoundReact::CantThrow( const idAnim *anim ) const` the joint an attack animation throws its missile from is gone
+- method `bool idWoundReact::HasArm( int side ) const`
+- method `bool idWoundReact::SurvivesCut( const byte *lost )` the same for any cut: lost[joint] is set for every joint of the skeleton that would go. The half with the head and an arm can live on, for as long as its blood lasts. Asked again it says the same.
+- method `bool idWoundReact::SurvivesLoss( jointHandle_t joint )` true if losing this joint and what is beyond it leaves the monster crawling instead of killing it
+- method `float idWoundReact::FullHealth( void ) const`
+- method `idMat3 idWoundReact::LookRotation( jointHandle_t joint ) const` A joint only holds one modifier. The chest and the neck are bent back on the ground, on top of what already turned them: looking at the player, and flinching.
+- method `idWoundReact::idWoundReact( void )`
+- method `jointHandle_t idWoundReact::Belly( const byte *lost ) const` where the guts hang out of the half that lives on, INVALID_JOINT if it keeps a leg
+- method `static jointHandle_t idWoundReact::FindJoint( const idAnimator &animator, const char *side, const char *names )` names: "uparm shoulder", the first one the skeleton has; side "L", "R" or ""
+- method `void idWoundReact::Clear( void )` the ragdoll takes over
+- method `void idWoundReact::GutsOut( jointHandle_t joint )`
+- method `void idWoundReact::Hit( const idVec3 &dir, int damage, int location )` the monster survived damage; location is the joint that was hit
+- method `void idWoundReact::Hold( jointHandle_t joint, const idVec3 &localOrigin, int what, int msec, int notSide )` Finds a hand for that spot: never the one on the arm that is hurt, and not one that can't get there.
+- method `void idWoundReact::Init( idAI *owner )` after spawning, and after loading a game
+- method `void idWoundReact::Joint( jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const` In model space, with everything that turns joints right now.
+- method `void idWoundReact::Move( idVec3 &delta )` The animations still walk or run. On the ground the direction stays and the speed comes from the arms: it surges when a hand pulls, and the arms only move on with the distance ( phase ), so the hands don't slide.
+- method `void idWoundReact::PartLost( jointHandle_t joint, const idVec3 &dir )` joint and everything beyond it came off
+- method `void idWoundReact::PoseCrawl( float dt )`
+- method `void idWoundReact::PoseHands( float dt )`
+- method `void idWoundReact::PoseLeg( int side, float weight )` What is left of the legs drags behind.
+- method `void idWoundReact::Reach( const limb_t &limb, const idVec3 &target, const idVec3 &pole, float weight )` Two bones, one bend: puts the end of the limb at target. pole: where the elbow points. Only turns the two joints from where the animation has them, so that skin, bracers and hands keep their twist.
+- method `void idWoundReact::SetTurns( void )`
+- method `void idWoundReact::StartCrawl( bool atOnce )` the cut or the lost leg it survived; atOnce = it lies on the ground already
+- method `void idWoundReact::Turn( jointHandle_t joint, const idMat3 &axis )` Every change of a joint makes the animator build the whole skeleton again for the next one who asks. So the limbs are all worked out first, and set together by SetTurns().
+- method `void idWoundReact::Update( void )` poses the joints, after everything else that turns joints has done so
+- method `void idWoundReact::WoundAt( jointHandle_t joint, const idVec3 &localOrigin )` where exactly, in the space of the joint; follows Hit() in the same tic
+
+## neo/game_shared/WoundReact.h (ours)
+
+- class `class idWoundReact` The wounds that living monsters react to, see above.
+- method `bool idWoundReact::IsCrawling( void ) const`
+- member `bool idWoundReact::crawling`
+- member `bool idWoundReact::enabled`
+- member `float idWoundReact::fall` 0 = still up, 1 = on the ground
+- member `float idWoundReact::floorBack` height of the floor, model space
+- member `float idWoundReact::floorFront` height of the floor, model space
+- member `float idWoundReact::hurt` damage of the last moments
+- member `float idWoundReact::phase` of the arms, 0..1
+- member `float idWoundReact::raise` 1 = chest lifted for an attack
+- member `float idWoundReact::stroke` how far one hand pulls the body along
+- member `float idWoundReact::toughness` 0..1, the luck of this monster when it is cut in two
+- member `float idWoundReact::turned` yaw of the last tic
+- member `float[2] idWoundReact::legDamage` share of the full health
+- member `hand_t[2] idWoundReact::hands`
+- member `idAI *idWoundReact::owner`
+- member `idMat3 idWoundReact::axis`
+- member `int idWoundReact::hitTime` tic in which a hit was hard enough to hold the wound
+- member `int idWoundReact::hurtTime`
+- member `int idWoundReact::nextHoldTime`
+- member `int idWoundReact::numTurns`
+- member `jointHandle_t idWoundReact::head`
+- member `jointHandle_t idWoundReact::joint`
+- member `jointHandle_t idWoundReact::root`
+- member `jointHandle_t idWoundReact::spine`
+- member `limb_t[2] idWoundReact::arms`
+- member `limb_t[2] idWoundReact::legs`
+- member `struct[10] idWoundReact::turns`
+- constant `idWoundReact::HOLD_GUTS = 3`
+- constant `idWoundReact::HOLD_NOTHING = 0`
+- constant `idWoundReact::HOLD_STUMP = 2`
+- constant `idWoundReact::HOLD_WOUND = 1`
+- constant `idWoundReact::LEFT = 0`
+- constant `idWoundReact::RIGHT = 1`
+- constant `idWoundReact::SIDES = 2`
+- struct `struct idWoundReact::hand_t`
+- member `bool idWoundReact::hand_t::posed`
+- member `float idWoundReact::hand_t::weight` 0 = as animated, 1 = on the wound
+- member `idVec3 idWoundReact::hand_t::localOrigin`
+- member `idVec3 idWoundReact::hand_t::target` model space, follows the wound a little late
+- member `int idWoundReact::hand_t::endTime`
+- member `int idWoundReact::hand_t::holds` the higher the more urgent
+- member `jointHandle_t idWoundReact::hand_t::joint` the hand is held to this spot of the body
+- struct `struct idWoundReact::limb_t` upper arm, forearm and hand, or thigh, shin and foot
+- method `bool idWoundReact::limb_t::Found( void ) const`
+- member `jointHandle_t idWoundReact::limb_t::end`
+- member `jointHandle_t idWoundReact::limb_t::lower`
+- member `jointHandle_t idWoundReact::limb_t::upper`
+
+## neo/game_shared/Wounds.cpp (ours)
+
+- typedef `typedef struct woundLook_s woundLook_t`
+- function `static jointHandle_t JawJoint( idAnimatedEntity *ent )`
+- variable `static const char *JAW_KEY` how crooked it hangs, in radians
+- variable `static const woundLook_t[5] woundLooks`
+- constant `LOOK_BRUISED = 4` Savegames have the numbers of these: add new ones at the end.
+- constant `LOOK_CHARRED = 1` Savegames have the numbers of these: add new ones at the end.
+- constant `LOOK_FLESH = 0` Savegames have the numbers of these: add new ones at the end.
+- constant `LOOK_PEPPERED = 2` Savegames have the numbers of these: add new ones at the end.
+- constant `LOOK_SCORCHED = 3` Savegames have the numbers of these: add new ones at the end.
+- constant `NUM_LOOKS = 5` Savegames have the numbers of these: add new ones at the end.
+- constant `static const float JAW_MAX`
+- constant `static const float JAW_MIN` radians
+- constant `static const int JAW_STILL` frames
+- cvar `g_tearJaw "1"` how often a hit in the face leaves the jaw hanging loose (0 = never)
+- cvar `g_tearWounds "1"` wounds match the weapon: plasma chars, the shotgun shreds, explosions scorch, the chainsaw sprays blood along its blade (0 = all the same). A few hundred more triangles per wound
+- method `bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt )` Tilt 0 = only when it was loose before: after a savegame, or on a part of a body that has one.
+- method `bool idTearManager::TestKind( const char *name )` tearWeapon: the kind for the tests that follow
+- method `int idTearManager::NumDangling( const idEntity *ent ) const`
+- method `static bool idTearManager::HasJoint( const idAnimatedEntity *ent, jointHandle_t joint )` false when the skin of this joint went with another part of the body
+- method `static bool idTearManager::StillHasJoint( const idAnimatedEntity *ent, jointHandle_t joint, int &ops )` the same for every frame: only looks again when the body was carved since. ops starts as -1.
+- method `static float idTearManager::FlowOf( int look )`
+- method `static int idTearManager::KindOf( const idDict &damageDef, int other )` weapon wounds, all in Wounds.cpp. A key "wound" in a damage def names the kind.
+- method `static int idTearManager::LookOf( const idEntity *ent, int kind )`
+- method `static void idTearManager::SetLooks( idModelCarver *carver )` Without the gore pack's materials a look is an ordinary hole.
+- method `static void idTearManager::ShapeWound( const idEntity *ent, carveHole_t &hole, int kind )` Hole is as deep, wide and torn as that of any weapon before
+- method `void idTearManager::Behead( idAnimatedEntity *head, const tearTask_t &from, int slit )` Most zombies wear their head as a model of its own, and that includes the neck. A blade that goes right through it below the mouth would only leave a slit there, because it is the body that comes apart: at the bone the head hangs on.
+- method `void idTearManager::Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tearTask_t &task, const carveResult_t &result )` A piece was torn off. Maybe one strand of it holds on at the edge of the hole.
+- method `void idTearManager::HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float level )`
+- method `void idTearManager::JawTest( idEntity *target )` jawTest: the jaw of target comes loose
+- method `void idTearManager::MoveJaws( void )`
+- method `void idTearManager::SprayBlade( idAnimatedEntity *ent, const idVec3 &origin, const idVec3 &through, const idVec3 &way )` The chain runs out along the top of the blade and back along the bottom, and takes blood along: a flat fan in the plane of the blade, most of it back at whoever holds the saw.
+- method `void idTearManager::TrimNeck( idAnimatedEntity *head )` The model of a head ends in points that are meant to be inside the collar, and it is hollow. Once it is off, it is cut straight there, which also closes it with flesh.
+- struct `struct woundLook_s`
+- member `const char *woundLook_s::inside`
+- member `const char *woundLook_s::rim`
+- member `float woundLook_s::flow` blood, compared with an ordinary hole
+- member `float woundLook_s::rimSize` 1 = the edge of the hole

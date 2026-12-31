@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	What the debugger and the game say to each other.
+
+===============================================================================
+*/
+
 #ifndef DEBUGGERMESSAGES_H_
 #define DEBUGGERMESSAGES_H_
 

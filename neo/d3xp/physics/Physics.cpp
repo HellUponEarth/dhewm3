@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics: only the game time all physics objects count in. The kinds of movement are listed in Physics.h.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Game_local.h"
 

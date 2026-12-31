@@ -17,7 +17,7 @@
 # Mirrored UV layouts put both eyes on the same UV: every triangle that holds the UV gets an eye,
 # and points closer than the radius are merged.
 #
-# Run it after d3hipoly.py and before d3stumps.py. The meshes are id's data from the player's own
+# Run it after d3hipoly.py. The meshes are id's data from the player's own
 # copy: the output is for their own use and never stored in the repository.
 #
 # usage: d3eyes.py --table eyes.json --meshes <dir with models/> --out <dir> [--scale 1.0]
@@ -30,12 +30,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import d3stumps as md5
+import d3md5 as md5
 
 TOOL_VERSION = "1.0"
 SIDES = 10
 
-MATERIAL = """// d3remaster glowing demon eyes (written by tools/remaster/d3eyes.py --assets; CC BY-NC-SA 4.0)
+MATERIAL = """// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// d3remaster glowing demon eyes (written by tools/remaster/d3eyes.py --assets; CC BY-NC-SA 4.0)
 // Additive and unlit, brighter than 1 so the HDR bloom picks it up; a slow throb. Off once the
 // demon dies (idAI::Killed sets shaderParm 11 to 1 on the body and its head).
 

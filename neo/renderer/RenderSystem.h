@@ -50,36 +50,20 @@ typedef struct glconfig_s {
 	const char			*version_string;
 	const char			*extensions_string;
 
-	float				glVersion;				// atof( version_string )
 
 
 	int					maxTextureSize;			// queried from GL
 	int					maxTextureUnits;
-	int					maxTextureCoords;
-	int					maxTextureImageUnits;
 	float				maxTextureAnisotropy;
 
-	int					colorBits, alphabits, depthBits, stencilBits;
 
-	bool				multitextureAvailable;
 	bool				textureCompressionAvailable;
 	bool				bptcTextureCompressionAvailable; // DG: for GL_ARB_texture_compression_bptc (BC7)
 	bool				anisotropicAvailable;
 	bool				textureLODBiasAvailable;
-	bool				textureEnvAddAvailable;
-	bool				textureEnvCombineAvailable;
-	bool				registerCombinersAvailable;
 	bool				cubeMapAvailable;
-	bool				envDot3Available;
-	bool				texture3DAvailable;
 	bool				sharedTexturePaletteAvailable;
-	bool				ARBVertexBufferObjectAvailable;
-	bool				ARBVertexProgramAvailable;
 	bool				ARBFragmentProgramAvailable;
-	bool				twoSidedStencilAvailable;
-	bool				textureNonPowerOfTwoAvailable;
-	bool				depthBoundsTestAvailable;
-	bool				glDebugOutputAvailable;
 
 	// GL framebuffer size, see also winWidth and winHeight
 	int					vidWidth, vidHeight;	// passed to R_BeginFrame
@@ -88,16 +72,10 @@ typedef struct glconfig_s {
 
 	bool				isFullscreen;
 
-	bool				allowARB2Path;
-
 	bool				isInitialized;
 
-	// DG: current video backend is known to need opaque default framebuffer
-	//     used if r_fillWindowAlphaChan == -1
-	bool				shouldFillWindowAlpha;
 	bool				isWayland; // DG: for other wayland-specific hacks.. (does *not* detect XWayland!)
 
-	bool				haveDebugContext;
 
 	// For some reason people decided that we need displays with ultra small pixels,
 	// so everything rendered on them must be scaled up to be legible.
@@ -286,13 +264,13 @@ extern idRenderSystem *			renderSystem;
 // functions mainly intended for editor and dmap integration
 //
 
-// returns the frustum planes in world space
-void R_RenderLightFrustum( const struct renderLight_s &renderLight, idPlane lightFrustum[6] );
-
 // for use by dmap to do the carving-on-light-boundaries and for the editor for display
 void R_LightProjectionMatrix( const idVec3 &origin, const idPlane &rearPlane, idVec4 mat[4] );
 
 // used by the view shot taker
 void R_ScreenshotFilename( int &lastNumber, const char *base, idStr &fileName );
+
+// the corners of a flat picture for idRenderSystem::DrawStretchPic
+void R_QuadFor2D( idDrawVert verts[4], glIndex_t indexes[6], float x, float y, float w, float h, float s1, float t1, float s2, float t2 );
 
 #endif /* !__RENDERER_H__ */

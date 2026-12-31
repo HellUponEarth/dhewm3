@@ -1,3 +1,14 @@
+/*
+===============================================================================
+
+	The settings menu on F10, drawn with Dear ImGui.
+
+	New option on a page:	a CVarOption in that page's table: controlOptions, videoOptionsImmediately, gameOptions
+	New page:				a Draw...Menu function and its tab in Com_DrawDhewm3SettingsMenu
+
+===============================================================================
+*/
+
 #ifndef IMGUI_DISABLE
 
 #include <algorithm> // std::sort - TODO: replace with something custom..
@@ -14,7 +25,11 @@
 #include "UsercmdGen.h" // key bindings
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
+#include "async/AsyncNetwork.h"	// Code Modification - Precache Spawns
+#include "GraphicsPresets.h" // Code Modification - Graphics Presets
 #include "OriginalDoom3.h" // Code Modification - Original Doom 3
+#include "SettingsBackup.h" // Code Modification - Safe Files
+#include "VoiceControl.h" // Code Modification - Voice Controls
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -45,6 +60,41 @@ const char* GetLocalizedString( const char* id, const char* fallback )
 	}
 	return ret;
 }
+
+// Code Modification - Voice Controls: ImGui's combos and sliders with a name that can be spoken. Use these here
+// instead of ImGui::Combo, ImGui::SliderFloat and ImGui::SliderInt.
+template< typename... args_t >
+static bool NamedCombo( const char* label, args_t... args )
+{
+	Voice_NameCombo( label );
+	return ImGui::Combo( label, args... );
+}
+
+static bool NamedSliderFloat( const char* label, float* v, float minVal, float maxVal, const char* format = "%.3f", ImGuiSliderFlags flags = 0 )
+{
+	Voice_NameSlider( label );
+	bool changed = ImGui::SliderFloat( label, v, minVal, maxVal, format, flags );
+	const float step = Voice_SliderStep( label );
+	if ( step != 0.0f ) {
+		*v = idMath::ClampFloat( minVal, maxVal, *v + step * ( maxVal - minVal ) );
+		changed = true;
+	}
+	return changed;
+}
+
+static bool NamedSliderInt( const char* label, int* v, int minVal, int maxVal, const char* format = "%d", ImGuiSliderFlags flags = 0 )
+{
+	Voice_NameSlider( label );
+	bool changed = ImGui::SliderInt( label, v, minVal, maxVal, format, flags );
+	const float step = Voice_SliderStep( label );
+	if ( step != 0.0f ) {
+		const int size = Max( 1, idMath::FtoiFast( idMath::Fabs( step ) * ( maxVal - minVal ) ) );
+		*v = idMath::ClampInt( minVal, maxVal, *v + ( step > 0.0f ? size : -size ) );
+		changed = true;
+	}
+	return changed;
+}
+// End of Code Modification - Voice Controls
 
 // TODO: move the following two functions into sys_imgui.cpp ?
 static void AddTooltip( const char* text )
@@ -1116,6 +1166,7 @@ static void InitBindingEntries()
 		{ "savegame quick", "Quick Save"     , "#str_04067" },
 		{ "loadgame quick", "Quick Load"     , "#str_04068" },
 		{ "screenshot",     "Screenshot"     , "#str_04069" },
+		{ "voiceTalk",      "Talk (voice control)", nullptr }, // Code Modification - Voice Controls
 		{ "clientMessageMode",   "Chat"      , "#str_02068" },
 		{ "clientMessageMode 1", "Team Chat" , "#str_02122" },
 		{ "_impulse20",     "Toggle Team"    , "#str_04070" },
@@ -1152,7 +1203,12 @@ static void InitBindingEntries()
 	// hardcorps uses: idCVar pm_character("pm_character", "0", CVAR_GAME | CVAR_BOOL, "Change Player character. 1 = Scarlet. 0 = Doom Marine");
 	// but I guess (hope) they use the same weapons..
 	const idDict* playerDict = GetEntityDefDict( "player_doommarine" );
-	const idDict* playerDictMP = GetEntityDefDict( "player_doommarine_mp" );
+	// Code Modification - Precache Spawns: while a level runs, asking for an entityDef loads its model, animations and sounds.
+	// The multiplayer marine is in no singleplayer level, so opening this page stopped the game for a third of a second.
+	// Only the name of RoE's chainsaw, which is multiplayer only, is missing then
+	const bool singlePlayerLevel = session->GetCurrentMapName()[0] != '\0' && !idAsyncNetwork::IsActive();
+	const idDict* playerDictMP = singlePlayerLevel ? nullptr : GetEntityDefDict( "player_doommarine_mp" );
+	// End of Code Modification - Precache Spawns
 	bool impulse27used = false;
 	for ( int i = 0; i <= 13; ++i ) {
 		int weapNum = i;
@@ -1502,7 +1558,7 @@ struct CVarOption {
 					float f = cvar->GetFloat();
 					float fOrig = f;
 					// TODO: make format configurable?
-					ImGui::SliderFloat(label, &f, minVal, maxVal, "%.2f", 0);
+					NamedSliderFloat(label, &f, minVal, maxVal, "%.2f", 0);
 					AddCVarOptionTooltips( *cvar );
 					if(f != fOrig) {
 						cvar->SetFloat(f);
@@ -1513,7 +1569,7 @@ struct CVarOption {
 				{
 					int i = cvar->GetInteger();
 					int iOrig = i;
-					ImGui::SliderInt(label, &i, minVal, maxVal);
+					NamedSliderInt(label, &i, minVal, maxVal);
 					AddCVarOptionTooltips( *cvar );
 					if (i != iOrig) {
 						cvar->SetInteger(i);
@@ -1549,10 +1605,12 @@ static CVarOption controlOptions[] = {
 	CVarOption("Mouse Settings"),
 	CVarOption("sensitivity", "Sensitivity", OT_FLOAT, 0.01f, 30.0f),
 	CVarOption("m_smooth", "Smoothing Samples", OT_INT, 1, 8),
+	CVarOption("in_lateLook", "Read the mouse right before each picture", OT_BOOL),
+	CVarOption("com_lowDelay", "Low delay (don't let finished pictures queue up)", OT_BOOL),
 	CVarOption("in_nograb", "Don't grab Mouse Cursor (for debugging/testing)", OT_BOOL),
 	CVarOption("m_invertLook", [](idCVar& cvar) {
 			int val = cvar.GetInteger();
-			if ( ImGui::Combo( "Invert Mouse Look", &val, "Don't Invert Mouse\0Invert Up/Down\0Invert Left/Right\0Invert Both Directions\0" ) ) {
+			if ( NamedCombo( "Invert Mouse Look", &val, "Don't Invert Mouse\0Invert Up/Down\0Invert Left/Right\0Invert Both Directions\0" ) ) {
 				cvar.SetInteger( val );
 			}
 			AddCVarOptionTooltips( cvar, "If you played too many flight sims.." );
@@ -1571,7 +1629,7 @@ static CVarOption controlOptions[] = {
 			const char* items[] = { "Auto-Detect", "XBox Controller-like",
 					"Nintendo-style", "Playstation 4/5 Controller-like",
 					"Playstation 2/3 Controller-like" };
-			ImGui::Combo("Gamepad Layout", &sel, items, IM_ARRAYSIZE(items));
+			NamedCombo("Gamepad Layout", &sel, items, IM_ARRAYSIZE(items));
 			AddCVarOptionTooltips( cvar, "Button Layout of Gamepad (esp. for the displayed names of the 4 buttons on the right)" );
 			if(sel != selOrig) {
 				cvar.SetInteger(sel-1);
@@ -1618,7 +1676,7 @@ static CVarOption videoOptionsImmediately[] = {
 		if ( curVsync == -1 ) {
 			curVsync = 2;
 		}
-		if ( ImGui::Combo( "Vertical Sync", &curVsync, "Disable VSync\0Enable VSync\0Adaptive VSync\0" ) ) {
+		if ( NamedCombo( "Vertical Sync", &curVsync, "Disable VSync\0Enable VSync\0Adaptive VSync\0" ) ) {
 			if ( curVsync == 2 ) {
 				curVsync = -1;
 			}
@@ -1640,7 +1698,7 @@ static CVarOption videoOptionsImmediately[] = {
 		{
 			int texAni = cvar.GetInteger();
 			const char* fmtStr = (texAni > 1) ? "%d" : "No Anisotropic Filtering";
-			ImGui::SliderInt( "Anisotropic Filtering", &texAni, 1,
+			NamedSliderInt( "Anisotropic Filtering", &texAni, 1,
 			                  glConfig.maxTextureAnisotropy, fmtStr,
 			                  ImGuiSliderFlags_AlwaysClamp );
 			if ( texAni != cvar.GetInteger() ) {
@@ -1649,7 +1707,7 @@ static CVarOption videoOptionsImmediately[] = {
 		} else {
 			ImGui::BeginDisabled();
 			int texAni = 0;
-			ImGui::SliderInt( "Anisotropic Filtering", &texAni, 1, 8, "Not supported" );
+			NamedSliderInt( "Anisotropic Filtering", &texAni, 1, 8, "Not supported" );
 			ImGui::EndDisabled();
 			descr = "Anisotropic filtering is not supported by this system!";
 		}
@@ -1663,7 +1721,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_screenshotFormat", []( idCVar& cvar ) {
 		// "Screenshot format. 0 = TGA (default), 1 = BMP, 2 = PNG, 3 = JPG"
 		int curFormat = idMath::ClampInt( 0, 3, cvar.GetInteger() );
-		if ( ImGui::Combo( "Screenshot Format", &curFormat, "TGA\0BMP\0PNG\0JPG\0" ) ) {
+		if ( NamedCombo( "Screenshot Format", &curFormat, "TGA\0BMP\0PNG\0JPG\0" ) ) {
 			cvar.SetInteger( curFormat );
 		}
 		AddTooltip( "r_screenshotFormat" );
@@ -1686,7 +1744,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "Advanced Options" ),
 	CVarOption( "r_enableDepthCapture", []( idCVar& cvar ) {
 			int sel = idMath::ClampInt( -1, 1, cvar.GetInteger() ) + 1; // +1 for -1..1 to 0..2
-			if ( ImGui::Combo( "Capture Depth Buffer to Texture", &sel, "Auto (enable if needed for Soft Particles)\0Disabled\0Always Enabled\0" ) ) {
+			if ( NamedCombo( "Capture Depth Buffer to Texture", &sel, "Auto (enable if needed for Soft Particles)\0Disabled\0Always Enabled\0" ) ) {
 				--sel; // back to -1..1 from 0..2
 				cvar.SetInteger( sel );
 				if ( sel == 0 && r_useSoftParticles.GetBool() ) {
@@ -1710,23 +1768,35 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkSSDOStrength", "Contact Shadow Strength", OT_FLOAT, 0.0f, 1.0f ),
 	// Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkSSAO", "Ambient Occlusion (SSAO)", OT_BOOL ),
+	CVarOption( "r_vkRTAO", "Ray Traced Ambient Occlusion (instead of SSAO)", OT_BOOL ),	// Code Modification - Ray Traced Ambient Occlusion
 	CVarOption( "r_vkSSAOStrength", "Ambient Occlusion Strength", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkSSAORadius", "Ambient Occlusion Radius", OT_FLOAT, 8.0f, 128.0f ),
 	// End of Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkGI", "Global Illumination (bounce light)", OT_BOOL ),
 	// Code Modification - Lumen GI: both ways of gathering, so they can be compared while playing
-	CVarOption( "r_vkGIMode", "Bounce Light Method (0 former, 1 screen probes, 2 fast)", OT_INT, 0, 2 ),
+	CVarOption( "r_vkGIMode", "Bounce Light Method (2 fast, 1 finer and slower, 0 former)", OT_INT, 0, 2 ),
 	CVarOption( "r_vkGIQuality", "Bounce Light Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
 	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkPTAuto", "Path Tracing Steps Down to Hold 60 FPS", OT_BOOL ),	// Code Modification - Path Tracing Step Down
+	CVarOption( "r_vkPTReuse", "Path Tracing Shares Light Paths (0 off, 1 ReSTIR GI, 2 ReSTIR PT)", OT_INT, 0, 2 ),	// Code Modification - Path Reuse
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	// Code Modification - Mars Sky
+	CVarOption( "r_vkMarsSky", "Real Sky over Mars with Dust and Storms (off = the pictures of 2004)", OT_BOOL ),
+	CVarOption( "r_vkMarsStorm", "Storms on Mars (below 0 = they come and go, 0 = never, 1 = always)", OT_FLOAT, -1.0f, 1.0f ),
+	CVarOption( "r_vkMarsDust", "Dust in the Air of Mars (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "r_vkMarsSun", "Brightness of the Sun over Mars (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	// End of Code Modification - Mars Sky
 	// Code Modification - Scarier Visuals
 	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_screenLights", "Lamps at Screens Follow Their Colour", OT_BOOL ),	// Code Modification - Screen Lights
 	CVarOption( "r_vkLampOverlap", "Brightness Where Lamps Overlap (1 = as in 2004)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
+	CVarOption( "r_vkLampScale", "Lamp Size for Soft Shadows (1 = small)", OT_FLOAT, 0.0f, 8.0f ),
+	CVarOption( "r_vkFillLightShadows", "Shadows from Lamps That Had None in 2004 (after a level load)", OT_BOOL ),
+	CVarOption( "r_vkLightChoice", "Shadow Rays Go Where Shadows Are in Doubt", OT_BOOL ),	// Code Modification - Light Choice
 	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
 	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
 	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
@@ -1738,6 +1808,8 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkReflections", "Reflections (needs Global Illumination)", OT_BOOL ),
 	CVarOption( "r_vkSSR", "Screen Space Reflections", OT_BOOL ),
 	CVarOption( "r_vkReflRT", "Ray Traced Reflections", OT_BOOL ),
+	CVarOption( "r_vkDarkShine", "Shine of Blood and Glass in Dark Levels (0 = lost in the dark)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkGlassClean", "Reflections on Clean Glass (0 = only on its smudges)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_pbr", "PBR Materials (applies on the next map load)", OT_BOOL ),
 	// Code Modification - Texture Relief
 	CVarOption( "r_vkRelief", "3D Relief Geometry from Textures (applies on the next map load)", OT_BOOL ),
@@ -1761,6 +1833,11 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkTAAFeedback", "TAA History Blend (lower = smoother, more ghosting)", OT_FLOAT, 0.04f, 0.5f ),
 	CVarOption( "r_vkEdgeAA", "Edge Anti-Aliasing (post-process)", OT_BOOL ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkBloom", "Bloom Strength (0 = off)", OT_FLOAT, 0.0f, 0.6f ),
+	// Code Modification - Dark Look
+	CVarOption( "r_vkExposure", "Brightness of the Levels (lower = darker)", OT_FLOAT, 0.4f, 1.5f ),
+	CVarOption( "r_vkContrast", "Contrast (higher = blacker shadows)", OT_FLOAT, 0.8f, 1.8f ),
+	CVarOption( "r_vkPeaceLight", "Brightness of Mars City until the Invasion (0 = as dark as the rest)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Dark Look
 	CVarOption( "r_vkAutoExposure", "Eye Adaptation", OT_BOOL ),
 	CVarOption( "r_vkExposureSpeed", "Eye Adaptation Speed", OT_FLOAT, 0.5f, 3.0f ),
 	CVarOption( "r_vkMotionBlur", "Motion Blur Strength (0 = off)", OT_FLOAT, 0.0f, 1.5f ),
@@ -1777,8 +1854,27 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	// Code Modification - Horror Director
+	CVarOption( "g_scares", "Scares in Quiet Moments (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_scareBody", "Scare: the Body That Moved", OT_BOOL ),
+	CVarOption( "g_scareSteps", "Scare: Footsteps Behind You", OT_BOOL ),
+	CVarOption( "g_stepsVoice", "Footsteps: Chance of a Voice", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_stepsEnemy", "Footsteps: Chance of an Enemy", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_stepsFace", "Footsteps: Chance of a Monster in Your Face", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_scareMirror", "Scare: the Wrong Reflection", OT_BOOL ),
+	CVarOption( "g_scareFlashlight", "Scare: Flashlight Trouble", OT_BOOL ),
+	CVarOption( "g_scareSilence", "Scare: Sound Dies Until You Kill the One You Hear", OT_BOOL ),
+	CVarOption( "g_silenceMinutes", "Silence: Ends by Itself After (minutes)", OT_FLOAT, 1.0f, 15.0f ),
+	// End of Code Modification - Horror Director
 	CVarOption( "g_flashlightLag", "Flashlight Lag (0 = fixed to the view)", OT_FLOAT, 0.0f, 3.0f ),
+	// Code Modification - Muzzle Flash Light
+	CVarOption( "g_muzzleFlashReach", "Muzzle Flash Reach (1 = original game)", OT_FLOAT, 1.0f, 8.0f ),
+	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Muzzle Flash Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
+	// Code Modification - Talking Faces
+	CVarOption( "g_talkingFaces", "Faces Follow the Voices (0 = original faces)", OT_FLOAT, 0.0f, 1.5f ),
+	// End of Code Modification - Talking Faces
 	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
 	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
 	// End of Code Modification - Scarier Visuals
@@ -1794,6 +1890,7 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - FSR Upscaling
 	CVarOption( "r_vkVRCS", "Variable Rate Shading", OT_BOOL ),
 	CVarOption( "r_vkAsyncCompute", "Async Compute", OT_BOOL ),
+	CVarOption( "r_vkCopyQueue", "Copy New Meshes and Textures Beside the Drawing (needs vid_restart)", OT_BOOL ),
 	// End of Code Modification - Vulkan Renderer Options
 };
 
@@ -1803,8 +1900,7 @@ static bool initialFullscreen = false;
 static bool initialFullscreenDesktop = false;
 static int initialMode = 0;
 static int initialCustomVidRes[2];
-static int initialMSAAmode = 0;
-static int qualityPreset = 0;
+static int graphicsPreset = 0; // Code Modification - Graphics Presets: instead of com_machineSpec, which only knows 2004's cards
 static int initialUsePrecomprTextures = 0;
 static int initialUseCompression = 0;
 static int initialUseNormalCompr = 0;
@@ -1826,16 +1922,7 @@ static void SetVideoStuffFromCVars()
 	initialFullscreen = r_fullscreen.GetBool();
 	initialFullscreenDesktop = r_fullscreenDesktop.GetBool();
 
-	initialMSAAmode = r_multiSamples.GetInteger();
-
-	qualityPreset = com_machineSpec.GetInteger();
-	if ( qualityPreset == -1 ) {
-		// if it's not set, most probably setMachineSpec hasn't been run yet
-		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "setMachineSpec\n" );
-		qualityPreset = com_machineSpec.GetInteger();
-		if ( qualityPreset == -1 )
-			qualityPreset = 1; // default to medium Quality
-	}
+	graphicsPreset = Max( 0, GraphicsPreset_ForThisCard() ); // Code Modification - Graphics Presets
 
 	initialUsePrecomprTextures = globalImages->image_usePrecompressedTextures.GetInteger();
 	initialUseCompression = globalImages->image_useCompression.GetInteger();
@@ -1855,9 +1942,6 @@ static bool VideoHasResettableChanges()
 	if ( r_fullscreen.GetBool() != initialFullscreen
 	     || r_fullscreenDesktop.GetBool() != initialFullscreenDesktop )
 	{
-		return true;
-	}
-	if ( initialMSAAmode != r_multiSamples.GetInteger() ) {
 		return true;
 	}
 	if ( initialUsePrecomprTextures != globalImages->image_usePrecompressedTextures.GetInteger() ) {
@@ -1884,9 +1968,6 @@ static bool VideoHasApplyableChanges()
 	if ( r_fullscreen.GetBool() != curState.fullScreen
 	    || (curState.fullScreen && r_fullscreenDesktop.GetBool() != curState.fullScreenDesktop) )
 	{
-		return true;
-	}
-	if ( r_multiSamples.GetInteger() != curState.multiSamples ) {
 		return true;
 	}
 
@@ -1927,7 +2008,6 @@ static void VideoResetChanges()
 	r_fullscreen.SetBool( initialFullscreen );
 	r_fullscreenDesktop.SetBool( initialFullscreenDesktop );
 
-	r_multiSamples.SetInteger( initialMSAAmode );
 	globalImages->image_usePrecompressedTextures.SetInteger( initialUsePrecomprTextures );
 	globalImages->image_useCompression.SetInteger( initialUseCompression );
 	globalImages->image_useNormalCompression.SetInteger( initialUseNormalCompr );
@@ -1963,28 +2043,25 @@ static void InitVideoOptionsMenu()
 static void DrawVideoOptionsMenu()
 {
 	ImGui::Spacing();
-	ImGui::Combo( "##qualPresets", &qualityPreset, "Low Quality\0Medium Quality\0High Quality\0Ultra Quality\0" );
-	AddTooltip( "com_machineSpec" );
+	// Code Modification - Graphics Presets
+	const int ownPreset = GraphicsPreset_ForThisCard();
+	NamedCombo( "##graphicsPreset", &graphicsPreset, []( void *own, int i ) -> const char * {
+		return va( i == *(const int *)own ? "%s (fits your card)" : "%s", graphicsPresets[i].name );
+	}, (void *)&ownPreset, NUM_GRAPHICS_PRESETS );
+	AddTooltip( "graphicsPreset" );
 	ImGui::SameLine();
-	if ( ImGui::Button( "Load Quality Preset" ) ) {
-		com_machineSpec.SetInteger( qualityPreset ); // TODO: or always set this even if button is not pressed?
-		// execMachineSpec might change the MSAA value, so remember the old one (that's currently used)
-		const int oldMSAA = r_multiSamples.GetInteger();
-		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "execMachineSpec nores\n" );
-
-		if ( oldMSAA > 0 && qualityPreset >= 2 ) {
-			// the user already changed the MSAA at some point, and chose High or Ultra Quality,
-			// which both set MSAA to 0 - restore users setting
-			r_multiSamples.SetInteger( oldMSAA );
-		}
+	if ( ImGui::Button( "Load Card Preset" ) ) {
+		GraphicsPreset_Apply( graphicsPreset, true );
 	}
-	AddTooltip( "Sets lots of rendering-related CVars based on the selected quality" );
+	AddTooltip( va( "For %s", graphicsPresets[graphicsPreset].cards ) );
+	AddDescrTooltip( "Settings for 60 frames a second at 1920x1080. Only changes what costs speed, not brightness, bloom, motion blur and the like. Turns path tracing off." );
+	// End of Code Modification - Graphics Presets
 
 	ImGui::SeparatorText( "Options that must be applied" );
 
 	// fullscreen
 	int fullscreenChoice = r_fullscreen.GetBool();
-	if ( ImGui::Combo( "Window Mode", &fullscreenChoice, "Windowed\0Fullscreen\0" ) ) {
+	if ( NamedCombo( "Window Mode", &fullscreenChoice, "Windowed\0Fullscreen\0" ) ) {
 		r_fullscreen.SetBool( fullscreenChoice != 0 );
 	}
 	AddTooltip( "r_fullscreen" );
@@ -2018,7 +2095,7 @@ static void DrawVideoOptionsMenu()
 
 	const char* resLabel = ( fullscreenChoice && fullscreenDesktop ) ? "Window Resolution (ignored for Fullscreen Desktop Mode!)###resMode" : "Resolution###resMode";
 
-	if ( ImGui::Combo( resLabel, &selModeIdx, [](void* data, int idx) -> const char* {
+	if ( NamedCombo( resLabel, &selModeIdx, [](void* data, int idx) -> const char* {
 				const idList<VidMode>& vms = *static_cast< const idList<VidMode>* >(data);
 				return vms[idx].label.c_str();
 			}, &vidModes, vidModes.Num() ) )
@@ -2063,19 +2140,8 @@ static void DrawVideoOptionsMenu()
 		ImGui::TextDisabled( "Display Size: %d x %d", displayRect.w, displayRect.h );
 	}
 
-	// MSAA
-	static const char* msaaLevels[] = { "No Antialiasing", "2x", "4x", "8x", "16x" };
-	int msaa = r_multiSamples.GetInteger();
-	int msaaModeIndex = Min( 4, ( msaa > 1 ) ? idMath::ILog2( msaa ) : 0 );
-	const char* curLvl = msaaLevels[msaaModeIndex];
-	if ( ImGui::SliderInt( "Antialiasing (MSAA)", &msaaModeIndex, 0, 4, curLvl, ImGuiSliderFlags_NoInput ) ) {
-		msaa = ( msaaModeIndex > 0 ) ? ( 1 << msaaModeIndex ) : 0;
-		r_multiSamples.SetInteger( msaa );
-	}
-	AddCVarOptionTooltips( r_multiSamples, "Note: Not all GPUs/drivers support all modes, esp. not 16x!" );
-
 	int usePreComprTex = globalImages->image_usePrecompressedTextures.GetInteger();
-	if ( ImGui::Combo( "Use precompressed (.dds) textures", &usePreComprTex,
+	if ( NamedCombo( "Use precompressed (.dds) textures", &usePreComprTex,
 	                   "No, only uncompressed\0Yes, no matter which format\0Only if high quality (BPCT/BC7)\0" ) )
 	{
 		globalImages->image_usePrecompressedTextures.SetInteger(usePreComprTex);
@@ -2091,7 +2157,7 @@ static void DrawVideoOptionsMenu()
 	AddCVarOptionTooltips( globalImages->image_usePrecompressedTextures, descr );
 
 	int useCompression = globalImages->image_useCompression.GetInteger();
-	if ( ImGui::Combo( "Compress uncompressed textures on load", &useCompression,
+	if ( NamedCombo( "Compress uncompressed textures on load", &useCompression,
 	                   "Leave uncompressed (best quality)\0Compress with S3TC (aka DXT aka BC1-3)\0Compress with BPCT (BC7)\0" ) )
 	{
 		globalImages->image_useCompression.SetInteger(useCompression);
@@ -2158,10 +2224,6 @@ static void DrawVideoOptionsMenu()
 		ImGui::Text( "OpenGL renderer: %s", glConfig.renderer_string );
 		ImGui::Text( "OpenGL version: %s", glConfig.version_string );
 
-		if ( glConfig.glDebugOutputAvailable && glConfig.haveDebugContext ) {
-			ImGui::Text( "    using an OpenGL debug context to show warnings from the OpenGL driver" );
-		}
-
 		ImGui::EndDisabled();
 		ImGui::TreePop();
 	} else {
@@ -2221,7 +2283,7 @@ static void DrawAudioOptionsMenu()
 
 	ImGui::SeparatorText( "Settings that require restarting dhewm3" );
 
-	if ( ImGui::Combo( "Sound Device", &selAlDevice, [](void* data, int idx) -> const char* {
+	if ( NamedCombo( "Sound Device", &selAlDevice, [](void* data, int idx) -> const char* {
 			const idStrList& devs = *static_cast< const idStrList* >(data);
 			return devs[idx].c_str();
 		}, &alDevices, alDevices.Num() ) )
@@ -2258,7 +2320,7 @@ static void DrawAudioOptionsMenu()
 	if ( vol == 0.0f && signbit(vol) != 0 ) {
 		vol = 0.0f; // turn -0.0 into 0.0
 	}
-	if ( ImGui::SliderFloat( "Volume", &vol, -40, 10, "%.1f" ) ) {
+	if ( NamedSliderFloat( "Volume", &vol, -40, 10, "%.1f" ) ) {
 		idSoundSystemLocal::s_volume.SetFloat( vol );
 	}
 	AddTooltip( "s_volume_dB" );
@@ -2272,28 +2334,28 @@ static void DrawAudioOptionsMenu()
 
 	if ( idSoundSystemLocal::alOutputLimiterAvailable ) {
 		int outLimSel = 1 + idMath::ClampInt( -1, 1, idSoundSystemLocal::s_alOutputLimiter.GetInteger() );
-		if ( ImGui::Combo( "OpenAL output limiter", &outLimSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
+		if ( NamedCombo( "OpenAL output limiter", &outLimSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
 			idSoundSystemLocal::s_alOutputLimiter.SetInteger( outLimSel - 1 );
 		}
 		AddCVarOptionTooltips( idSoundSystemLocal::s_alOutputLimiter );
 	} else {
 		ImGui::BeginDisabled();
 		int c = 0;
-		ImGui::Combo( "OpenAL output limiter", &c, "Auto (let OpenAL decide)\0" );
+		NamedCombo( "OpenAL output limiter", &c, "Auto (let OpenAL decide)\0" );
 		AddTooltip( "Your OpenAL version doesn't support configuring output-limiter (needs ALC_SOFT_output_limiter extension)" );
 		ImGui::EndDisabled();
 	}
 
 	if ( idSoundSystemLocal::alHRTFavailable ) {
 		int hrtfSel = 1 + idMath::ClampInt( -1, 1, idSoundSystemLocal::s_alHRTF.GetInteger() );
-		if ( ImGui::Combo( "Use HRTF", &hrtfSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
+		if ( NamedCombo( "Use HRTF", &hrtfSel, "Auto (let OpenAL decide)\0Disabled\0Enabled\0" ) ) {
 			idSoundSystemLocal::s_alHRTF.SetInteger( hrtfSel - 1 );
 		}
 		AddCVarOptionTooltips( idSoundSystemLocal::s_alHRTF );
 	} else {
 		ImGui::BeginDisabled();
 		int c = 0;
-		ImGui::Combo( "Use HRTF", &c, "Auto (let OpenAL decide)\0" );
+		NamedCombo( "Use HRTF", &c, "Auto (let OpenAL decide)\0" );
 		AddTooltip( "Your OpenAL version doesn't support configuring HRTF (needs ALC_SOFT_HRTF extension)" );
 		ImGui::EndDisabled();
 	}
@@ -2307,9 +2369,27 @@ static void DrawAudioOptionsMenu()
 	AddDescrTooltip( "Walls and doors muffle the sounds behind them, sound bends around corners, and every room echoes by its size and materials.\nNeeds EAX/EFX reverb effects for the echoes." );
 	// End of Code Modification - Ray Traced Sound
 
+	// Code Modification - Doppler and Sound Waves
+	bool bakedWaves = cvarSystem->GetCVarBool( "s_waves" );
+	ImGui::BeginDisabled( !rayTracedSound );
+	if ( ImGui::Checkbox( "Sound waves for low sounds", &bakedWaves ) ) {
+		cvarSystem->SetCVarBool( "s_waves", bakedWaves );
+	}
+	ImGui::EndDisabled();
+	AddTooltip( "s_waves" );
+	AddDescrTooltip( "Growls, machines and explosions bend around corners like real sound waves.\nOnly in levels that were baked with the console command bakeSoundWaves, and only with ray traced sound." );
+
+	float doppler = cvarSystem->GetCVarFloat( "s_doppler" );
+	if ( NamedSliderFloat( "Doppler effect", &doppler, 0.0f, 5.0f, doppler > 0.0f ? "%.1f" : "Off", ImGuiSliderFlags_AlwaysClamp ) ) {
+		cvarSystem->SetCVarFloat( "s_doppler", doppler );
+	}
+	AddTooltip( "s_doppler" );
+	AddDescrTooltip( "Things that fly towards you sound higher, things that fly away sound lower. 1 is as strong as in reality." );
+	// End of Code Modification - Doppler and Sound Waves
+
 	if ( idSoundSystemLocal::useEFXReverb ) {
 		float reverbGain = idSoundSystemLocal::s_alReverbGain.GetFloat();
-		if ( ImGui::SliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,
+		if ( NamedSliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,
 				"%.2f", ImGuiSliderFlags_AlwaysClamp ) )
 		{
 			idSoundSystemLocal::s_alReverbGain.SetFloat( reverbGain );
@@ -2319,7 +2399,7 @@ static void DrawAudioOptionsMenu()
 	} else {
 		ImGui::BeginDisabled();
 		float f = 0.0f;
-		ImGui::SliderFloat( "Strength of EFX Reverb Effects", &f, 0, 1, "Disabled" );
+		NamedSliderFloat( "Strength of EFX Reverb Effects", &f, 0, 1, "Disabled" );
 		if ( !idSoundSystemLocal::EFXAvailable ) {
 			AddTooltip( "Your OpenAL version doesn't support EFX" );
 		} else {
@@ -2430,21 +2510,82 @@ static void DrawAudioOptionsMenu()
 	}
 }
 
+// Code Modification - Gameplay Options
+/*
+====================
+DrawRunOption
+
+	Always run and toggle run do nothing in single player without
+	in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+====================
+*/
+static void DrawRunOption( idCVar& cvar, const char* label, const char* otherCVar, const char* desc )
+{
+	const bool allowed = cvarSystem->GetCVarBool( "in_allowAlwaysRunInSP" );
+	bool on = allowed && cvar.GetBool();
+	if ( ImGui::Checkbox( label, &on ) ) {
+		cvar.SetBool( on );
+		if ( on && !allowed ) {
+			// the other one may be left over from multiplayer: don't switch it on along the way
+			cvarSystem->SetCVarBool( otherCVar, false );
+			cvarSystem->SetCVarBool( "in_allowAlwaysRunInSP", true );
+		}
+	}
+	AddCVarOptionTooltips( cvar, desc );
+}
+// End of Code Modification - Gameplay Options
+
+// Code Modification - Modern Multiplayer
+static CVarOption multiplayerOptions[] = {
+	CVarOption( "Connection" ),
+	CVarOption( "net_portMapping", "Let my router open a way in while I host", OT_BOOL ),
+	CVarOption( "net_ipv6", "Use IPv6 (from the next start on)", OT_BOOL ),
+	CVarOption( "Movement" ),
+	CVarOption( "net_clientInterpolate", "Smooth movement of other players", OT_BOOL ),
+	CVarOption( "si_rewind", []( idCVar& cvar ) {
+		bool on = cvar.GetInteger() > 0;
+		if ( ImGui::Checkbox( "Shots hit what the shooter sees (games you host)", &on ) ) {
+			cvar.SetInteger( on ? 250 : 0 );
+		}
+		AddCVarOptionTooltips( cvar );
+	} ),
+};
+// End of Code Modification - Modern Multiplayer
+
 static CVarOption gameOptions[] = {
 	CVarOption( "Movement and Weapons" ),
-	CVarOption( "in_alwaysRun", "Always Run (Multiplayer-only by default)", OT_BOOL ),
-	CVarOption( "in_allowAlwaysRunInSP", "Allow Always Run and Toggle Run in Singleplayer\n(Stamina is still limited!)", OT_BOOL ),
-	CVarOption( "in_toggleRun", "Toggle Run (Multiplayer-only by default)", OT_BOOL ),
+	// Code Modification - Gameplay Options
+	CVarOption( "in_alwaysRun", []( idCVar& cvar ) {
+		DrawRunOption( cvar, "Always Run", "in_toggleRun", "Run without holding the sprint key, hold it to walk" );
+	} ),
+	CVarOption( "in_toggleRun", []( idCVar& cvar ) {
+		DrawRunOption( cvar, "Toggle Run", "in_alwaysRun", "Press the sprint key once to run and once more to walk" );
+	} ),
+	CVarOption( "g_unlimitedSprint", "Unlimited Sprint", OT_BOOL ),
+	CVarOption( "g_runSpeedScale", "Run Speed (1 = original)", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_jumpScale", "Jump Height (1 = original)", OT_FLOAT, 0.5f, 3.0f ),
+	CVarOption( "g_fallDamage", "Fall Damage", OT_BOOL ),
+	// End of Code Modification - Gameplay Options
 	CVarOption( "in_toggleCrouch", "Toggle Crouch", OT_BOOL ),
 	CVarOption( "in_toggleZoom", "Toggle Zoom", OT_BOOL ),
 	CVarOption( "ui_autoReload", "Auto Weapon Reload", OT_BOOL ),
 	CVarOption( "ui_autoSwitch", "Auto Weapon Switch", OT_BOOL ),
+	// Code Modification - Gameplay Options
+	CVarOption( "Combat" ),
+	CVarOption( "g_playerDamageScale", "Your Weapon Damage (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_monsterHealthScale", "Monster Health (1 = original)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health (1 = original)", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_fightPace", "Fights Follow Your Health and Ammo", OT_BOOL ),	// Code Modification - Fight Pace
+	CVarOption( "g_healthRegen", "Health Regeneration (points per second, 0 = off)", OT_FLOAT, 0.0f, 10.0f ),
+	CVarOption( "g_unlimitedAmmo", "Unlimited Ammo (you still reload)", OT_BOOL ),
+	// End of Code Modification - Gameplay Options
 	CVarOption( "Visual" ),
 	CVarOption( "g_showHud", "Show HUD", OT_BOOL ),
 	CVarOption( "com_showFPS", []( idCVar& cvar ) {
 		int curFormat = idMath::ClampInt( 0, 2, cvar.GetInteger() );
 		const char* choices = "Don't show framerate\0Show only framerate\0Show framerate and frame times (avg/min/max)\0";
-		if ( ImGui::Combo( "Show Framerate (FPS)", &curFormat, choices ) ) {
+		if ( NamedCombo( "Show Framerate (FPS)", &curFormat, choices ) ) {
 			cvar.SetInteger( curFormat );
 		}
 		AddTooltip( "com_showFPS" );
@@ -2457,39 +2598,99 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_gore", []( idCVar& cvar ) {
 		static const char *amounts[] = { "Off", "Standard", "2X", "4X", "8X", "16X" };
 		int val = idMath::ClampInt( 0, 5, cvar.GetInteger() );
-		if ( ImGui::SliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
+		if ( NamedSliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
 			cvar.SetInteger( val );
 		}
-		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
+		AddCVarOptionTooltips( cvar, "Blood, wounds, torn off parts, guts and organs. Standard is calm, every step tears more, 16X is over the top. Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
 	// Code Modification - Blood Fluid
 	CVarOption( "g_bloodFluid", "3D Blood (pours out of wounds, runs down stairs and walls)", OT_BOOL ),
 	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "r_bloodDropSize", "3D Blood Thickness (lower = thinner streams)", OT_FLOAT, 0.4f, 1.2f ),
+	CVarOption( "r_vkLiquidBody", "Blood Brightness (lower = darker red)", OT_FLOAT, 0.1f, 0.6f ),
 	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
 	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidWeaken", "3D Blood Spurts Get Weaker (0 = steady, higher = sooner)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidReach", "3D Blood Reach When Wounds Spurt (units, 0 = across the room)", OT_FLOAT, 0.0f, 100.0f ),
+	CVarOption( "g_bloodArteries", "Artery Spray From Throat, Armpit And Groin Hits (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodExitWounds", "Blood Comes Out Of The Exit Wound (off = where the shot went in)", OT_BOOL ),
+	CVarOption( "g_bloodWoundSpeed", "Blood Speed From Wounds (metres per second, 0 = every wound spurts)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodArterySpeed", "Blood Speed From Arteries At Standard Gore (metres per second, 0 = across the room)", OT_FLOAT, 0.0f, 8.0f ),
+	CVarOption( "g_bodyBlood", "Blood Running Down Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bodySoak", "Blood Covering Bodies Around Wounds (0 = small stains)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodPools", "Blood Pools Under Bodies (0 = none)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_bloodScannedStains", "Scanned Blood Stains On Floors", OT_BOOL ),
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
+	// Code Modification - Blood Tracks
+	CVarOption( "g_bloodTracks", "Bloody Footprints and Smears", OT_INT, 0, 2 ),
+	CVarOption( "g_bloodOnGun", "Blood On Your Gun and Hands From Close Kills", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Blood Tracks
 	// Code Modification - Flesh Tearing
-	CVarOption( "g_tear", "Tear Flesh And Limbs Off Monsters", OT_BOOL ),
+	CVarOption( "g_tear", "Soft Body Tearing (monsters are blown to pieces)", OT_BOOL ),
 	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),
-	CVarOption( "g_tearBone", "Bone Toughness (times the flesh, 0 = limbs stay on)", OT_FLOAT, 0.0f, 6.0f ),
+	CVarOption( "g_tearBone", "Body Part Toughness (times the flesh, 0 = never bursts)", OT_FLOAT, 0.0f, 6.0f ),
 	CVarOption( "g_tearShotgun", "Shotgun Tearing Strength (close blasts)", OT_FLOAT, 1.0f, 10.0f ),
-	CVarOption( "g_tearThrow", "How Far Torn Off Limbs Fly", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearThrow", "How Far Torn Off Parts Fly", OT_FLOAT, 0.0f, 4.0f ),
 	CVarOption( "g_tearCut", "Chainsaw Cuts Bodies Open", OT_BOOL ),	// Code Modification - Deep Cuts
 	CVarOption( "g_tearSag", "How Far Cut Halves Hang Open", OT_FLOAT, 0.2f, 3.0f ),
+	CVarOption( "g_tearRip", "Ripped Cuts With Strands (0 = clean)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_tearBullets", "Bullet Hole Size (0 = bullets tear out chunks)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_tearExit", "Exit Wounds, Times The Entry Wound (0 = none)", OT_FLOAT, 0.0f, 5.0f ),
+	CVarOption( "g_tearPellets", "Small Holes Around Shotgun Wounds (-1 = one even hole)", OT_INT, -1.0f, 5.0f ),
 	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_tearTetra", "Flesh Stretches Before It Rips (tetrahedra, costs more)", OT_BOOL ),	// Code Modification - Tetra Flesh
 	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
 	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
+	// Code Modification - Weapon Wounds
+	CVarOption( "g_tearWounds", "Wounds Match The Weapon", OT_BOOL ),
+	CVarOption( "g_tearJaw", "Loose Jaws (how often, 0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearDangle", "Dangling Flesh (how much, 0 = none)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_severedEyes", "Eyes Of Severed Heads Follow You", OT_BOOL ),
+	// End of Code Modification - Weapon Wounds
 	// End of Code Modification - Flesh Tearing
 	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
+	// Code Modification - Gore Sounds
+	CVarOption( "g_goreSounds", "Gore Sounds (tearing, breaking bones, dripping blood, dying breaths)", OT_BOOL ),
+	CVarOption( "g_goreSoundVolume", "Gore Sound Volume (decibels, 0 = normal)", OT_FLOAT, -30.0f, 12.0f ),
+	CVarOption( "g_gurgleOdds", "How Many Dying Monsters Gurgle (0 = none, 1 = all, one a minute at most)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Gore Sounds
+	CVarOption( "g_organs", "Organs Slip Out of Torn Bodies", OT_BOOL ),	// Code Modification - Organs
+	CVarOption( "g_organsMax", "Most Organs Lying Around", OT_INT, 0, 200 ),	// Code Modification - Organs
+	CVarOption( "g_bloodKinds", "Green Spider Blood, Lost Souls Only Explode", OT_BOOL ),	// Code Modification - Blood Kinds
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
 	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
 	// Code Modification - Bleed Damage
 	CVarOption( "g_bleedDamage", "Bleeding (blood lost after a hit, share of its damage, 0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_bleedTime", "Bleeding Time (seconds)", OT_FLOAT, 2.0f, 60.0f ),
 	// End of Code Modification - Bleed Damage
+	// Code Modification - Wound Reactions
+	CVarOption( "g_woundReact", "Monsters Hold Their Wounds and Limp", OT_BOOL ),
+	CVarOption( "g_crawl", "Monsters Crawl On Without Legs (off = losing a leg kills)", OT_BOOL ),
+	CVarOption( "g_crawlHalf", "Monsters Cut in Two That Crawl On (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
+	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	// Code Modification - Game Steps
+	CVarOption( "g_gameHz", []( idCVar &cvar ) {
+			int fast = cvar.GetInteger() >= 120;
+			if ( ImGui::Combo( "Steps of the Game a Second (from the next level load)", &fast, "60 (original, less processor time)\0" "120\0" ) ) {
+				cvar.SetInteger( fast ? 120 : 60 );
+			}
+			AddCVarOptionTooltips( cvar );
+		} ),
+	// End of Code Modification - Game Steps
+	CVarOption( "g_smoothAnims", "Monsters Flow From One Move Into the Next (off = original, they snap)", OT_BOOL ),	// Code Modification - Smooth Animations
+	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
+	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
+	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_slowDeath", "Enemies That Die Slowly (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_slowDeathTime", "Seconds a Slow Death Takes", OT_FLOAT, 1.0f, 30.0f ),
+	CVarOption( "g_corpseTwitch", "Dead Bodies That Twitch as You Pass (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_corpseScare", "Dead Body Jerks Up at You, Every ... Minutes (0 = never)", OT_FLOAT, 0.0f, 180.0f ),
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
@@ -2499,7 +2700,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "Remaster" ),
 	CVarOption( "g_headBob", []( idCVar& cvar ) {
 		int val = idMath::ClampInt( 0, 2, cvar.GetInteger() );
-		if ( ImGui::Combo( "Head Bob", &val, "Off\0Original\0Gentle\0" ) ) {
+		if ( NamedCombo( "Head Bob", &val, "Off\0Original\0Gentle\0" ) ) {
 			cvar.SetInteger( val );
 		}
 		AddCVarOptionTooltips( cvar, "Gentle: a small step dip and sway instead of the original bob" );
@@ -2519,6 +2720,7 @@ static CVarOption gameOptions[] = {
 	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
 	CVarOption( "Survival and Exploration" ),
 	CVarOption( "g_defaultResources", "Default Resources (original Doom 3 ammo, health and armour)", OT_BOOL ),	// Code Modification - Default Resources
+	CVarOption( "g_magazineScale", "Magazine Size (1 = original, from the next weapon switch)", OT_FLOAT, 0.25f, 2.0f ),
 	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
@@ -2528,8 +2730,6 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
 	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
-	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
-	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
 	// End of Code Modification - Remaster Exploration
 };
 
@@ -2548,6 +2748,7 @@ void InitGameOptionsMenu()
 	}
 
 	InitOptions( gameOptions, IM_ARRAYSIZE(gameOptions) );
+	InitOptions( multiplayerOptions, IM_ARRAYSIZE(multiplayerOptions) );	// Code Modification - Modern Multiplayer
 }
 
 static int PlayerNameInputTextCallback(ImGuiInputTextCallbackData* data)
@@ -2595,10 +2796,127 @@ void DrawGameOptionsMenu()
 }
 
 
+// Code Modification - Modern Multiplayer
+static void DrawMultiplayerMenu()
+{
+	static char joinText[128] = "";
+	static idStr reachability;
+	static idStr invite;
+	static unsigned int lastLook = 0;
+
+	// asks the system for its network adapters, so not in every frame
+	const unsigned int now = Sys_Milliseconds();
+	if ( lastLook == 0 || now - lastLook > 1000 ) {
+		lastLook = now;
+		reachability = idAsyncNetwork::server.GetReachability();
+		invite = idAsyncNetwork::server.GetInvite();
+	}
+
+	ImGui::SeparatorText( "Your Game" );
+	ImGui::TextWrapped( "%s", reachability.c_str() );
+	ImGui::BeginDisabled( invite.Length() == 0 );
+	if ( ImGui::Button( "Copy Invite" ) ) {
+		Sys_SetClipboardData( invite.c_str() );
+	}
+	ImGui::EndDisabled();
+	AddTooltip( "invite" );
+	ImGui::TextWrapped( "The invite holds your internet address, so send it only to people you want to play with." );
+
+	// Code Modification - Co-op
+	ImGui::SeparatorText( "Co-op Campaign" );
+	int skill = idMath::ClampInt( 0, 3, cvarSystem->GetCVarInteger( "g_skill" ) );
+	if ( ImGui::Combo( "Difficulty", &skill, "Recruit\0Marine\0Veteran\0Nightmare\0" ) ) {
+		cvarSystem->SetCVarInteger( "g_skill", skill );
+	}
+	if ( ImGui::Button( "Start from the Beginning" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "coop new\n" );
+	}
+	AddTooltip( "coop new" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Continue" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "coop\n" );
+	}
+	AddTooltip( "coop" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Bring Everybody Together" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "coopRegroup\n" );
+	}
+	AddTooltip( "coopRegroup" );
+	ImGui::TextWrapped( "Your friends join you with the invite above. Continue starts at the last level you reached together. "
+		"A game you play alone ends when you start one of these, so save it first." );
+	// End of Code Modification - Co-op
+
+	ImGui::SeparatorText( "Join a Friend" );
+	// These are commands and not calls, because joining tears down the game this menu is drawn over
+	if ( ImGui::Button( "Join with the Copied Invite" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "join\n" );
+	}
+	AddTooltip( "join" );
+	ImGui::InputTextWithHint( "##jointext", "invite, code or address", joinText, sizeof( joinText ) );
+	ImGui::SameLine();
+	ImGui::BeginDisabled( joinText[0] == '\0' );
+	if ( ImGui::Button( "Join" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "join \"%s\"\n", idAsyncNetwork::SanitizeCommandArg( joinText ).c_str() ) );
+	}
+	ImGui::EndDisabled();
+
+	DrawOptions( multiplayerOptions, IM_ARRAYSIZE( multiplayerOptions ) );
+}
+// End of Code Modification - Modern Multiplayer
+
+
 static bool showStyleEditor = false;
 
-static void DrawOtherOptionsMenu()
+// Code Modification - Safe Files
+/*
+====================
+DrawSettingsBackups
+====================
+*/
+static void DrawSettingsBackups()
 {
+	static idStrList names;
+	static int selected = 0;
+	static bool restored = false;
+	if ( ImGui::IsWindowAppearing() ) {
+		SettingsBackup_List( names );
+		selected = 0;
+		restored = false;
+	}
+
+	ImGui::SeparatorText( "Settings Backups" );
+	if ( names.Num() == 0 ) {
+		ImGui::TextDisabled( "There are none yet. One is made at each start after a session that changed something." );
+	} else {
+		if ( ImGui::BeginCombo( "Settings of", names[selected] ) ) {
+			for ( int i = 0; i < names.Num(); i++ ) {
+				if ( ImGui::Selectable( names[i], i == selected ) ) {
+					selected = i;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if ( ImGui::Button( "Restore These Settings" ) ) {
+			const idStr name = names[selected];
+			SettingsBackup_Restore( name );
+			SettingsBackup_List( names );
+			selected = Max( 0, names.FindIndex( name ) );
+			restored = true;
+		}
+		AddTooltip( "Brings back all settings and key bindings of that date.\nThe present ones are kept as the newest backup, so you can go back." );
+		if ( restored ) {
+			ImGui::SameLine();
+			ImGui::TextUnformatted( "Done. Restart the game for all of them to take effect." );
+		}
+	}
+	ImGui::Spacing();
+	ImGui::Separator();
+}
+// End of Code Modification - Safe Files
+
+static void DrawOtherOptionsMenu( bool &showSettingsWindow )
+{
+	DrawSettingsBackups();	// Code Modification - Safe Files
 	ImGui::Spacing();
 	float scale = D3::ImGuiHooks::GetScale();
 	if ( ImGui::DragFloat("ImGui scale", &scale, 0.005f, 0.25f, 8.0f, "%.3f") ) {
@@ -2610,7 +2928,7 @@ static void DrawOtherOptionsMenu()
 	}
 
 	int style_idx = imgui_style.GetInteger();
-	if ( ImGui::Combo( "ImGui Style", &style_idx, "dhewm3\0ImGui Default\0Userstyle\0") )
+	if ( NamedCombo( "ImGui Style", &style_idx, "dhewm3\0ImGui Default\0Userstyle\0") )
 	{
 		switch( style_idx )
 		{
@@ -2649,6 +2967,19 @@ static void DrawOtherOptionsMenu()
 	if ( ImGui::Button( "Show ImGui Demo" ) ) {
 		D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Demo );
 	}
+
+	// Code Modification - Two Eyes
+	ImGui::SeparatorText( "VR speed test" );
+	const bool inLevel = sessLocal.mapSpawned;
+	ImGui::BeginDisabled( inLevel );
+	if ( ImGui::Button( "Start VR speed test" ) ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "vrTest\n" );
+		showSettingsWindow = false;
+	}
+	ImGui::EndDisabled();
+	ImGui::TextWrapped( inLevel ? "Only from the main menu, because it loads another level."
+		: "Loads Mars City and draws it the way a headset would need it. Takes a few minutes, no headset needed." );
+	// End of Code Modification - Two Eyes
 }
 
 } //anon namespace
@@ -2676,8 +3007,8 @@ static void InitDhewm3SettingsMenu()
 	InitGameOptionsMenu();
 
 	const ImGuiStyle& style = ImGui::GetStyle();
-	float defaultWidth = ImGui::CalcTextSize( "Control BindingsControl OptionsVideo OptionsAudio OptionsGame OptionsOther Options" ).x;
-	defaultWidth += 2.0f * style.WindowPadding.x + 12.0f * style.FramePadding.x + 5.0f * style.ItemInnerSpacing.x;
+	float defaultWidth = ImGui::CalcTextSize( "Control BindingsControl OptionsVideo OptionsAudio OptionsGame OptionsVoiceOther Options" ).x; // Code Modification - Voice Controls: one more
+	defaultWidth += 2.0f * style.WindowPadding.x + 14.0f * style.FramePadding.x + 6.0f * style.ItemInnerSpacing.x;
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	settingsMenuDefaultSize.x = fminf( defaultWidth, displaySize.x * 0.8f );
 	settingsMenuDefaultSize.y = displaySize.y * 0.95f;
@@ -2757,10 +3088,27 @@ void Com_DrawDhewm3SettingsMenu()
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}
+		// Code Modification - Voice Controls
+		if ( ImGui::BeginTabItem( "Voice" ) ) {
+			BeginTabChild( "voicechild" );
+			Voice_DrawSettings();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		// End of Code Modification - Voice Controls
+		// Code Modification - Modern Multiplayer
+		if (ImGui::BeginTabItem("Multiplayer"))
+		{
+			BeginTabChild( "mpchild" );
+			DrawMultiplayerMenu();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		// End of Code Modification - Modern Multiplayer
 		if (ImGui::BeginTabItem("Other Options"))
 		{
 			BeginTabChild( "otherchild" );
-			DrawOtherOptionsMenu();
+			DrawOtherOptionsMenu( showSettingsWindow );
 			ImGui::EndChild();
 			ImGui::EndTabItem();
 		}

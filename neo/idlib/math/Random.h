@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Random numbers that repeat from the same seed. Demos and network games depend on that: use gameLocal.random in the game.
+
+===============================================================================
+*/
+
 #ifndef __MATH_RANDOM_H__
 #define __MATH_RANDOM_H__
 

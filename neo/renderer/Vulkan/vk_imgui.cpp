@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI), with a fix by HellUponEarth.
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // Dear ImGui (settings menu, Studio editor windows) on the new renderer.
 //
 // sys_imgui.cpp keeps using ImGui's OpenGL2 backend for texture management: its GL calls go through the
@@ -30,7 +18,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // textures are ordinary emulated GL textures in the bindless table and an ImTextureID is a GL texture
 // name. Only the drawing is done here, directly into the swapchain image after the game picture
 // (so the UI is never scaled with the game resolution and gamma isn't applied to it twice).
-// End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////
 
 // NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
@@ -42,7 +29,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 
 #ifdef IMGUI_DISABLE
 
@@ -64,6 +50,11 @@ static struct {
 	nvrhi::Format					pipelineFormat;
 } vki;
 
+/*
+====================
+VK_ImGui_CreateObjects
+====================
+*/
 static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 	nvrhi::IDevice *device = vkr.device;
 	if ( !vki.vs ) {
@@ -91,9 +82,7 @@ static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 		vki.layout = device->createBindingLayout( layout );
 
 		nvrhi::BindingSetDesc set;
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			set.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
+		VK_AddSamplers( set );
 		set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 		vki.set = device->createBindingSet( set, vki.layout );
 	}
@@ -110,23 +99,31 @@ static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 			.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
 		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 		desc.renderState.rasterState.setCullNone().setDepthClipEnable( true ).setScissorEnable( true );
-		vki.pipeline = device->createGraphicsPipeline( desc, fb->getFramebufferInfo() );
+		vki.pipeline = VK_CreateGraphicsPipeline( desc, fb->getFramebufferInfo() );
 		vki.pipelineFormat = vkr.swapFormat;
 	}
 	return vki.pipeline != NULL;
 }
 
+/*
+====================
+VK_ImGui_RenderDrawData
+====================
+*/
 void VK_ImGui_RenderDrawData( ImDrawData *drawData ) {
 	vki.drawData = drawData;
 }
 
+/*
+====================
+VK_ImGui_Draw
+====================
+*/
 void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height ) {
 	ImDrawData *dd = vki.drawData;
 	vki.drawData = NULL;
-	if ( !dd || !dd->Valid || dd->CmdListsCount == 0 || dd->DisplaySize.x <= 0.0f || dd->DisplaySize.y <= 0.0f ) {
-		return;
-	}
-	if ( !VK_ImGui_CreateObjects( fb ) ) {
+	const bool ready = VK_ImGui_CreateObjects( fb );	// with the first picture of the program, not with the first menu in play
+	if ( !ready || !dd || !dd->Valid || dd->CmdListsCount == 0 || dd->DisplaySize.x <= 0.0f || dd->DisplaySize.y <= 0.0f ) {
 		return;
 	}
 
@@ -142,7 +139,7 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 
 	const ImVec2 clipOff = dd->DisplayPos;
 	const ImVec2 clipScale = dd->FramebufferScale;
-	vkStreamBuffer &stream = VK_CurrentFrame().stream;
+	idVkStreamBuffer &stream = VK_CurrentFrame().stream;
 
 	for ( int n = 0; n < dd->CmdListsCount; n++ ) {
 		const ImDrawList *list = dd->CmdLists[n];
@@ -173,7 +170,7 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 				continue;
 			}
 
-			vkTextureRef_t tex = VK_GetTexture( (unsigned int)dc->GetTexID() );
+			const vkTextureRef_t tex = VK_GetTexture( (unsigned int)dc->GetTexID() );
 
 			nvrhi::GraphicsState state;
 			state.setPipeline( vki.pipeline );
@@ -196,7 +193,7 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 
 			pc.texInfo[0] = tex.slot;
 			pc.texInfo[1] = tex.sampler;
-			pc.texInfo[2] = vkr.hdrOutput;	// Code Modification - HDR Output
+			pc.texInfo[2] = vkr.hdrOutput;
 			pc.texInfo[3] = r_vkHDRPaperWhite.GetInteger();
 			cmd->setPushConstants( &pc, sizeof( pc ) );
 
@@ -207,6 +204,11 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 	}
 }
 
+/*
+====================
+VK_ImGui_Shutdown
+====================
+*/
 void VK_ImGui_Shutdown( void ) {
 	vki.drawData = NULL;
 	vki.pipeline = nullptr;
@@ -219,4 +221,3 @@ void VK_ImGui_Shutdown( void ) {
 
 #endif // !IMGUI_DISABLE
 
-// End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////

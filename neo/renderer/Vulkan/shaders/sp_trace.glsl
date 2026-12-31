@@ -1,4 +1,6 @@
-// Code Modification - Lumen GI: the rays of the screen probes, 64 texels of a map and one ray for each (or a share of them,
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// the rays of the screen probes, 64 texels of a map and one ray for each (or a share of them,
 // see below). SP_STAGE says which part of the work a shader does:
 //   0  all of it, one workgroup per probe (sp_trace.comp, r_vkGICompact 0)
 //   1  aims the rays and walks the depth buffer; rays it can't answer go on a list (sp_aim.comp)
@@ -87,29 +89,50 @@ shared float expectedSum;
 
 #include "sp_rays.glsl"
 
+/*
+====================
+RayOrigin
+====================
+*/
 vec3 RayOrigin( ScreenProbe probe ) {
 	vec3 v = normalize( lc.viewOrigin.xyz - probe.position );
 	return probe.position + ( SP_Normal( probe.normal ) + v ) * ( lc.shadow.x + lc.shadow.y * probe.depth );
 }
 
-// a finished ray between the stages: radiance and change as halves, distance, how it ended | its place in rayOf << 8.
-// A pending one: direction, start, nothing, RAY_PENDING | its place << 8
+/*
+====================
+PackRay
+
+	A finished ray between the stages: radiance and change as halves, distance, how it ended | its place in rayOf << 8.
+	A pending one: direction, start, nothing, RAY_PENDING | its place << 8
+====================
+*/
 uvec4 PackRay( vec4 result, float change, uint kind, uint place ) {
-	// Code Modification - Broken Values: min() below made 65000 of a value that is not a number: a light brighter than any lamp, that
+	// min() below made 65000 of a value that is not a number: a light brighter than any lamp, that
 	// the averages and the blur then spread over whole walls
 	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );
 		change = 0.0;
 	}
-	// End of Code Modification - Broken Values
 	return uvec4( packHalf2x16( min( result.rg, vec2( 65000.0 ) ) ), packHalf2x16( vec2( min( result.b, 65000.0 ), change ) ), floatBitsToUint( result.a ), kind | place << 8u );
 }
 
+/*
+====================
+Random
+====================
+*/
 float Random( uint a, uint b ) {
 	return float( PcgHash( a ^ PcgHash( b ) ) >> 8u ) / 16777216.0;
 }
 
-// the probes of the last frame that sat on this probe's surface
+/*
+====================
+FindOldProbes
+
+	The probes of the last frame that sat on this probe's surface
+====================
+*/
 void FindOldProbes( ScreenProbe probe, vec3 n ) {
 	numOld = 0u;
 	oldFrames = 0.0;
@@ -160,12 +183,11 @@ void FindOldProbes( ScreenProbe probe, vec3 n ) {
 		oldWeight[i] /= sum;
 	}
 	oldFrames = sum > 0.0 ? oldFrames / sum : 0.0;
-	// Code Modification - Broken Values: a broken number of frames would break all 64 directions of this probe and its followers
+	// a broken number of frames would break all 64 directions of this probe and its followers
 	if ( Broken( vec3( oldFrames, sum, 0.0 ) ) ) {
 		numOld = 0u;
 		oldFrames = 0.0;
 	}
-	// End of Code Modification - Broken Values
 }
 
 #if SP_STAGE == 2
@@ -178,7 +200,7 @@ void main() {
 	uint kind;
 	float change;
 	vec3 dir = OctDecode( unpackSnorm2x16( ray.x ) );
-	vec4 result = WorldRay( RayOrigin( probes[at / RAYS] ), dir, uintBitsToFloat( ray.y ), kind, change );
+	vec4 result = WorldRay( RayOrigin( probes[at / RAYS] ), dir, uintBitsToFloat( ray.y ), gc.spParams2.w, kind, change );
 	rays[at] = PackRay( result, change, kind, ray.w >> 8u );
 }
 #else
@@ -209,7 +231,7 @@ void main() {
 	for ( uint i = 0u; i < numOld; i++ ) {
 		old += texelFetch( oldAtlas, ivec2( oldAt[i] ) + texel, 0 ) * oldWeight[i];
 	}
-	if ( Broken( old ) ) {	// Code Modification - Broken Values: was isnan(), isinf()
+	if ( Broken( old ) ) {	// was isnan(), isinf()
 		old = vec4( 0.0 );	// one bad value would stay in the history, and break the ranking below
 	}
 	// the directions of this frame. A probe that is new, or whose light just changed, traces them all
@@ -226,14 +248,14 @@ void main() {
 	if ( self == 0u ) {
 		float sum = 0.0;
 		for ( uint i = 0u; i < RAYS; i++ ) {
-			sum += SP_Luminance( expected[i].rgb );
+			sum += Luminance( expected[i].rgb );
 		}
 		expectedSum = sum;
 	}
 	barrier();
 	float light = 1.0;
 	if ( ( gc.spParams.z & SPF_IMPORTANCE ) != 0u && expectedSum > 1e-4 ) {
-		light = SP_Luminance( old.rgb ) * float( RAYS ) / expectedSum + 0.2;
+		light = Luminance( old.rgb ) * float( RAYS ) / expectedSum + 0.2;
 	}
 	float mine = myTurn ? facing * light : 0.0;
 	importance[self] = mine;
@@ -278,11 +300,11 @@ void main() {
 		if ( dot( dir, n ) > 0.01 ) {
 			vec3 origin = RayOrigin( probe );
 			float start;
-			if ( ScreenRay( origin, dir, result, change, start ) ) {
+			if ( ScreenRay( origin, dir, gc.spParams2.x, result, change, start ) ) {
 				kind = RAY_SCREEN;
 			} else {
 #if SP_STAGE == 0
-				result = WorldRay( origin, dir, start, kind, change );
+				result = WorldRay( origin, dir, start, gc.spParams2.w, kind, change );
 #else
 				rays[index * RAYS + self] = uvec4( packSnorm2x16( OctEncode( dir ) ), floatBitsToUint( start ), 0u, RAY_PENDING | place << 8u );
 				uint at = atomicAdd( probeCounter[1], 1u );
@@ -308,12 +330,10 @@ void main() {
 	float change = kind < RAY_NONE ? blueChange.y : 0.0;
 #endif
 #if SP_STAGE != 1
-	// Code Modification - Broken Values
 	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );
 		change = 0.0;
 	}
-	// End of Code Modification - Broken Values
 	rayResult[self] = result;
 	for ( uint i = 0u; i < 4u; i++ ) {
 		rayOf[self * 4u + i] = SP_NONE;
@@ -365,4 +385,3 @@ void main() {
 #endif
 }
 #endif
-// End of Code Modification - Lumen GI

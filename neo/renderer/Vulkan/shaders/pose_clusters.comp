@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Posed Clusters: the bounding sphere and normal cone of each cluster of an animated model, from the
+// the bounding sphere and normal cone of each cluster of an animated model, from the
 // vertexes that skin.comp just posed. cluster_cull.comp needs them to skip the parts of a monster that face away, are
 // off screen or hidden. One thread per cluster, one workgroup per 64 clusters of a model.
 #extension GL_GOOGLE_include_directive : require
@@ -7,7 +9,7 @@
 
 layout( local_size_x = 64 ) in;
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { uvec4 jobs[]; };		// first vertex, first meshlet, first bounds, clusters
 layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };	// job, first cluster
@@ -22,12 +24,23 @@ layout( push_constant ) uniform Push {
 	uint	groupsPerRow;
 } pc;
 
+/*
+====================
+Position
+====================
+*/
 vec3 Position( uint firstVertex, uint entry ) {
 	uint o = ( firstVertex + meshletVertices[entry] ) * SCENE_VERTEX_WORDS;
 	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
 }
 
-// of the side that is drawn (clockwise); zero for a triangle without area
+/*
+====================
+TriangleNormal
+
+	Of the side that is drawn (clockwise); zero for a triangle without area
+====================
+*/
 vec3 TriangleNormal( uint firstVertex, Meshlet m, uint t ) {
 	uint packed = meshletTriangles[m.triangleOffset + t];
 	vec3 a = Position( firstVertex, m.vertexOffset + ( packed & 0xffu ) );
@@ -87,4 +100,3 @@ void main() {
 	bounds[job.z + c].sphere = vec4( center, sqrt( r2 ) * 1.0001 + 0.001 );
 	bounds[job.z + c].cone = cone;
 }
-// End of Code Modification - Posed Clusters

@@ -25,6 +25,16 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	Made by CreateEventCallbackHandler in Event.cpp: one case for each combination of int and float arguments an event can
+	have. Don't edit, raise D_EVENT_MAXARGS and generate it again.
+
+===============================================================================
+*/
+
 // generated file - see CREATE_EVENT_CODE
 
 	/*******************************************************

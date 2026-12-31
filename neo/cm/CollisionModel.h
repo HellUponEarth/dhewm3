@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Collision detection. A collision model is a map, a brush model or a trace model (a simple convex shape). The game
+	does not call this directly for moving things, it goes through idClip (game/physics/Clip.cpp).
+
+	Translation, Rotation:	move a trace model and stop at the first hit
+	Contents:				what a shape stands in
+	Contacts:				all touching points, for the physics
+
+===============================================================================
+*/
+
 #ifndef __COLLISIONMODELMANAGER_H__
 #define __COLLISIONMODELMANAGER_H__
 

@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The kinds of open file: idFile_Memory, idFile_Permanent (on disk) and idFile_InZip (inside a pk4). They come from
+	idFileSystemLocal, don't create a disk file by hand. The typed Read... and Write... functions fix the byte order.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Unzip.h"
 #include "framework/FileSystem.h"
@@ -746,8 +755,12 @@ int idFile_Memory::Write( const void *buffer, int len ) {
 	}
 	memcpy( curPtr, buffer, len );
 	curPtr += len;
-	fileSize += len;
-	filePtr[ fileSize ] = 0; // len + 1
+	// Code Modification - Safe Files: after a Seek the bytes that were there are overwritten
+	if ( curPtr - filePtr > fileSize ) {
+		fileSize = curPtr - filePtr;
+		filePtr[ fileSize ] = 0; // len + 1
+	}
+	// End of Code Modification - Safe Files
 	return len;
 }
 

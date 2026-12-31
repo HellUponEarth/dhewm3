@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelMD5: animated models. The file holds joints and, for every vertex, weights to joints; the game hands in the
+	joints of the frame and the vertexes follow from them.
+
+	Reading a file:			LoadModel, idMD5Mesh::ParseMesh
+	Posing a model:			InstantiateDynamicModel, idMD5Mesh::PrepareSkinJob. Usually only the pose is noted here and the
+							graphics card does the work, see GpuSkinning.h
+	On the processor:		SkinSurfacesJob, for all monsters of a view at once
+	Hits on a posed model:	ModelTrace
+
+===============================================================================
+*/
+
 #include <atomic>	// Code Modification - GPU Skinning: for GpuSkinning.h
 #include <memory>
 #include <vector>
@@ -39,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/JobSystem.h" // Code Modification - Job System
 #include "renderer/GpuSkinning.h" // Code Modification - GPU Skinning
 #include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
+#include "renderer/Hair.h"	// Code Modification - Real Hair
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -246,6 +262,17 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 		c_numWeightJoints += weightIndex[i*2+1];
 	}
 
+	BuildDeformInfo( tris, joints );	// Code Modification - IQM Models: a function of its own, for LoadIQM()
+}
+
+/*
+====================
+idMD5Mesh::BuildDeformInfo
+====================
+*/
+void idMD5Mesh::BuildDeformInfo( const idList<int> &tris, const idJointMat *joints ) {
+	int i;
+
 	//
 	// build the information that will be common to all animations of this mesh:
 	// silhouette edge connectivity and normal / tangent generation information
@@ -280,7 +307,6 @@ Special transform to make the mesh seem fat or skinny.  May be used for zombie d
 */
 void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJoints, float scale ) {
 	idVec4 *tmpScaledWeights = (idVec4 *) _alloca16( numWeights * sizeof( scaledWeights[0] ) );
-	//SIMDProcessor->Mul( tmpScaledWeights[0].ToFloatPtr(), scale, this->scaledWeights[0].ToFloatPtr(), numWeights * 4 );
 	// DG: for this effect to work, we must scale x, y, z but not w (when also scaling w it just shrinks)
 	//     (still doesn't look right with all monsters, e.g. the fat zombies face looks real weird,
 	//      but I don't think that can be fixed here)
@@ -294,89 +320,6 @@ void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJo
 	SIMDProcessor->TransformVerts( verts, texCoords.Num(), entJoints, tmpScaledWeights, weightIndex, numWeights );
 }
 
-/*
-====================
-idMD5Mesh::UpdateSurface
-====================
-*/
-void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf ) {
-	int i, base;
-	srfTriangles_t *tri;
-
-	if ( surf->geometry ) {
-		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
-	}
-
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
-	surf->shader = shader;
-
-	if ( surf->geometry ) {
-		// if the number of verts and indexes are the same we can re-use the triangle surface
-		// the number of indexes must be the same to assure the correct amount of memory is allocated for the facePlanes
-		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
-			R_FreeStaticTriSurfVertexCaches( surf->geometry );
-		} else {
-			R_FreeStaticTriSurf( surf->geometry );
-			surf->geometry = R_AllocStaticTriSurf();
-		}
-	} else {
-		surf->geometry = R_AllocStaticTriSurf();
-	}
-
-	tri = surf->geometry;
-
-	// note that some of the data is references, and should not be freed
-	tri->deformedSurface = true;
-	tri->tangentsCalculated = false;
-	tri->facePlanesCalculated = false;
-
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = deformInfo->numOutputVerts;
-
-	if ( tri->verts == NULL ) {
-		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
-			tri->verts[i].Clear();
-			tri->verts[i].st = texCoords[i];
-		}
-	}
-
-	if ( ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
-		TransformScaledVerts( tri->verts, entJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] );
-	} else {
-		TransformVerts( tri->verts, entJoints );
-	}
-
-	// replicate the mirror seam vertexes
-	base = deformInfo->numOutputVerts - deformInfo->numMirroredVerts;
-	for ( i = 0; i < deformInfo->numMirroredVerts; i++ ) {
-		tri->verts[base + i] = tri->verts[deformInfo->mirroredVerts[i]];
-	}
-
-	R_BoundTriSurf( tri );
-
-	// If a surface is going to be have a lighting interaction generated, it will also have to call
-	// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
-	// needs shadows generated, it will only have to generate face planes.  If it only
-	// has ambient drawing, or is culled, no additional work will be necessary
-	if ( !r_useDeferredTangents.GetBool() ) {
-		// set face planes, vertex normals, tangents
-		R_DeriveTangents( tri );
-	}
-}
-
 // Code Modification - Job System: Multithreaded MD5 mesh skinning
 
 // Only used when com_jobs is 1. Waking worker threads costs a few microseconds, so tiny models are
@@ -384,7 +327,7 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 idCVar r_jobsSkinningMinVerts( "r_jobsSkinningMinVerts", "1500", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"with com_jobs 1: minimum number of deformed vertexes of an MD5 model with several meshes before its meshes are skinned in parallel on job threads. 0 = never use jobs for skinning" );
 
-typedef struct {
+typedef struct md5SkinJob_s {
 	idMD5Mesh *				mesh;
 	srfTriangles_t *		tri;
 	const idJointMat *		joints;
@@ -402,14 +345,25 @@ typedef struct {
 } md5SkinBatch_t;
 static md5SkinBatch_t md5Batch;
 
+/*
+====================
+R_MD5_BeginSkinBatch
+====================
+*/
 void R_MD5_BeginSkinBatch( void ) {
 	md5Batch.jobs.SetNum( 0, false );
 	md5Batch.models.SetNum( 0, false );
 	md5Batch.open = false;		// an error may have left the last one half way
 }
 
-// The batch is only open around the calls whose snapshots wait for R_MD5_EndSkinBatch(). An entity callback can
-// instantiate a model for the game, which needs its vertexes at once and may free the model before the batch runs.
+/*
+====================
+R_MD5_QueueSkinning
+
+	The batch is only open around the calls whose snapshots wait for R_MD5_EndSkinBatch(). An entity callback can
+	instantiate a model for the game, which needs its vertexes at once and may free the model before the batch runs.
+====================
+*/
 void R_MD5_QueueSkinning( bool queue ) {
 	md5Batch.open = queue;
 }
@@ -417,26 +371,20 @@ void R_MD5_QueueSkinning( bool queue ) {
 
 /*
 ====================
-idMD5Mesh::PrepareSurfaceForJob
+idMD5Mesh::PrepareSkinJob
 
-The serial half of UpdateSurface(): everything that allocates memory or updates
-shared counters. It mirrors the original code line by line so both paths build
-the same srfTriangles_t; the face planes R_DeriveTangents() would otherwise
-allocate on the job thread are allocated here instead.
+The serial half of posing a mesh: everything that allocates memory or updates shared counters.
+That includes the face planes R_DeriveTangents() would otherwise allocate on the job thread.
 ====================
 */
-srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents ) {
-	int i;
-	srfTriangles_t *tri;
-
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
+void idMD5Mesh::PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, md5SkinJob_t &job ) {
 	surf->shader = shader;
 
 	if ( surf->geometry ) {
 		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
+
+		// if the number of verts and indexes are the same we can re-use the triangle surface
+		// the number of indexes must be the same to assure the correct amount of memory is allocated for the facePlanes
 		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
 			R_FreeStaticTriSurfVertexCaches( surf->geometry );
 		} else {
@@ -447,27 +395,14 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 		surf->geometry = R_AllocStaticTriSurf();
 	}
 
-	tri = surf->geometry;
-
-	tri->deformedSurface = true;
+	srfTriangles_t *tri = surf->geometry;
+	R_ReferenceDeformInfo( tri, deformInfo );
 	tri->tangentsCalculated = false;
 	tri->facePlanesCalculated = false;
 
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = deformInfo->numOutputVerts;
-
 	if ( tri->verts == NULL ) {
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
+		for ( int i = 0; i < deformInfo->numSourceVerts; i++ ) {
 			tri->verts[i].Clear();
 			tri->verts[i].st = texCoords[i];
 		}
@@ -481,14 +416,18 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 		}
 	}
 
-	return tri;
+	job.mesh = this;
+	job.tri = tri;
+	job.joints = ent->joints;
+	job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+	job.deriveTangents = deriveTangents;
 }
 
 /*
 ====================
 idMD5Mesh::SkinSurfacesJob
 
-The compute half of UpdateSurface(). Every job owns its srfTriangles_t; the mesh,
+The compute half. Every job owns its srfTriangles_t; the mesh,
 deformInfo and joints are only read, so jobs never write shared memory.
 ====================
 */
@@ -506,16 +445,15 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 			mesh->TransformVerts( tri->verts, job.joints );
 		}
 
-		// replicate the mirror seam vertexes
-		const int base = mesh->deformInfo->numOutputVerts - mesh->deformInfo->numMirroredVerts;
-		for ( int i = 0; i < mesh->deformInfo->numMirroredVerts; i++ ) {
-			tri->verts[base + i] = tri->verts[mesh->deformInfo->mirroredVerts[i]];
-		}
-
+		R_ReplicateMirroredVerts( tri );
 		R_BoundTriSurf( tri );
 
 		if ( job.deriveTangents ) {
-			// face planes were allocated by PrepareSurfaceForJob(), stats counted there too
+			// If a surface is going to be have a lighting interaction generated, it will also have to call
+			// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
+			// needs shadows generated, it will only have to generate face planes.  If it only
+			// has ambient drawing, or is culled, no additional work will be necessary
+			// The face planes were allocated by PrepareSkinJob(), the stats counted there too
 			R_DeriveTangents( tri, false, false );
 		}
 	}
@@ -525,6 +463,11 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 
 
 // Code Modification - Parallel Monsters
+/*
+====================
+R_MD5_EndSkinBatch
+====================
+*/
 void R_MD5_EndSkinBatch( void ) {
 	md5Batch.open = false;
 	const int numJobs = md5Batch.jobs.Num();
@@ -677,34 +620,22 @@ void idRenderModelMD5::InitFromFile( const char *fileName ) {
 	LoadModel();
 }
 
+// Code Modification - IQM Models: the head and the joints of the file were part of LoadModel(). An .iqm needs them too.
 /*
 ====================
-idRenderModelMD5::LoadModel
+idRenderModelMD5::ParseSkeleton
 
-used for initial loads, reloadModel, and reloading the data of purged models
-Upon exit, the model will absolutely be valid, but possibly as a default model
+Returns the number of meshes that follow. poseMat3 gets a matrix per joint, to be freed with Mem_Free16().
 ====================
 */
-void idRenderModelMD5::LoadModel() {
+int idRenderModelMD5::ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 ) {
 	int			version;
 	int			i;
-	int			num;
+	int			num, numMeshes;
 	int			parentNum;
 	idToken		token;
-	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
 	idJointQuat	*pose;
 	idMD5Joint	*joint;
-	idJointMat *poseMat3;
-
-	if ( !purged ) {
-		PurgeModel();
-	}
-	purged = false;
-
-	if ( !parser.LoadFile( name ) ) {
-		MakeDefaultModel();
-		return;
-	}
 
 	parser.ExpectTokenString( MD5_VERSION_STRING );
 	version = parser.ParseInt();
@@ -726,16 +657,14 @@ void idRenderModelMD5::LoadModel() {
 	joints.SetNum( num );
 	defaultPose.SetGranularity( 1 );
 	defaultPose.SetNum( num );
-	poseMat3 = ( idJointMat * )_alloca16( num * sizeof( *poseMat3 ) );
+	poseMat3 = ( idJointMat * )Mem_Alloc16( num * sizeof( *poseMat3 ) );
 
 	// parse num meshes
 	parser.ExpectTokenString( "numMeshes" );
-	num = parser.ParseInt();
-	if ( num < 0 ) {
-		parser.Error( "Invalid size: %d", num );
+	numMeshes = parser.ParseInt();
+	if ( numMeshes < 0 ) {
+		parser.Error( "Invalid size: %d", numMeshes );
 	}
-	meshes.SetGranularity( 1 );
-	meshes.SetNum( num );
 
 	//
 	// parse joints
@@ -755,6 +684,45 @@ void idRenderModelMD5::LoadModel() {
 		}
 	}
 	parser.ExpectTokenString( "}" );
+	return numMeshes;
+}
+// End of Code Modification - IQM Models
+
+/*
+====================
+idRenderModelMD5::LoadModel
+
+used for initial loads, reloadModel, and reloading the data of purged models
+Upon exit, the model will absolutely be valid, but possibly as a default model
+====================
+*/
+void idRenderModelMD5::LoadModel() {
+	int			i;
+	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
+	idJointMat *poseMat3;
+
+	if ( !purged ) {
+		PurgeModel();
+	}
+	purged = false;
+
+	// Code Modification - IQM Models: an .iqm of the same name replaces the file
+	if ( LoadIQM() ) {
+		LoadHair();		// Code Modification - Real Hair
+		return;
+	}
+	// End of Code Modification - IQM Models
+
+	if ( !parser.LoadFile( name ) ) {
+		MakeDefaultModel();
+		return;
+	}
+
+	// Code Modification - IQM Models
+	const int numMeshes = ParseSkeleton( parser, poseMat3 );
+	meshes.SetGranularity( 1 );
+	meshes.SetNum( numMeshes );
+	// End of Code Modification - IQM Models
 
 	for( i = 0; i < meshes.Num(); i++ ) {
 		parser.ExpectTokenString( "mesh" );
@@ -765,9 +733,11 @@ void idRenderModelMD5::LoadModel() {
 	// calculate the bounds of the model
 	//
 	CalculateBounds( poseMat3 );
+	Mem_Free16( poseMat3 );		// Code Modification - IQM Models
 
 	// set the timestamp for reloadmodels
 	fileSystem->ReadFile( name, NULL, &timeStamp );
+	LoadHair();		// Code Modification - Real Hair
 }
 
 /*
@@ -848,14 +818,6 @@ transforming all the points
 ====================
 */
 idBounds idRenderModelMD5::Bounds( const renderEntity_t *ent ) const {
-#if 0
-	// we can't calculate a rational bounds without an entity,
-	// because joints could be positioned to deform it into an
-	// arbitrarily large shape
-	if ( !ent ) {
-		common->Error( "idRenderModelMD5::Bounds: called without entity" );
-	}
-#endif
 
 	if ( !ent ) {
 		// this is the bounds for the reference pose
@@ -1020,7 +982,8 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		// treated like a skin nodraw, so it is neither skinned nor drawn nor shadowed
 		const bool q4Hidden = Com_IsQuake4() && i < 32 && ( ent->q4.suppressSurfaceMask & ( 1 << i ) );
 		// End of Code Modification - Quake 4 Render Options
-		if ( !shader || q4Hidden || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+		const bool noHair = mesh->shader->IsHair() && !R_Hair_IsShown();	// Code Modification - Real Hair
+		if ( !shader || q4Hidden || noHair || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
 			staticModel->DeleteSurfaceWithId( i );
 			mesh->surfaceNum = -1;
 			continue;
@@ -1048,11 +1011,12 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		std::shared_ptr<md5GpuMesh_t> gpuMesh = R_MD5_GpuMesh( mesh->deformInfo, shader, mesh->scaledWeights, mesh->weightIndex,
 			mesh->numWeights, mesh->texCoords.Ptr() );
 		if ( gpuMesh ) {
-			srfTriangles_t *tri = mesh->PrepareSurfaceForJob( ent, surf, false );
-			R_MD5_PoseOnGpu( tri, gpuMesh, mesh->deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
+			md5SkinJob_t job;
+			mesh->PrepareSkinJob( ent, surf, false, job );
+			R_MD5_PoseOnGpu( job.tri, gpuMesh, mesh->deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
 				mesh->scaledWeights, mesh->weightIndex, mesh->numWeights );
-			staticModel->bounds.AddPoint( tri->bounds[0] );
-			staticModel->bounds.AddPoint( tri->bounds[1] );
+			staticModel->bounds.AddPoint( job.tri->bounds[0] );
+			staticModel->bounds.AddPoint( job.tri->bounds[1] );
 			continue;
 		}
 		// End of Code Modification - GPU Skinning
@@ -1062,11 +1026,7 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		// largest part of its work with a crowd on screen. A surface drawn lit needs them anyway.
 		if ( md5Batch.open ) {
 			md5SkinJob_t job;
-			job.mesh = mesh;
-			job.deriveTangents = deriveTangents || shader->ReceivesLighting();
-			job.tri = mesh->PrepareSurfaceForJob( ent, surf, job.deriveTangents );
-			job.joints = ent->joints;
-			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+			mesh->PrepareSkinJob( ent, surf, deriveTangents || shader->ReceivesLighting(), job );
 			md5Batch.jobs.Append( job );
 			md5Batch.models.Append( staticModel );
 			continue;
@@ -1075,17 +1035,14 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {
-			md5SkinJob_t &job = skinJobs[numSkinJobs++];
-			job.mesh = mesh;
-			job.tri = mesh->PrepareSurfaceForJob( ent, surf, deriveTangents );
-			job.joints = ent->joints;
-			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
-			job.deriveTangents = deriveTangents;
+			mesh->PrepareSkinJob( ent, surf, deriveTangents, skinJobs[numSkinJobs++] );
 			continue;
 		}
 		// End of Code Modification - Job System
 
-		mesh->UpdateSurface( ent, ent->joints, surf );
+		md5SkinJob_t job;
+		mesh->PrepareSkinJob( ent, surf, deriveTangents, job );
+		idMD5Mesh::SkinSurfacesJob( &job, 0, 1 );
 
 		staticModel->bounds.AddPoint( surf->geometry->bounds[0] );
 		staticModel->bounds.AddPoint( surf->geometry->bounds[1] );
@@ -1180,6 +1137,11 @@ bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3
 		} else if ( !shader->IsDrawn() || ( shader->Coverage() != MC_OPAQUE && shader->Coverage() != MC_PERFORATED ) ) {
 			continue;
 		}
+		// Code Modification - Real Hair: a shot goes through the hair and hits the head
+		if ( mesh.shader->IsHair() ) {
+			continue;
+		}
+		// End of Code Modification - Real Hair
 		const std::shared_ptr<md5GpuMesh_t> traceMesh = R_MD5_TraceMesh( mesh.deformInfo, mesh.scaledWeights, mesh.weightIndex,
 			mesh.numWeights, mesh.texCoords.Ptr() );
 		if ( !traceMesh ) {
@@ -1247,8 +1209,8 @@ void idRenderModelMD5::RestJoint( int joint, float rows[12] ) const {
 	idMat3 axis = mat3_identity;
 	idVec3 origin = vec3_origin;
 	for ( int i = joint; i >= 0; i = joints[i].parent ? (int)( joints[i].parent - joints.Ptr() ) : -1 ) {
-		const idMat3 parent = defaultPose[i].q.ToMat3();
-		origin = origin * parent + defaultPose[i].t;
+		const idMat3 parent = RestPose( i ).q.ToMat3();
+		origin = origin * parent + RestPose( i ).t;
 		axis *= parent;
 	}
 	for ( int r = 0; r < 3; r++ ) {

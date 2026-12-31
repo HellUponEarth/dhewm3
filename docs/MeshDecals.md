@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Mesh decals (`r_meshDecals`)
 
 > **Vulkan renderer (stage 12):** the OpenGL implementation described below was removed with the OpenGL

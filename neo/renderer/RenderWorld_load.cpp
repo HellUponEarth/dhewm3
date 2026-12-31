@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loads a level's .proc file: InitFromMap calls a Parse function for each block. tools/compilers/dmap/output.cpp writes it.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"
@@ -37,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
 #include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
+#include "renderer/LevelDecals.h"	// Code Modification - Decal Shapes
 
 /*
 ================
@@ -47,10 +56,13 @@ void idRenderWorldLocal::FreeWorld() {
 	joinedDecals.Clear();	// Code Modification - Joined Decals
 	decalVolumes.Clear();	// Code Modification - Decal Volumes
 	levelDecals.Clear();	// Code Modification - Decal Volumes
+	ClearMeshesAhead();		// Code Modification - Meshes Ahead
+	marsSky.Clear();		// Code Modification - Mars Sky
 	int i;
 
 	// this will free all the lightDefs and entityDefs
 	FreeDefs();
+	wallHoles.Restore( this );	// Code Modification - Wall Holes: needs the portals
 
 	// free all the portals and check light/model references
 	for ( i = 0 ; i < numPortalAreas ; i++ ) {
@@ -101,6 +113,7 @@ void idRenderWorldLocal::FreeWorld() {
 	}
 	localModels.Clear();
 	wallPanels.Clear();		// Code Modification - Wall Panels
+	turningPanels.Clear();	// Code Modification - Turning Fans
 	skyAreas.Clear();		// Code Modification - Quake 4 Portal Sky
 
 	areaReferenceAllocator.Shutdown();
@@ -241,11 +254,23 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		}
 		// End of Code Modification - Wall Panels
 
+		// Code Modification - Decal Shapes: a decal that the mapper stretched gets a picture made for its proportions
+		if ( R_AddDecalShapes( surf, model ) ) {
+			continue;
+		}
+		// End of Code Modification - Decal Shapes
+
 		// add the completed surface to the model
 		model->AddSurface( surf );
 	}
 
 	src->ExpectTokenString( "}" );
+
+	// Code Modification - Wall Panels: a sign lies a hair's breadth off its wall, the panel would hide it
+	if ( wallPanelsWanted && !idStr::Cmpn( model->Name(), "_area", 5 ) ) {
+		R_WallPanels_LiftDecals( model, atoi( model->Name() + 5 ), wallPanels );
+	}
+	// End of Code Modification - Wall Panels
 
 	R_SmoothCurves( model );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 	model->FinishSurfaces();
@@ -261,9 +286,6 @@ idRenderWorldLocal::ParseShadowModel
 idRenderModel *idRenderWorldLocal::ParseShadowModel( idLexer *src ) {
 	idRenderModel	*model;
 	idToken			token;
-	int				j;
-	srfTriangles_t	*tri;
-	modelSurface_t	surf;
 
 	src->ExpectTokenString( "{" );
 
@@ -273,43 +295,25 @@ idRenderModel *idRenderWorldLocal::ParseShadowModel( idLexer *src ) {
 	model = renderModelManager->AllocModel();
 	model->InitEmpty( token );
 
-	surf.shader = tr.defaultMaterial;
-
-	tri = R_AllocStaticTriSurf();
-	surf.geometry = tri;
-
-	tri->numVerts = src->ParseInt();
-	tri->numShadowIndexesNoCaps = src->ParseInt();
-	tri->numShadowIndexesNoFrontCaps = src->ParseInt();
-	tri->numIndexes = src->ParseInt();
-	tri->shadowCapPlaneBits = src->ParseInt();
-
-	R_AllocStaticTriSurfShadowVerts( tri, tri->numVerts );
-	tri->bounds.Clear();
-	for ( j = 0 ; j < tri->numVerts ; j++ ) {
-		float	vec[8];
-
+	// Code Modification - Original Shadows Removed: only the name counts. The game and R_CreateLightRefs() ask whether a
+	// light has such a model; the shadow volume in it was for the stencil shadows and took memory for nothing.
+	const int numVerts = src->ParseInt();
+	src->ParseInt();	// indexes without caps
+	src->ParseInt();	// indexes without front caps
+	const int numIndexes = src->ParseInt();
+	src->ParseInt();	// planes with caps
+	for ( int i = 0; i < numVerts; i++ ) {
+		float vec[3];
 		src->Parse1DMatrix( 3, vec );
-		tri->shadowVertexes[j].xyz[0] = vec[0];
-		tri->shadowVertexes[j].xyz[1] = vec[1];
-		tri->shadowVertexes[j].xyz[2] = vec[2];
-		tri->shadowVertexes[j].xyz[3] = 1;		// no homogenous value
-
-		tri->bounds.AddPoint( tri->shadowVertexes[j].xyz.ToVec3() );
 	}
-
-	R_AllocStaticTriSurfIndexes( tri, tri->numIndexes );
-	for ( j = 0 ; j < tri->numIndexes ; j++ ) {
-		tri->indexes[j] = src->ParseInt();
+	for ( int i = 0; i < numIndexes; i++ ) {
+		src->ParseInt();
 	}
-
-	// add the completed surface to the model
-	model->AddSurface( surf );
+	// End of Code Modification - Original Shadows Removed
 
 	src->ExpectTokenString( "}" );
 
 	// we do NOT do a model->FinishSurfaceces, because we don't need sil edges, planes, tangents, etc.
-//	model->FinishSurfaces();
 
 	return model;
 }
@@ -361,7 +365,7 @@ void idRenderWorldLocal::ParseInterAreaPortals( idLexer *src ) {
 		return;
 	}
 
-	doublePortals = (doublePortal_t *)R_ClearedStaticAlloc( numInterAreaPortals *
+	doublePortals = (doublePortal_t *)R_ClearedStaticAlloc( ( numInterAreaPortals + MAX_HOLE_PORTALS ) *	// Code Modification - Wall Holes
 		sizeof( doublePortals [0] ) );
 
 	for ( i = 0 ; i < numInterAreaPortals ; i++ ) {
@@ -597,6 +601,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 		if ( currentTimeStamp != FILE_NOT_FOUND_TIMESTAMP && currentTimeStamp == mapTimeStamp ) {
 			common->Printf( "idRenderWorldLocal::InitFromMap: retaining existing map\n" );
 			FreeDefs();
+			wallHoles.Restore( this );	// Code Modification - Wall Holes
 			TouchWorldModels();
 			AddWorldModelEntities();
 			ClearPortalStates();
@@ -643,7 +648,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 
 	// Code Modification - Wall Panels
 	wallPanelsWanted = cvarSystem->GetCVarBool( "r_wallPanels" );
-	R_WallPanels_BeginMap();
+	R_WallPanels_BeginMap( name );
 	// End of Code Modification - Wall Panels
 
 	// parse the file
@@ -688,7 +693,13 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	}
 
 	delete src;
-	R_WallPanels_EndMap( wallPanels );	// Code Modification - Wall Panels
+	// Code Modification - Wall Panels
+	if ( wallPanelsWanted && areaNodes ) {
+		R_WallPanels_FitThinWalls( *this, wallPanels, localModels );
+		R_WallPanels_CloseEnds( *this, wallPanels, localModels );
+	}
+	R_WallPanels_EndMap( wallPanels );
+	// End of Code Modification - Wall Panels
 
 	// if it was a trivial map without any areas, create a single area
 	if ( !numPortalAreas ) {
@@ -801,6 +812,7 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 
 	// Code Modification - Wall Panels: after the areas, whose entities are found by their number. Like the areas they are
 	// put into their area directly, because their bounds lie inside the solid wall.
+	turningPanels.Clear();	// Code Modification - Turning Fans
 	for ( i = 0 ; i < wallPanels.Num() ; i++ ) {
 		const wallPanel_t &panel = wallPanels[i];
 		if ( panel.area < 0 || panel.area >= numPortalAreas ) {
@@ -827,9 +839,43 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 			def->parms.shaderParms[j] = 1;
 		}
 		AddEntityRefToArea( def, &portalAreas[panel.area] );
+		if ( panel.spin != 0.0f ) {
+			const turningPanel_t turning = { i, index };	// Code Modification - Turning Fans
+			turningPanels.Append( turning );
+		}
 	}
 	// End of Code Modification - Wall Panels
 }
+
+// Code Modification - Turning Fans
+/*
+====================
+idRenderWorldLocal::TurnWallPanels
+
+	The game doesn't know the panels, so nobody else moves them. The time is that of the view, so
+	they stand still in a paused game and are where they were after a loaded one.
+====================
+*/
+void idRenderWorldLocal::TurnWallPanels( int time ) {
+	for ( int i = 0 ; i < turningPanels.Num() ; i++ ) {
+		const wallPanel_t &panel = wallPanels[turningPanels[i].panel];
+		idRenderEntityLocal *def = entityDefs[turningPanels[i].def];
+		idVec3 origin;
+		idMat3 axis;
+		R_WallPanels_Turned( panel, time, origin, axis );
+		if ( !def || ( def->parms.origin == origin && def->parms.axis == axis ) ) {
+			continue;
+		}
+		// as in UpdateEntityDef(), but the panel stays in its area
+		R_FreeEntityDefDerivedData( def, true, true );
+		def->parms.origin = origin;
+		def->parms.axis = axis;
+		R_AxisToModelMatrix( axis, origin, def->modelMatrix );
+		def->lastModifiedFrameNum = tr.frameCount;
+		AddEntityRefToArea( def, &portalAreas[panel.area] );
+	}
+}
+// End of Code Modification - Turning Fans
 
 /*
 =====================

@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+Changes and additions:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+Most of it is id Software's code, from renderer/tr_render.cpp, draw_arb2.cpp, draw_common.cpp and tr_light.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -26,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 12: backend neutral helpers of the old OpenGL renderer.
+// backend neutral helpers of the old OpenGL renderer.
 // The OpenGL back end (draw_arb2, draw_common, tr_render, tr_backend and the GL feature modules) was
 // removed when the Vulkan renderer became the only renderer. The functions and cvars below were
 // defined in those files but are still used by the front end, the material system and the Vulkan
@@ -44,7 +49,7 @@ backEndState_t	backEnd;
 ====================
 RB_ExecuteBackEndCommands
 
-The Vulkan back end executes the render command list (renderer/Vulkan/vk_backend.cpp).
+	The Vulkan back end executes the render command list (renderer/Vulkan/vk_backend.cpp).
 ====================
 */
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
@@ -100,11 +105,11 @@ static progDef_t	progs[MAX_GLPROGS] = {
 };
 
 /*
-==================
+====================
 R_FindARBProgram
 
-Returns the identifier of a program name, adding the name to the table the first time.
-==================
+	Returns the identifier of a program name, adding the name to the table the first time.
+====================
 */
 int R_FindARBProgram( GLenum target, const char *program ) {
 	int		i;
@@ -139,9 +144,9 @@ int R_FindARBProgram( GLenum target, const char *program ) {
 }
 
 /*
-==================
+====================
 R_ARBProgramName
-==================
+====================
 */
 const char *R_ARBProgramName( GLenum target, int ident ) {
 	for ( int i = 0 ; i < MAX_GLPROGS && progs[i].name[0] ; i++ ) {
@@ -161,9 +166,9 @@ const char *R_ARBProgramName( GLenum target, int ident ) {
 */
 
 /*
-======================
+====================
 RB_GetShaderTextureMatrix
-======================
+====================
 */
 void RB_GetShaderTextureMatrix( const float *shaderRegisters,
 							   const textureStage_t *texture, float matrix[16] ) {
@@ -198,9 +203,9 @@ void RB_GetShaderTextureMatrix( const float *shaderRegisters,
 }
 
 /*
-=====================
+====================
 RB_BakeTextureMatrixIntoTexgen
-=====================
+====================
 */
 void RB_BakeTextureMatrixIntoTexgen( idPlane lightProject[3], const float *textureMatrix ) {
 	float	genMatrix[16];
@@ -240,9 +245,9 @@ void RB_BakeTextureMatrixIntoTexgen( idPlane lightProject[3], const float *textu
 }
 
 /*
-==================
+====================
 R_SetDrawInteractions
-==================
+====================
 */
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						  idImage **image, idVec4 matrix[2], float color[4] ) {
@@ -286,8 +291,8 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 			// it doesn't currently look worth it.
 			if ( color[i] < 0 ) {
 				color[i] = 0;
-			} else if ( color[i] > 1.0 ) {
-				color[i] = 1.0;
+			} else if ( color[i] > 1.0f ) {
+				color[i] = 1.0f;
 			}
 		}
 	}
@@ -298,65 +303,35 @@ void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfa
 
   Shadow casters
 
-  Every light keeps a list of the original surfaces that cast its shadows. The Vulkan renderer
+  A view has a list of the original surfaces that cast shadows of its lights. The Vulkan renderer
   traces its shadow rays against them (stencil shadow volumes are no longer built at run time).
 
 ====================================================================
 */
 
 /*
-==================
-R_ShadowMap_AddCaster
+====================
+R_IsShadowCaster
 
-Adds a shadow casting surface of an interaction to the light's caster list.
-Mirrors the checks the stencil path does for its shadow volumes.
-==================
+	Mirrors the checks the stencil path does for its shadow volumes
+====================
 */
-void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
-							const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor ) {
-	if ( !tri || !shader ) {
-		return;
-	}
+bool R_IsShadowCaster( const viewEntity_t *vEntity, const idRenderLightLocal *lightDef ) {
 	// view weapons are drawn with a depth hack and never cast shadows
 	if ( vEntity->weaponDepthHack ) {
-		return;
+		return false;
 	}
-
-	const idRenderEntityLocal *entityDef = vEntity->entityDef;
-
 	// check for view specific shadow suppression (player shadows, etc)
 	if ( !r_skipSuppress.GetBool() ) {
-		if ( entityDef->parms.suppressShadowInViewID &&
-			entityDef->parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
-			return;
+		const renderEntity_t &parms = vEntity->entityDef->parms;
+		if ( parms.suppressShadowInViewID && parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
+			return false;
 		}
-		if ( entityDef->parms.suppressShadowInLightID &&
-			entityDef->parms.suppressShadowInLightID == lightDef->parms.lightId ) {
-			return;
-		}
-	}
-
-	// the shadow map is rendered from the original surface vertexes
-	if ( !tri->ambientCache ) {
-		if ( !R_CreateAmbientCache( tri, shader->ReceivesLighting() ) ) {
-			return;
+		if ( parms.suppressShadowInLightID && parms.suppressShadowInLightID == lightDef->parms.lightId ) {
+			return false;
 		}
 	}
-	vertexCache.Touch( tri->ambientCache );
-
-	if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-		vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-	}
-	if ( tri->indexCache ) {
-		vertexCache.Touch( tri->indexCache );
-	}
-
-	const idMaterial *linkShader = shader;
-	R_GlobalShaderOverride( &linkShader );
-
-	// NOSELFSHADOW surfaces cast shadows on other surfaces only, like the stencil path's localShadows
-	R_LinkLightSurf( noSelfShadow ? &vLight->shadowMapLocalCasters : &vLight->shadowMapCasters,
-		tri, vEntity, lightDef, linkShader, scissor, false );
+	return true;
 }
 
 /*
@@ -368,11 +343,11 @@ void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 */
 
 /*
-==================
+====================
 R_MeshDecals_IsDecalMaterial
 
-True for lit decal materials that the mesh decal pass replaces.
-==================
+	True for lit decal materials that the mesh decal pass replaces.
+====================
 */
 bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	if ( !material ) {
@@ -386,13 +361,12 @@ bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	if ( !material->IsDrawn() || !material->ReceivesLighting() ) {
 		return false;
 	}
-	// Code Modification - Spectrum Lights: "invisible ink" (hell symbols that only a light of the same spectrum
+	// "invisible ink" (hell symbols that only a light of the same spectrum
 	// reveals) can't go into the G-buffer, which every light shines on, so the symbols showed all the time. The
 	// forward interactions draw them: the front end only links them to lights of their spectrum.
 	if ( material->Spectrum() != 0 && material->Coverage() == MC_TRANSLUCENT ) {
 		return false;
 	}
-	// End of Code Modification - Spectrum Lights
 	// geometry the decal pass can't represent (or that has its own interaction shader)
 	if ( material->Deform() != DFRM_NONE || material->HasGui() || material->GetSort() == SS_SUBVIEW
 		|| material->GetSort() >= SS_POST_PROCESS || material->GetVirtualTexture() ) {
@@ -404,43 +378,53 @@ bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	return material->TestMaterialFlag( MF_POLYGONOFFSET ) && material->GetSort() == SS_DECAL;
 }
 
-// Code Modification - Joined Decals
+/*
+====================
+R_DecalAdds
+
+	Doom 3 only ever adds the light of translucent surfaces to the picture, whatever their alpha. Wall letters and logos count on
+	it: their textures have no alpha, only a black background, which covered the wall when it was blended like other decals. So
+	these add their colors to those of the surface. Materials written for this renderer (meshDecal, pbrParms,
+	decalTransmittance) have an alpha and are blended with it.
+====================
+*/
+bool R_DecalAdds( const idMaterial *material ) {
+	return R_MeshDecals_IsDecalMaterial( material ) && material->Coverage() == MC_TRANSLUCENT && material->GetMeshDecalMode() == 0
+		&& !material->HasPBR() && !material->HasDecalTransmittance();
+}
+
 idCVar r_vkDecalJoin( "r_vkDecalJoin", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"overlapping wet decals (lit decal materials with a pbrParms roughness up to 0.35, like blood) merge into one layer instead of being stacked" );
 
-// Code Modification - Decal Transmittance
 /*
 ====================
 R_DecalTransmits
 
-Decals that tint the surface below instead of covering it (decalTransmittance).
+	Decals that tint the surface below instead of covering it (decalTransmittance).
 ====================
 */
 bool R_DecalTransmits( const idMaterial *material ) {
 	return R_MeshDecals_IsDecalMaterial( material ) && material->HasDecalTransmittance();
 }
-// End of Code Modification - Decal Transmittance
 
 /*
 ====================
 R_DecalJoins
 
-Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.05 - 0.18.
+	Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.05 - 0.18.
 ====================
 */
 bool R_DecalJoins( const idMaterial *material ) {
-	// Code Modification - Decal Transmittance: always, as tints multiply and that has no order to begin with
+	// always, as tints multiply and that has no order to begin with
 	if ( R_DecalTransmits( material ) ) {
 		return true;
 	}
-	// End of Code Modification - Decal Transmittance
 	if ( !r_vkDecalJoin.GetBool() || !R_MeshDecals_IsDecalMaterial( material ) ) {
 		return false;
 	}
 	const float roughness = material->GetPBRRoughness();
 	return roughness >= 0.0f && roughness <= 0.35f && material->GetPBRMetalness() <= 0.0f;
 }
-// End of Code Modification - Joined Decals
 
 /*
 ====================================================================
@@ -458,4 +442,3 @@ idCVar r_sssDepthTolerance( "r_sssDepthTolerance", "2.0", CVAR_RENDERER | CVAR_A
 idCVar r_sssSkinTone( "r_sssSkinTone", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "For automatically detected materials (r_sssAutoMaterials), only texels whose diffuse color is a skin tone scatter, so clothes, hair and armor in the same texture stay sharp" );
 idCVar r_sssDebug( "r_sssDebug", "0", CVAR_RENDERER | CVAR_INTEGER, "1 = show the subsurface scattering mask (red = strength, green = width)", 0, 1 );
 
-// End of Code Modification - Vulkan Renderer Stage 12

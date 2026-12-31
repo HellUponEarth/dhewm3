@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Dhewm3Enhanced API list</title>
+<meta name="claude:search" content="Searchable reference of a game engine's source code: every class, struct, function, method, variable, constant, setting, console command and shader function. Type a name or what it should do, filter by kind and by who wrote it, and open the line on GitHub. White and cobalt, dense rows, like an API reference or code index.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#eef1fb);--soft:light-dark(#4a5068,#a4acc6);--zone:light-dark(#eef2ff,#141a30);--line:light-dark(#d3dbf7,#263055);--blue:light-dark(#1240e0,#8ea6ff);--strip:light-dark(#1240e0,#1a2f8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--strip);color:#fff;padding:28px max(16px,4vw) 24px}
+header>*,main,nav{max-width:1240px;margin-inline:auto}
+h1{font:600 clamp(30px,5vw,44px)/1.05 "Space Grotesk",Inter,sans-serif;margin:0 auto 8px}
+header p{margin:0 auto 18px;max-width:1240px}
+#q{display:block;width:100%;height:56px;padding:0 18px;border:0;border-radius:6px;font:18px Inter,sans-serif;background:var(--bg);color:var(--ink)}
+:focus-visible{outline:3px solid #ffb800;outline-offset:2px}
+.bar{background:var(--zone);padding:12px max(16px,4vw)}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:15px Inter,sans-serif;cursor:pointer}
+button[aria-pressed=true]{background:var(--strip);color:#fff;border-color:var(--strip)}
+button small{font-size:13px;opacity:.8}
+main{padding:16px max(16px,4vw) 60px;max-width:calc(1240px + 8vw)}
+#n{color:var(--soft);margin:4px 0 8px}
+#r{list-style:none;margin:0;padding:0}
+#r li{padding:10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:110px minmax(0,1fr);gap:2px 16px}
+#r .k{color:var(--soft);font-size:14px;padding-top:2px}
+#r code{font:15px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+#r mark{background:none;color:var(--blue);font-weight:600}
+#r p{margin:2px 0;grid-column:2;max-width:80ch;overflow-wrap:anywhere}
+#r a{grid-column:2;font-size:14px;color:var(--blue);overflow-wrap:anywhere}
+#m{margin-top:16px}
+@media(max-width:600px){#r li{grid-template-columns:minmax(0,1fr)}#r p,#r a{grid-column:1}}
+</style></head><body>
+<header><h1>Dhewm3Enhanced API list</h1>
+<p>Type a name, or what it should do: “glass shatter”, “rotate axis”, “random”.</p>
+<input id="q" type="search" placeholder="Search" aria-label="Search names and descriptions" autocomplete="off" spellcheck="false"></header>
+<div class="bar"><nav id="o" aria-label="Written by"></nav><nav id="k" aria-label="Kind" style="margin-top:8px"></nav></div>
+<main><p id="n" role="status">Loading the list</p><ul id="r"></ul><button id="m" hidden>Show more</button></main>
+<script>
+{
+const $=i=>document.getElementById(i),PAGE=100
+let head,rows=[],low=[],hits=[],shown=0,kind=-1,who=-1,timer
+const store={get(){try{return JSON.parse(localStorage.api||'{}')}catch{return{}}},set(v){try{localStorage.api=JSON.stringify(v)}catch{}}}
+async function load(){
+	const res=await fetch('api.json')
+	if(!res.ok)throw new Error(res.status)
+	const parts=[],reader=res.body.getReader();let size=0
+	for(;;){const{done,value}=await reader.read();if(done)break;parts.push(value);size+=value.length;$('n').textContent=`Loading the list, ${(size/1e6).toFixed(1)} MB`}
+	const all=JSON.parse(await new Blob(parts).text())
+	head=all[0];rows=all.slice(1)
+	low=rows.map(r=>[r[1].toLowerCase(),(r[2]+' '+head.files[r[3]][0]).toLowerCase()])
+	const old=store.get();$('q').value=old.q??'glass shatter';kind=old.kind??-1;who=old.who??-1
+	search();if(matchMedia('(hover:hover)').matches)$('q').focus()
+}
+// The same rule as Find() in api.py: every word, or one that means the same; the word itself and names count more
+function search(){
+	const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean)
+	const same=words.map(w=>head.topics.filter(t=>t.includes(w)).flat().filter(o=>o!==w))
+	const base=head.kinds.map(k=>k==='class'?6:/function|method/.test(k)?1:0)
+	const perKind=head.kinds.map(()=>0),perWho=[0,0];hits=[]
+	rows.forEach((r,i)=>{
+		const[code,rest]=low[i];let score=base[r[0]]
+		for(let j=0;j<words.length;j++){
+			const w=words[j]
+			if(code.includes(w))score+=6;else if(rest.includes(w))score+=4
+			else if(same[j].some(o=>code.includes(o)))score+=2;else if(same[j].some(o=>rest.includes(o)))score+=1;else return
+		}
+		const ours=head.files[r[3]][1]
+		if(kind<0||r[0]===kind)perWho[ours]++
+		if(who<0||ours===who)perKind[r[0]]++
+		if((kind<0||r[0]===kind)&&(who<0||ours===who))hits.push([score,i])
+	})
+	if(words.length)hits.sort((a,b)=>b[0]-a[0]||rows[a[1]][1].length-rows[b[1]][1].length)
+	pick('o',[['Everyone',-1,perWho[0]+perWho[1]],['id Software and dhewm3',0,perWho[0]],['Ours',1,perWho[1]]],who,v=>who=v)
+	pick('k',[['Everything',-1,perKind.reduce((a,b)=>a+b)],...head.kinds.map((k,i)=>[k[0].toUpperCase()+k.slice(1),i,perKind[i]])],kind,v=>kind=v)
+	$('n').textContent=hits.length?hits.length.toLocaleString('en')+' found':'Nothing found. Try fewer or other words.'
+	$('r').textContent='';shown=0;more([...words,...same.flat()])
+	store.set({q:$('q').value,kind,who})
+}
+function pick(id,list,on,set){
+	const had=document.activeElement?.parentNode===$(id)?document.activeElement.dataset.v:null
+	$(id).replaceChildren(...list.map(([name,v,count])=>{
+		const b=document.createElement('button'),s=document.createElement('small')
+		b.dataset.v=v;b.setAttribute('aria-pressed',v===on);s.textContent=count.toLocaleString('en');b.append(name+' ',s)
+		b.onclick=()=>{set(v);search()};return b}))
+	if(had!==null)$(id).querySelector(`[data-v="${had}"]`)?.focus()
+}
+let marks=[]
+function marked(text){
+	const el=document.createElement('code')
+	if(!marks.length){el.textContent=text;return el}
+	const re=new RegExp('('+marks.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi')
+	text.split(re).forEach((t,i)=>{if(i%2){const m=document.createElement('mark');m.textContent=t;el.append(m)}else el.append(t)})
+	return el
+}
+function more(words){
+	if(words)marks=words
+	$('r').append(...hits.slice(shown,shown+PAGE).map(([,i])=>{
+		const r=rows[i],[file]=head.files[r[3]],li=document.createElement('li'),k=document.createElement('span'),a=document.createElement('a')
+		k.className='k';k.textContent=head.kinds[r[0]];li.append(k,marked(r[1]))
+		if(r[2]){const p=document.createElement('p');p.textContent=r[2];li.append(p)}
+		a.textContent=file+':'+r[4];a.href=`https://github.com/HellUponEarth/dhewm3/blob/${head.commit}/${file.split('/').map(encodeURIComponent).join('/')}#L${r[4]}`
+		li.append(a);return li}))
+	shown+=PAGE;$('m').hidden=shown>=hits.length
+}
+$('m').onclick=()=>more()
+$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>head&&search(),120)}
+load().catch(()=>$('n').textContent='The list could not be loaded. Reload the page to try again.')
+}
+</script></body></html>

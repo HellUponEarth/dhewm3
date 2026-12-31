@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	renderDef: a 3D model or animation inside a GUI, with its own small render world.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/Game.h"
@@ -146,7 +154,6 @@ void idRenderWindow::Draw(int time, float x_, float y_) {
 
 	memset( &refdef, 0, sizeof( refdef ) );
 	refdef.vieworg = viewOffset.ToVec3();;
-	//refdef.vieworg.Set(-128, 0, 0);
 
 	refdef.viewaxis.Identity();
 	refdef.shaderParms[0] = 1;

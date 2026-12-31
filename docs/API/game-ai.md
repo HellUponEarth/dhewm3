@@ -1,0 +1,956 @@
+# game-ai
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/game/ai/AAS.cpp
+
+- method `idAAS::~idAAS( void )`
+- method `static idAAS *idAAS::Alloc( void )`
+- method `idAASLocal::idAASLocal( void )`
+- method `idAASLocal::~idAASLocal( void )`
+- method `virtual bool idAASLocal::Init( const idStr &mapName, unsigned int mapFileCRC )`
+- method `virtual bool idAASLocal::Trace( aasTrace_t &trace, const idVec3 &start, const idVec3 &end ) const`
+- method `virtual const idAASSettings *idAASLocal::GetSettings( void ) const`
+- method `virtual const idPlane &idAASLocal::GetPlane( int planeNum ) const`
+- method `virtual idVec3 idAASLocal::AreaCenter( int areaNum ) const`
+- method `virtual int idAASLocal::AreaFlags( int areaNum ) const`
+- method `virtual int idAASLocal::AreaTravelFlags( int areaNum ) const`
+- method `virtual int idAASLocal::BoundsReachableAreaNum( const idBounds &bounds, const int areaFlags ) const`
+- method `virtual int idAASLocal::PointAreaNum( const idVec3 &origin ) const`
+- method `virtual int idAASLocal::PointReachableAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags ) const`
+- method `virtual void idAASLocal::GetEdge( int edgeNum, idVec3 &start, idVec3 &end ) const`
+- method `virtual void idAASLocal::GetEdgeVertexNumbers( int edgeNum, int[2] verts ) const`
+- method `virtual void idAASLocal::PushPointIntoAreaNum( int areaNum, idVec3 &origin ) const`
+- method `virtual void idAASLocal::Shutdown( void )`
+- method `virtual void idAASLocal::Stats( void ) const`
+
+## neo/game/ai/AAS.h
+
+- typedef `typedef int aasHandle_t`
+- typedef `typedef struct aasGoal_s aasGoal_t`
+- typedef `typedef struct aasObstacle_s aasObstacle_t`
+- typedef `typedef struct aasPath_s aasPath_t`
+- constant `PATHTYPE_BARRIERJUMP = 2`
+- constant `PATHTYPE_JUMP = 3`
+- constant `PATHTYPE_WALK = 0`
+- constant `PATHTYPE_WALKOFFLEDGE = 1`
+- struct `struct aasGoal_s`
+- member `idVec3 aasGoal_s::origin` position of goal
+- member `int aasGoal_s::areaNum` area the goal is in
+- struct `struct aasObstacle_s`
+- member `idBounds aasObstacle_s::absBounds` absolute bounds of obstacle
+- member `idBounds aasObstacle_s::expAbsBounds` expanded absolute bounds of obstacle
+- struct `struct aasPath_s`
+- member `const idReachability *aasPath_s::reachability` reachability used for navigation
+- member `idVec3 aasPath_s::moveGoal` point the AI should move towards
+- member `idVec3 aasPath_s::secondaryGoal` secondary move goal for complex navigation
+- member `int aasPath_s::moveAreaNum` number of the area the AI should move towards
+- member `int aasPath_s::type` path type
+- class `class idAAS`
+- method `virtual aasHandle_t idAAS::AddObstacle( const idBounds &bounds )` Add an obstacle to the routing system.
+- method `virtual bool idAAS::FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 origin, const idVec3 &target, int travelFlags, aasObstacle_t *obstacles, int numObstacles, idAASCallback &callback ) const` Find the nearest goal which satisfies the callback.
+- method `virtual bool idAAS::FlyPathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags ) const` Creates a fly path towards the goal.
+- method `virtual bool idAAS::FlyPathValid( int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags, idVec3 &endPos, int &endAreaNum ) const` Returns true if one can fly along a straight line from the origin to the goal origin.
+- method `virtual bool idAAS::Init( const idStr &mapName, unsigned int mapFileCRC )` Initialize for the given map.
+- method `virtual bool idAAS::RouteToGoalArea( int areaNum, const idVec3 origin, int goalAreaNum, int travelFlags, int &travelTime, idReachability **reach ) const` Get the travel time and first reachability to be used towards the goal, returns true if there is a path.
+- method `virtual bool idAAS::SetAreaState( const idBounds &bounds, const int areaContents, bool disabled )` Find all areas within or touching the bounds with the given contents and disable/enable them for routing.
+- method `virtual bool idAAS::Trace( aasTrace_t &trace, const idVec3 &start, const idVec3 &end ) const` through the areas and report the first collision.
+- method `virtual bool idAAS::WalkPathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags ) const` Creates a walk path towards the goal.
+- method `virtual bool idAAS::WalkPathValid( int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags, idVec3 &endPos, int &endAreaNum ) const` Returns true if one can walk along a straight line from the origin to the goal origin.
+- method `virtual const idAASSettings *idAAS::GetSettings( void ) const` Get the AAS settings.
+- method `virtual const idPlane &idAAS::GetPlane( int planeNum ) const` Get a plane for a trace.
+- method `virtual idVec3 idAAS::AreaCenter( int areaNum ) const` Returns a reachable point inside the given area.
+- method `virtual int idAAS::AreaFlags( int areaNum ) const` Returns the area flags.
+- method `virtual int idAAS::AreaTravelFlags( int areaNum ) const` Returns the travel flags for traveling through the area.
+- method `virtual int idAAS::BoundsReachableAreaNum( const idBounds &bounds, const int areaFlags ) const` Returns the number of the first reachable area in or touching the bounds.
+- method `virtual int idAAS::GetWallEdges( int areaNum, const idBounds &bounds, int travelFlags, int *edges, int maxEdges ) const` Get wall edges.
+- method `virtual int idAAS::PointAreaNum( const idVec3 &origin ) const` Returns the number of the area the origin is in.
+- method `virtual int idAAS::PointReachableAreaNum( const idVec3 &origin, const idBounds &bounds, const int areaFlags ) const` Returns the number of the nearest reachable area for the given point.
+- method `virtual int idAAS::TravelTimeToGoalArea( int areaNum, const idVec3 &origin, int goalAreaNum, int travelFlags ) const` Returns the travel time towards the goal area in 100th of a second.
+- method `virtual void idAAS::GetEdge( int edgeNum, idVec3 &start, idVec3 &end ) const` Get an edge.
+- method `virtual void idAAS::GetEdgeVertexNumbers( int edgeNum, int[2] verts ) const` Get the vertex numbers for an edge.
+- method `virtual void idAAS::PushPointIntoAreaNum( int areaNum, idVec3 &origin ) const` Push the point into the area.
+- method `virtual void idAAS::RemoveAllObstacles( void )` Remove all obstacles from the routing system.
+- method `virtual void idAAS::RemoveObstacle( const aasHandle_t handle )` Remove an obstacle from the routing system.
+- method `virtual void idAAS::ShowFlyPath( const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const` Show the fly path from the origin towards the area.
+- method `virtual void idAAS::ShowWalkPath( const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const` Show the walk path from the origin towards the area.
+- method `virtual void idAAS::SortWallEdges( int *edges, int numEdges ) const` Sort the wall edges to create continuous sequences of walls.
+- method `virtual void idAAS::Stats( void ) const` Print AAS stats.
+- method `virtual void idAAS::Test( const idVec3 &origin )` from the given origin.
+- class `class idAASCallback`
+- method `idAASCallback::~idAASCallback( void )`
+- method `virtual bool idAASCallback::TestArea( const class idAAS *aas, int areaNum )`
+
+## neo/game/ai/AAS_debug.cpp
+
+- method `bool idAASLocal::PullPlayer( const idVec3 &origin, int toAreaNum ) const`
+- method `const idBounds &idAASLocal::DefaultSearchBounds( void ) const`
+- method `virtual void idAASLocal::ShowFlyPath( const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const`
+- method `virtual void idAASLocal::ShowWalkPath( const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const`
+- method `virtual void idAASLocal::Test( const idVec3 &origin )`
+- method `void idAASLocal::DrawArea( int areaNum ) const`
+- method `void idAASLocal::DrawCone( const idVec3 &origin, const idVec3 &dir, float radius, const idVec4 &color ) const`
+- method `void idAASLocal::DrawEdge( int edgeNum, bool arrow ) const`
+- method `void idAASLocal::DrawFace( int faceNum, bool side ) const`
+- method `void idAASLocal::DrawReachability( const idReachability *reach ) const`
+- method `void idAASLocal::RandomPullPlayer( const idVec3 &origin ) const`
+- method `void idAASLocal::ShowArea( const idVec3 &origin ) const`
+- method `void idAASLocal::ShowHideArea( const idVec3 &origin, int targerAreaNum ) const`
+- method `void idAASLocal::ShowPushIntoArea( const idVec3 &origin ) const`
+- method `void idAASLocal::ShowWallEdges( const idVec3 &origin ) const`
+
+## neo/game/ai/AAS_local.h
+
+- class `class idAASLocal : idAAS`
+- method `const idAASFile *idAASLocal::GetFile( void ) const` the level map draws the AAS floors
+- member `idAASFile *idAASLocal::file`
+- member `idList<idRoutingObstacle *> idAASLocal::obstacleList` list with obstacles
+- member `idRoutingCache ***idAASLocal::areaCacheIndex` for each area in each cluster the travel times to all other areas in the cluster
+- member `idRoutingCache **idAASLocal::portalCacheIndex` for each area in the world the travel times from each portal
+- member `idRoutingCache *idAASLocal::cacheListEnd` end of list with cache sorted from oldest to newest
+- member `idRoutingCache *idAASLocal::cacheListStart` start of list with cache sorted from oldest to newest
+- member `idRoutingUpdate *idAASLocal::areaUpdate` memory used to update the area routing cache
+- member `idRoutingUpdate *idAASLocal::portalUpdate` memory used to update the portal routing cache
+- member `idStr idAASLocal::name`
+- member `int idAASLocal::areaCacheIndexSize` number of area cache entries
+- member `int idAASLocal::numAreaTravelTimes` number of area travel times
+- member `int idAASLocal::portalCacheIndexSize` number of portal cache entries
+- member `int idAASLocal::totalCacheMemory` total cache memory used
+- member `unsigned short *idAASLocal::areaTravelTimes` travel times through the areas
+- member `unsigned short *idAASLocal::goalAreaTravelTimes` travel times to goal areas
+- class `class idRoutingCache`
+- member `idRoutingCache *idRoutingCache::next` next in list
+- member `idRoutingCache *idRoutingCache::prev` previous in list
+- member `idRoutingCache *idRoutingCache::time_next` next in time based list
+- member `idRoutingCache *idRoutingCache::time_prev` previous in time based list
+- member `int idRoutingCache::areaNum` area of the cache
+- member `int idRoutingCache::cluster` cluster of the cache
+- member `int idRoutingCache::size` size of cache
+- member `int idRoutingCache::travelFlags` combinations of the travel flags
+- member `int idRoutingCache::type` portal or area cache
+- member `unsigned char *idRoutingCache::reachabilities` reachabilities used for routing
+- member `unsigned short *idRoutingCache::travelTimes` travel time for every area
+- member `unsigned short idRoutingCache::startTravelTime` travel time to start with
+- class `class idRoutingObstacle`
+- method `idRoutingObstacle::idRoutingObstacle( void )`
+- member `idBounds idRoutingObstacle::bounds` obstacle bounds
+- member `idList<int> idRoutingObstacle::areas` areas the bounds are in
+- class `class idRoutingUpdate`
+- member `bool idRoutingUpdate::isInList` true if the update is in the list
+- member `idRoutingUpdate *idRoutingUpdate::next` next in list
+- member `idRoutingUpdate *idRoutingUpdate::prev` prev in list
+- member `idVec3 idRoutingUpdate::start` start point into area
+- member `int idRoutingUpdate::areaNum` area number of this update
+- member `int idRoutingUpdate::cluster` cluster number of this update
+- member `unsigned short *idRoutingUpdate::areaTravelTimes` travel times within the area
+- member `unsigned short idRoutingUpdate::tmpTravelTime` temporary travel time
+
+## neo/game/ai/AAS_pathing.cpp
+
+- typedef `typedef struct wallEdge_s wallEdge_t`
+- constant `const float flyPathSampleDistance`
+- constant `const float maxFlyPathDistance`
+- constant `const float maxWalkPathDistance`
+- constant `const float walkPathSampleDistance`
+- constant `const int maxFlyPathIterations`
+- constant `const int maxWalkPathIterations`
+- macro `#define SUBSAMPLE_FLY_PATH`
+- macro `#define SUBSAMPLE_WALK_PATH`
+- method `bool idAASLocal::EdgeSplitPoint( idVec3 &split, int edgeNum, const idPlane &plane ) const` calculates split point of the edge with the plane returns true if the split point is between the edge vertices
+- method `bool idAASLocal::FloorEdgeSplitPoint( idVec3 &split, int areaNum, const idPlane &splitPlane, const idPlane &frontPlane, bool closest ) const` calculates either the closest or furthest point on the floor of the area which also lies on the pathPlane the point has to be on the front side of the frontPlane to be valid
+- method `idVec3 idAASLocal::SubSampleFlyPath( int areaNum, const idVec3 &origin, const idVec3 &start, const idVec3 &end, int travelFlags, int &endAreaNum ) const`
+- method `idVec3 idAASLocal::SubSampleWalkPath( int areaNum, const idVec3 &origin, const idVec3 &start, const idVec3 &end, int travelFlags, int &endAreaNum ) const`
+- method `virtual bool idAASLocal::FlyPathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags ) const` FIXME: don't stop optimizing on first failure ?
+- method `virtual bool idAASLocal::FlyPathValid( int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags, idVec3 &endPos, int &endAreaNum ) const` returns true if one can fly in a straight line between origin and goalOrigin
+- method `virtual bool idAASLocal::WalkPathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags ) const` FIXME: don't stop optimizing on first failure ?
+- method `virtual bool idAASLocal::WalkPathValid( int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin, int travelFlags, idVec3 &endPos, int &endAreaNum ) const` returns true if one can walk in a straight line between origin and goalOrigin
+- method `virtual int idAASLocal::GetWallEdges( int areaNum, const idBounds &bounds, int travelFlags, int *edges, int maxEdges ) const`
+- method `virtual void idAASLocal::SortWallEdges( int *edges, int numEdges ) const`
+- struct `struct wallEdge_s`
+- member `int wallEdge_s::edgeNum`
+- member `int[2] wallEdge_s::verts`
+- member `struct wallEdge_s *wallEdge_s::next`
+
+## neo/game/ai/AAS_routing.cpp
+
+- macro `#define CACHETYPE_AREA`
+- macro `#define CACHETYPE_PORTAL`
+- macro `#define LEDGE_TRAVELTIME_PANALTY`
+- macro `#define MAX_ROUTING_CACHE_MEMORY`
+- method `bool idAASLocal::SetAreaState_r( int nodeNum, const idBounds &bounds, const int areaContents, bool disabled )`
+- method `bool idAASLocal::SetupRouting( void )`
+- method `idReachability *idAASLocal::GetAreaReachability( int areaNum, int reachabilityNum ) const`
+- method `idRoutingCache *idAASLocal::GetAreaRoutingCache( int clusterNum, int areaNum, int travelFlags ) const`
+- method `idRoutingCache *idAASLocal::GetPortalRoutingCache( int clusterNum, int areaNum, int travelFlags ) const`
+- method `int idAASLocal::ClusterAreaNum( int clusterNum, int areaNum ) const`
+- method `unsigned short idAASLocal::AreaTravelTime( int areaNum, const idVec3 &start, const idVec3 &end ) const`
+- method `virtual aasHandle_t idAASLocal::AddObstacle( const idBounds &bounds )`
+- method `virtual bool idAASLocal::FindNearestGoal( aasGoal_t &goal, int areaNum, const idVec3 origin, const idVec3 &target, int travelFlags, aasObstacle_t *obstacles, int numObstacles, idAASCallback &callback ) const`
+- method `virtual bool idAASLocal::RouteToGoalArea( int areaNum, const idVec3 origin, int goalAreaNum, int travelFlags, int &travelTime, idReachability **reach ) const`
+- method `virtual bool idAASLocal::SetAreaState( const idBounds &bounds, const int areaContents, bool disabled )`
+- method `virtual int idAASLocal::TravelTimeToGoalArea( int areaNum, const idVec3 &origin, int goalAreaNum, int travelFlags ) const`
+- method `virtual void idAASLocal::RemoveAllObstacles( void )`
+- method `virtual void idAASLocal::RemoveObstacle( const aasHandle_t handle )`
+- method `void idAASLocal::CalculateAreaTravelTimes( void )`
+- method `void idAASLocal::DeleteAreaTravelTimes( void )`
+- method `void idAASLocal::DeleteClusterCache( int clusterNum )`
+- method `void idAASLocal::DeleteOldestCache( void ) const`
+- method `void idAASLocal::DeletePortalCache( void )`
+- method `void idAASLocal::DisableArea( int areaNum )`
+- method `void idAASLocal::EnableArea( int areaNum )`
+- method `void idAASLocal::GetBoundsAreas_r( int nodeNum, const idBounds &bounds, idList<int> &areas ) const`
+- method `void idAASLocal::LinkCache( idRoutingCache *cache ) const` link the cache in the cache list sorted from oldest to newest cache
+- method `void idAASLocal::RemoveRoutingCacheUsingArea( int areaNum )`
+- method `void idAASLocal::RoutingStats( void ) const`
+- method `void idAASLocal::SetObstacleState( const idRoutingObstacle *obstacle, bool enable )`
+- method `void idAASLocal::SetupRoutingCache( void )`
+- method `void idAASLocal::ShutdownRouting( void )`
+- method `void idAASLocal::ShutdownRoutingCache( void )`
+- method `void idAASLocal::UnlinkCache( idRoutingCache *cache ) const`
+- method `void idAASLocal::UpdateAreaRoutingCache( idRoutingCache *areaCache ) const`
+- method `void idAASLocal::UpdatePortalRoutingCache( idRoutingCache *portalCache ) const`
+- method `idRoutingCache::idRoutingCache( int size )`
+- method `idRoutingCache::~idRoutingCache( void )`
+- method `int idRoutingCache::Size( void ) const`
+
+## neo/game/ai/AI.cpp
+
+- function `bool ValidForBounds( const idAASSettings *settings, const idBounds &bounds )`
+- function `idVec3 Seek( idVec3 &vel, const idVec3 &org, const idVec3 &goal, float prediction )`
+- function `static idVec3 MuzzleFlashOrigin( const idVec3 &flash, const idVec3 &forward, const idEntity *shooter )` The flash joint of some guns sits inside the barrel, whose traced shadow would swallow the light: it goes a little ahead of it, but not into a wall.
+- variable `static const char *[13] moveCommandString`
+- constant `const idEventDef EV_CombatNode_MarkUsed` idCombatNode
+- cvar `g_strideWarp "1"` monsters that are slowed down or blocked take shorter steps instead of sliding their feet; 0 = original
+- method `idAASFindAreaOutOfRange::idAASFindAreaOutOfRange( const idVec3 &targetPos, float maxDist )`
+- method `virtual bool idAASFindAreaOutOfRange::TestArea( const idAAS *aas, int areaNum )`
+- method `idAASFindAttackPosition::idAASFindAttackPosition( const idAI *self, const idMat3 &gravityAxis, idEntity *target, const idVec3 &targetPos, const idVec3 &fireOffset )`
+- method `idAASFindAttackPosition::~idAASFindAttackPosition( void )`
+- method `virtual bool idAASFindAttackPosition::TestArea( const idAAS *aas, int areaNum )`
+- method `idAASFindCover::idAASFindCover( const idVec3 &hideFromPos )`
+- method `idAASFindCover::~idAASFindCover( void )`
+- method `virtual bool idAASFindCover::TestArea( const idAAS *aas, int areaNum )`
+- method `bool idAI::AttackMelee( const char *meleeDefName )` jointname allows the endpoint to be exactly specified in the model, as for the commando tentacle. If not specified, it will be set to the facing direction + melee_range. kickDir is specified in the monster's coordinate system, and gives the direction that the view kick and knockback should go
+- method `bool idAI::CheckSteering( const aiSteer_t &steer ) const` False if the original function gives another way than WorkOutSteering did.
+- method `bool idAI::DirectMoveToPosition( const idVec3 &pos )`
+- method `bool idAI::EnemyPositionValid( void ) const`
+- method `bool idAI::EntityCanSeePos( idActor *actor, const idVec3 &actorOrigin, const idVec3 &pos )`
+- method `bool idAI::FaceEnemy( void )` Continually face the enemy's last known position. MoveDone is always true in this case.
+- method `bool idAI::FaceEntity( idEntity *ent )` Continually face the entity position. MoveDone is always true in this case.
+- method `bool idAI::FacingIdeal( void )` turning
+- method `bool idAI::GetAimDir( const idVec3 &firePos, idEntity *aimAtEnt, const idEntity *ignore, idVec3 &aimDir ) const`
+- method `bool idAI::GetMovePos( idVec3 &seekPos )`
+- method `bool idAI::KeepMovePos( idVec3 &seekPos )` The part of GetMovePos that runs in the tics between two turns of a monster. False if it needs a new place to go.
+- method `bool idAI::MoveDone( void ) const`
+- method `bool idAI::MoveOutOfRange( idEntity *entity, float range )`
+- method `bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim )`
+- method `bool idAI::MoveToCover( idEntity *entity, const idVec3 &pos )`
+- method `bool idAI::MoveToEnemy( void )`
+- method `bool idAI::MoveToEnemyHeight( void )`
+- method `bool idAI::MoveToEntity( idEntity *ent )`
+- method `bool idAI::MoveToPosition( const idVec3 &pos )`
+- method `bool idAI::NewWanderDir( const idVec3 &dest )`
+- method `bool idAI::NoWayToGoal( void )` Gives up a move that can't be made. Always returns false, for the functions that start one.
+- method `bool idAI::PathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const`
+- method `bool idAI::ReachedPos( const idVec3 &pos, const moveCommand_t moveCommand ) const`
+- method `bool idAI::SlideToPosition( const idVec3 &pos, float time )`
+- method `bool idAI::StepDirection( float dir )`
+- method `bool idAI::TestMelee( void ) const`
+- method `bool idAI::TurnToward( const idVec3 &pos )`
+- method `bool idAI::TurnToward( float yaw )`
+- method `bool idAI::WanderAround( void )`
+- method `const idDeclParticle *idAI::SpawnParticlesOnJoint( particleEmitter_t &pe, const char *particleName, const char *jointName )` effects
+- method `float idAI::TravelDistance( const idVec3 &start, const idVec3 &end ) const` Returns the approximate travel distance from one position to the goal, or if no AAS, the straight line distance. This is feakin' slow, so it's not good to do it too many times per frame. It also is slower the further you are from the goal, so try to break the goals up into shorter distances.
+- method `idAI::idAI( void )`
+- method `idAI::~idAI( void )`
+- method `idActor *idAI::GetEnemy( void ) const`
+- method `idActor *idAI::HeardEntity( void ) const` who made a noise
+- method `idProjectile *idAI::CreateProjectile( const idVec3 &pos, const idVec3 &dir )`
+- method `idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, bool clampToAttackCone )`
+- method `idVec3 idAI::ProjectileStart( const idVec3 &muzzle, const idBounds &projBounds ) const` A place inside the monster's bounds. A projectile is first moved from here to the muzzle, so that a gun that sticks through a wall doesn't shoot through it.
+- method `int idAI::PointReachableAreaNum( const idVec3 &pos, const float boundsScale ) const`
+- method `int idAI::ReactionTo( const idEntity *ent )`
+- method `static void idAI::List_f( const idCmdArgs &args )` Outputs a list of all monsters to the console.
+- method `talkState_t idAI::GetTalkState( void ) const`
+- method `virtual bool idAI::CanPlayChatterSounds( void ) const` Used for playing chatter sounds on monsters.
+- method `virtual bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )` damage
+- method `virtual bool idAI::UpdateAnimationControllers( void )`
+- method `virtual void idAI::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse )` movement
+- method `virtual void idAI::DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage )` callback function for when another entity received damage from this entity. damage can be adjusted and returned to the caller. FIXME: This gets called when we call idPlayer::CalcDamagePoints from idAI::AttackMelee, which then checks for a saving throw, possibly forcing a miss. This is harmless behavior ATM, but is not intuitive.
+- method `virtual void idAI::DormantBegin( void )` called when entity becomes dormant
+- method `virtual void idAI::DormantEnd( void )` called when entity wakes from being dormant
+- method `virtual void idAI::Hide( void )`
+- method `virtual void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location )`
+- method `virtual void idAI::Show( void )`
+- method `virtual void idAI::Think( void )`
+- method `void idAI::Activate( idEntity *activator )` Notifies the script that a monster has been activated by a trigger or flashlight
+- method `void idAI::AddComponents( void )`
+- method `void idAI::AddFlyBob( idVec3 &vel )`
+- method `void idAI::AdjustFlyHeight( idVec3 &vel, const idVec3 &goalPos )`
+- method `void idAI::AdjustFlySpeed( idVec3 &vel )`
+- method `void idAI::AdjustFlyingAngles( void )`
+- method `void idAI::AnimMove( void )`
+- method `void idAI::BeginAttack( const char *name )`
+- method `void idAI::BlockedFailSafe( void )`
+- method `void idAI::CalculateAttackOffsets( void )` calculate joint positions on attack frames so we can do proper "can hit" tests
+- method `void idAI::CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos )`
+- method `void idAI::ClearEnemy( void )` enemy management
+- method `void idAI::CreateProjectileClipModel( void ) const` attacks
+- method `void idAI::DeadMove( void )`
+- method `void idAI::DirectDamage( const char *meleeDefName, idEntity *ent )` Causes direct damage to an entity kickDir is specified in the monster's coordinate system, and gives the direction that the view kick and knockback should go
+- method `void idAI::DrawRoute( void ) const`
+- method `void idAI::EndAttack( void )`
+- method `void idAI::EnemyDead( void )`
+- method `void idAI::FinishGroundMove( const idVec3 &oldorigin )` What walking and sliding do once the physics have run: hit or kick what is in the way, touch triggers.
+- method `void idAI::FlyMove( void )`
+- method `void idAI::FlySeekGoal( idVec3 &vel, idVec3 &goalPos )`
+- method `void idAI::FlyTurn( void )`
+- method `void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const idVec3 &goalPos, idVec3 &newPos )`
+- method `void idAI::GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta )`
+- method `void idAI::GetMuzzle( const char *jointname, idVec3 &muzzle, idMat3 &axis )` special effects
+- method `void idAI::InitMuzzleFlash( void )`
+- method `void idAI::KickObstacles( const idVec3 &dir, float force, idEntity *alwaysKick )` navigation
+- method `void idAI::LinkScriptVariables( void )` AI script state management
+- method `void idAI::PlayChatter( void )`
+- method `void idAI::PlayCinematic( void )`
+- method `void idAI::PushWithAF( void )`
+- method `void idAI::RemoveProjectile( void )`
+- method `void idAI::Restore( idRestoreGame *savefile )`
+- method `void idAI::Save( idSaveGame *savefile ) const`
+- method `void idAI::SetAAS( void )` ai/ai.cpp
+- method `void idAI::SetChatSound( void )`
+- method `void idAI::SetEnemy( idActor *newEnemy )`
+- method `void idAI::SetEnemyPosition( void )`
+- method `void idAI::SlideMove( void )`
+- method `void idAI::Spawn( void )`
+- method `void idAI::SpawnParticles( const char *keyName )`
+- method `void idAI::StaticMove( void )`
+- method `void idAI::StopMove( moveStatus_t status )` movement control
+- method `void idAI::TakeTurn( void )` Sets decides: whether the monster looks around and runs its script in this tic.
+- method `void idAI::TalkTo( idActor *actor )`
+- method `void idAI::TouchedByFlashlight( idActor *flashlight_owner )`
+- method `void idAI::TriggerParticles( const char *jointName )`
+- method `void idAI::TriggerWeaponEffects( const idVec3 &muzzle )`
+- method `void idAI::Turn( void )`
+- method `void idAI::UpdateAIScript( void )`
+- method `void idAI::UpdateEnemyPosition( void )`
+- method `void idAI::UpdateMuzzleFlash( void )`
+- method `void idAI::UpdateParticles( void )`
+- method `void idAI::WorkOutSteering( aiSteer_t &steer ) const` see ecs/AISystems.h Fills in the way for steer.goal. Called from jobs: only reads the game.
+- method `bool idCombatNode::EntityInView( idActor *actor, const idVec3 &pos )`
+- method `bool idCombatNode::IsDisabled( void ) const`
+- method `idCombatNode::idCombatNode( void )`
+- method `static idClass *idCombatNode::CreateInstance( void )`
+- method `static void idCombatNode::DrawDebugInfo( void )`
+- method `virtual idTypeInfo *idCombatNode::GetType( void ) const`
+- method `void idCombatNode::Event_Activate( idEntity *activator )`
+- method `void idCombatNode::Event_MarkUsed( void )`
+- method `void idCombatNode::Restore( idRestoreGame *savefile )`
+- method `void idCombatNode::Save( idSaveGame *savefile ) const`
+- method `void idCombatNode::Spawn( void )`
+- method `idMoveState::idMoveState( void )`
+- method `void idMoveState::Restore( idRestoreGame *savefile )`
+- method `void idMoveState::Save( idSaveGame *savefile ) const`
+
+## neo/game/ai/AI.h
+
+- enum `enum moveCommand_t`
+- enum `enum moveStatus_t` status results from move commands make sure to change script/doom_defs.script if you add any, or change their order
+- enum `enum moveType_t` defined in script/ai_base.script. please keep them up to date.
+- enum `enum stopEvent_t` path prediction
+- enum `enum talkState_t`
+- typedef `typedef enum moveCommand_t moveCommand_t`
+- typedef `typedef enum moveStatus_t moveStatus_t` status results from move commands make sure to change script/doom_defs.script if you add any, or change their order
+- typedef `typedef enum moveType_t moveType_t` defined in script/ai_base.script. please keep them up to date.
+- typedef `typedef enum stopEvent_t stopEvent_t` path prediction
+- typedef `typedef enum talkState_t talkState_t`
+- typedef `typedef struct obstaclePath_s obstaclePath_t` obstacle avoidance
+- typedef `typedef struct particleEmitter_s particleEmitter_t`
+- typedef `typedef struct predictedPath_s predictedPath_t`
+- variable `idCVar g_keepCorpses` dead monsters and demons never burn away or vanish: corpses stay in the level (0 = original)
+- constant `MOVETYPE_ANIM = 1`
+- constant `MOVETYPE_DEAD = 0`
+- constant `MOVETYPE_FLY = 3`
+- constant `MOVETYPE_SLIDE = 2`
+- constant `MOVETYPE_STATIC = 4`
+- constant `MOVE_FACE_ENEMY = 1`
+- constant `MOVE_FACE_ENTITY = 2`
+- constant `MOVE_NONE = 0`
+- constant `MOVE_OUT_OF_RANGE = 6`
+- constant `MOVE_SLIDE_TO_POSITION = 11`
+- constant `MOVE_STATUS_BLOCKED_BY_ENEMY = 7`
+- constant `MOVE_STATUS_BLOCKED_BY_MONSTER = 8`
+- constant `MOVE_STATUS_BLOCKED_BY_OBJECT = 6`
+- constant `MOVE_STATUS_BLOCKED_BY_WALL = 5`
+- constant `MOVE_STATUS_DEST_NOT_FOUND = 3`
+- constant `MOVE_STATUS_DEST_UNREACHABLE = 4`
+- constant `MOVE_STATUS_DONE = 0`
+- constant `MOVE_STATUS_MOVING = 1`
+- constant `MOVE_STATUS_WAITING = 2`
+- constant `MOVE_TO_ATTACK_POSITION = 7`
+- constant `MOVE_TO_COVER = 8`
+- constant `MOVE_TO_ENEMY = 3`
+- constant `MOVE_TO_ENEMYHEIGHT = 4`
+- constant `MOVE_TO_ENTITY = 5`
+- constant `MOVE_TO_POSITION = 9`
+- constant `MOVE_TO_POSITION_DIRECT = 10`
+- constant `MOVE_WANDER = 12`
+- constant `NUM_MOVETYPES = 5`
+- constant `NUM_MOVE_COMMANDS = 13`
+- constant `NUM_NONMOVING_COMMANDS = 3` commands &lt; NUM_NONMOVING_COMMANDS don't cause a change in position
+- constant `NUM_TALK_STATES = 4`
+- constant `SE_BLOCKED = 1`
+- constant `SE_ENTER_LEDGE_AREA = 2`
+- constant `SE_ENTER_OBSTACLE = 4`
+- constant `SE_FALL = 8`
+- constant `SE_LAND = 16`
+- constant `TALK_BUSY = 3`
+- constant `TALK_DEAD = 1`
+- constant `TALK_NEVER = 0`
+- constant `TALK_OK = 2`
+- constant `const float AI_FLY_DAMPENING`
+- constant `const float AI_HEARING_RANGE`
+- constant `const float AI_SEEK_PREDICTION`
+- constant `const float AI_TURN_PREDICTION`
+- constant `const float AI_TURN_SCALE`
+- constant `const float SQUARE_ROOT_OF_2` idAI
+- constant `const idEventDef AI_AttackMelee`
+- constant `const idEventDef AI_AttackMissile`
+- constant `const idEventDef AI_BeginAttack`
+- constant `const idEventDef AI_CreateMissile`
+- constant `const idEventDef AI_DirectDamage`
+- constant `const idEventDef AI_DisableClip`
+- constant `const idEventDef AI_DisableGravity`
+- constant `const idEventDef AI_EnableClip`
+- constant `const idEventDef AI_EnableGravity`
+- constant `const idEventDef AI_EndAttack`
+- constant `const idEventDef AI_FireMissileAtTarget`
+- constant `const idEventDef AI_JumpFrame`
+- constant `const idEventDef AI_MuzzleFlash`
+- constant `const idEventDef AI_RandomPath`
+- constant `const idEventDef AI_TriggerParticles`
+- constant `const int DEFAULT_FLY_OFFSET`
+- macro `#define ATTACK_IGNORE`
+- macro `#define ATTACK_ON_ACTIVATE`
+- macro `#define ATTACK_ON_DAMAGE`
+- macro `#define ATTACK_ON_SIGHT`
+- macro `#define DI_NODIR`
+- class `class idAASFindAreaOutOfRange : idAASCallback`
+- member `float idAASFindAreaOutOfRange::maxDistSqr`
+- member `idVec3 idAASFindAreaOutOfRange::targetPos`
+- class `class idAASFindAttackPosition : idAASCallback`
+- member `const idAI *idAASFindAttackPosition::self`
+- member `idBounds idAASFindAttackPosition::excludeBounds`
+- member `idEntity *idAASFindAttackPosition::target`
+- member `idMat3 idAASFindAttackPosition::gravityAxis`
+- member `idVec3 idAASFindAttackPosition::fireOffset`
+- member `idVec3 idAASFindAttackPosition::targetPos`
+- member `int[4] idAASFindAttackPosition::PVSAreas`
+- member `pvsHandle_t idAASFindAttackPosition::targetPVS`
+- class `class idAASFindCover : idAASCallback`
+- member `int[4] idAASFindCover::PVSAreas`
+- member `pvsHandle_t idAASFindCover::hidePVS`
+- class `class idAI : idActor`
+- method `bool idAI::CheckForEnemy( void )`
+- method `bool idAI::ParticlesActive( void )`
+- method `idWoundReact &idAI::WoundReact( void )` Wound Reactions
+- method `void idAI::HeardSound( idEntity *ent, const char *action )`
+- variable `static idEventFunc<idAI>[] idAI::eventCallbacks`
+- variable `static idTypeInfo idAI::Type`
+- member `bool idAI::af_push_moveables` allow the articulated figure to push moveable objects
+- member `bool idAI::allowHiddenMovement` allows character to still move around while hidden
+- member `bool idAI::allowJointMod`
+- member `bool idAI::allowMove` disables any animation movement
+- member `bool idAI::decides` Entity Component System this tic is one of its turns
+- member `bool idAI::disableGravity` disables gravity and allows vertical movement by the animation
+- member `bool idAI::ignore_obstacles`
+- member `bool idAI::lastHitCheckResult` weapon/attack vars
+- member `bool idAI::restartParticles` should smoke emissions restart
+- member `bool idAI::useBoneAxis` use the bone vs the model axis
+- member `bool idAI::wakeOnFlashlight`
+- member `const idDict *idAI::projectileDef`
+- member `const idSoundShader *idAI::chat_snd` chatter/talking
+- member `float idAI::anim_turn_amount`
+- member `float idAI::anim_turn_angles`
+- member `float idAI::anim_turn_yaw`
+- member `float idAI::blockedRadius`
+- member `float idAI::current_yaw`
+- member `float idAI::eyeFocusRate`
+- member `float idAI::eyeHorizontalOffset`
+- member `float idAI::eyeVerticalOffset`
+- member `float idAI::fly_bob_horz`
+- member `float idAI::fly_bob_strength`
+- member `float idAI::fly_bob_vert`
+- member `float idAI::fly_pitch`
+- member `float idAI::fly_pitch_max`
+- member `float idAI::fly_pitch_scale`
+- member `float idAI::fly_roll`
+- member `float idAI::fly_roll_max`
+- member `float idAI::fly_roll_scale`
+- member `float idAI::fly_seek_scale`
+- member `float idAI::fly_speed`
+- member `float idAI::headFocusRate`
+- member `float idAI::ideal_yaw` turning
+- member `float idAI::kickForce`
+- member `float idAI::melee_range`
+- member `float idAI::projectileRadius`
+- member `float idAI::projectileSpeed`
+- member `float idAI::projectile_height_to_distance_ratio` calculates the maximum height a projectile can be thrown
+- member `float idAI::shrivel_rate` special fx
+- member `float idAI::turnRate`
+- member `float idAI::turnVel`
+- member `idAAS *idAI::aas` navigation
+- member `idAngles idAI::destLookAng`
+- member `idAngles idAI::eyeAng`
+- member `idAngles idAI::eyeMax`
+- member `idAngles idAI::eyeMin` joint controllers
+- member `idAngles idAI::lookAng`
+- member `idAngles idAI::lookMax`
+- member `idAngles idAI::lookMin`
+- member `idClipModel *idAI::projectileClipModel`
+- member `idEntityPtr<idActor> idAI::enemy` variables
+- member `idEntityPtr<idActor> idAI::talkTarget`
+- member `idEntityPtr<idEntity> idAI::focusEntity`
+- member `idEntityPtr<idProjectile> idAI::projectile`
+- member `idList<idAngles> idAI::lookJointAngles`
+- member `idList<idVec3> idAI::missileLaunchOffset`
+- member `idList<jointHandle_t> idAI::lookJoints`
+- member `idList<particleEmitter_t> idAI::particles` particle data
+- member `idMoveState idAI::move`
+- member `idMoveState idAI::savedMove`
+- member `idPhysics_Monster idAI::physicsObj` physics
+- member `idProceduralAnim idAI::procAnim` Not saved, re-initialized from the spawn args on restore.
+- member `idScriptBool idAI::AI_ACTIVATED`
+- member `idScriptBool idAI::AI_BLOCKED`
+- member `idScriptBool idAI::AI_DAMAGE`
+- member `idScriptBool idAI::AI_DEAD`
+- member `idScriptBool idAI::AI_DEST_UNREACHABLE`
+- member `idScriptBool idAI::AI_ENEMY_DEAD`
+- member `idScriptBool idAI::AI_ENEMY_IN_FOV`
+- member `idScriptBool idAI::AI_ENEMY_REACHABLE`
+- member `idScriptBool idAI::AI_ENEMY_VISIBLE`
+- member `idScriptBool idAI::AI_FORWARD`
+- member `idScriptBool idAI::AI_HIT_ENEMY`
+- member `idScriptBool idAI::AI_JUMP`
+- member `idScriptBool idAI::AI_MOVE_DONE`
+- member `idScriptBool idAI::AI_OBSTACLE_IN_PATH`
+- member `idScriptBool idAI::AI_ONGROUND`
+- member `idScriptBool idAI::AI_PAIN`
+- member `idScriptBool idAI::AI_PUSHED`
+- member `idScriptBool idAI::AI_TALK` script variables
+- member `idScriptFloat idAI::AI_SPECIAL_DAMAGE`
+- member `idStr idAI::attack`
+- member `idVec3 idAI::currentFocusPos`
+- member `idVec3 idAI::lastReachableEnemyPos`
+- member `idVec3 idAI::lastVisibleEnemyEyeOffset`
+- member `idVec3 idAI::lastVisibleEnemyPos`
+- member `idVec3 idAI::lastVisibleReachableEnemyPos`
+- member `idVec3 idAI::projectileGravity`
+- member `idVec3 idAI::projectileVelocity`
+- member `idWoundReact idAI::woundReact` not saved either
+- member `int idAI::alignHeadTime`
+- member `int idAI::blockedAttackTime`
+- member `int idAI::blockedMoveTime`
+- member `int idAI::chat_max`
+- member `int idAI::chat_min`
+- member `int idAI::chat_time`
+- member `int idAI::current_cinematic`
+- member `int idAI::flashTime`
+- member `int idAI::fly_offset` prefered offset from player's view
+- member `int idAI::focusAlignTime`
+- member `int idAI::focusTime`
+- member `int idAI::forceAlignHeadTime`
+- member `int idAI::lastAttackTime`
+- member `int idAI::lastHitCheckTime`
+- member `int idAI::muzzleFlashEnd`
+- member `int idAI::num_cinematics` cinematics
+- member `int idAI::shrivel_start`
+- member `int idAI::travelFlags`
+- member `int idAI::worldMuzzleFlashHandle`
+- member `jointHandle_t idAI::flashJointWorld`
+- member `jointHandle_t idAI::flyTiltJoint` flying
+- member `jointHandle_t idAI::focusJoint`
+- member `jointHandle_t idAI::orientationJoint`
+- member `renderLight_t idAI::worldMuzzleFlash` positioned on world weapon bone
+- member `talkState_t idAI::talk_state`
+- class `class idCombatNode : idEntity`
+- variable `static idEventFunc<idCombatNode>[] idCombatNode::eventCallbacks`
+- variable `static idTypeInfo idCombatNode::Type`
+- member `bool idCombatNode::disabled`
+- member `float idCombatNode::cone_dist`
+- member `float idCombatNode::max_dist`
+- member `float idCombatNode::max_height`
+- member `float idCombatNode::min_dist`
+- member `float idCombatNode::min_height`
+- member `idVec3 idCombatNode::cone_left`
+- member `idVec3 idCombatNode::cone_right`
+- member `idVec3 idCombatNode::offset`
+- class `class idMoveState`
+- member `float idMoveState::range`
+- member `float idMoveState::speed` only used by flying creatures
+- member `float idMoveState::wanderYaw`
+- member `idEntityPtr<idEntity> idMoveState::goalEntity`
+- member `idEntityPtr<idEntity> idMoveState::obstacle`
+- member `idVec3 idMoveState::goalEntityOrigin` move to entity uses this to avoid checking the floor position every frame
+- member `idVec3 idMoveState::lastMoveOrigin`
+- member `idVec3 idMoveState::moveDest`
+- member `idVec3 idMoveState::moveDir` used for wandering and slide moves
+- member `int idMoveState::anim`
+- member `int idMoveState::blockTime`
+- member `int idMoveState::duration`
+- member `int idMoveState::lastMoveTime`
+- member `int idMoveState::nextWanderTime`
+- member `int idMoveState::startTime`
+- member `int idMoveState::toAreaNum`
+- member `moveCommand_t idMoveState::moveCommand`
+- member `moveStatus_t idMoveState::moveStatus`
+- member `moveType_t idMoveState::moveType`
+- struct `struct obstaclePath_s` obstacle avoidance
+- member `idEntity *obstaclePath_s::firstObstacle` if != NULL the first obstacle along the path
+- member `idEntity *obstaclePath_s::seekPosObstacle` if != NULL the obstacle containing the seek position
+- member `idEntity *obstaclePath_s::startPosObstacle` if != NULL the obstacle containing the start position
+- member `idVec3 obstaclePath_s::seekPos` seek position avoiding obstacles
+- member `idVec3 obstaclePath_s::seekPosOutsideObstacles` seek position outside obstacles
+- member `idVec3 obstaclePath_s::startPosOutsideObstacles` start position outside obstacles
+- struct `struct particleEmitter_s`
+- method `particleEmitter_s::particleEmitter_s( void )`
+- member `const idDeclParticle *particleEmitter_s::particle`
+- member `int particleEmitter_s::time`
+- member `jointHandle_t particleEmitter_s::joint`
+- struct `struct predictedPath_s`
+- member `const idEntity *predictedPath_s::blockingEntity` entity that blocks the movement
+- member `idVec3 predictedPath_s::endNormal` normal of blocking surface
+- member `idVec3 predictedPath_s::endPos` final position
+- member `idVec3 predictedPath_s::endVelocity` velocity at end position
+- member `int predictedPath_s::endEvent` event that stopped the prediction
+- member `int predictedPath_s::endTime` time predicted
+
+## neo/game/ai/AI_Vagary.cpp
+
+- constant `const idEventDef AI_Vagary_ChooseObjectToThrow`
+- constant `const idEventDef AI_Vagary_ThrowObjectAtEnemy`
+- class `class idAI_Vagary : idAI`
+- method `static idClass *idAI_Vagary::CreateInstance( void )`
+- method `virtual idTypeInfo *idAI_Vagary::GetType( void ) const`
+- method `void idAI_Vagary::Event_ChooseObjectToThrow( const idVec3 &mins, const idVec3 &maxs, float speed, float minDist, float offset )`
+- method `void idAI_Vagary::Event_ThrowObjectAtEnemy( idEntity *ent, float speed )`
+- variable `static idEventFunc<idAI_Vagary>[] idAI_Vagary::eventCallbacks`
+- variable `static idTypeInfo idAI_Vagary::Type`
+
+## neo/game/ai/AI_events.cpp
+
+- constant `const idEventDef AI_AllowDamage`
+- constant `const idEventDef AI_AllowHiddenMovement`
+- constant `const idEventDef AI_AllowMovement`
+- constant `const idEventDef AI_AnimTurn`
+- constant `const idEventDef AI_BecomeRagdoll`
+- constant `const idEventDef AI_BecomeSolid`
+- constant `const idEventDef AI_Burn`
+- constant `const idEventDef AI_CanBecomeSolid`
+- constant `const idEventDef AI_CanHitEnemy`
+- constant `const idEventDef AI_CanHitEnemyFromAnim`
+- constant `const idEventDef AI_CanHitEnemyFromJoint`
+- constant `const idEventDef AI_CanReachEnemy`
+- constant `const idEventDef AI_CanReachEntity`
+- constant `const idEventDef AI_CanReachPosition`
+- constant `const idEventDef AI_CanSeeEntity`
+- constant `const idEventDef AI_ChargeAttack`
+- constant `const idEventDef AI_ClearBurn`
+- constant `const idEventDef AI_ClearEnemy`
+- constant `const idEventDef AI_ClearFlyOffset`
+- constant `const idEventDef AI_ClosestReachableEnemyOfEntity`
+- constant `const idEventDef AI_DisableAFPush`
+- constant `const idEventDef AI_EnableAFPush`
+- constant `const idEventDef AI_EnemyInCombatCone`
+- constant `const idEventDef AI_EnemyPositionValid`
+- constant `const idEventDef AI_EnemyRange`
+- constant `const idEventDef AI_EnemyRange2D`
+- constant `const idEventDef AI_EntityInAttackCone`
+- constant `const idEventDef AI_FaceEnemy`
+- constant `const idEventDef AI_FaceEntity`
+- constant `const idEventDef AI_FacingIdeal`
+- constant `const idEventDef AI_FindActorsInBounds`
+- constant `const idEventDef AI_FindEnemy` AI Events
+- constant `const idEventDef AI_FindEnemyAI`
+- constant `const idEventDef AI_FindEnemyInCombatNodes`
+- constant `const idEventDef AI_GetClosestHiddenTarget`
+- constant `const idEventDef AI_GetCombatNode`
+- constant `const idEventDef AI_GetCurrentYaw`
+- constant `const idEventDef AI_GetEnemy`
+- constant `const idEventDef AI_GetEnemyEyePos`
+- constant `const idEventDef AI_GetEnemyPos`
+- constant `const idEventDef AI_GetHealth`
+- constant `const idEventDef AI_GetJumpVelocity`
+- constant `const idEventDef AI_GetMoveType`
+- constant `const idEventDef AI_GetObstacle`
+- constant `const idEventDef AI_GetRandomTarget`
+- constant `const idEventDef AI_GetReachableEntityPosition`
+- constant `const idEventDef AI_GetTalkTarget`
+- constant `const idEventDef AI_GetTurnDelta`
+- constant `const idEventDef AI_GetTurnRate`
+- constant `const idEventDef AI_HeardSound`
+- constant `const idEventDef AI_IgnoreDamage`
+- constant `const idEventDef AI_KickObstacles`
+- constant `const idEventDef AI_Kill`
+- constant `const idEventDef AI_LaunchMissile`
+- constant `const idEventDef AI_LocateEnemy`
+- constant `const idEventDef AI_LookAtEnemy`
+- constant `const idEventDef AI_LookAtEntity`
+- constant `const idEventDef AI_MeleeAttackToJoint`
+- constant `const idEventDef AI_MoveOutOfRange`
+- constant `const idEventDef AI_MoveStatus`
+- constant `const idEventDef AI_MoveToAttackPosition`
+- constant `const idEventDef AI_MoveToCover`
+- constant `const idEventDef AI_MoveToEnemy`
+- constant `const idEventDef AI_MoveToEnemyHeight`
+- constant `const idEventDef AI_MoveToEntity`
+- constant `const idEventDef AI_MoveToPosition`
+- constant `const idEventDef AI_NumSmokeEmitters`
+- constant `const idEventDef AI_PreBurn`
+- constant `const idEventDef AI_PredictEnemyPos`
+- constant `const idEventDef AI_PushPointIntoAAS`
+- constant `const idEventDef AI_RadiusDamageFromJoint`
+- constant `const idEventDef AI_RealKill`
+- constant `const idEventDef AI_RestoreMove`
+- constant `const idEventDef AI_SaveMove`
+- constant `const idEventDef AI_SetEnemy`
+- constant `const idEventDef AI_SetFlyOffset`
+- constant `const idEventDef AI_SetFlySpeed`
+- constant `const idEventDef AI_SetHealth`
+- constant `const idEventDef AI_SetJointMod`
+- constant `const idEventDef AI_SetMoveType`
+- constant `const idEventDef AI_SetSmokeVisibility`
+- constant `const idEventDef AI_SetTalkState`
+- constant `const idEventDef AI_SetTalkTarget`
+- constant `const idEventDef AI_SetTurnRate`
+- constant `const idEventDef AI_Shrivel`
+- constant `const idEventDef AI_SlideTo`
+- constant `const idEventDef AI_StopMove`
+- constant `const idEventDef AI_StopRagdoll`
+- constant `const idEventDef AI_StopThinking`
+- constant `const idEventDef AI_TestAnimAttack`
+- constant `const idEventDef AI_TestAnimMove`
+- constant `const idEventDef AI_TestAnimMoveTowardEnemy`
+- constant `const idEventDef AI_TestChargeAttack`
+- constant `const idEventDef AI_TestMeleeAttack`
+- constant `const idEventDef AI_TestMoveToPosition`
+- constant `const idEventDef AI_ThrowAF`
+- constant `const idEventDef AI_ThrowMoveable`
+- constant `const idEventDef AI_TravelDistanceBetweenEntities`
+- constant `const idEventDef AI_TravelDistanceBetweenPoints`
+- constant `const idEventDef AI_TravelDistanceToEntity`
+- constant `const idEventDef AI_TravelDistanceToPoint`
+- constant `const idEventDef AI_TurnTo`
+- constant `const idEventDef AI_TurnToEntity`
+- constant `const idEventDef AI_TurnToPos`
+- constant `const idEventDef AI_WaitAction`
+- constant `const idEventDef AI_WaitMove`
+- constant `const idEventDef AI_WakeOnFlashlight`
+- constant `const idEventDef AI_Wander`
+- cvar `g_burnAllEnemies "0"` every dead enemy burns away like the demons do (0 = original)
+- cvar `g_burnAwayDelay "2.5"` seconds a dead enemy lies before it burns away with g_burnAllEnemies
+- cvar `g_burnStockParticles "0"` also spawn the original burn-away particles when the renderer draws its own embers (r_vkEmbers)
+- method `bool idAI::CanReachEnemy( void )` was part of Event_CanReachEnemy
+- method `bool idAI::KeepCorpse( void ) const` True while this enemy lies dead and visible and corpses are kept. Hidden bodies (gibbed, or waiting to be resurrected) may still go.
+- method `static idClass *idAI::CreateInstance( void )`
+- method `virtual idTypeInfo *idAI::GetType( void ) const`
+- method `void idAI::Event_Activate( idEntity *activator )` ai/ai_events.cpp
+- method `void idAI::Event_AllowDamage( void )`
+- method `void idAI::Event_AllowHiddenMovement( int enable )`
+- method `void idAI::Event_AllowMovement( float flag )`
+- method `void idAI::Event_AnimTurn( float angles )`
+- method `void idAI::Event_AttackMelee( const char *meleeDefName )`
+- method `void idAI::Event_AttackMissile( const char *jointname )`
+- method `void idAI::Event_BecomeNonSolid( void )`
+- method `void idAI::Event_BecomeRagdoll( void )`
+- method `void idAI::Event_BecomeSolid( void )`
+- method `void idAI::Event_BeginAttack( const char *name )`
+- method `void idAI::Event_Burn( void )`
+- method `void idAI::Event_CanBecomeSolid( void )`
+- method `void idAI::Event_CanHitEnemy( void )`
+- method `void idAI::Event_CanHitEnemyFromAnim( const char *animname )`
+- method `void idAI::Event_CanHitEnemyFromJoint( const char *jointname )`
+- method `void idAI::Event_CanReachEnemy( void )`
+- method `void idAI::Event_CanReachEntity( idEntity *ent )`
+- method `void idAI::Event_CanReachPosition( const idVec3 &pos )`
+- method `void idAI::Event_CanSeeEntity( idEntity *ent )`
+- method `void idAI::Event_ChargeAttack( const char *damageDef )`
+- method `void idAI::Event_ClearBurn( void )`
+- method `void idAI::Event_ClearEnemy( void )`
+- method `void idAI::Event_ClearFlyOffset( void )`
+- method `void idAI::Event_ClosestReachableEnemyOfEntity( idEntity *team_mate )`
+- method `void idAI::Event_CreateMissile( const char *jointname )`
+- method `void idAI::Event_DirectDamage( idEntity *damageTarget, const char *damageDefName )`
+- method `void idAI::Event_DisableAFPush( void )`
+- method `void idAI::Event_DisableClip( void )`
+- method `void idAI::Event_DisableGravity( void )`
+- method `void idAI::Event_EnableAFPush( void )`
+- method `void idAI::Event_EnableClip( void )`
+- method `void idAI::Event_EnableGravity( void )`
+- method `void idAI::Event_EndAttack( void )`
+- method `void idAI::Event_EnemyInCombatCone( idEntity *ent, int use_current_enemy_location )`
+- method `void idAI::Event_EnemyPositionValid( void )`
+- method `void idAI::Event_EnemyRange( void )`
+- method `void idAI::Event_EnemyRange2D( void )`
+- method `void idAI::Event_EntityInAttackCone( idEntity *ent )`
+- method `void idAI::Event_FaceEnemy( void )`
+- method `void idAI::Event_FaceEntity( idEntity *ent )`
+- method `void idAI::Event_FacingIdeal( void )`
+- method `void idAI::Event_FindActorsInBounds( const idVec3 &mins, const idVec3 &maxs )`
+- method `void idAI::Event_FindEnemy( int useFOV )`
+- method `void idAI::Event_FindEnemyAI( int useFOV )`
+- method `void idAI::Event_FindEnemyInCombatNodes( void )`
+- method `void idAI::Event_FireMissileAtTarget( const char *jointname, const char *targetname )`
+- method `void idAI::Event_GetAngles( void )`
+- method `void idAI::Event_GetClosestHiddenTarget( const char *type )`
+- method `void idAI::Event_GetCombatNode( void )`
+- method `void idAI::Event_GetCurrentYaw( void )`
+- method `void idAI::Event_GetEnemy( void )`
+- method `void idAI::Event_GetEnemyEyePos( void )`
+- method `void idAI::Event_GetEnemyPos( void )`
+- method `void idAI::Event_GetHealth( void )`
+- method `void idAI::Event_GetJumpVelocity( const idVec3 &pos, float speed, float max_height )`
+- method `void idAI::Event_GetMoveType( void )`
+- method `void idAI::Event_GetObstacle( void )`
+- method `void idAI::Event_GetRandomTarget( const char *type )`
+- method `void idAI::Event_GetReachableEntityPosition( idEntity *ent )`
+- method `void idAI::Event_GetTalkTarget( void )`
+- method `void idAI::Event_GetTurnDelta( void )`
+- method `void idAI::Event_GetTurnRate( void )`
+- method `void idAI::Event_HeardSound( int ignore_team )`
+- method `void idAI::Event_IgnoreDamage( void )`
+- method `void idAI::Event_JumpFrame( void )`
+- method `void idAI::Event_KickObstacles( idEntity *kickEnt, float force )`
+- method `void idAI::Event_Kill( void )`
+- method `void idAI::Event_LaunchMissile( const idVec3 &muzzle, const idAngles &ang )`
+- method `void idAI::Event_LocateEnemy( void )`
+- method `void idAI::Event_LookAtEnemy( float duration )`
+- method `void idAI::Event_LookAtEntity( idEntity *ent, float duration )`
+- method `void idAI::Event_MeleeAttackToJoint( const char *jointname, const char *meleeDefName )`
+- method `void idAI::Event_MoveOutOfRange( idEntity *entity, float range )`
+- method `void idAI::Event_MoveStatus( void )`
+- method `void idAI::Event_MoveToAttackPosition( idEntity *entity, const char *attack_anim )`
+- method `void idAI::Event_MoveToCover( void )`
+- method `void idAI::Event_MoveToEnemy( void )`
+- method `void idAI::Event_MoveToEnemyHeight( void )`
+- method `void idAI::Event_MoveToEntity( idEntity *ent )`
+- method `void idAI::Event_MoveToPosition( const idVec3 &pos )`
+- method `void idAI::Event_MuzzleFlash( const char *jointname )`
+- method `void idAI::Event_NumSmokeEmitters( void )`
+- method `void idAI::Event_PreBurn( void )`
+- method `void idAI::Event_PredictEnemyPos( float time )`
+- method `void idAI::Event_PushPointIntoAAS( const idVec3 &pos )`
+- method `void idAI::Event_RadiusDamageFromJoint( const char *jointname, const char *damageDefName )`
+- method `void idAI::Event_RandomPath( void )`
+- method `void idAI::Event_RealKill( void )`
+- method `void idAI::Event_RestoreMove( void )`
+- method `void idAI::Event_SafeRemove( void )` The script's remove(): ignored for a kept corpse.
+- method `void idAI::Event_SaveMove( void )`
+- method `void idAI::Event_SetAngles( const idAngles &ang )`
+- method `void idAI::Event_SetEnemy( idEntity *ent )`
+- method `void idAI::Event_SetFlyOffset( int offset )`
+- method `void idAI::Event_SetFlySpeed( float speed )`
+- method `void idAI::Event_SetHealth( float newHealth )`
+- method `void idAI::Event_SetJointMod( int allowJointMod )`
+- method `void idAI::Event_SetMoveType( int moveType )` idAI::Event_SetMoveTypes
+- method `void idAI::Event_SetSmokeVisibility( int num, int on )`
+- method `void idAI::Event_SetTalkState( int state )`
+- method `void idAI::Event_SetTalkTarget( idEntity *target )`
+- method `void idAI::Event_SetTurnRate( float rate )`
+- method `void idAI::Event_Shrivel( float shirvel_time )`
+- method `void idAI::Event_SlideTo( const idVec3 &pos, float time )`
+- method `void idAI::Event_StopMove( void )`
+- method `void idAI::Event_StopRagdoll( void )`
+- method `void idAI::Event_StopThinking( void )`
+- method `void idAI::Event_TestAnimAttack( const char *animname )`
+- method `void idAI::Event_TestAnimMove( const char *animname )`
+- method `void idAI::Event_TestAnimMoveTowardEnemy( const char *animname )`
+- method `void idAI::Event_TestChargeAttack( void )`
+- method `void idAI::Event_TestMeleeAttack( void )`
+- method `void idAI::Event_TestMoveToPosition( const idVec3 &position )`
+- method `void idAI::Event_ThrowAF( void )`
+- method `void idAI::Event_ThrowMoveable( void )`
+- method `void idAI::Event_Touch( idEntity *other, trace_t *trace )`
+- method `void idAI::Event_TravelDistanceBetweenEntities( idEntity *source, idEntity *dest )`
+- method `void idAI::Event_TravelDistanceBetweenPoints( const idVec3 &source, const idVec3 &dest )`
+- method `void idAI::Event_TravelDistanceToEntity( idEntity *ent )`
+- method `void idAI::Event_TravelDistanceToPoint( const idVec3 &pos )`
+- method `void idAI::Event_TriggerParticles( const char *jointName )`
+- method `void idAI::Event_TurnTo( float angle )`
+- method `void idAI::Event_TurnToEntity( idEntity *ent )`
+- method `void idAI::Event_TurnToPos( const idVec3 &pos )`
+- method `void idAI::Event_WaitAction( const char *waitForState )`
+- method `void idAI::Event_WaitMove( void )`
+- method `void idAI::Event_WakeOnFlashlight( int enable )`
+- method `void idAI::Event_Wander( void )`
+- method `void idAI::StartBurnAway( void )` Called when the enemy dies. Runs the same preBurn / burn / remove sequence the monster script runs for "burnaway" defs, as events, so it works whatever the character's script does.
+
+## neo/game/ai/AI_pathing.cpp
+
+- typedef `typedef struct ballistics_s ballistics_t` Ballistics get the ideal aim pitch angle in order to hit the target also get the time it takes for the projectile to arrive at the target
+- typedef `typedef struct obstacle_s obstacle_t`
+- typedef `typedef struct pathNode_s pathNode_t`
+- typedef `typedef struct pathTrace_s pathTrace_t`
+- function `bool FindOptimalPath( const pathNode_t *root, const obstacle_t *obstacles, int numObstacles, const float height, const idVec3 &curDir, idVec3 &seekPos )` Returns true if there is a path all the way to the goal.
+- function `bool GetFirstBlockingObstacle( const obstacle_t *obstacles, int numObstacles, int skipObstacle, const idVec2 &startPos, const idVec2 &delta, float &blockingScale, int &blockingObstacle, int &blockingEdgeNum )`
+- function `bool GetPathNodeDelta( pathNode_t *node, const obstacle_t *obstacles, const idVec2 &seekPos, bool blocked )`
+- function `bool LineIntersectsPath( const idVec2 &start, const idVec2 &end, const pathNode_t *node )`
+- function `bool PathTrace( const idEntity *ent, const idAAS *aas, const idVec3 &start, const idVec3 &end, int stopEvent, struct pathTrace_s &trace, predictedPath_t &path )` Returns true if a stop event was triggered.
+- function `float PathLength( idVec2[64] optimizedPath, int numPathPoints, const idVec2 &curDir )`
+- function `int GetObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, int areaNum, const idVec3 &startPos, const idVec3 &seekPos, obstacle_t *obstacles, int maxObstacles, idBounds &clipBounds, bool inJob )`
+- function `int OptimizePath( const pathNode_t *root, const pathNode_t *leafNode, const obstacle_t *obstacles, int numObstacles, idVec2[64] optimizedPath )`
+- function `int PointInsideObstacle( const obstacle_t *obstacles, const int numObstacles, const idVec2 &point )`
+- function `pathNode_t *BuildPathTree( const obstacle_t *obstacles, int numObstacles, const idBounds &clipBounds, const idVec2 &startPos, const idVec2 &seekPos, obstaclePath_t &path, pathNodes_t &nodes )`
+- function `static int Ballistics( const idVec3 &start, const idVec3 &end, float speed, float gravity, ballistics_t[2] bal )`
+- function `void DrawPathTree( const pathNode_t *root, const float height )`
+- function `void FreePathTree_r( pathNode_t *node, pathNodes_t &nodes )`
+- function `void GetPointOutsideObstacles( const obstacle_t *obstacles, const int numObstacles, idVec2 &point, int *obstacle, int *edgeNum, bool *failed )` "failed" replaces the warning, which only the main thread may print
+- function `void PrunePathTree( pathNode_t *root, const idVec2 &seekPos, pathNodes_t &nodes )`
+- variable `idBlockAlloc<pathNode_t, 128> pathNodeAllocator`
+- constant `const float CLIP_BOUNDS_EPSILON`
+- constant `const float MAX_OBSTACLE_RADIUS` Dynamic Obstacle Avoidance - assumes the AI lives inside a bounding box aligned with the gravity direction - obstacles in proximity of the AI are gathered - if obstacles are found the AAS walls are also considered as obstacles - every obstacle is represented by an oriented bounding box (OBB) - an OBB is projected onto a 2D plane orthogonal to AI's gravity direction - the 2D windings of the ...
+- constant `const float OVERCLIP` Path Prediction Uses the AAS to quickly and accurately predict a path for a certain period of time based on an initial position and velocity.
+- constant `const float PUSH_OUTSIDE_OBSTACLES`
+- constant `const int MAX_AAS_WALL_EDGES`
+- constant `const int MAX_FRAME_SLIDE`
+- constant `const int MAX_OBSTACLES`
+- constant `const int MAX_OBSTACLE_PATH`
+- constant `const int MAX_PATH_NODES`
+- struct `struct ballistics_s` Ballistics get the ideal aim pitch angle in order to hit the target also get the time it takes for the projectile to arrive at the target
+- member `float ballistics_s::angle` angle in degrees in the range [-180, 180]
+- member `float ballistics_s::time` time it takes before the projectile arrives
+- method `static bool idAI::FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path, bool *failed )` "failed" is given when this runs in a job, see GetPointOutsideObstacles
+- method `static bool idAI::PredictPath( const idEntity *ent, const idAAS *aas, const idVec3 &start, const idVec3 &velocity, int totalTime, int frameTime, int stopEvent, predictedPath_t &path )` Can also be used when there is no AAS file available however ledges are not detected.
+- method `static bool idAI::PredictTrajectory( const idVec3 &firePos, const idVec3 &target, float projectileSpeed, const idVec3 &projGravity, const idClipModel *clip, int clipmask, float max_height, const idEntity *ignore, const idEntity *targetEntity, int drawtime, idVec3 &aimDir )` returns true if there is a collision free trajectory for the clip model aimDir is set to the ideal aim direction in order to hit the target
+- method `static bool idAI::TestTrajectory( const idVec3 &start, const idVec3 &end, float zVel, float gravity, float time, float max_height, const idClipModel *clip, int clipmask, const idEntity *ignore, const idEntity *targetEntity, int drawtime )` Return true if the trajectory of the clip model is collision free.
+- method `static void idAI::FreeObstacleAvoidanceNodes( void )`
+- struct `struct obstacle_s`
+- member `idEntity *obstacle_s::entity`
+- member `idVec2[2] obstacle_s::bounds`
+- member `idWinding2D obstacle_s::winding`
+- struct `struct pathNode_s`
+- method `void pathNode_s::Init( void )`
+- member `float pathNode_s::dist`
+- member `idVec2 pathNode_s::delta`
+- member `idVec2 pathNode_s::pos`
+- member `int pathNode_s::dir`
+- member `int pathNode_s::edgeNum`
+- member `int pathNode_s::numNodes`
+- member `int pathNode_s::obstacle`
+- member `struct pathNode_s *[2] pathNode_s::children`
+- member `struct pathNode_s *pathNode_s::next`
+- member `struct pathNode_s *pathNode_s::parent`
+- struct `struct pathNodes_t` where a path tree gets its nodes from. The shared allocator is for one thread only, ways that are worked out on several cores use an array of their own.
+- method `int pathNodes_t::GetAllocCount( void ) const`
+- method `pathNode_t *pathNodes_t::Alloc( void )`
+- method `pathNodes_t::pathNodes_t( pathNode_t *ownNodes )`
+- method `void pathNodes_t::Free( pathNode_t *node )`
+- member `int pathNodes_t::numAllocated` now
+- member `int pathNodes_t::numUsed` of own, ever
+- member `pathNode_t *pathNodes_t::freeNodes`
+- member `pathNode_t *pathNodes_t::own` MAX_OWN_NODES, NULL = use pathNodeAllocator
+- constant `pathNodes_t::MAX_OWN_NODES = 264` a tree stops to grow at MAX_PATH_NODES, but a last step can add two
+- struct `struct pathTrace_s`
+- member `const idEntity *pathTrace_s::blockingEntity`
+- member `float pathTrace_s::fraction`
+- member `idVec3 pathTrace_s::endPos`
+- member `idVec3 pathTrace_s::normal`

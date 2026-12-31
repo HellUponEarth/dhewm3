@@ -1,39 +1,23 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Texture Streaming: Whole file is new.
 //
-// Texture streaming for images loaded from the image cache (imagecache/*.dds, Image_load.cpp). The
+// Texture streaming for images loaded from the image cache (ImageCacheFile.h). The
 // remaster mod's upscaled textures need about 12 GB of video memory when every level is resident; most of
 // that is the largest level of textures that are never seen close enough to need it.
 //
-//  - Level load: a cached image is loaded with its levels from image_streamMinSize down only (one read at
-//    the end of its cache file), so loads read and upload a fraction of the data.
+//  - Level load: a cached image is loaded with its levels from image_streamMinSize down only (one read
+//    of its cache file), so loads read and upload a fraction of the data.
 //  - MIP feedback: the material pass (deferred texturing, vk_stream.cpp) samples one pixel in 64 per frame,
 //    rotating, and writes per bindless texture the largest texture size any of its samples wanted (the
 //    size at which one texel covers one pixel, from the sample's UV gradients). It reaches this file a
@@ -67,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/StreamingIO.h"
 #include "renderer/tr_local.h"
 #include "renderer/Image.h"
+#include "renderer/ImageCacheFile.h"
 #include "renderer/RenderStats.h"
 #include "renderer/Vulkan/vk_public.h"
 
@@ -99,10 +84,7 @@ idCVar image_showStreaming( "image_showStreaming", "0", CVAR_RENDERER | CVAR_BOO
 struct imageStream_t {
 	idImage *	image;
 	idStr		cacheFile;
-	int			width, height;		// level 0
-	int			levels;
-	int			blockBytes;
-	int			internalFormat;
+	imageCacheFile_t	file;		// its header
 	int			sizeLog2;			// log2 of the larger side of level 0, rounded up
 	int			floorLevel;			// R_ImageStreaming_FloorLevel(): always resident
 	int			residentLevel;		// largest resident level
@@ -146,29 +128,11 @@ static struct {
 ================================================================================================
 */
 
-static int LevelBytes( const imageStream_t &s, int level ) {
-	const int w = Max( s.width >> level, 1 ), h = Max( s.height >> level, 1 );
-	return ( ( w + 3 ) / 4 ) * ( ( h + 3 ) / 4 ) * s.blockBytes;
-}
-
-// bytes of the levels from level down to 1x1, which is what a texture starting at level holds
-static int BytesFrom( const imageStream_t &s, int level ) {
-	int bytes = 0;
-	for ( int l = level; l < s.levels; l++ ) {
-		bytes += LevelBytes( s, l );
-	}
-	return bytes;
-}
-
-// file offset of a level: magic, header, then the levels largest first
-static int FileOffset( const imageStream_t &s, int level ) {
-	int offset = 4 + (int)sizeof( ddsFileHeader_t );
-	for ( int l = 0; l < level; l++ ) {
-		offset += LevelBytes( s, l );
-	}
-	return offset;
-}
-
+/*
+====================
+CeilLog2
+====================
+*/
 static int CeilLog2( int v ) {
 	int l = 0;
 	while ( ( 1 << l ) < v ) {
@@ -177,6 +141,11 @@ static int CeilLog2( int v ) {
 	return l;
 }
 
+/*
+====================
+R_ImageStreaming_FloorLevel
+====================
+*/
 int R_ImageStreaming_FloorLevel( int w, int h, int levels ) {
 	const int minSize = Max( 1, image_streamMinSize.GetInteger() );
 	int level = 0;
@@ -186,7 +155,13 @@ int R_ImageStreaming_FloorLevel( int w, int h, int levels ) {
 	return level;
 }
 
-// true when images start with their small levels
+/*
+====================
+R_ImageStreaming_StartSmall
+
+	True when images start with their small levels
+====================
+*/
 bool R_ImageStreaming_StartSmall( void ) {
 	const int mode = image_streamMode.GetInteger();
 	if ( mode != 2 ) {
@@ -200,6 +175,11 @@ bool R_ImageStreaming_StartSmall( void ) {
 	return card > 0 && card < image_streamSmallCardMB.GetInteger();
 }
 
+/*
+====================
+R_ImageStreaming_Wanted
+====================
+*/
 bool R_ImageStreaming_Wanted( const idImage *image ) {
 	// images that must stay sharp (GUIs, "nopicmip" and highquality materials) are never streamed
 	return image_streamMode.GetInteger() != 0 && image->allowDownSize && !image->generatorFunction && image->cubeFiles == CF_2D
@@ -214,23 +194,26 @@ bool R_ImageStreaming_Wanted( const idImage *image ) {
 ================================================================================================
 */
 
-void R_ImageStreaming_UploadLevels( idImage *image, const byte *blocks, int w, int h, int firstLevel, int levels,
-									int blockBytes, int internalFormat ) {
-	// Bind() counts as drawing the image; residency decisions read frameUsed
-	const int frameUsed = image->frameUsed;
+/*
+====================
+R_ImageStreaming_UploadLevels
+====================
+*/
+void R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const imageCacheFile_t &info, int first ) {
 	image->Bind();
-	int lw = Max( w >> firstLevel, 1 ), lh = Max( h >> firstLevel, 1 );
-	for ( int level = firstLevel; level < levels; level++ ) {
-		const int size = ( ( lw + 3 ) / 4 ) * ( ( lh + 3 ) / 4 ) * blockBytes;
-		// level firstLevel becomes level 0 of a smaller texture: shaders sample normalized coordinates, so a
+	for ( int level = first; level < info.levels; level++ ) {
+		const int w = Max( info.width >> level, 1 ), h = Max( info.height >> level, 1 );
+		const int size = R_ImageCacheFile_LevelBytes( info, level );
+		// level first becomes level 0 of a smaller texture: shaders sample normalized coordinates, so a
 		// texture with fewer levels is the same image at a lower resolution
-		qglCompressedTexImage2DARB( GL_TEXTURE_2D, level - firstLevel, internalFormat, lw, lh, 0, size, blocks );
-		blocks += size;
-		lw = Max( lw >> 1, 1 );
-		lh = Max( lh >> 1, 1 );
+		if ( info.blockBytes == 64 ) {
+			qglTexImage2D( GL_TEXTURE_2D, level - first, info.internalFormat, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, levels );
+		} else {
+			qglCompressedTexImage2DARB( GL_TEXTURE_2D, level - first, info.internalFormat, w, h, 0, size, levels );
+		}
+		levels += size;
 	}
 	image->SetImageFilterAndRepeat();
-	image->frameUsed = frameUsed;
 }
 
 /*
@@ -241,6 +224,11 @@ void R_ImageStreaming_UploadLevels( idImage *image, const byte *blocks, int w, i
 ================================================================================================
 */
 
+/*
+====================
+CancelRequest
+====================
+*/
 static void CancelRequest( imageStream_t &s ) {
 	if ( s.request ) {
 		StreamIO_Release( s.request );	// waits for a read in progress, closes the file
@@ -254,23 +242,23 @@ static void CancelRequest( imageStream_t &s ) {
 	}
 }
 
-void R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, int h, int levels, int blockBytes,
-								int internalFormat, int residentLevel ) {
+/*
+====================
+R_ImageStreaming_Register
+====================
+*/
+void R_ImageStreaming_Register( idImage *image, const char *cacheFile, const imageCacheFile_t &info, int residentLevel ) {
 	if ( image->stream ) {
 		R_ImageStreaming_Forget( image );
 	}
 	imageStream_t *s = new imageStream_t;
 	s->image = image;
 	s->cacheFile = cacheFile;
-	s->width = w;
-	s->height = h;
-	s->levels = levels;
-	s->blockBytes = blockBytes;
-	s->internalFormat = internalFormat;
-	s->sizeLog2 = CeilLog2( Max( w, h ) );
-	s->floorLevel = R_ImageStreaming_FloorLevel( w, h, levels );
+	s->file = info;
+	s->sizeLog2 = CeilLog2( Max( info.width, info.height ) );
+	s->floorLevel = R_ImageStreaming_FloorLevel( info.width, info.height, info.levels );
 	s->residentLevel = residentLevel;
-	s->residentBytes = BytesFrom( *s, residentLevel );
+	s->residentBytes = R_ImageCacheFile_BytesFrom( info, residentLevel );
 	s->wantLevel = -1;
 	s->wantFrame = 0;
 	s->lastFeedbackFrame = -1;
@@ -287,6 +275,11 @@ void R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, in
 	Mem_TagAdd( MEMTAG_GPU_TEXTURES, s->residentBytes );
 }
 
+/*
+====================
+R_ImageStreaming_Forget
+====================
+*/
 void R_ImageStreaming_Forget( idImage *image ) {
 	imageStream_t *s = image->stream;
 	if ( !s ) {
@@ -308,6 +301,11 @@ void R_ImageStreaming_Forget( idImage *image ) {
 ================================================================================================
 */
 
+/*
+====================
+ApplyFeedback
+====================
+*/
 static void ApplyFeedback( void ) {
 	int count = 0;
 	uint64_t sequence = 0;
@@ -347,17 +345,35 @@ static void ApplyFeedback( void ) {
 ================================================================================================
 */
 
-// frames since an image was drawn; one that was only loaded so far counts as unused for ever
+/*
+====================
+UnusedFrames
+
+	Frames since an image was drawn; one that was only loaded so far counts as unused for ever
+====================
+*/
 static int UnusedFrames( const imageStream_t &s ) {
 	return s.image->frameUsed <= 0 ? 1 << 20 : Min( backEnd.frameCount - s.image->frameUsed, 1 << 20 );
 }
 
-// true while the screen asks for an image
+/*
+====================
+OnScreen
+
+	True while the screen asks for an image
+====================
+*/
 static bool OnScreen( const imageStream_t &s ) {
 	return s.lastFeedbackFrame >= 0 && tr.frameCount - s.lastFeedbackFrame <= image_streamHoldFrames.GetInteger();
 }
 
-// the level an image should have resident, ignoring the budget
+/*
+====================
+TargetLevel
+
+	The level an image should have resident, ignoring the budget
+====================
+*/
 static int TargetLevel( const imageStream_t &s ) {
 	if ( s.failed ) {
 		return s.residentLevel;
@@ -382,34 +398,58 @@ static int TargetLevel( const imageStream_t &s ) {
 	return s.wantLevel;
 }
 
-// starts the read of the levels from level down; false if the read can't start now
+/*
+====================
+ReadLevels
+
+	I/O thread. It opens the file itself: a new area can queue hundreds of reads at once, and Windows' C library
+	allows 512 open files, with one in use for every pack
+====================
+*/
+static bool ReadLevels( idFile *, void *dest, void *data ) {
+	const imageStream_t *s = (const imageStream_t *)data;
+	idFile *f = fileSystem->OpenFileRead( s->cacheFile.c_str() );
+	if ( !f ) {
+		return false;		// the cache file went away: what is resident stays
+	}
+	const bool ok = R_ImageCacheFile_ReadLevels( f, s->file, s->requestLevel, (byte *)dest );
+	fileSystem->CloseFile( f );
+	return ok;
+}
+
+/*
+====================
+StartRead
+
+	Starts the read of the levels from level down; false if the read can't start now
+====================
+*/
 static bool StartRead( imageStream_t &s, int level, int priority ) {
-	const int bytes = BytesFrom( s, level );
+	const int bytes = R_ImageCacheFile_BufferBytes( s.file, level );
 	byte *buffer = (byte *)Mem_AllocTagged( bytes, MEMTAG_STREAMING, 16 );
 	if ( !buffer ) {
 		return false;
 	}
-	idFile *f = fileSystem->OpenFileRead( s.cacheFile.c_str() );
-	if ( !f ) {
-		Mem_FreeTagged( buffer );
-		s.failed = true;	// the cache file went away: keep what is resident
-		return false;
-	}
-	const int handle = StreamIO_Read( f, FileOffset( s, level ), bytes, buffer, priority );
+	s.requestLevel = level;		// ReadLevels() needs it
+	const int handle = StreamIO_ReadWith( NULL, bytes, buffer, priority, ReadLevels, &s );
 	if ( !handle ) {
-		fileSystem->CloseFile( f );
 		Mem_FreeTagged( buffer );
 		return false;
 	}
 	s.request = handle;
-	s.requestLevel = level;
 	s.requestBuffer = buffer;
 	s.requestBytes = bytes;
 	streaming.inflightBytes += bytes;
 	return true;
 }
 
-// uploads finished reads, at most uploadBudget bytes
+/*
+====================
+FinishReads
+
+	Uploads finished reads, at most uploadBudget bytes
+====================
+*/
 static void FinishReads( long long &uploadBudget ) {
 	for ( int i = 0; i < streaming.images.Num(); i++ ) {
 		imageStream_t &s = *streaming.images[i];
@@ -430,15 +470,17 @@ static void FinishReads( long long &uploadBudget ) {
 			continue;	// next frame
 		}
 		uploadBudget -= s.requestBytes;
-		R_ImageStreaming_UploadLevels( s.image, s.requestBuffer, s.width, s.height, s.requestLevel, s.levels,
-			s.blockBytes, s.internalFormat );
+		// Bind() counts as drawing the image; residency decisions read frameUsed
+		const int frameUsed = s.image->frameUsed;
+		R_ImageStreaming_UploadLevels( s.image, s.requestBuffer, s.file, s.requestLevel );
+		s.image->frameUsed = frameUsed;
 		if ( s.requestLevel < s.residentLevel ) {
 			streaming.upgrades++;
 		} else {
 			streaming.downgrades++;
 		}
 		streaming.uploadedMB += s.requestBytes / ( 1024.0 * 1024.0 );
-		const int newBytes = BytesFrom( s, s.requestLevel );
+		const int newBytes = R_ImageCacheFile_BytesFrom( s.file, s.requestLevel );
 		streaming.residentBytes += newBytes - s.residentBytes;
 		Mem_TagAdd( MEMTAG_GPU_TEXTURES, newBytes - s.residentBytes );
 		s.residentBytes = newBytes;
@@ -453,9 +495,9 @@ static void FinishReads( long long &uploadBudget ) {
 ====================
 UpdateBudget
 
-Two times a second: the driver call is not free. Windows lowers what a game may use when other programs want
-memory, so the limit follows it at once on the way down; on the way up only in steps, or a texture would be
-dropped and read again over and over.
+	Two times a second: the driver call is not free. Windows lowers what a game may use when other programs want
+	memory, so the limit follows it at once on the way down; on the way up only in steps, or a texture would be
+	dropped and read again over and over.
 ====================
 */
 static void UpdateBudget( void ) {
@@ -483,10 +525,20 @@ static void UpdateBudget( void ) {
 	}
 }
 
+/*
+====================
+SortByOrder
+====================
+*/
 static int SortByOrder( imageStream_t * const *a, imageStream_t * const *b ) {
 	return ( *b )->order - ( *a )->order;
 }
 
+/*
+====================
+R_ImageStreaming_Update
+====================
+*/
 void R_ImageStreaming_Update( void ) {
 	// the material passes write MIP feedback only while there is something to stream
 	const bool enabled = image_streamMode.GetInteger() != 0;
@@ -519,7 +571,7 @@ void R_ImageStreaming_Update( void ) {
 	for ( int i = 0; i < streaming.images.Num(); i++ ) {
 		imageStream_t &s = *streaming.images[i];
 		if ( s.request ) {
-			planned += BytesFrom( s, s.requestLevel ) - s.residentBytes;
+			planned += R_ImageCacheFile_BytesFrom( s.file, s.requestLevel ) - s.residentBytes;
 			continue;
 		}
 		const int target = TargetLevel( s );
@@ -548,7 +600,7 @@ void R_ImageStreaming_Update( void ) {
 		const int target = Max( TargetLevel( s ), s.residentLevel + 1 );
 		const int level = Min( target, s.floorLevel );
 		if ( StartRead( s, level, 0 ) ) {
-			planned += BytesFrom( s, level ) - s.residentBytes;
+			planned += R_ImageCacheFile_BytesFrom( s.file, level ) - s.residentBytes;
 		}
 	}
 
@@ -557,7 +609,7 @@ void R_ImageStreaming_Update( void ) {
 		imageStream_t &s = *upgrades[i];
 		int level = TargetLevel( s );
 		// the largest step that fits
-		while ( level < s.residentLevel && planned + BytesFrom( s, level ) - s.residentBytes > budget ) {
+		while ( level < s.residentLevel && planned + R_ImageCacheFile_BytesFrom( s.file, level ) - s.residentBytes > budget ) {
 			// make room from an image that hasn't been drawn for a while
 			bool freed = false;
 			while ( nextDowngrade < downgrades.Num() ) {
@@ -573,7 +625,7 @@ void R_ImageStreaming_Update( void ) {
 				nextDowngrade++;
 				const int less = spare > d.residentLevel ? Min( spare, d.floorLevel ) : d.floorLevel;
 				if ( StartRead( d, less, 0 ) ) {
-					planned += BytesFrom( d, less ) - d.residentBytes;
+					planned += R_ImageCacheFile_BytesFrom( d.file, less ) - d.residentBytes;
 					freed = true;
 					break;
 				}
@@ -587,7 +639,7 @@ void R_ImageStreaming_Update( void ) {
 		}
 		const int priority = s.residentLevel - level;
 		if ( StartRead( s, level, priority ) ) {
-			planned += BytesFrom( s, level ) - s.residentBytes;
+			planned += R_ImageCacheFile_BytesFrom( s.file, level ) - s.residentBytes;
 		}
 	}
 
@@ -617,12 +669,17 @@ void R_ImageStreaming_Update( void ) {
 ================================================================================================
 */
 
+/*
+====================
+ImageStreamingInfo_f
+====================
+*/
 static void ImageStreamingInfo_f( const idCmdArgs &args ) {
 	int levelsShort = 0, full = 0, reading = 0, failed = 0, noFeedback = 0;
 	long long fullBytes = 0;
 	for ( int i = 0; i < streaming.images.Num(); i++ ) {
 		const imageStream_t &s = *streaming.images[i];
-		fullBytes += BytesFrom( s, 0 );
+		fullBytes += R_ImageCacheFile_BytesFrom( s.file, 0 );
 		if ( s.residentLevel == 0 ) {
 			full++;
 		} else {
@@ -644,13 +701,18 @@ static void ImageStreamingInfo_f( const idCmdArgs &args ) {
 	if ( args.Argc() > 1 ) {
 		for ( int i = 0; i < streaming.images.Num(); i++ ) {
 			const imageStream_t &s = *streaming.images[i];
-			common->Printf( "  %4d x %-4d level %d (floor %d, want %d)%s %s\n", Max( s.width >> s.residentLevel, 1 ),
-				Max( s.height >> s.residentLevel, 1 ), s.residentLevel, s.floorLevel, s.wantLevel, s.request ? " reading" : "",
+			common->Printf( "  %4d x %-4d level %d (floor %d, want %d)%s %s\n", Max( s.file.width >> s.residentLevel, 1 ),
+				Max( s.file.height >> s.residentLevel, 1 ), s.residentLevel, s.floorLevel, s.wantLevel, s.request ? " reading" : "",
 				s.image->imgName.c_str() );
 		}
 	}
 }
 
+/*
+====================
+R_ImageStreaming_Init
+====================
+*/
 void R_ImageStreaming_Init( void ) {
 	if ( streaming.initialized ) {
 		return;
@@ -669,6 +731,11 @@ void R_ImageStreaming_Init( void ) {
 	streaming.initialized = true;
 }
 
+/*
+====================
+R_ImageStreaming_Shutdown
+====================
+*/
 void R_ImageStreaming_Shutdown( void ) {
 	if ( !streaming.initialized ) {
 		return;

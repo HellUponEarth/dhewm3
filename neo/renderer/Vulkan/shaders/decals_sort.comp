@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 // The pairs arrive in any order, which changes from frame to frame: stacked decals would flicker. Sorts each block's decals,
 // the newest first, and keeps the newest ones when there are more than the limit. The first ones of the block are a heap with
@@ -9,10 +11,20 @@ layout( local_size_x = 8 ) in;
 
 uint first;
 
+/*
+====================
+Order
+====================
+*/
 uint Order( uint i ) {
 	return volumes[indexes[first + i]].order;
 }
 
+/*
+====================
+SiftDown
+====================
+*/
 void SiftDown( uint i, uint count ) {
 	uint moved = indexes[first + i];
 	uint order = volumes[moved].order;

@@ -81,6 +81,12 @@ If you have questions concerning this license or the applicable additional terms
   #define ALC_OUTPUT_LIMITER_SOFT                  0x199A
 #endif
 
+// Code Modification - Ray Traced Sound: older OpenAL Soft headers lack this effect slot property.
+#ifndef AL_EFFECTSLOT_TARGET_SOFT
+  #define AL_EFFECTSLOT_TARGET_SOFT                0x199C
+#endif
+// End of Code Modification - Ray Traced Sound
+
 #include "framework/UsercmdGen.h"
 #include "sound/efxlib.h"
 #include "sound/sound.h"
@@ -218,7 +224,6 @@ public:
 					~idWaveFile( void );
 
 	int				Open( const char* strFileName, waveformatex_t* pwfx = NULL );
-	int				OpenFromMemory( short* pbData, int ulDataSize, waveformatextensible_t* pwfx );
 	int				Read( byte* pBuffer, int dwSizeToRead, int *pdwSizeRead );
 	int				Seek( int offset );
 	int				Close( void );
@@ -298,6 +303,7 @@ public:
 
 	void				Clear();
 	float				FadeDbAt44kHz( int current44kHz );
+	void				FadeTo( float to, int start44kHz, int length44kHz );	// Code Modification - Horror Director
 };
 
 class SoundFX {
@@ -392,7 +398,6 @@ class idSlowChannel {
 	// functions
 	void					GenerateSlowChannel( FracTime& playPos, int sampleCount44k, float* finalBuffer );
 
-	float					GetSlowmoSpeed();
 
 public:
 
@@ -439,6 +444,10 @@ public:
 
 	bool				disallowSlow;
 	float				q4Pitch;				// Code Modification - Game Profiles: Quake 4 pitch shift, 1 = none
+	// Code Modification - Doppler and Sound Waves
+	ALuint				echoSource;				// plays only the echo, with a pitch of its own; 0 = openalSource does it
+	bool				waveSend;				// the source goes through the equalizer of the baked waves
+	// End of Code Modification - Doppler and Sound Waves
 
 };
 
@@ -476,6 +485,9 @@ public:
 	// used for save games
 	virtual	int			Index( void ) const;
 
+	virtual void		Hush( const s_channelType channel, float to, float over );	// Code Modification - Horror Director
+	virtual bool		SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape );	// Code Modification - Talking Faces
+
 	//----------------------------------------------
 
 	void				Clear( void );
@@ -510,7 +522,9 @@ public:
 													// is not an open-portal path, distance will be > maxDistance
 	// Code Modification - Ray Traced Sound: what the rays found out about the way from this emitter to the listener
 	bool				portalBlocked;				// the portal chain goes through a closed door or a window
+	idList<idVec3>		portalPoints;				// where it leaves each area, the emitter's own first
 	emitterAcoustics_t	acoustics;
+	soundMotion_t		motion;					// Doppler effect
 	// End of Code Modification - Ray Traced Sound
 
 	// a single soundEmitter can have many channels playing from the same point
@@ -528,6 +542,12 @@ public:
 	// last generated value
 	int					ampTime;
 	float				amplitude;
+
+	// Code Modification - Horror Director
+	bool				hushed;						// has a setting of its own, otherwise the world's counts
+	s_channelType		hushChannel;
+	idSoundFade			hush;
+	// End of Code Modification - Horror Director
 };
 
 
@@ -560,7 +580,10 @@ public:
 typedef struct soundPortalTrace_s {
 	int		portalArea;
 	const struct soundPortalTrace_s	*prevStack;
-	bool	blocked;		// Code Modification - Ray Traced Sound: a closed door on the way to the next area
+	// Code Modification - Ray Traced Sound
+	bool	blocked;		// a closed door on the way to the next area
+	idVec3	point;			// where the sound leaves this area
+	// End of Code Modification - Ray Traced Sound
 } soundPortalTrace_t;
 
 class idSoundWorldLocal : public idSoundWorld {
@@ -619,6 +642,12 @@ public:
 	virtual void			SetSlowmo( bool active );
 	virtual void			SetSlowmoSpeed( float speed );
 	virtual void			SetEnviroSuit( bool active );
+	// Code Modification - Horror Director
+	virtual void			Hush( float to, float over );
+	virtual void			EndHush( float over );
+	int						HushStart( void ) const;
+	float					HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz );
+	// End of Code Modification - Horror Director
 
 	//=======================================
 
@@ -660,6 +689,7 @@ public:
 	idSoundTracer *			tracer;				// NULL until s_rayTracing is on for the first time
 	bool					tracedReverb;		// mixer: the effect slot holds the tracer's reverb
 	bool					tracedFilters;		// mixer: sources may have the tracer's filter
+	soundMotion_t			listenerMotion;		// Doppler effect
 	// End of Code Modification - Ray Traced Sound
 
 	int						gameMsec;
@@ -681,6 +711,8 @@ public:
 	bool					slowmoActive;
 	float					slowmoSpeed;
 	bool					enviroSuitActive;
+
+	idSoundFade				hush;				// Code Modification - Horror Director
 };
 
 /*
@@ -794,6 +826,12 @@ public:
 
 	idList<SoundFX*>		fxList;
 
+	// Code Modification - Doppler and Sound Waves: the voices that the original code sets aside and never uses
+	ALuint					AllocEchoSource( idSoundChannel *chan );
+	void					FreeEchoSource( idSoundChannel *chan );
+	idSoundChannel *		echoChannels[8];
+	// End of Code Modification - Doppler and Sound Waves
+
 	ALCdevice				*openalDevice;
 	ALCcontext				*openalContext;
 	ALsizei					openalSourceCount;
@@ -849,7 +887,6 @@ public:
 	static idCVar			s_spatializationDecay;
 	static idCVar			s_showStartSound;
 	static idCVar			s_maxSoundsPerShader;
-	static idCVar			s_reverse;
 	static idCVar			s_showLevelMeter;
 	static idCVar			s_meterTopTime;
 	static idCVar			s_volume;

@@ -1,9 +1,16 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: how far the neighbours push a drop in this sub step, from Sim::SubStep
+// how far the neighbours push a drop in this sub step, from Sim::SubStep
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
 
+/*
+====================
+Pressure
+====================
+*/
 float Pressure( float density, uint flags ) {
 	return STIFFNESS * max( density - REST_DENSITY, ( ( flags & DROP_CONTACT ) != 0u ? LYING_TENSION : MAX_TENSION ) * REST_DENSITY );
 }
@@ -61,4 +68,3 @@ void main() {
 	}
 	shifts[i].xyz = push;
 }
-// End of Code Modification - GPU Blood Fluid

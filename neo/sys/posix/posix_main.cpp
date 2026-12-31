@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What Linux, BSD and macOS have in common: files, time, shared libraries, the terminal console and crash output.
+
+===============================================================================
+*/
+
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -48,6 +56,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_local.h"
 
 #include "sys/posix/posix_public.h"
+#include "sys/OldLogs.h"	// Code Modification - Slow Frame Log
 
 // SDL.h for clipboard:
 #include "sys/sys_sdl.h"
@@ -123,15 +132,6 @@ void Posix_Exit(int ret) {
 		exit( set_exit );
 	}
 	exit( ret );
-}
-
-/*
-================
-Posix_SetExit
-================
-*/
-void Posix_SetExit(int ret) {
-	set_exit = 0;
 }
 
 /*
@@ -247,22 +247,6 @@ int Sys_ListFiles( const char *directory, const char *extension, idStrList &list
 }
 
 /*
-================
-Posix_Cwd
-================
-*/
-const char *Posix_Cwd( void ) {
-	static char cwd[MAX_OSPATH];
-
-	if (getcwd( cwd, sizeof( cwd ) - 1 ))
-		cwd[MAX_OSPATH-1] = 0;
-	else
-		cwd[0] = 0;
-
-	return cwd;
-}
-
-/*
 =================
 Sys_Init
 =================
@@ -356,6 +340,39 @@ ID_TIME_T Sys_FileTimeStamp(FILE * fp) {
 	fstat(fileno(fp), &st);
 	return st.st_mtime;
 }
+
+// Code Modification - Parallel File Reads
+#ifdef __linux__
+#include <sys/sysmacros.h>
+#endif
+
+/*
+================
+Sys_IsOnHardDisk
+================
+*/
+bool Sys_IsOnHardDisk( const char *path ) {
+	bool hardDisk = false;
+#ifdef __linux__
+	struct stat st;
+	if ( stat( path, &st ) == 0 ) {
+		// a partition has no queue of its own, its drive is the folder above
+		static const char *files[] = { "/sys/dev/block/%u:%u/queue/rotational", "/sys/dev/block/%u:%u/../queue/rotational" };
+		for ( int i = 0; i < 2; i++ ) {
+			char name[128];
+			idStr::snPrintf( name, sizeof( name ), files[i], major( st.st_dev ), minor( st.st_dev ) );
+			FILE *f = fopen( name, "r" );
+			if ( f ) {
+				hardDisk = fgetc( f ) == '1';
+				fclose( f );
+				break;
+			}
+		}
+	}
+#endif
+	return hardDisk;
+}
+// End of Code Modification - Parallel File Reads
 
 char *Sys_GetClipboardData(void) {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
@@ -671,7 +688,6 @@ static int bt_pcinfo_callback( void *data, uintptr_t pc, const char *filename, i
 
 static void bt_error_dummy( void *data, const char *msg, int errnum )
 {
-	//CrashPrintf("ERROR-DUMMY: %d - %s\n", errnum, msg);
 }
 
 static int bt_simple_callback(void *data, uintptr_t pc)
@@ -804,7 +820,7 @@ static bool createPathRecursive(char* path)
 	return true;
 }
 
-void Posix_InitSignalHandlers( void )
+void Posix_InitSignalHandlers( bool effectPreview )	// Code Modification - Effect Preview
 {
 	Posix_InitTime(); // the base time for Sys_MillisecondsPrecise() should be set very early
 
@@ -838,7 +854,8 @@ void Posix_InitSignalHandlers( void )
 			return;
 		}
 		char logFileName[PATH_MAX] = {};
-		int fullLogLen = snprintf(logFileName, sizeof(logFileName), "%s/dhewm3log.txt", logPath);
+		int fullLogLen = snprintf(logFileName, sizeof(logFileName), "%s/%s", logPath,
+			effectPreview ? "effectpreview-log.txt" : "dhewm3log.txt");	// Code Modification - Effect Preview
 		// cast to size_t which is unsigned and would get really big if fullLogLen < 0 (=> error in snprintf())
 		if((size_t)fullLogLen >= sizeof(logFileName)) {
 			printf("WARNING: Couldn't create dhewm3log.txt at '%s' because its length would be '%d' which is > PATH_MAX (%zd) or < 0!\n",
@@ -846,7 +863,8 @@ void Posix_InitSignalHandlers( void )
 			return;
 		}
 		struct stat buf;
-		if(stat(logFileName, &buf) == 0) {
+		if(!effectPreview && stat(logFileName, &buf) == 0) {	// Code Modification - Effect Preview
+			OldLogs_Keep( logPath, "dhewm3log.txt" );	// Code Modification - Slow Frame Log
 			// logfile exists, rename to dhewm3log-old.txt
 			char oldLogFileName[PATH_MAX] = {};
 			if((size_t)snprintf(oldLogFileName, sizeof(oldLogFileName), "%s/dhewm3log-old.txt", logPath) < sizeof(logFileName))
@@ -928,12 +946,6 @@ void Posix_InitConsoleInput( void ) {
 				Sys_Printf( "terminal support may not work correctly. Use +set in_tty 0 to disable it\n" );
 			}
 		}
-#if 0
-		// make the output non blocking
-		if ( fcntl( STDOUT_FILENO, F_SETFL, fcntl( STDOUT_FILENO, F_GETFL, 0 ) | O_NONBLOCK ) == -1 ) {
-			Sys_Printf( "fcntl STDOUT non blocking failed: %s\n", strerror( errno ) );
-		}
-#endif
 		tty_enabled = true;
 		// check the terminal type for the supported ones
 		char *term = getenv( "TERM" );
@@ -998,7 +1010,6 @@ void tty_Hide() {
 
 // show the current line
 void tty_Show() {
-	//	int i;
 	if ( !tty_enabled ) {
 		return;
 	}

@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 #include "PlayerIcon.h"
 #include "GameEdit.h"
+#include "NetSmooth.h"	// Code Modification - Modern Multiplayer
 
 class idAI;
 
@@ -50,6 +51,8 @@ class idAI;
 */
 
 extern const idEventDef EV_Player_GetButtons;
+extern const idEventDef EV_Player_StopAudioLog;	// Code Modification - Co-op
+extern const idEventDef EV_Player_HideTip;	// Code Modification - Co-op
 extern const idEventDef EV_Player_GetMove;
 extern const idEventDef EV_Player_GetViewAngles;
 extern const idEventDef EV_Player_EnableWeapon;
@@ -207,6 +210,9 @@ typedef struct {
 } aasLocation_t;
 
 class idPlayer : public idActor {
+	friend class			idCoop;	// Code Modification - Co-op
+	friend class idPlayBot;		// Code Modification - Play Bot: looks at what the player is focused on
+
 public:
 	enum {
 		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,
@@ -431,6 +437,7 @@ public:
 	int						SlotForWeapon( const char *weaponName );
 	void					Reload( void );
 	void					NextWeapon( void );
+	void					CycleWeapon( int step );
 	void					NextBestWeapon( void );
 	void					PrevWeapon( void );
 	void					SelectWeapon( int num, bool force );
@@ -460,7 +467,6 @@ public:
 	void					PerformImpulse( int impulse );
 	void					Spectate( bool spectate );
 	void					TogglePDA( void );
-	void					ToggleScoreboard( void );
 	void					RouteGuiMouse( idUserInterface *gui );
 	void					UpdateHud( void );
 	const idDeclPDA *		GetPDA( void ) const;
@@ -471,7 +477,11 @@ public:
 	int						GetInfluenceLevel( void ) { return influenceActive; };
 	void					SetPrivateCameraView( idCamera *camView );
 	idCamera *				GetPrivateCameraView( void ) const { return privateCameraView; }
-	void					StartFxFov( float duration  );
+	// Code Modification - Horror Director: alive, and not at a screen, in the PDA, talking to someone or in a vision
+	bool					IsUndisturbed( void ) const {
+		return health > 0 && !focusUI && !focusCharacter && !objectiveSystemOpen && !influenceActive && !privateCameraView && !spectating;
+	}
+	// End of Code Modification - Horror Director
 	void					UpdateHudWeapon( bool flashWeapon = true );
 	void					UpdateHudStats( idUserInterface *hud );
 	void					UpdateHudAmmo( idUserInterface *hud );
@@ -639,6 +649,13 @@ private:
 
 	idPlayerIcon			playerIcon;
 
+	// Code Modification - Modern Multiplayer: smooth movement and fair shots, see NetSmooth.h. Not saved, there are no savegames in multiplayer
+	friend class			idNetRewind;
+	idNetTrack				netTrack;
+	int						netViewDelay;			// server: msec this player sees the others in the past
+	void					AddNetPlace( bool known );
+	// End of Code Modification - Modern Multiplayer
+
 	bool					selfSmooth;
 
 	void					LookAtKiller( idEntity *inflictor, idEntity *attacker );
@@ -667,6 +684,7 @@ private:
 	void					Move( void );
 	void					UpdatePowerUps( void );
 	void					UpdateDeathSkin( bool state_hitch );
+	void					UpdateHeadAndShadows( void );
 	void					ClearPowerup( int i );
 	void					SetSpectateOrigin( void );
 
@@ -680,6 +698,10 @@ private:
 	void					UpdateObjectiveInfo( void );
 
 	void					UseVehicle( void );
+	// Code Modification - Drivable Vehicles
+	void					Weapon_Vehicle( void );
+	void					FocusVehicle( idAFEntity_Vehicle *oldVehicle );
+	// End of Code Modification - Drivable Vehicles
 
 	void					Event_GetButtons( void );
 	void					Event_GetMove( void );

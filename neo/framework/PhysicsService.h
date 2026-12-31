@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -25,8 +14,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __PHYSICSSERVICE_H__
 #define __PHYSICSSERVICE_H__
 
-// Code Modification - Jolt Physics: an engine-side rigid body world (Jolt Physics, MIT, libs/JoltPhysics)
-// that game DLLs use for props, debris, gore pieces and, later, ragdolls. The physics of the game stays in
+// an engine-side rigid body world (Jolt Physics, MIT, libs/JoltPhysics)
+// that game DLLs use for props, debris, gore pieces, ragdolls and vehicles. The physics of the game stays in
 // the game DLL (entities, idClip, damage); this service only simulates bodies the game hands it and tells it
 // what they hit. Game DLLs get it through
 //     common->GetAdditionalFunction( idCommon::FT_PhysicsService, (idCommon::FunctionPointer *)&getService, NULL )
@@ -43,7 +32,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 class idMaterial;
 
-const int PHYSICS_SERVICE_VERSION = 1;
+// Version 2 added everything from SetBodyFilter on. New functions go to the END of the class and the structs
+// of version 1 never change, so a game DLL built against an older version keeps working; a new struct starts
+// with its size, set by its Init function.
+const int PHYSICS_SERVICE_VERSION = 2;
 
 typedef enum {
 	PHYS_SHAPE_BOX,			// halfExtents: half size along the local axes
@@ -73,31 +65,31 @@ typedef enum {
 const int PHYS_LAYERS_ALL = ( 1 << PHYS_NUM_LAYERS ) - 1;
 
 typedef struct physBodyDesc_s {
-	int						shape;				// physShape_t
-	int						motion;				// physMotion_t
-	int						layer;				// physLayer_t
+	int						shape;			// physShape_t
+	int						motion;			// physMotion_t
+	int						layer;			// physLayer_t
 	float					halfExtents[3];
-	const float *			points;				// xyz per point, local space
+	const float *			points;			// xyz per point, local space
 	int						numPoints;
-	const int *				indexes;			// 3 per triangle (mesh)
+	const int *				indexes;		// 3 per triangle (mesh)
 	int						numTriangles;
 	const int *				triangleMaterials;	// per triangle index into materials (mesh, optional)
-	const idMaterial * const *materials;		// surface materials reported by contacts and rays
-	int						numMaterials;		// convex and primitive shapes use materials[0]
+	const idMaterial * const *	materials;	// surface materials reported by contacts and rays
+	int						numMaterials;	// convex and primitive shapes use materials[0]
 	float					origin[3];
 	float					axis[9];
 	float					linearVelocity[3];
 	float					angularVelocity[3];	// radians per second, world space
-	float					mass;				// > 0: total mass; 0: from density
-	float					density;			// mass per cubic unit when mass is 0
+	float					mass;			// > 0: total mass; 0: from density
+	float					density;		// mass per cubic unit when mass is 0
 	float					friction;
-	float					restitution;		// bounciness, 0..1
+	float					restitution;	// bounciness, 0..1
 	float					linearDamping;
 	float					angularDamping;
-	float					gravityFactor;		// 1 = normal gravity
-	int						userData;			// game value reported with contacts and rays (entity number)
+	float					gravityFactor;	// 1 = normal gravity
+	int						userData;		// game value reported with contacts and rays (entity number)
 	bool					startAwake;
-	bool					continuous;			// swept collision for small fast bodies (debris, shells)
+	bool					continuous;		// swept collision for small fast bodies (debris, shells)
 } physBodyDesc_t;
 
 typedef struct physBodyState_s {
@@ -150,6 +142,112 @@ typedef struct physConstraintDesc_s {
 	float					friction;			// motor friction torque or force, 0 = free
 } physConstraintDesc_t;
 
+typedef enum {
+	PHYS_JOINT_FIXED,			// welds A to B in the pose the two frames describe
+	PHYS_JOINT_SWINGTWIST,		// ball joint: the frames' points meet, swing and twist of A are limited
+	PHYS_JOINT_HINGE,			// A turns around the common axis, limits in radians (0: the normals line up)
+	PHYS_JOINT_SLIDER,			// A slides along the common axis, limits in units
+	PHYS_JOINT_DISTANCE			// the two points stay between limits[0] and limits[1] units apart
+} physJointType_t;
+
+// A joint between body A (the limb) and body B (what it hangs on). Unlike physConstraintDesc_t each body has
+// its own frame in its own local space, so the joint doesn't depend on the pose the bodies are in right now.
+typedef struct physJointDesc_s {
+	int						size;				// sizeof( physJointDesc_t ), so the struct can grow at the end
+	int						type;				// physJointType_t
+	int						bodyA;
+	int						bodyB;				// 0: the world, its frame is in world space
+	float					anchorA[3];
+	float					axisA[3];			// twist, hinge or slide axis, unit length
+	float					normalA[3];			// perpendicular to axisA
+	float					anchorB[3];
+	float					axisB[3];
+	float					normalB[3];
+	float					limits[2];			// limits[0] > limits[1]: no limit. swing twist: the twist, radians
+	float					swingNormal;		// swing twist: largest turn around normalB, radians (pi = free)
+	float					swingSide;			// largest turn around normalB x axisB, radians
+	bool					pyramid;			// the two swings are limited independently instead of as a cone
+	bool					collide;			// the two bodies may hit each other
+	float					friction;			// friction torque per unit of force the joint carries (a length)
+	float					breakForce;			// the joint lets go above this force (jerks count, so allow several times the weight), 0: never
+
+	void					Init( int jointType, int a, int b ) {
+		*this = physJointDesc_s();
+		size = (int)sizeof( *this );
+		type = jointType;
+		bodyA = a;
+		bodyB = b;
+		axisA[0] = axisB[0] = 1.0f;
+		normalA[1] = normalB[1] = 1.0f;
+		limits[0] = 1.0f;
+		limits[1] = -1.0f;
+		swingNormal = swingSide = 3.14159265f;
+	}
+} physJointDesc_t;
+
+const int PHYS_MAX_WHEELS = 16;
+// turns of the engine for one of the gearbox, in the lowest and the highest gear
+const float PHYS_FIRST_GEAR = 2.66f;
+const float PHYS_LAST_GEAR = 0.74f;
+
+typedef struct physWheelDesc_s {
+	float					position[3];		// where the suspension is fixed, local space of the vehicle body
+	float					radius;
+	float					width;
+	float					suspensionMin;		// distance of the wheel's center below position, units
+	float					suspensionMax;
+	float					suspensionFrequency;	// spring, oscillations per second (1 to 2 for a car)
+	float					suspensionDamping;		// 0: bounces forever, 1: doesn't bounce
+	float					maxSteerAngle;		// radians, 0: doesn't steer
+	float					brakeTorque;		// mass * units^2 / seconds^2, like every torque here
+	float					handBrakeTorque;
+	float					grip;				// scales the tire's friction, 1 = a normal tire
+	bool					driven;				// the engine turns it; driven wheels go in pairs, left then right
+} physWheelDesc_t;
+
+typedef struct physVehicleDesc_s {
+	int						size;				// sizeof( physVehicleDesc_t )
+	int						body;				// a dynamic body: the hull
+	float					forward[3];			// local space of the body
+	float					up[3];
+	int						numWheels;
+	const physWheelDesc_t *	wheels;
+	float					engineTorque;
+	float					maxRPM;
+	float					maxTilt;			// radians the vehicle may lean at most, 0: it may roll over
+	// since here smaller sizes are accepted, too
+	float					gearRatio;			// turns of the gearbox for one of the driven wheels, 0: that of a car
+	int						wheelMask;			// contents (SetBodyFilter) the wheels roll on, 0: whatever the hull collides with
+
+	void					Init( int hull ) {
+		*this = physVehicleDesc_s();
+		size = (int)sizeof( *this );
+		body = hull;
+		forward[0] = 1.0f;
+		up[2] = 1.0f;
+		maxRPM = 6000.0f;
+	}
+} physVehicleDesc_t;
+
+typedef struct physWheelState_s {
+	float					origin[3];			// center of the wheel, world space
+	float					axis[9];			// world space, rows as in Doom's vehicles: forward, left, up, with steering and rolling
+	float					speed;				// radians per second, positive: rolls forward
+	bool					onGround;
+	const idMaterial *		groundMaterial;		// NULL in the air
+} physWheelState_t;
+
+/*
+===============================================================================
+
+	idPhysicsService
+
+	What a game library sees of the rigid body world. The implementation is in
+	JoltPhysics.cpp.
+
+===============================================================================
+*/
+
 class idPhysicsService {
 public:
 	virtual					~idPhysicsService( void ) {}
@@ -193,6 +291,33 @@ public:
 
 	virtual int				GetNumBodies( void ) const = 0;
 	virtual int				GetNumActiveBodies( void ) const = 0;
+
+	// ---- version 2 ----
+
+	// Doom's contents rule on top of the layers: two bodies with a filter hit each other if the clip mask of
+	// one names the contents of the other. Bodies of the same group (> 0, the parts of one ragdoll) only do
+	// if both have selfCollision and no joint without "collide" connects them. Bodies without a filter hit
+	// everything their layer hits.
+	virtual void			SetBodyFilter( int body, int group, int contents, int clipMask, bool selfCollision ) = 0;
+	// mass and inertia around the body's origin, 9 floats in local space, mass * units^2
+	virtual void			SetBodyMass( int body, float mass, const float inertia[9] ) = 0;
+	virtual void			SetBodyFriction( int body, float friction ) = 0;
+	// this body falls in its own direction from now on (units per second squared); NULL: with the world again
+	virtual void			SetBodyGravity( int body, const float *gravity ) = 0;
+	virtual void			SetWorldGravity( const float gravity[3] ) = 0;
+
+	// the handle also works with DestroyConstraint
+	virtual int				CreateJoint( const physJointDesc_t &desc ) = 0;
+	virtual void			SetJointFriction( int joint, float friction ) = 0;
+	// true once it broke (breakForce); it stays broken until destroyed
+	virtual bool			IsJointBroken( int joint ) const = 0;
+
+	// wheels on springs under a body; goes away with the body
+	virtual int				CreateVehicle( const physVehicleDesc_t &desc ) = 0;
+	virtual void			DestroyVehicle( int vehicle ) = 0;
+	// drive -1 (reverse) to 1, steer -1 (left) to 1 (right), brakes 0 to 1
+	virtual void			SetVehicleInput( int vehicle, float drive, float steer, float brake, float handBrake ) = 0;
+	virtual bool			GetWheelState( int vehicle, int wheel, physWheelState_t &state ) const = 0;
 };
 
 // what FT_PhysicsService hands out
@@ -204,6 +329,5 @@ idPhysicsService *			Physics_GetService( void );
 void						Physics_ShutdownService( void );
 #endif
 
-// End of Code Modification - Jolt Physics
 
 #endif /* !__PHYSICSSERVICE_H__ */

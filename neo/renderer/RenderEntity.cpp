@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderEntityLocal and idRenderLightLocal, the renderer's own record of a model or light in the world. The game only
+	holds their number, see idRenderWorldLocal::AddEntityDef.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"
@@ -53,8 +62,13 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	poseSliceShader			= NULL;
 	poseSliceOverlay		= NULL;
 	// End of Code Modification - Monster Crowds
+	// Code Modification - Real Hair
+	hairShown				= true;
+	hairFrame				= -1;
+	// End of Code Modification - Real Hair
 	worldArea				= -1;	// Code Modification - Light Reach
 	wallPanelArea			= -1;	// Code Modification - Wall Panels
+	charred					= 0.0f;	// Code Modification - Spreading Fire
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
 	viewEntity				= NULL;
@@ -81,6 +95,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	poseMoved				= false;
 	poseBlended				= false;
 	poseBlendFrame			= -1;
+	lookListed				= false;	// Code Modification - Late Look
 	// End of Code Modification - Uncapped Frame Rate
 }
 
@@ -116,6 +131,7 @@ idRenderLightLocal::idRenderLightLocal() {
 	memset( frustumWindings, 0, sizeof( frustumWindings ) );
 
 	lightHasMoved			= false;
+	lastMovedFrameNum		= 0;	// Code Modification - Moving Lights
 	world					= NULL;
 	index					= 0;
 	areaNum					= 0;
@@ -142,6 +158,8 @@ idRenderLightLocal::idRenderLightLocal() {
 	interpListed			= false;
 	interpApplied			= false;
 	interpPass				= 0;
+	lookListed				= false;	// Code Modification - Late Look
+	lookTurned				= false;
 	// End of Code Modification - Uncapped Frame Rate
 }
 

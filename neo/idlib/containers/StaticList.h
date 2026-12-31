@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A list with a fixed size and no allocation. Append returns -1 when it is full.
+
+===============================================================================
+*/
+
 #ifndef __STATICLIST_H__
 #define __STATICLIST_H__
 

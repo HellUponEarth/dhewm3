@@ -1,6 +1,8 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: Sim::Collide, CollideMesh and Finish: moves the drops, keeps them in front of the
+// Sim::Collide, CollideMesh and Finish: moves the drops, keeps them in front of the
 // level, doors and bodies, and lets them cling, run, drip and come to rest there. New places they touch go to the
 // processor, which makes the stains.
 #include "fluid_common.glsl"
@@ -10,8 +12,14 @@ const uint MAX_LIST = 64u;
 uint list[MAX_LIST];
 uint numList;
 
+/*
+====================
+ClosestOnTri
+
+	"from Real-Time Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc", section 5.1.5
+====================
+*/
 vec3 ClosestOnTri( vec3 p, vec3 a, vec3 b, vec3 c ) {
-	// Ericson, Real-Time Collision Detection 5.1.5
 	vec3 ab = b - a, ac = c - a, ap = p - a;
 	float d1 = dot( ab, ap ), d2 = dot( ac, ap );
 	if ( d1 <= 0.0 && d2 <= 0.0 ) {
@@ -43,11 +51,22 @@ vec3 ClosestOnTri( vec3 p, vec3 a, vec3 b, vec3 c ) {
 	return a + ab * ( vb * s ) + ac * ( vc * s );
 }
 
+/*
+====================
+TriNormal
+====================
+*/
 vec3 TriNormal( Tri t ) {
 	return vec3( t.a.w, t.b.w, t.c.w );
 }
 
-// TriMesh::Gather: triangles a drop on its way could touch from their front. grid: first cell, cells - 1
+/*
+====================
+Gather
+
+	TriMesh::Gather: triangles a drop on its way could touch from their front. grid: first cell, cells - 1
+====================
+*/
 void Gather( uvec2 mesh, vec3 p0, vec3 p1 ) {
 	numList = 0u;
 	if ( mesh.y == 0u ) {
@@ -98,7 +117,13 @@ void Gather( uvec2 mesh, vec3 p0, vec3 p1 ) {
 	}
 }
 
-// moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+/*
+====================
+CollideMesh
+
+	Moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+====================
+*/
 bool CollideMesh( uvec2 mesh, vec3 from, inout vec3 to, out vec3 n, inout bool kill ) {
 	n = vec3( 0.0, 0.0, 1.0 );
 	Gather( mesh, from, to );
@@ -203,19 +228,39 @@ bool CollideMesh( uvec2 mesh, vec3 from, inout vec3 to, out vec3 n, inout bool k
 	return hit;
 }
 
+/*
+====================
+ToLocal
+====================
+*/
 vec3 ToLocal( vec3 p, vec4 origin, vec4 axis[3] ) {
 	vec3 d = p - origin.xyz;
 	return vec3( dot( d, axis[0].xyz ), dot( d, axis[1].xyz ), dot( d, axis[2].xyz ) );
 }
 
+/*
+====================
+RotateOut
+====================
+*/
 vec3 RotateOut( vec3 p, vec4 axis[3] ) {
 	return axis[0].xyz * p.x + axis[1].xyz * p.y + axis[2].xyz * p.z;
 }
 
+/*
+====================
+InBounds
+====================
+*/
 bool InBounds( vec3 p, uint c ) {
 	return all( greaterThanEqual( p, colliders[c].mins.xyz ) ) && all( lessThanEqual( p, colliders[c].maxs.xyz ) );
 }
 
+/*
+====================
+CollideBox
+====================
+*/
 bool CollideBox( vec3 e, vec3 f, inout vec3 t, out vec3 n ) {
 	n = vec3( 0.0 );
 	// Blood starts inside the body it runs out of: it only collides once it got out.
@@ -420,4 +465,3 @@ void main() {
 	drops[i].shownPos.w = run;
 	drops[i].bits.yzw = uvec3( flags, id, key );
 }
-// End of Code Modification - GPU Blood Fluid

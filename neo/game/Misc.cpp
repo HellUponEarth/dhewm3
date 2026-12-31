@@ -25,6 +25,16 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	Entities that are too small for a file of their own: spawn points, teleporters, spring and force fields, func_static,
+	func_smoke, areaportals, locations, beams, earthquakes, shakers...
+
+===============================================================================
+*/
+
 /*
 
 Various utility objects and functions.
@@ -44,9 +54,11 @@ Various utility objects and functions.
 #include "SmokeParticles.h"
 
 #include "Misc.h"
+#include "BendDoor.h"	// Code Modification - Bending Metal
 // Code Modification - Shallow Water Simulation: Disturber encoding shared with the liquid render model.
 #include "renderer/LiquidInteraction.h"
 #include "physics/Physics_StaticMulti.h"
+#include "Coop.h"	// Code Modification - Co-op
 // End of Code Modification - Shallow Water Simulation
 
 /*
@@ -1016,6 +1028,7 @@ idAnimated::idAnimated() {
 	activator = NULL;
 	current_anim_index = 0;
 	num_anims = 0;
+	bendDoor = NULL;	// Code Modification - Bending Metal
 
 }
 
@@ -1025,6 +1038,14 @@ idAnimated::idAnimated
 ================
 */
 idAnimated::~idAnimated() {
+	// Code Modification - Cutscene Editor
+	idAFAttachment *head = GetHead();
+	if ( head != NULL ) {
+		head->ClearBody();
+		head->PostEventMS( &EV_Remove, 0 );
+	}
+	// End of Code Modification - Cutscene Editor
+	delete bendDoor;	// Code Modification - Bending Metal
 	delete combatModel;
 	combatModel = NULL;
 }
@@ -1042,6 +1063,13 @@ void idAnimated::Save( idSaveGame *savefile ) const {
 	savefile->WriteJoint( soundJoint );
 	activator.Save( savefile );
 	savefile->WriteBool( activated );
+
+	// Code Modification - Bending Metal: since savegame version 2
+	savefile->WriteBool( bendDoor != NULL );
+	if ( bendDoor != NULL ) {
+		bendDoor->Save( savefile );
+	}
+	// End of Code Modification - Bending Metal
 }
 
 /*
@@ -1057,7 +1085,131 @@ void idAnimated::Restore( idRestoreGame *savefile ) {
 	savefile->ReadJoint( soundJoint );
 	activator.Restore( savefile );
 	savefile->ReadBool( activated );
+
+	// Code Modification - Bending Metal: since savegame version 2
+	if ( savefile->GetInternalSavegameVersion() >= 2 ) {
+		bool hasDoor;
+		savefile->ReadBool( hasDoor );
+		if ( hasDoor ) {
+			bendDoor = idBendDoor::Restore( savefile, this );
+		}
+	}
+	// End of Code Modification - Bending Metal
 }
+
+// Code Modification - Bending Metal
+/*
+===============
+idAnimated::Think
+================
+*/
+void idAnimated::Think( void ) {
+	if ( bendDoor != NULL ) {
+		bendDoor->Think();
+	}
+	idAFEntity_Gibbable::Think();
+}
+
+/*
+===============
+idAnimated::Present
+================
+*/
+void idAnimated::Present( void ) {
+	if ( bendDoor == NULL ) {
+		idAFEntity_Gibbable::Present();
+		return;
+	}
+	if ( gameLocal.isNewFrame && ( thinkFlags & TH_UPDATEVISUALS ) ) {
+		BecomeInactive( TH_UPDATEVISUALS );
+		FreeModelDef();
+		bendDoor->Present();
+	}
+}
+// End of Code Modification - Bending Metal
+
+// Code Modification - Cutscene Editor
+/*
+===============
+idAnimated::GetHead
+
+The head is found among the bound entities instead of being remembered, so savegames stay as they are.
+================
+*/
+idAFAttachment *idAnimated::GetHead( void ) const {
+	for ( idEntity *part = GetNextTeamEntity(); part != NULL; part = part->GetNextTeamEntity() ) {
+		if ( part->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( part )->GetBody() == this ) {
+			return static_cast<idAFAttachment *>( part );
+		}
+	}
+	return NULL;
+}
+
+/*
+===============
+idAnimated::SetupHead
+
+Has to run before the first animation: the head is bound the way it sits on the body's default pose.
+================
+*/
+void idAnimated::SetupHead( void ) {
+	const char *headModel = spawnArgs.GetString( "def_head" );
+	if ( !headModel[ 0 ] || ( gameLocal.isClient && !gameLocal.isCoop ) ) {	// Code Modification - Co-op: every computer makes its own heads
+		return;
+	}
+
+	const char *jointName = spawnArgs.GetString( "head_joint" );
+	jointHandle_t joint = animator.GetJointHandle( jointName );
+	if ( joint == INVALID_JOINT ) {
+		gameLocal.Warning( "Joint '%s' not found for 'head_joint' on '%s'", jointName, name.c_str() );
+		return;
+	}
+
+	coop.BeginAttachments();	// Code Modification - Co-op
+	idAFAttachment *head = static_cast<idAFAttachment *>( gameLocal.SpawnEntityType( idAFAttachment::Type, NULL ) );
+	coop.EndAttachments();	// Code Modification - Co-op
+	head->SetName( va( "%s_head", name.c_str() ) );
+	head->SetBody( this, headModel, joint );
+
+	idVec3 origin;
+	idMat3 axis;
+	animator.GetJointTransform( joint, gameLocal.time, origin, axis );
+	head->SetOrigin( renderEntity.origin + origin * renderEntity.axis );
+	head->SetAxis( renderEntity.axis );
+	head->BindToJoint( this, joint, true );
+
+	int idle = head->GetAnimator()->GetAnim( "idle" );
+	if ( idle ) {
+		head->GetAnimator()->CycleAnim( ANIMCHANNEL_ALL, idle, gameLocal.time, 0 );
+	}
+}
+
+/*
+===============
+idAnimated::Hide
+================
+*/
+void idAnimated::Hide( void ) {
+	idAFEntity_Gibbable::Hide();
+	idAFAttachment *head = GetHead();
+	if ( head != NULL ) {
+		head->Hide();
+	}
+}
+
+/*
+===============
+idAnimated::Show
+================
+*/
+void idAnimated::Show( void ) {
+	idAFEntity_Gibbable::Show();
+	idAFAttachment *head = GetHead();
+	if ( head != NULL ) {
+		head->Show();
+	}
+}
+// End of Code Modification - Cutscene Editor
 
 /*
 ===============
@@ -1094,6 +1246,11 @@ void idAnimated::Spawn( void ) {
 	spawnArgs.GetInt( "num_anims", "0", num_anims );
 
 	blendFrames = spawnArgs.GetInt( "blend_in" );
+
+	// Code Modification - Cutscene Editor: an actor that is moved along a path walks on the spot, the path moves it
+	animator.RemoveOriginOffset( spawnArgs.GetBool( "anim_in_place" ) );
+	SetupHead();
+	// End of Code Modification - Cutscene Editor
 
 	animname = spawnArgs.GetString( num_anims ? "anim1" : "anim" );
 	if ( !animname.Length() ) {
@@ -1329,6 +1486,12 @@ void idAnimated::Event_Start( void ) {
 		if ( len >= 0 ) {
 			PostEventMS( &EV_AnimDone, len, 1 );
 		}
+
+		// Code Modification - Bending Metal: the animation has just started, so this is the undamaged pose
+		if ( bendDoor == NULL ) {
+			bendDoor = idBendDoor::Create( this );
+		}
+		// End of Code Modification - Bending Metal
 	}
 
 	// offset the start time of the shader to sync it to the game time
@@ -1550,7 +1713,9 @@ idStaticEntity::Think
 void idStaticEntity::Think( void ) {
 	idEntity::Think();
 	if ( thinkFlags & TH_THINK ) {
-		if ( runGui && renderEntity.gui[0] ) {
+		// Code Modification - Game Steps: this draws the whole screen, 60 times a second is enough
+		if ( runGui && renderEntity.gui[0] && gameLocal.newTic60 ) {
+		// End of Code Modification - Game Steps
 			idPlayer *player = gameLocal.GetLocalPlayer();
 			if ( player ) {
 				if ( !player->objectiveSystemOpen ) {

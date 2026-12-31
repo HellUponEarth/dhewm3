@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __PHYSICS_AF_H__
 #define __PHYSICS_AF_H__
 
+#include "framework/PhysicsService.h"	// Code Modification - Jolt Ragdolls
 #include "idlib/math/Lcp.h"
 
 #include "physics/Physics_Base.h"
@@ -66,6 +67,10 @@ class idAFConstraint_Suspension;
 class idAFBody;
 class idAFTree;
 class idPhysics_AF;
+// Code Modification - Jolt Ragdolls
+struct joltFigure_t;
+struct joltFigureJoint_t;
+// End of Code Modification - Jolt Ragdolls
 
 typedef enum {
 	CONSTRAINT_INVALID,
@@ -117,6 +122,8 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	// Code Modification - Jolt Ragdolls: the joint for the physics service (JoltRagdoll.cpp); false: it has none like it
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;
 
 protected:
 	constraintType_t		type;						// constraint type
@@ -150,6 +157,7 @@ protected:
 protected:
 	virtual void			Evaluate( float invTimeStep );
 	virtual void			ApplyFriction( float invTimeStep );
+	void					ApplyImpulseFriction( float friction );
 	void					InitSize( int size );
 };
 
@@ -169,6 +177,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					offset;						// offset of body1 relative to body2 in body2 space
@@ -203,6 +212,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -260,6 +270,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -340,6 +351,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -481,6 +493,7 @@ public:
 	virtual void			GetCenter( idVec3 &center );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	virtual bool			DescribeJoint( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					anchor1;					// anchor in body1 space
@@ -554,6 +567,8 @@ public:
 	virtual void			Rotate( const idRotation &rotation );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	void					DescribeLimit( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
+	void					DescribeHingeLimit( const idVec3 &hinge1, const idVec3 &hinge2, physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					coneAnchor;					// top of the cone in body2 space
@@ -586,6 +601,7 @@ public:
 	virtual void			Rotate( const idRotation &rotation );
 	virtual void			Save( idSaveGame *saveFile ) const;
 	virtual void			Restore( idRestoreGame *saveFile );
+	void					DescribeLimit( physJointDesc_t &desc ) const;	// Code Modification - Jolt Ragdolls
 
 protected:
 	idVec3					pyramidAnchor;				// top of the pyramid in body2 space
@@ -616,6 +632,17 @@ public:
 	void					SetMotorVelocity( const float vel ) { motorVelocity = vel; }
 	void					SetEpsilon( const float e ) { epsilon = e; }
 	const idVec3			GetWheelOrigin( void ) const;
+	// Code Modification - Drivable Vehicles: what Jolt needs beyond the above, see idPhysics_AF::SetVehicle
+							// position, suspensionMin and suspensionMax are filled in from Setup and SetSuspension
+	void					SetWheel( const physWheelDesc_t &desc ) { wheel = desc; }
+	const physWheelDesc_t &	GetWheel( void ) const { return wheel; }
+	void					DescribeWheel( physWheelDesc_t &desc ) const;
+	void					SetWheelState( const physWheelState_t &state );
+	bool					IsOnGround( void ) const { return trace.fraction < 1.0f; }
+	const contactInfo_t &	GetGround( void ) const { return trace.c; }		// only valid on the ground
+	float					GetSteerAngle( void ) const { return steerAngle; }
+	float					GetSpin( void ) const { return spin; }			// radians per second, positive rolls forward
+	// End of Code Modification - Drivable Vehicles
 
 	virtual void			DebugDraw( void );
 	virtual void			Translate( const idVec3 &translation );
@@ -637,6 +664,10 @@ protected:
 	idVec3					wheelOffset;				// wheel position relative to body1
 	trace_t					trace;						// contact point with the ground
 	float					epsilon;					// lcp epsilon
+	// Code Modification - Drivable Vehicles
+	physWheelDesc_t			wheel;
+	float					spin;
+	// End of Code Modification - Drivable Vehicles
 
 protected:
 	virtual void			Evaluate( float invTimeStep );
@@ -892,6 +923,38 @@ public:
 	void					SetForcePushable( const bool enable ) { forcePushable = enable; }
 							// update the clip model positions
 	void					UpdateClipModels( void );
+	// Code Modification - Ragdoll Tension
+							// The muscles hold the pose the figure has now and let go over the given seconds; strength 1 =
+							// a body that sinks down, 0 = limp at once. From then on the joints also stop softly before their
+							// limits. Not saved: a loaded body is limp.
+	void					Tense( float seconds, float strength );
+	bool					HasSoftLimits( void ) const { return softLimits; }
+							// turns two bodies against each other, without turning the figure as a whole
+	static void				AddRelativeSpin( idAFBody *body1, idAFBody *body2, const idVec3 &spin );
+	// End of Code Modification - Ragdoll Tension
+	// Code Modification - Jolt Ragdolls: for idJoltWorld, all in JoltRagdoll.cpp
+							// hands the changed state to Jolt, false: the game's own solver has this figure
+	bool					JoltBeforeStep( float seconds, int stamp );
+	void					JoltAfterStep( void );
+	void					JoltAddContact( const physContact_t &contact );
+	int						JoltStamp( void ) const;
+	bool					JoltPressed( void ) const;		// a mover is forcing it into something
+	int						JoltBodyId( int handle ) const;		// -1: not one of this figure
+	bool					IsJoltFigure( void ) const { return joltFigure != NULL; }
+	void					JoltRelease( void );				// takes its bodies out of Jolt
+	void					JoltForget( void );					// Jolt's world is gone
+							// moves all of it until nothing is between the bodies and these points, one for each
+	void					KeepInside( const idList<idVec3> &inside );
+	// End of Code Modification - Jolt Ragdolls
+	// Code Modification - Drivable Vehicles
+							// With an engine Jolt drives the figure on its suspensions, which all have to be on one body.
+							// desc.body and the wheels are filled in here. Without one, or without Jolt, the figure
+							// is left to the motors of the suspensions.
+	void					SetVehicle( const physVehicleDesc_t &desc );
+							// as idPhysicsService::SetVehicleInput, holds until the next call
+	void					DriveVehicle( float drive, float steer, float brake, float handBrake );
+	bool					IsJoltVehicle( void ) const;
+	// End of Code Modification - Drivable Vehicles
 
 public:	// common physics interface
 	void					SetClipModel( idClipModel *model, float density, int id = 0, bool freeOld = true );
@@ -1020,6 +1083,39 @@ private:
 	idAFBody *				masterBody;						// master body
 	idLCP *					lcp;							// linear complementarity problem solver
 
+	// Code Modification - Ragdoll Tension
+	typedef struct {
+		const idAFConstraint *	joint;						// only compared: torn bodies delete joints
+		const idAFBody *		body1;
+		idMat3					pose;						// of body1 seen from body2
+	} muscle_t;
+	idList<muscle_t>		muscles;
+	float					muscleStrength;
+	float					muscleTime;						// seconds of its own time, so slow motion is slow here, too
+	float					muscleDuration;
+	bool					softLimits;
+	void					ApplyMuscles( float timeStep );
+	// End of Code Modification - Ragdoll Tension
+	// Code Modification - Jolt Ragdolls
+	joltFigure_t *			joltFigure;						// NULL: simulated by the code below
+	bool					JoltFindJoints( idList<joltFigureJoint_t> &joints ) const;
+	bool					JoltFits( const idList<joltFigureJoint_t> &joints ) const;
+	bool					JoltCreate( const idList<joltFigureJoint_t> &joints );
+	void					JoltFindStuck( void );
+	idVec3					JoltJointGap( const physJointDesc_t &desc ) const;
+	bool					JoltImpacts( void );
+	bool					JoltEvaluate( float timeStep, bool &moved );
+	float					JoltTimeScale( int endTimeMSec ) const;
+	void					UpdateFrictionDents( float endTimeMSec );
+	// End of Code Modification - Jolt Ragdolls
+	// Code Modification - Drivable Vehicles
+	physVehicleDesc_t		vehicle;						// size 0: none
+	float					vehicleInput[4];				// drive, steer, brake, hand brake
+	int						JoltFindWheels( idList<physWheelDesc_t> &wheels ) const;	// returns their body, -1: none
+	bool					JoltCreateVehicle( void );
+	void					JoltReadWheels( void );
+	// End of Code Modification - Drivable Vehicles
+
 private:
 	void					BuildTrees( void );
 	void					UnlinkConstraint( idAFConstraint *constraint );	// Code Modification - Ragdoll Constraint Lists
@@ -1034,7 +1130,6 @@ private:
 	void					AuxiliaryForces( float timeStep );
 	void					VerifyContactConstraints( void );
 	void					SetupContactConstraints( void );
-	void					ApplyContactForces( void );
 	void					Evolve( float timeStep );
 	idEntity *				SetupCollisionForBody( idAFBody *body ) const;
 	bool					CollisionImpulse( float timeStep, idAFBody *body, trace_t &collision );

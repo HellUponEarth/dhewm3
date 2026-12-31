@@ -26,11 +26,26 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A sound emitter is a place in the world that plays sounds on several channels.
+
+	Starting a sound:		idSoundEmitterLocal::StartSound
+	Fades:					idSoundFade. Slow motion sound: idSlowChannel
+
+===============================================================================
+*/
+
+// Code Modification - Windows Build: standard headers come before the engine's macros, which break them in Visual C++
+#include <vector>
+// End of Code Modification - Windows Build
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "sound/snd_speech.h"	// Code Modification - Talking Faces
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 // Code Modification - Game Profiles: picks Quake 4 shader pitch shifts
@@ -68,6 +83,113 @@ float idSoundFade::FadeDbAt44kHz( int current44kHz ) {
 	}
 	return fadeDb;
 }
+
+// Code Modification - Horror Director: turning sounds down for as long as something happens in the game
+/*
+===================
+idSoundFade::FadeTo
+===================
+*/
+void idSoundFade::FadeTo( float to, int start44kHz, int length44kHz ) {
+	if ( fadeEndVolume == to ) {
+		return;		// there or on its way
+	}
+	fadeStartVolume = FadeDbAt44kHz( start44kHz );
+	fadeStart44kHz = start44kHz;
+	fadeEnd44kHz = start44kHz + length44kHz;
+	fadeEndVolume = to;
+}
+
+/*
+===================
+idSoundEmitterLocal::Hush
+===================
+*/
+void idSoundEmitterLocal::Hush( const s_channelType channel, float to, float over ) {
+	if ( !soundWorld ) {
+		return;
+	}
+	Sys_EnterCriticalSection();
+	if ( !hushed || hushChannel != channel ) {
+		// goes on from what can be heard now
+		hush = soundWorld->hush;
+		hushed = true;
+		hushChannel = channel;
+	}
+	hush.FadeTo( to, soundWorld->HushStart(), soundSystemLocal.MillisecondsToSamples( over * 1000 ) );
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::HushStart
+===================
+*/
+int idSoundWorldLocal::HushStart( void ) const {
+	// if we are recording an AVI demo, don't use hardware time
+	return ( fpa[0] ? lastAVI44kHz : soundSystemLocal.GetCurrent44kHzTime() ) + MIXBUFFER_SAMPLES;
+}
+
+/*
+===================
+idSoundWorldLocal::Hush
+===================
+*/
+void idSoundWorldLocal::Hush( float to, float over ) {
+	Sys_EnterCriticalSection();
+	hush.FadeTo( to, HushStart(), soundSystemLocal.MillisecondsToSamples( over * 1000 ) );
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::EndHush
+
+An emitter keeps its setting at 0 dB until the emitter itself ends, so that each one comes back from where it is.
+===================
+*/
+void idSoundWorldLocal::EndHush( float over ) {
+	Sys_EnterCriticalSection();
+	const int start = HushStart();
+	const int length = soundSystemLocal.MillisecondsToSamples( over * 1000 );
+	hush.FadeTo( 0.0f, start, length );
+	for ( int i = 0; i < emitters.Num(); i++ ) {
+		if ( emitters[i] && emitters[i]->hushed ) {
+			emitters[i]->hush.FadeTo( 0.0f, start, length );
+		}
+	}
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::HushDb
+
+What people say, radio messages and the sound of videos tell the story, they are never turned down.
+===================
+*/
+float idSoundWorldLocal::HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz ) {
+	float db;
+	if ( sound->hushed ) {
+		if ( sound->hushChannel != SCHANNEL_ANY && sound->hushChannel != chan->triggerChannel ) {
+			return 0.0f;
+		}
+		db = sound->hush.FadeDbAt44kHz( current44kHz );
+	} else {
+		db = hush.FadeDbAt44kHz( current44kHz );
+	}
+	if ( db == 0.0f || !chan->leadinSample ) {
+		return 0.0f;
+	}
+	static const char * const speech[] = { "/vo/", "/voc/", "/voices/", "/video/", "/cinematics/" };
+	for ( int i = 0; i < (int)( sizeof( speech ) / sizeof( speech[0] ) ); i++ ) {
+		if ( chan->leadinSample->name.Find( speech[i], false ) >= 0 ) {
+			return 0.0f;
+		}
+	}
+	return db;
+}
+// End of Code Modification - Horror Director
 
 //========================================================================
 
@@ -112,41 +234,6 @@ int	Factorial( int val ) {
 	return fact;
 }
 
-void GeneratePermutedList( int *list, int listLength, int permute ) {
-	for ( int i = 0 ; i < listLength ; i++ ) {
-		list[i] = i;
-	}
-
-	// we can't calculate > 12 factorial, so we can't easily build a permuted list
-	if ( listLength > 12 ) {
-		return;
-	}
-
-	// calculate listLength factorial
-	int		maxPermute = Factorial( listLength );
-
-	// recursively permute
-	PermuteList_r( list, listLength, permute, maxPermute );
-}
-
-void TestPermutations( void ) {
-	int	list[SOUND_MAX_LIST_WAVS];
-
-	for ( int len = 1 ; len < 5 ; len++ ) {
-		common->Printf( "list length: %i\n", len );
-
-		int	max = Factorial( len );
-		for ( int j = 0 ; j < max * 2 ; j++ ) {
-			GeneratePermutedList( list, len, j );
-			common->Printf( "%4i : ", j );
-			for ( int k = 0 ; k < len ; k++ ) {
-				common->Printf( "%i", list[k] );
-			}
-			common->Printf( "\n" );
-		}
-	}
-}
-
 //=====================================================================================
 
 /*
@@ -186,6 +273,10 @@ void idSoundChannel::Clear( void ) {
 	trigger44kHzTime = 0;
 	stopped = false;
 	q4Pitch = 1.0f; // Code Modification - Game Profiles
+	// Code Modification - Doppler and Sound Waves
+	echoSource = 0;
+	waveSend = false;
+	// End of Code Modification - Doppler and Sound Waves
 	for( j = 0; j < 6; j++ ) {
 		lastV[j] = 0.0f;
 	}
@@ -231,12 +322,19 @@ idSoundChannel::ALStop
 ===================
 */
 void idSoundChannel::ALStop( void ) {
+	soundSystemLocal.FreeEchoSource( this );	// Code Modification - Doppler and Sound Waves
 	if ( alIsSource( openalSource ) ) {
 		alSourceStop( openalSource );
 		alSourcei( openalSource, AL_BUFFER, 0 );
 		// unassociate effect slot from source, so the effect slot can be deleted on shutdown
 		// even though the source itself is deleted later (in idSoundSystemLocal::Shutdown())
 		alSource3i( openalSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL );
+		// Code Modification - Doppler and Sound Waves
+		if ( waveSend ) {
+			alSource3i( openalSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 1, AL_FILTER_NULL );
+			waveSend = false;
+		}
+		// End of Code Modification - Doppler and Sound Waves
 		soundSystemLocal.FreeOpenALSource( openalSource );
 	}
 
@@ -269,8 +367,6 @@ samples and leadins
 void idSoundChannel::GatherChannelSamples( int sampleOffset44k, int sampleCount44k, float *dest ) const {
 	float	*dest_p = dest;
 	int		len;
-
-//Sys_DebugPrintf( "msec:%i sample:%i : %i : %i\n", Sys_Milliseconds(), soundSystemLocal.GetCurrent44kHzTime(), sampleOffset44k, sampleCount44k );	//!@#
 
 	// negative offset times will just zero fill
 	if ( sampleOffset44k < 0 ) {
@@ -389,10 +485,18 @@ void idSoundEmitterLocal::Clear( void ) {
 	spatializedOrigin.Zero();
 	// Code Modification - Ray Traced Sound
 	portalBlocked = false;
+	portalPoints.SetNum( 0, false );
 	memset( (void *)&acoustics, 0, sizeof( acoustics ) );
+	memset( (void *)&motion, 0, sizeof( motion ) );		// Doppler effect
 	// End of Code Modification - Ray Traced Sound
 
 	memset( &parms, 0, sizeof( parms ) );
+
+	// Code Modification - Horror Director
+	hushed = false;
+	hushChannel = SCHANNEL_ANY;
+	hush.Clear();
+	// End of Code Modification - Horror Director
 }
 
 /*
@@ -628,7 +732,8 @@ void idSoundEmitterLocal::UpdateEmitter( const idVec3 &origin, int listenerId, c
 
 	this->origin = origin;
 	this->listenerId = listenerId;
-	this->parms = *parms;
+	soundShaderParms_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	this->parms = *Com_StructFromGame( parms, whole );
 
 	// FIXME: change values on all channels?
 }
@@ -1013,6 +1118,11 @@ void idSoundEmitterLocal::PauseAll( void ) {
 
 		if ( alIsSource( chan->openalSource ) ) {
 			alSourcePause( chan->openalSource );
+			// Code Modification - Doppler and Sound Waves
+			if ( chan->echoSource ) {
+				alSourcePause( chan->echoSource );
+			}
+			// End of Code Modification - Doppler and Sound Waves
 			chan->paused = true;
 		}
 	}
@@ -1035,6 +1145,11 @@ void idSoundEmitterLocal::UnPauseAll( void ) {
 
 		if ( alIsSource( chan->openalSource ) && chan->paused ) {
 			alSourcePlay( chan->openalSource );
+			// Code Modification - Doppler and Sound Waves
+			if ( chan->echoSource ) {
+				alSourcePlay( chan->echoSource );
+			}
+			// End of Code Modification - Doppler and Sound Waves
 			chan->paused = false;
 		}
 	}
@@ -1149,6 +1264,46 @@ float idSoundEmitterLocal::CurrentAmplitude( void ) {
 	return amplitude;
 }
 
+// Code Modification - Talking Faces
+/*
+===================
+idSoundEmitterLocal::SpeechShape
+
+this is called from the main thread
+===================
+*/
+bool idSoundEmitterLocal::SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape ) {
+	if ( !playing || removeStatus > REMOVE_STATUS_WAITSAMPLEFINISHED ) {
+		return false;
+	}
+
+	for ( int i = 0; i < SOUND_MAX_CHANNELS; i++ ) {
+		idSoundChannel *chan = &channels[i];
+		if ( !chan->triggerState || chan->triggerChannel != channel || !chan->leadinSample
+				|| ( chan->parms.soundShaderFlags & SSF_LOOPING ) ) {
+			continue;
+		}
+
+		int time = soundSystemLocal.GetCurrent44kHzTime() - chan->trigger44kHzTime;
+		if ( soundWorld->fpa[0] ) {
+			// if we are recording an AVI demo, don't use hardware time
+			time = soundWorld->game44kHz - chan->trigger44kHzTime;
+		} else if ( com_asyncSound.GetInteger() != 2 ) {
+			// a sound counts as started one mix buffer after StartSound, but the 60 Hz update plays it at once
+			time += MIXBUFFER_SAMPLES;
+		}
+		idSlowChannel slow = GetSlowChannel( chan );
+		if ( soundWorld->slowmoActive && slow.IsActive() ) {
+			time = slow.GetCurrentPosition().time;
+		}
+		if ( Speech_ShapeAt( chan->leadinSample, time + idMath::Ftoi( ahead * 44100.0f ), shape ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Talking Faces
+
 /*
 ===================
 idSoundEmitterLocal::GetSlowChannel
@@ -1204,21 +1359,6 @@ idSlowChannel::AttachSoundChannel
 */
 void idSlowChannel::AttachSoundChannel( const idSoundChannel *chan ) {
 	this->chan = chan;
-}
-
-/*
-===================
-idSlowChannel::GetSlowmoSpeed
-===================
-*/
-float idSlowChannel::GetSlowmoSpeed() {
-	idSoundWorldLocal *sw = static_cast<idSoundWorldLocal*>( soundSystemLocal.GetPlayingSoundWorld() );
-
-	if ( sw ) {
-		return sw->slowmoSpeed;
-	} else {
-		return 0;
-	}
 }
 
 /*

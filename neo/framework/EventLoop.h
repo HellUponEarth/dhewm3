@@ -84,7 +84,6 @@ private:
 
 	sysEvent_t		GetRealEvent( void );
 	void			ProcessEvent( sysEvent_t ev );
-	void			PushEvent( sysEvent_t *event );
 };
 
 extern	idEventLoop	*eventLoop;

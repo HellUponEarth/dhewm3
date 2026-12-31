@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 3. Each output pixel
+// depth of field, step 3. Each output pixel
 // mixes its sharp color with the upsampled bokeh by its own full resolution circle of confusion (a pixel
 // sharp edge between a sharp and a blurred surface), or by how much a blurred surface in front covers it.
 #extension GL_GOOGLE_include_directive : require
@@ -28,10 +30,9 @@ void main() {
 	}
 	vec2 uv = ( vec2( o ) + 0.5 ) / vec2( pc.outRect.zw );
 	vec3 sharp = texelFetch( image, o, 0 ).rgb;
-	float coc = abs( CircleOfConfusion( SceneRenderPixel( uv ) ) );
+	float coc = abs( CircleOfConfusion( RenderPixel( uv ) ) );
 	vec2 buv = clamp( uv * hp.halfScale, hp.halfTexel * 0.5, hp.halfScale - hp.halfTexel * 0.5 );
 	vec4 bokeh = textureLod( sampler2D( blurred, linearClamp ), buv, 0.0 );
 	float f = max( smoothstep( 0.5, 2.0, coc ), bokeh.a );
 	imageStore( outImage, o, vec4( mix( sharp, bokeh.rgb, f ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

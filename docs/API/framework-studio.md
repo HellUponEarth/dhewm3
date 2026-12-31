@@ -1,0 +1,1130 @@
+# framework-studio
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/framework/studio/Studio.cpp (ours)
+
+- enum `enum studioAssetKind_t` Asset browser: models, particles and sounds, with a rendered preview
+- enum `enum studioEditMode_t` what clicks and the move gizmo work on: whole objects, or parts of the selected brushes
+- enum `enum studioFaceOp_t`
+- enum `enum studioFxMode_t`
+- enum `enum studioHandle_t`
+- enum `enum studioPatchOp_t`
+- enum `enum studioState_t` Editor state
+- enum `enum studioTool_t`
+- enum `enum studioViewType_t`
+- enum `enum studioXformType_t` Transforms of the selection
+- function `bool Studio_IsEditing( void )` true while the editor owns the screen (UI + editor scene, no game running)
+- function `bool Studio_IsPlaytesting( void )` true while a map started with Studio's Play button is running (F8 returns to the editor)
+- function `bool Studio_PlaytestKey( bool isF8 )` called from D3::ImGuiHooks::ProcessEvent() for every key press while playtesting, returns true if the key was used (F8 = back to the editor)
+- function `const char *Studio_PickedMaterial( void )`
+- function `idRenderWorld *Studio_SceneWorld( void )` the FX editor's ember and spark tests go into the 3D view's world NULL while Studio isn't editing
+- function `idVec3 Studio_CameraOrigin( void )`
+- function `idVec3 Studio_TestEffectPoint( bool onFloor )` in front of the camera, dropped to the floor below if asked
+- function `static ImU32 ColorU32( const idVec4 &c )`
+- function `static ImVec2 OrthoToScreen( const studioOrtho_t &v, const studioRect_t &r, const idVec3 &p )`
+- function `static bool BoundsVisible2D( const idBounds &b, int ax, int ay, const idVec2 &mins, const idVec2 &maxs )`
+- function `static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse )` A left press with the draw or clip tool; returns true when the tool took it
+- function `static bool ClipPlane( idPlane &plane )`
+- function `static bool CompMatches( const studioCompSel_t &x, const studioCompSel_t &y )`
+- function `static bool ComponentClick( int view, const studioRect_t &r, const ImVec2 &mouse, bool shift, bool ctrl )` A click in face/edge/vertex mode; false when it hit no face or handle (the caller then selects objects)
+- function `static bool ComponentIsSelected( const studioFaceSel_t &face, const studioCompSel_t &comp )`
+- function `static bool ComponentMode( void )` brush modeling (stage 2), defined after the views they hook into
+- function `static bool ComponentPivot( idVec3 &pivot )` Centre of the selected faces / edges / vertices, for the gizmo
+- function `static bool CreateBlendMaterial( void )` Writes textures/studio/&lt;name> to materials/studio_blend.mtr: the base material's own definition with the picked layers added, so it renders exactly like the base until something is painted.
+- function `static bool DrawBounds( idBounds &b )`
+- function `static bool DrawToolFinish( void )` Returns false when the press was a click (nothing drawn), so the caller can select instead
+- function `static bool EnsurePaintVolume( void )` Makes the paint area on the first stroke, so painting just works on a new map
+- function `static bool FxToolPress( int view, const ImVec2 &mouse )`
+- function `static bool GizmoVisible( void )` Returns the handle under the mouse (screen-space distance tests) whether the gizmo shows: transform tools only; faces/edges/vertices only move
+- function `static bool InputTextCommit( const char *label, const char *value, idStr &result, float width )` Edits a text value; returns true (with the text in result) when the edit is committed
+- function `static bool IsCompSelected( const studioCompSel_t &c )`
+- function `static bool IsEditBrush( int uid, int brush )`
+- function `static bool IsEntitySelected( int uid )`
+- function `static bool IsFaceSelected( const studioFaceSel_t &f )`
+- function `static bool IsLayerHidden( const char *layer )`
+- function `static bool IsLayerLocked( const char *layer )`
+- function `static bool IsSelected( int uid, int brush )`
+- function `static bool LoadMap( const char *name )`
+- function `static bool PaintChannelErases( void )`
+- function `static bool PaintToolPress( int view, const ImVec2 &mouse )`
+- function `static bool PickComponent( int view, const studioRect_t &r, const ImVec2 &mouse, studioFaceSel_t &face, studioCompSel_t &comp )` What a press or click in face/edge/vertex mode hits; returns 1 for a face or handle
+- function `static bool PickFace( const idVec3 &start, const idVec3 &dir, studioFaceSel_t &hit, idVec3 &point, idVec3 &normal )` Nearest brush face along a world ray, on any visible, unlocked entity. The face is the plane the ray enters through (the one the hit point lies on).
+- function `static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, studioSel_t &hit )` What is under a point of a grid view: entity boxes first (they are small), then the smallest brush
+- function `static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, float &hitDist )` Nearest selectable thing along a world ray: brushes exactly (convex test in entity space), models through the render world's precise trace, point entities and lights by their box.
+- function `static bool Project( const idVec3 &p, ImVec2 &out )` World point -> screen pixel of the 3D view; false if behind the camera
+- function `static bool ProjectSegment( idVec3 a, idVec3 b, ImVec2 &sa, ImVec2 &sb )` Segment clipped against the near plane, then projected
+- function `static bool RayPlane( const idVec3 &rs, const idVec3 &rd, const idVec3 &point, const idVec3 &normal, idVec3 &hit )`
+- function `static bool SaveMap( const char *name )`
+- function `static bool SavePrefab( const char *name )`
+- function `static bool Selectable( const idStudioEntity *ent )`
+- function `static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, idVec3 &normal, idStudioEntity **entity )` Nearest surface under a world ray: brush faces with their normal, models and patches (through the renderer's trace) facing the ray.
+- function `static bool ViewProject( int view, const studioRect_t &r, const idVec3 &p, ImVec2 &out )`
+- function `static const char *AssetName( int kind, int index )`
+- function `static const char *GroupOf( int uid, int brush )`
+- function `static float AxisParam( const idVec3 &pivot, const idVec3 &axis, const idVec3 &rs, const idVec3 &rd )` Closest point parameter along the line pivot + t * axis to the mouse ray
+- function `static float ClipDepth( int dz )`
+- function `static float DistToSegment2D( const ImVec2 &p, const ImVec2 &a, const ImVec2 &b )`
+- function `static float GizmoLength( const idVec3 &pivot )`
+- function `static float SnapValue( float v, float grid )`
+- function `static idBounds ItemBounds( const studioSel_t &s )` world-space bounds of one selection item
+- function `static idBounds PaintableBounds( void )` World bounds of everything with geometry: the area a new paint volume covers
+- function `static idBounds SelectionBounds( void )`
+- function `static idImage *MaterialThumbnail( int declIndex )` The material's editor image, loaded on demand (only for thumbnails that are on screen)
+- function `static idMat3 GizmoAxis( void )`
+- function `static idMat3 OwnerAxis( const idStudioEntity *ent )`
+- function `static idPlane WorldPlaneToLocal( const idPlane &p, const idVec3 &org, const idMat3 &axis )` A world plane in an entity's brush space (p_local = ( p_world - org ) * axis^T)
+- function `static idStr NewGroupName( void )`
+- function `static idStudioBrush *FindBrush( int uid, int brush, idStudioEntity **owner )`
+- function `static idStudioBrush MakeBoxBrush( const idBounds &b, const char *material )`
+- function `static idStudioEntity *CreateEntityAt( const char *classname, const idVec3 &origin, bool select )`
+- function `static idStudioEntity *CreatePatchEntity( const studioPatch_t &worldPatch )` A func_static holding one patch given in world space (stored relative to the entity origin)
+- function `static idStudioEntity *SingleSelectedEntity( void )`
+- function `static idVec2 ScreenToOrtho( const studioOrtho_t &v, const studioRect_t &r, const ImVec2 &s )`
+- function `static idVec3 OwnerOrigin( const idStudioEntity *ent )` Brushes of worldspawn are stored in world space, those of other entities in entity space
+- function `static idVec3 PlacementPoint( void )` Where a newly placed entity goes: what the view centre looks at, else in front of the camera
+- function `static idVec3 SelectionPivot( void )` Gizmo pivot: entity origin for a single entity, else the centre of the selection bounds
+- function `static idVec3 SnapPoint( const idVec3 &p )`
+- function `static idVec3 SnapVec( const idVec3 &v, float grid )`
+- function `static int AssetCount( int kind )`
+- function `static int CompMoveIndex( idList<studioCompMove_t> &list, int uid, int brush, int patch )`
+- function `static int ComponentCount( void )`
+- function `static int PickHandle( int view, const studioRect_t &r, const ImVec2 &mouse, const idList<studioCompSel_t> &handles, const idList<idVec3> &worldPts )` The vertex or edge handle under a screen point, or -1
+- function `static studioHandle_t GizmoHitTest( const ImVec2 &mouse )`
+- function `static time_t ProcFileTime( const char *mapName )`
+- function `static void AfterDocumentReplaced( void )`
+- function `static void ApplyClip( bool split )` Keeps the side behind the plane (Tab flips it); split keeps both parts as separate brushes
+- function `static void ApplyComponentMove( const idVec3 &delta )` Moves the dragged points by a world delta (the drag has restored the start state already)
+- function `static void ApplyDragTransform( const studioXform_t &x )` Restores the drag's start state, then applies the whole transform once
+- function `static void ApplyMaterial( const char *material )` Face mode: the selected faces; otherwise every face of the selected brushes, and patches
+- function `static void BeginComponentDrag( void )`
+- function `static void BeginDrag( studioHandle_t handle, int view, const char *undoName )`
+- function `static void BeginMapLoading( void )` Lists the materials of the map's brushes and patches, which the loading frames then load (with their images) a few at a time before the scene is built
+- function `static void BlendSlot( int index, const char *label )`
+- function `static void Box3D( ImDrawList *dl, const idBounds &b, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness )`
+- function `static void BrushOutline3D( ImDrawList *dl, const idStudioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color )`
+- function `static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse )` Follows a draw or clip-point drag in its view; a press that didn't move selects like a click
+- function `static void BrushesToEntity( const char *classname )` Turns the selected world brushes into a new func_static with its origin at their centre
+- function `static void CirclePoints( const idVec3 &pivot, const idVec3 &axis, float radius, idVec3 *pts, int num )`
+- function `static void ClearClip( void )`
+- function `static void ClearPainting( void )`
+- function `static void ClearSelection( void )`
+- function `static void ClearSplats( void )`
+- function `static void ClipToolDrag( const studioRect_t &r, const ImVec2 &mouse )`
+- function `static void ClipToolPress( int view, const studioRect_t &r, const ImVec2 &mouse )`
+- function `static void CollectCompMoves( idList<studioCompMove_t> &out )` The brush points a face/edge/vertex drag moves, grouped by brush, in entity space
+- function `static void CollectEditBrushes( idList<studioBrushRef_t> &out )` The brushes the face/edge/vertex tools and the clip tool work on: selected world brushes and every brush of selected brush entities
+- function `static void CollectEntityClasses( void )`
+- function `static void CollectGroups( idStrList &groups )`
+- function `static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idVec3> &worldPts )` The vertex or edge handles of the brushes being edited, in world space for drawing and picking, and in entity space for the edit itself.
+- function `static void CreateBoxBrush( void )`
+- function `static void CreatePatch( studioPatchShape_t shape, int planeSize )` One patch per selected world brush (replacing it, like the classic editor), else one at the view centre
+- function `static void CreateRoom( void )` A sealed hollow box with a light and a player start: the smallest map dmap compiles and the game plays
+- function `static void CsgHollow( void )` Each selected world brush becomes walls of grid-size thickness around its old volume
+- function `static void CsgMerge( void )` The convex hull of the selected world brushes replaces them
+- function `static void CsgSubtract( void )` The selected world brushes carve every other world brush they overlap
+- function `static void DeleteSelection( void )`
+- function `static void DeselectItem( int uid, int brush )`
+- function `static void DoUndo( bool redo )`
+- function `static void DrawAssetPreview( void )`
+- function `static void DrawAssets( void )`
+- function `static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *dl )`
+- function `static void DrawEntityInspector( idStudioEntity *ent )`
+- function `static void DrawFaceInspector( void )`
+- function `static void DrawGizmo( ImDrawList *dl, studioHandle_t hover )`
+- function `static void DrawGroups( void )`
+- function `static void DrawInspector( void )`
+- function `static void DrawLayers( void )`
+- function `static void DrawMapLoading( void )` A progress window over the editor while a map loads
+- function `static void DrawMaterials( void )`
+- function `static void DrawMenuBar( void )`
+- function `static void DrawMessages( void )`
+- function `static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl )`
+- function `static void DrawOutliner( void )`
+- function `static void DrawPaintOverlay( int view, ImDrawList *dl )`
+- function `static void DrawPaintPanel( void )` The bottom panel's Paint tab: the paint area, what the picked material blends, and new blend materials
+- function `static void DrawPaintToolbar( void )`
+- function `static void DrawPalette( void )`
+- function `static void DrawPatchInspector( idStudioEntity *ent )`
+- function `static void DrawPopups( void )`
+- function `static void DrawSceneOverlay( ImDrawList *dl )`
+- function `static void DrawSurfaceCircle( ImDrawList *dl, const idVec3 &center, const idVec3 &normal, float radius, ImU32 color, float thickness )`
+- function `static void DrawToolPress( int view, const studioRect_t &r, const ImVec2 &mouse )`
+- function `static void DrawToolUpdate( const studioRect_t &r, const ImVec2 &mouse )`
+- function `static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size )`
+- function `static void DrawUIFrame( void )` The frame's UI, wrapped by Studio_DrawUI
+- function `static void DuplicateSelection( void )`
+- function `static void EndDrag( void )`
+- function `static void EnterEditor( const char *mapToOpen )`
+- function `static void EntityToWorld( idStudioEntity *ent )` Moves the brushes of the selected brush entities back into worldspawn and removes the entities
+- function `static void ExitEditor( void )`
+- function `static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, int mask, float value, bool mergeable )`
+- function `static void FinishComponentDrag( void )` After a face/edge/vertex drag: the selection follows the moved points
+- function `static void FitPaintArea( void )`
+- function `static void FocusSelection( void )`
+- function `static void FreeAssetPreview( void )`
+- function `static void GroupSelection( void )`
+- function `static void HandleOrthoView( int index, const studioRect_t &r )`
+- function `static void HandleShortcuts( void )`
+- function `static void HandleView3D( const studioRect_t &r )`
+- function `static void InsertPrefab( const char *name )`
+- function `static void KeepMaterialImage( idImage *image )` A material parsed before the level load bracket doesn't look its images up again, so they are marked as used here; otherwise EndLevelLoad would purge them and the first draw would load them one by one
+- function `static void KeepMaterialImages( const idMaterial *mat )`
+- function `static void Line3D( ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 color, float thickness )`
+- function `static void MarkEntityChanged( idStudioEntity *ent, bool geometry )`
+- function `static void MouseRay( const ImVec2 &mouse, idVec3 &start, idVec3 &dir )`
+- function `static void NewMap( void )`
+- function `static void OnEntityRemoved( idStudioEntity *ent )`
+- function `static void OrthoAxes( studioViewType_t type, int &ax, int &ay, int &depth )`
+- function `static void OrthoRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir )` A ray straight into a grid view at a screen point, from in front of everything
+- function `static void OrthoVisible( const studioOrtho_t &v, const studioRect_t &r, idVec2 &mins, idVec2 &maxs )` A 2D rectangle in view units for the visible area, to cull outlines that can't be seen
+- function `static void PaintDab( const idVec3 &p )`
+- function `static void PaintToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse )` Keeps the brush circle on the surface under the mouse and lays dabs along a stroke
+- function `static void PaintUndo( bool redo )`
+- function `static void PatchOp( studioPatchOp_t op )` Applies to every patch of the selected entities; caps and thickening add patches next to them
+- function `static void PlaceAsset( int kind, const char *name )`
+- function `static void PlaceEntity( const char *classname )`
+- function `static void PlayAssetSound( const char *name )`
+- function `static void PopStudioStyle( void )`
+- function `static void ProjectSplat( idStudioEntity *ent, const idVec3 &origin, const idVec3 &dir, float size, const idMaterial *material )` idGameLocal::ProjectDecal() on one render entity of the editor's world: a randomly turned square projected along dir (into the surface).
+- function `static void PushPaintAll( void )` The renderer's copy of the painting follows the document's
+- function `static void PushPaintBox( const int[3] mins, const int[3] maxs )`
+- function `static void PushStudioStyle( void )`
+- function `static void RefreshAssetLists( void )`
+- function `static void RefreshGoreMaterials( void )` Blood decal materials of the game (the gore system picks from the same ones)
+- function `static void RefreshMaterialList( void )`
+- function `static void RefreshPrefabList( void )`
+- function `static void RegroupSelection( void )` Copies made by duplicate or prefab insertion get groups of their own
+- function `static void ReplaceWorldBrushes( idStudioEntity *world, const idList<idStudioBrush> &brushes, const idList<int> &select )` Replaces the world's brush list and selects the given new indices
+- function `static void RequestAction( int action, const char *map )`
+- function `static void ResetViewsToStart( void )`
+- function `static void SelectComp( const studioCompSel_t &c, bool add, bool toggle )`
+- function `static void SelectComponent( const studioFaceSel_t &face, const studioCompSel_t &comp, bool add, bool toggle )`
+- function `static void SelectFace( const studioFaceSel_t &f, bool add, bool toggle )`
+- function `static void SelectItem( int uid, int brush, bool add, bool toggle )`
+- function `static void SelectItemGrouped( int uid, int brush, bool add, bool toggle )` Picking in the views: like SelectItem, but takes the item's whole group with it
+- function `static void SelectedPatchEntities( idList<idStudioEntity *> &out )`
+- function `static void SelectedWorldBrushes( idList<int> &out )`
+- function `static void SetEntityKey( idStudioEntity *ent, const char *key, const char *value )`
+- function `static void SetGroupSelected( const char *group, bool selected )` Selects or deselects every member of a group
+- function `static void SetSelectionGroupKeys( const char *group )` Sets (or with an empty name, removes) the group of every selected item, inside the caller's undo step
+- function `static void SetSelectionLayer( const char *layer )`
+- function `static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse )`
+- function `static void StartPlaytest( bool fromCamera )` Saves, then queues dmap (which also builds the AAS files) and the check that starts the map
+- function `static void StepMapLoading( void )` One frame of loading. The first frame only shows the progress window. The second loads the materials inside an image level load bracket, as a level load does: their images are then loaded together by idImageManager::EndLevelLoad (which can use several cores), and images of a previous level that this map doesn't use are freed. The frames after that build the entities within studio_loadFrameTime.
+- function `static void StudioExit_f( const idCmdArgs &args )`
+- function `static void StudioLeave_f( const idCmdArgs &args )`
+- function `static void StudioPlayBuilt_f( const idCmdArgs &args )`
+- function `static void Studio_f( const idCmdArgs &args )`
+- function `static void TransformEntity( idStudioEntity *ent, const studioXform_t &x )`
+- function `static void TransformWorldBrush( idStudioEntity *world, int b, const studioXform_t &x )`
+- function `static void UngroupSelection( void )`
+- function `static void UpdateCameraAxis( void )`
+- function `static void UpdateCameraFov( void )`
+- function `static void UpdateClipPreview( void )` The clip result for every brush being edited, worked out once per UI frame for the previews
+- function `static void UpdateGizmoDrag( const ImVec2 &mouse )`
+- function `static void ValidateSelection( void )` Drops selection entries whose entity or brush no longer exists (after undo, delete, load)
+- function `static void ViewBrushOutline( int view, const studioRect_t &r, ImDrawList *dl, const idStudioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness )`
+- function `static void ViewLine( int view, const studioRect_t &r, ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 color, float thickness )`
+- function `static void ViewRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir )`
+- function `void Studio_ApplyMaterialToSelection( const char *material )`
+- function `void Studio_DrawScene( void )` Called by idSessionLocal::Draw() instead of the menu or game. Renders the editor's render world into the 3D view's rectangle with the normal renderer; ImGui is drawn on top at the end of the frame.
+- function `void Studio_DrawUI( void )` An error raised while the editor builds its UI (decls, models, files) would otherwise unwind through ImGui with windows and style pushes still open, leaving ImGui broken and the editor stuck. Errors only throw here (EDITOR_GUI, as in id's GUI editor), ImGui's state is recovered to the start of the frame and the message goes to the Messages tab, so the editor keeps running.
+- function `void Studio_MaterialsChanged( void )` the material browser lists a new material
+- function `void Studio_Message( bool error, const char *fmt )` what the editors use from the main editor (Studio.cpp)
+- function `void Studio_ParticleChanged( const char *name )` Particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
+- function `void Studio_PlaceParticle( const char *name )`
+- function `void Studio_RegisterCommands( void )` registers the "studio" command and the studio_* cvars' commands (called from idCommonLocal::InitCommands)
+- function `void Studio_SetPickedMaterial( const char *material )`
+- function `void Studio_Shutdown( void )` frees the editor's render world and document (called before the renderer shuts down)
+- variable `static const ImU32[3] COLOR_AXIS`
+- variable `static const char *[2] fxModeNames`
+- variable `static const char *[5] paintChannelNames`
+- variable `static const char *[5] patchShapeNames` Patches (stage 3). Studio keeps each new patch in its own func_static, so it can be picked, moved and grouped like any other object; dmap builds it the same way.
+- variable `static const char *[6] shapeNames` Draw tool: drag out a new brush in a grid view (its depth is the depth of the last brush drawn there) or on a surface in the 3D view.
+- variable `static idStudioEditor *fe`
+- variable `static time_t playOldProcTime`
+- constant `ACTION_EXIT = 3`
+- constant `ACTION_NEW = 1`
+- constant `ACTION_NONE = 0`
+- constant `ACTION_OPEN = 2`
+- constant `ASSET_MODEL = 0`
+- constant `ASSET_PARTICLE = 1`
+- constant `ASSET_PREFAB = 3`
+- constant `ASSET_SOUND = 2`
+- constant `FACEOP_COPY_FIRST = 8` the first selected face's alignment on the others
+- constant `FACEOP_FIT = 1`
+- constant `FACEOP_FLIP_S = 3`
+- constant `FACEOP_FLIP_T = 4`
+- constant `FACEOP_PARAMS = 0` set the given texture parameters (only the fields in mask)
+- constant `FACEOP_RESET = 2`
+- constant `FACEOP_ROTATE = 5` by value degrees
+- constant `FACEOP_SHIFT_S = 6` by value repeats
+- constant `FACEOP_SHIFT_T = 7`
+- constant `FS_CLOSED = 0`
+- constant `FS_EDITING = 1`
+- constant `FS_PLAYTEST = 2`
+- constant `FX_COUNT = 2`
+- constant `FX_GORE = 0`
+- constant `FX_LIQUID = 1`
+- constant `HANDLE_NONE = -1`
+- constant `HANDLE_SCREEN = 6` centre: screen plane move / uniform scale
+- constant `HANDLE_X = 0` axis
+- constant `HANDLE_XY = 5` plane (named by the plane, index = its normal axis + 3)
+- constant `HANDLE_XZ = 4` plane (named by the plane, index = its normal axis + 3)
+- constant `HANDLE_Y = 1` axis
+- constant `HANDLE_YZ = 3` plane (named by the plane, index = its normal axis + 3)
+- constant `HANDLE_Z = 2` axis
+- constant `MODE_EDGE = 2`
+- constant `MODE_FACE = 1`
+- constant `MODE_OBJECT = 0`
+- constant `MODE_VERTEX = 3`
+- constant `PATCHOP_CAP = 0`
+- constant `PATCHOP_COUNT = 11`
+- constant `PATCHOP_FIT = 8`
+- constant `PATCHOP_INSERT_COLUMNS = 3`
+- constant `PATCHOP_INSERT_ROWS = 4`
+- constant `PATCHOP_INVERT = 2`
+- constant `PATCHOP_NATURAL = 7`
+- constant `PATCHOP_REMOVE_COLUMNS = 5`
+- constant `PATCHOP_REMOVE_ROWS = 6`
+- constant `PATCHOP_SUBDIV_AUTO = 9`
+- constant `PATCHOP_SUBDIV_FIXED = 10`
+- constant `PATCHOP_THICKEN = 1`
+- constant `POPUP_COUNT = 5`
+- constant `POPUP_DISCARD = 2`
+- constant `POPUP_HELP = 3`
+- constant `POPUP_OPEN = 0`
+- constant `POPUP_PREFAB = 4`
+- constant `POPUP_SAVEAS = 1`
+- constant `TOOL_CLIP = 5` stage 2: cut brushes along a plane
+- constant `TOOL_COUNT = 8`
+- constant `TOOL_DRAW = 4` stage 2: drag out new brushes
+- constant `TOOL_FX = 7` stage 4: preview blood splats and liquid splashes
+- constant `TOOL_MOVE = 1`
+- constant `TOOL_PAINT = 6` stage 4: paint blend material layers and wetness
+- constant `TOOL_ROTATE = 2`
+- constant `TOOL_SCALE = 3`
+- constant `TOOL_SELECT = 0`
+- constant `VIEW_3D = 0`
+- constant `VIEW_FRONT = 2` X right, Z up
+- constant `VIEW_SIDE = 3` Y right, Z up
+- constant `VIEW_TOP = 1` X right, Y up
+- constant `XFORM_ROTATE = 1`
+- constant `XFORM_SCALE = 2`
+- constant `XFORM_TRANSLATE = 0`
+- constant `static const ImU32 COLOR_BRUSH`
+- constant `static const ImU32 COLOR_BRUSH_ENT`
+- constant `static const ImU32 COLOR_HOVER`
+- constant `static const ImU32 COLOR_SELECTED`
+- constant `static const int STUDIO_STYLE_COLORS` PushStudioStyle Studio's own look: graphite panels with a studio-ember accent. Pushed around the editor's windows only, so the rest of the engine's ImGui (settings menu) keeps the user's style.
+- constant `static const int STUDIO_STYLE_VARS`
+- cvar `studio_cameraSpeed "400"` Studio editor: fly speed of the 3D camera in units per second
+- cvar `studio_defaultMaterial "_default"` Studio editor: material given to new brushes
+- cvar `studio_exitQuits "1"` Studio editor: Exit quits the program (1) or goes back to the game's main menu (0, the original behavior)
+- cvar `studio_fov "90"` Studio editor: horizontal field of view of the 3D view
+- cvar `studio_lightRange "4096"` Studio editor: lights whose volume is farther from the camera than this aren't drawn; 0 = no limit. Lights outside the view are never drawn (the editor's world has no portals to cull them)
+- cvar `studio_loadFrameTime "100"` Studio editor: an opened map loads its textures as one batch, then builds its entities this many milliseconds per frame, with a progress window; 0 = the original build of the whole map in one frame
+- cvar `studio_maxGridLines "12000"` Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)
+- cvar `studio_maxLights "24"` Studio editor: how many lights nearest the camera the 3D view draws; 0 = all of them (the original behavior)
+- cvar `studio_maxShadowLights "8"` Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)
+- cvar `studio_paintCell "16"` Studio editor: size of a paint cell in world units (smaller = finer painting and more memory; it grows for big maps)
+- cvar `studio_textureLock "1"` Studio editor: keep brush textures in place when brushes or brush entities move
+- cvar `studio_unlitMaterial "lights/ambientLight"` Studio editor: light material used to light the scene evenly in Unlit mode
+- command `studio = Studio_f` opens the Studio level editor (optionally with a map: studio &lt;name>), or returns to it from a play-test
+- command `studio_exit = StudioExit_f` leaves the Studio level editor
+- command `studio_leave = StudioLeave_f` used by Studio's Exit once unsaved changes are settled: quits, or leaves the editor (studio_exitQuits)
+- command `studio_playBuilt = StudioPlayBuilt_f` used by Studio's Play button after dmap: starts the compiled map
+- class `class idStudioEditor` The editor's window: panels, tools, selection and undo. Everything the menus and keys do starts here.
+- method `idStudioEditor::idStudioEditor( void )`
+- method `int idStudioEditor::GridSize( void ) const`
+- method `void idStudioEditor::Message( bool error, const char *fmt )`
+- member `ImVec2 idStudioEditor::drawPressMouse`
+- member `ImVec2 idStudioEditor::pressMouse`
+- member `bool idStudioEditor::clipFlip`
+- member `bool idStudioEditor::drawing`
+- member `bool idStudioEditor::flying`
+- member `bool idStudioEditor::fourViews`
+- member `bool idStudioEditor::liquidPreview`
+- member `bool idStudioEditor::lit`
+- member `bool idStudioEditor::loadImagesShown`
+- member `bool idStudioEditor::loading` an opened map is built over several frames
+- member `bool idStudioEditor::localSpace`
+- member `bool idStudioEditor::materialListTexturesOnly`
+- member `bool idStudioEditor::orbiting`
+- member `bool idStudioEditor::paintErase`
+- member `bool idStudioEditor::paintHoverValid`
+- member `bool idStudioEditor::paintMissWarned`
+- member `bool idStudioEditor::painting`
+- member `bool idStudioEditor::panning3D`
+- member `bool idStudioEditor::pickGroups`
+- member `bool idStudioEditor::playFromCamera`
+- member `bool idStudioEditor::prefabAsGroup`
+- member `bool idStudioEditor::pressOnSelection`
+- member `bool idStudioEditor::showBottom`
+- member `bool idStudioEditor::showInspector`
+- member `bool idStudioEditor::showOutliner`
+- member `bool idStudioEditor::snap`
+- member `bool idStudioEditor::texturesOnly`
+- member `bool[5] idStudioEditor::openPopupRequest` POPUP_COUNT
+- member `char[128] idStudioEditor::assetFilter`
+- member `char[128] idStudioEditor::blendName`
+- member `char[128] idStudioEditor::materialFilter`
+- member `char[128] idStudioEditor::openFilter`
+- member `char[128] idStudioEditor::prefabName`
+- member `char[256] idStudioEditor::saveAsName`
+- member `char[64] idStudioEditor::newLayerName`
+- member `char[64] idStudioEditor::outlinerFilter` UI scratch
+- member `char[64] idStudioEditor::paletteFilter`
+- member `float idStudioEditor::blendContrast`
+- member `float idStudioEditor::bottomHeight`
+- member `float idStudioEditor::drawSign`
+- member `float idStudioEditor::goreSize`
+- member `float idStudioEditor::leftWidth`
+- member `float idStudioEditor::paintHardness`
+- member `float idStudioEditor::paintRadius`
+- member `float idStudioEditor::paintStrength`
+- member `float idStudioEditor::rightWidth`
+- member `float idStudioEditor::rotateSnap`
+- member `float idStudioEditor::splashRadius`
+- member `float idStudioEditor::splashStrength`
+- member `float idStudioEditor::thumbSize`
+- member `float[2] idStudioEditor::fitRepeat`
+- member `float[3] idStudioEditor::drawHi` extent of the last drawn brush per axis: the depth of the next one
+- member `float[3] idStudioEditor::drawLo` extent of the last drawn brush per axis: the depth of the next one
+- member `float[4] idStudioEditor::blendScales`
+- member `idList<idVec3> idStudioEditor::clipPoints`
+- member `idList<int> idStudioEditor::assetList`
+- member `idList<int> idStudioEditor::materialList` decl indexes matching the filter
+- member `idList<studioClipPreview_t> idStudioEditor::clipPreview`
+- member `idList<studioCompSel_t> idStudioEditor::comps`
+- member `idList<studioFaceSel_t> idStudioEditor::faces`
+- member `idList<studioMessage_t> idStudioEditor::messages`
+- member `idList<studioSel_t> idStudioEditor::selection`
+- member `idRandom idStudioEditor::fxRandom`
+- member `idStr idStudioEditor::assetListFilter`
+- member `idStr idStudioEditor::assetSelected`
+- member `idStr idStudioEditor::goreMaterial`
+- member `idStr idStudioEditor::materialListFilter`
+- member `idStr idStudioEditor::pendingMap`
+- member `idStr idStudioEditor::playMap`
+- member `idStr idStudioEditor::previewModel` the one it shows
+- member `idStrList idStudioEditor::assetModels`
+- member `idStrList idStudioEditor::entityClasses`
+- member `idStrList idStudioEditor::goreMaterials`
+- member `idStrList idStudioEditor::hiddenLayers`
+- member `idStrList idStudioEditor::loadMaterials` the materials the map's brushes and patches use
+- member `idStrList idStudioEditor::lockedLayers`
+- member `idStrList idStudioEditor::mapList`
+- member `idStrList idStudioEditor::prefabList`
+- member `idStr[4] idStudioEditor::blendSlots` base, layer 1-3
+- member `idStudioDoc idStudioEditor::doc`
+- member `idStudioPaint idStudioEditor::paint` painting and previews (stage 4)
+- member `idStudioPreview idStudioEditor::assetPreview`
+- member `idStudioScene idStudioEditor::scene`
+- member `idVec3 idStudioEditor::drawEnd`
+- member `idVec3 idStudioEditor::drawStart`
+- member `idVec3 idStudioEditor::paintHover`
+- member `idVec3 idStudioEditor::paintHoverNormal`
+- member `idVec3 idStudioEditor::paintLastDab`
+- member `int idStudioEditor::assetKind`
+- member `int idStudioEditor::assetListCount`
+- member `int idStudioEditor::assetListKind`
+- member `int idStudioEditor::clipDragPoint`
+- member `int idStudioEditor::clipPreviewFrame`
+- member `int idStudioEditor::clipView` -1: points on surfaces in the 3D view, else the grid view they were placed in
+- member `int idStudioEditor::drawAxis` the axis the new brush stands along
+- member `int idStudioEditor::drawShape` studioShape_t
+- member `int idStudioEditor::drawSides`
+- member `int idStudioEditor::drawView`
+- member `int idStudioEditor::fxMode` studioFxMode_t
+- member `int idStudioEditor::gridPower` grid size = 1 &lt;&lt; gridPower
+- member `int idStudioEditor::loadEntitiesLeft`
+- member `int idStudioEditor::loadMaterialIndex`
+- member `int idStudioEditor::loadStartTime`
+- member `int idStudioEditor::materialListCount`
+- member `int idStudioEditor::paintChannel` studioPaintChannel_t
+- member `int idStudioEditor::paletteSelected`
+- member `int idStudioEditor::patchSubdivisions` patches, groups, prefabs, assets (stage 3)
+- member `int idStudioEditor::pendingAction` what to do after "discard changes?" is answered
+- member `int idStudioEditor::playBuildTime`
+- member `int idStudioEditor::pressView` -2 none, -1 3D, 0..2 grid views
+- member `qhandle_t idStudioEditor::unlitLight`
+- member `studioCamera_t idStudioEditor::cam`
+- member `studioDrag_t idStudioEditor::drag`
+- member `studioEditMode_t idStudioEditor::editMode` brush modeling (stage 2)
+- member `studioOrtho_t[3] idStudioEditor::ortho`
+- member `studioState_t idStudioEditor::state`
+- member `studioTool_t idStudioEditor::tool`
+- struct `struct studioBrushRef_t`
+- member `int studioBrushRef_t::brush`
+- member `int studioBrushRef_t::uid`
+- struct `struct studioCamera_t` camera of the 3D view, as of the last UI frame (the scene is rendered with exactly this)
+- member `float studioCamera_t::fovX`
+- member `float studioCamera_t::fovY`
+- member `float studioCamera_t::pitch`
+- member `float studioCamera_t::yaw`
+- member `idMat3 studioCamera_t::axis`
+- member `idVec3 studioCamera_t::origin`
+- member `studioRect_t studioCamera_t::rect`
+- struct `struct studioClipPreview_t` one side of a pending clip, for the preview
+- member `bool studioClipPreview_t::kept`
+- member `idMat3 studioClipPreview_t::axis`
+- member `idStudioBrush studioClipPreview_t::brush`
+- member `idVec3 studioClipPreview_t::org`
+- struct `struct studioCompMove_t` the points of one brush (or control points of one patch) that a face/edge/vertex drag moves, in entity space
+- member `idList<idVec3> studioCompMove_t::points`
+- member `idList<int> studioCompMove_t::cps`
+- member `int studioCompMove_t::brush`
+- member `int studioCompMove_t::patch`
+- member `int studioCompMove_t::uid`
+- struct `struct studioCompSel_t` a vertex (b == a) or an edge picked in vertex/edge mode, in the owning entity's space; patch >= 0 makes it control point cp of that patch (brush is then -1)
+- member `bool studioCompSel_t::edge`
+- member `idVec3 studioCompSel_t::a`
+- member `idVec3 studioCompSel_t::b`
+- member `int studioCompSel_t::brush`
+- member `int studioCompSel_t::cp`
+- member `int studioCompSel_t::patch`
+- member `int studioCompSel_t::uid`
+- struct `struct studioDrag_t` state of a gizmo or grid-view drag, applied from the start state every frame so nothing accumulates
+- member `ImVec2 studioDrag_t::startMouse`
+- member `bool studioDrag_t::active`
+- member `bool studioDrag_t::compFailed`
+- member `bool studioDrag_t::compMode` face/edge/vertex drags move brush points instead of objects
+- member `float studioDrag_t::startParam`
+- member `idList<idVec3> studioDrag_t::faceNormals` entity-space normal of each selected face at the start
+- member `idList<int> studioDrag_t::entityUids`
+- member `idList<studioCompMove_t> studioDrag_t::compItems`
+- member `idList<studioEntityData_t> studioDrag_t::startData` one per entity touched (see entityUids)
+- member `idList<studioSel_t> studioDrag_t::items`
+- member `idMat3 studioDrag_t::gizmoAxis`
+- member `idVec3 studioDrag_t::axisDir` axis or plane normal of the handle
+- member `idVec3 studioDrag_t::lastDelta`
+- member `idVec3 studioDrag_t::pivot`
+- member `idVec3 studioDrag_t::startHit` where the drag started on the axis/plane
+- member `idVec3 studioDrag_t::startSize` selection size along the gizmo axes, for grid-snapped scaling
+- member `int studioDrag_t::view` -1 = 3D view, else the grid view index
+- member `studioHandle_t studioDrag_t::handle`
+- member `studioTool_t studioDrag_t::tool`
+- struct `struct studioFaceSel_t` a brush face picked in face mode (brush indexes the owning entity's brushes, any entity)
+- member `int studioFaceSel_t::brush`
+- member `int studioFaceSel_t::side`
+- member `int studioFaceSel_t::uid`
+- struct `struct studioMessage_t`
+- member `bool studioMessage_t::error`
+- member `idStr studioMessage_t::text`
+- struct `struct studioOrtho_t`
+- member `float studioOrtho_t::zoom` pixels per unit
+- member `idVec2 studioOrtho_t::center` world units on the view's two axes
+- member `studioViewType_t studioOrtho_t::type`
+- struct `struct studioRect_t`
+- method `ImVec2 studioRect_t::Center( void ) const`
+- method `bool studioRect_t::Contains( const ImVec2 &p ) const`
+- method `float studioRect_t::Height( void ) const`
+- method `float studioRect_t::Width( void ) const`
+- member `ImVec2 studioRect_t::max`
+- member `ImVec2 studioRect_t::min`
+- struct `struct studioSel_t`
+- member `int studioSel_t::brush` -1 = the whole entity, else a worldspawn brush index
+- member `int studioSel_t::uid`
+- struct `struct studioXform_t`
+- member `idMat3 studioXform_t::rotation` rotate: p' = pivot + ( p - pivot ) * rotation
+- member `idMat3 studioXform_t::scaleAxis`
+- member `idVec3 studioXform_t::delta` translate
+- member `idVec3 studioXform_t::pivot` rotate / scale
+- member `idVec3 studioXform_t::scale` scale along the world axes (or the gizmo axes for a single entity)
+- member `studioXformType_t studioXform_t::type`
+
+## neo/framework/studio/StudioBrush.cpp (ours)
+
+- function `bool Studio_BrushCrossesPlane( const idStudioBrush &b, const idPlane &plane )` True when the brush has volume on both sides of the plane
+- function `bool Studio_BrushFromPoints( const idList<idVec3> &pts, const idStudioBrush *texSource, const char *material, idStudioBrush &out )`
+- function `bool Studio_BrushIsValid( const idStudioBrush &b )`
+- function `bool Studio_ClipBrush( const idStudioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, idStudioBrush &out )` Keeps the part of the brush in front of the plane (keepFront) or behind it. The new face gets capMaterial, or the material of the brush face most like it when capMaterial is NULL. Returns false when nothing is left.
+- function `bool Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, idStudioBrush &out )`
+- function `bool Studio_MoveBrushPoints( const idStudioBrush &in, const idList<idVec3> &points, const idVec3 &delta, idStudioBrush &out )` Moves every brush vertex that matches one of the given points by delta and rebuilds the brush as the hull of the result, keeping each face's texture from the most similar old face. Fails (leaving out untouched) if the result has no volume.
+- function `bool Studio_SubtractBrush( const idStudioBrush &target, const idStudioBrush &cutter, idList<idStudioBrush> &fragments )` Classic carve: peel off the parts of target outside each plane of the cutter; what is left at the end is inside the cutter and goes away. Returns false (and no fragments) when the brushes don't overlap, so the target is left alone.
+- function `static void CopyTextureFrom( studioBrushSide_t &dst, const idStudioBrush *source, const char *fallbackMaterial )` Keeps a face's texture where it was when its plane changed slightly (vertex edits, clipping caps)
+- function `static void FaceTextureAxes( const idPlane &plane, idVec3 &texX, idVec3 &texY )` The face's default texture axes (the x, y above) in the brush's space
+- function `void Studio_BrushPoints( const idStudioBrush &b, idList<idVec3> &pts )`
+- function `void Studio_CleanBrush( idStudioBrush &b )` Drops sides that ended up with no face (their plane doesn't touch the volume), the way the classic editor tidies a brush after clipping, so the saved brush stays minimal.
+- function `void Studio_DefaultTexMat( idVec3[2] texMat, float size )`
+- function `void Studio_FitTexture( idStudioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin )` Scales and shifts the face's texture so it repeats exactly repeatS x repeatT times across the face, keeping its rotation. origin is the entity origin (textures use world positions).
+- function `void Studio_HollowBrush( const idStudioBrush &b, float thickness, idList<idStudioBrush> &walls )` One wall per face, thickness units deep, like the classic editor's hollow. The walls overlap at the edges, which dmap handles fine.
+- function `void Studio_ParamsToTexMat( const studioTexParams_t &p, idVec3[2] texMat )`
+- function `void Studio_TexMatToParams( const idVec3[2] texMat, studioTexParams_t &p )`
+- constant `static const float STUDIO_PLANE_EPSILON` points closer than this to a plane are on it
+- constant `static const float STUDIO_POINT_EPSILON` points closer than this are the same vertex
+- macro `#define STUDIO_RING( angle, level, scale )` a point on the base or top ring, angle in radians, level 0 = bottom, 1 = top
+
+## neo/framework/studio/StudioDoc.cpp (ours)
+
+- function `idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d )` Document data back to a map entity, for saving maps and prefabs
+- function `static void ConvertBrush( idMapBrush *mb, idStudioBrush &b )`
+- function `static void ConvertPatch( idMapPatch *mp, studioPatch_t &p )`
+- function `static void RenameLegacyKeys( idDict &dict )` The editor was called Forge before; maps and prefabs saved then carry its layer and group keys under the old names
+- function `void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d )` One map entity (key/values, brushes, patches) into document data; the uid is left alone
+- method `bool idStudioBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const` Ray against the convex volume: the latest entering plane and earliest leaving plane bound the inside interval (standard slab test on the brush planes).
+- method `void idStudioBrush::BuildWindings( void )` Same construction dmap uses (CreateBrushWindings): start with a huge polygon on each side's plane and clip it by every other side, keeping what is behind it.
+- method `void idStudioBrush::Transform( const idVec3 &pivot, const idMat3 &linear )` Applies p' = pivot + ( p - pivot ) * linear to the volume. Planes transform with the inverse of the map (normals) so non-uniform scales and mirrors stay exact. Textures are re-projected (no texture lock for rotation/scale yet).
+- method `void idStudioBrush::Translate( const idVec3 &delta, bool moveGeometry, bool textureLock )` Texture coordinates of brush faces come from world-space texture vectors (st = worldPos . v + offset, see idMapBrushSide::GetTextureVectors), so moving a face shifts its texture unless the offsets are compensated: texture lock.
+- method `bool idStudioDoc::Load( const char *name )` Uses idMapFile so Studio reads exactly what dmap and the game read (brushDef2/3, Quake 3 brushes, patchDef2/3, primitive epairs).
+- method `bool idStudioDoc::Save( const char *name )` Keeps one backup of the file as it was before this editor session first overwrote it (&lt;name>.map.studiobak), so a bad save never loses a map.
+- method `idStr idStudioDoc::UniqueName( const char *classname ) const`
+- method `idStudioDoc::idStudioDoc( void )`
+- method `idStudioDoc::~idStudioDoc( void )`
+- method `idStudioEntity *idStudioDoc::CreateEntity( const idDict &args, int index )` assigns a uid
+- method `idStudioEntity *idStudioDoc::FindByName( const char *name ) const`
+- method `idStudioEntity *idStudioDoc::FindByUid( int uid ) const`
+- method `int idStudioDoc::IndexOfUid( int uid ) const`
+- method `studioUndoEntry_t *idStudioDoc::FindEntry( int uid )`
+- method `void idStudioDoc::ApplyStep( studioUndoStep_t *step, bool undo )`
+- method `void idStudioDoc::BeginChange( const char *name, bool mergeable )` undo mergeable: an inspector field edit; repeated edits of the same entities within a second become one undo step, so dragging a value or a colour doesn't flood the history
+- method `void idStudioDoc::Clear( void )`
+- method `void idStudioDoc::ClearUndo( void )`
+- method `void idStudioDoc::CollectLayers( void )`
+- method `void idStudioDoc::DeleteEntity( int uid )`
+- method `void idStudioDoc::EndChange( void )`
+- method `void idStudioDoc::New( void )`
+- method `void idStudioDoc::NoteCreated( idStudioEntity *ent )` call after creating an entity
+- method `void idStudioDoc::Redo( void )`
+- method `void idStudioDoc::Touch( idStudioEntity *ent )` call before changing or deleting an entity
+- method `void idStudioDoc::Undo( void )`
+- method `const char *idStudioEntity::Layer( void ) const`
+- method `idBounds idStudioEntity::WorldBounds( void ) const`
+- method `idMat3 idStudioEntity::Axis( void ) const`
+- method `idStudioEntity::idStudioEntity( void )`
+- method `idStudioEntity::~idStudioEntity( void )`
+- method `void idStudioEntity::SetAxis( const idMat3 &axis )` Writes "angle" when the rotation is a pure yaw (what the game and mappers expect for most point entities), "rotation" otherwise, never both.
+- method `void idStudioEntity::SetOrigin( const idVec3 &org )`
+
+## neo/framework/studio/StudioFxEditor.cpp (ours)
+
+- enum `enum fxEdPending_t`
+- function `bool StudioFxEditor_HasFocus( void )`
+- function `bool StudioFxEditor_IsOpen( void )`
+- function `static bool CreateParticle( const char *rawName, bool copyCurrent )` "New" makes a one stage effect, "Save as" copies the edited one under the new name
+- function `static bool DrawStage( idDeclParticle *decl, idParticleStage *s )`
+- function `static bool Labeled( const char *label, const char *help )`
+- function `static bool OpenParticle( const char *name )`
+- function `static bool ParticleParm( const char *label, idParticleParm &parm, float speed, float minValue, float maxValue, const char *help )`
+- function `static bool SaveParticle( void )`
+- function `static idDeclParticle *EditedDecl( void )`
+- function `static idStr CleanParticleName( const char *in )`
+- function `static void Capture( idDeclParticle *decl, fxEdSnapshot_t &out )`
+- function `static void CommitUndo( bool force )`
+- function `static void DeclChanged( idDeclParticle *decl, bool reframe )` After any change to the decl's stages: derived values, the preview and the map's emitters
+- function `static void DrawParticleList( void )`
+- function `static void DrawPopups( idDeclParticle *decl )`
+- function `static void DrawStageList( idDeclParticle *decl )`
+- function `static void DrawToolbarRow( idDeclParticle *decl )`
+- function `static void Edited( idDeclParticle *decl )`
+- function `static void EnsureEditor( void )`
+- function `static void RefreshList( void )`
+- function `static void RefreshMaterialList( void )`
+- function `static void Request( fxEdPending_t what, const char *name )`
+- function `static void ResetUndo( idDeclParticle *decl )`
+- function `static void Restore( idDeclParticle *decl, const fxEdSnapshot_t &in )`
+- function `static void RevertParticle( void )` Throws away the in-memory edits: the decl is parsed again from its saved text
+- function `static void RunPending( void )`
+- function `static void StageBounds( idParticleStage *stage )` idDeclParticle::GetStageBounds is private, so the same sampling is done here (with fewer samples, since it runs while a value is dragged) to keep culling and framing right.
+- function `static void StartNameRequest( bool copy )`
+- function `static void UndoRedo( bool isRedo )`
+- function `void StudioFxEditor_Draw( void )`
+- function `void StudioFxEditor_Open( const char *particleName )` NULL or "" = keep the current one
+- function `void StudioFxEditor_ReleasePreview( void )`
+- function `void StudioFxEditor_RenderPreview( void )`
+- function `void StudioFxEditor_Shutdown( void )`
+- variable `static const char *[2] fxDirectionNames`
+- variable `static const char *[3] fxDistributionNames` names and parameter counts as idDeclParticle reads and writes them (DeclParticle.cpp)
+- variable `static const char *[5] fxCustomPathNames`
+- variable `static const char *[5] fxOrientationNames`
+- variable `static const char *[5][5] fxCustomPathParmNames`
+- variable `static const int[3] fxDistributionParms`
+- variable `static const int[5] fxCustomPathParms`
+- variable `static idStudioFxEditor *fx`
+- constant `FXPENDING_NONE = 0`
+- constant `FXPENDING_OPEN = 1`
+- constant `static const int FXED_MAX_PARTICLES`
+- constant `static const int FXED_UNDO_STEPS`
+- cvar `studio_particleFile "particles/studio.prt"` Studio editor: the .prt file the FX editor writes new particle effects to
+- struct `struct fxEdSnapshot_t`
+- member `float fxEdSnapshot_t::depthHack`
+- member `idList<idParticleStage> fxEdSnapshot_t::stages`
+- class `class idStudioFxEditor` The particle editor: changes a particle decl and shows it live.
+- method `idStudioFxEditor::idStudioFxEditor( void )`
+- member `bool idStudioFxEditor::discardRequest`
+- member `bool idStudioFxEditor::editedSinceSnapshot`
+- member `bool idStudioFxEditor::focused`
+- member `bool idStudioFxEditor::materialRequest`
+- member `bool idStudioFxEditor::modified` in memory edits that Save hasn't written yet
+- member `bool idStudioFxEditor::nameIsCopy` "Save as" instead of "New"
+- member `bool idStudioFxEditor::nameRequest` popups
+- member `bool idStudioFxEditor::open`
+- member `char[128] idStudioFxEditor::filter`
+- member `char[128] idStudioFxEditor::materialFilter`
+- member `char[256] idStudioFxEditor::nameBuffer`
+- member `fxEdPending_t idStudioFxEditor::pending`
+- member `fxEdSnapshot_t idStudioFxEditor::snapshot` undo: copies of all stages, one step per finished edit
+- member `idList<fxEdSnapshot_t> idStudioFxEditor::redo`
+- member `idList<fxEdSnapshot_t> idStudioFxEditor::undo`
+- member `idList<int> idStudioFxEditor::list`
+- member `idList<int> idStudioFxEditor::materialList`
+- member `idStr idStudioFxEditor::listFilter`
+- member `idStr idStudioFxEditor::materialListFilter`
+- member `idStr idStudioFxEditor::name` the particle decl being edited ("" = none)
+- member `idStr idStudioFxEditor::pendingName`
+- member `idStudioPreview idStudioFxEditor::preview`
+- member `int idStudioFxEditor::listCount`
+- member `int idStudioFxEditor::materialListCount`
+- member `int idStudioFxEditor::stage`
+
+## neo/framework/studio/StudioGpuFx.cpp (ours)
+
+- enum `enum gpuFxKind_t`
+- function `static bool DrawCvar( const gpuFxCvar_t &c )` One control; returns false when the cvar doesn't exist (the control is then hidden)
+- function `static bool SameWorld( void )`
+- function `static int DiscardUnkept( void )` Leaving Studio: trial values go back to the kept ones, and the next visit to the page starts afresh
+- function `static int DrawCvarGroup( const gpuFxCvar_t *list, int count )`
+- function `static int RevertToSnapshot( bool report )` Only cvars that differ are set, so a revert with nothing to undo doesn't mark the config as modified
+- function `static int UnkeptChanges( void )`
+- function `static void BuildLists( void )` Names only for the monsters (parsing every entityDef would precache their media); the particle decls are parsed to find the stages the renderer turns into GPU sparks (cycles 0, standard path, a spark material)
+- function `static void DrawTests( void )`
+- function `static void EnsureGpuFx( void )`
+- function `static void ExportCfg( void )`
+- function `static void FreeTest( gpuFxTest_t &t )`
+- function `static void FreeTests( void )`
+- function `static void PlaceBurningMonster( const char *classname )`
+- function `static void PlaceSparkEmitter( const char *particle )`
+- function `static void ResetToDefaults( void )`
+- function `static void TakeSnapshot( void )`
+- function `static void UpdateTests( void )` Keeps the test monster burning: it is lit again once its embers have died out
+- function `void StudioGpuFx_DrawPage( void )` the "GPU Embers & Sparks" page of the FX editor (StudioGpuFx.cpp)
+- function `void StudioGpuFx_Frame( void )` every editor frame: keeps the test monster burning
+- function `void StudioGpuFx_Release( void )` leaving Studio: the test effects go
+- function `void StudioGpuFx_Shutdown( void )`
+- variable `static const gpuFxCvar_t[14] gpuFxEmbers` the names the renderer registers (vk_embers.cpp, vk_sparks.cpp, vk_particles.cpp)
+- variable `static const gpuFxCvar_t[17] gpuFxSparks`
+- variable `static idStudioGpuFx *gfx`
+- constant `GPUFX_BOOL = 0`
+- constant `GPUFX_FLOAT = 2`
+- constant `GPUFX_INT = 1`
+- constant `static const int GPUFX_NUM_EMBERS`
+- constant `static const int GPUFX_NUM_SPARKS`
+- cvar `studio_gpuFxFile "studio_gpufx.cfg"` Studio editor: the .cfg file the FX editor's Export writes the GPU ember and spark settings to
+- struct `struct gpuFxCvar_t`
+- member `const char *gpuFxCvar_t::label`
+- member `const char *gpuFxCvar_t::name`
+- member `float gpuFxCvar_t::maxValue` slider range, when the cvar has none of its own
+- member `float gpuFxCvar_t::minValue` slider range, when the cvar has none of its own
+- member `float gpuFxCvar_t::speed` drag speed
+- member `gpuFxKind_t gpuFxCvar_t::kind`
+- struct `struct gpuFxTest_t` a test effect placed in the editor's render world
+- member `idJointMat *gpuFxTest_t::joints` the burning monster's posed skeleton (owned)
+- member `int gpuFxTest_t::burnStart` com_frameTime the burn was lit
+- member `qhandle_t gpuFxTest_t::handle`
+- member `renderEntity_t gpuFxTest_t::rent`
+- class `class idStudioGpuFx` The page that tunes the renderer's embers and sparks, see the top of this file.
+- method `idStudioGpuFx::idStudioGpuFx( void )`
+- member `bool idStudioGpuFx::listsBuilt`
+- member `bool idStudioGpuFx::loopBurn`
+- member `bool idStudioGpuFx::snapshotTaken`
+- member `gpuFxTest_t idStudioGpuFx::burn`
+- member `gpuFxTest_t idStudioGpuFx::spark`
+- member `idRenderWorld *idStudioGpuFx::world` the world the tests were added to (Studio's scene)
+- member `idStrList idStudioGpuFx::monsterClasses` entityDefs whose name starts with monster_
+- member `idStrList idStudioGpuFx::snapshotNames`
+- member `idStrList idStudioGpuFx::snapshotValues`
+- member `idStrList idStudioGpuFx::sparkEffects` particle decls with a continuous spark stage
+- member `int idStudioGpuFx::monsterSelected`
+- member `int idStudioGpuFx::sparkSelected`
+
+## neo/framework/studio/StudioLocal.h (ours)
+
+- enum `enum studioPaintChannel_t` Paint: the blend layer weights of the map (stage 4, StudioPaint.cpp). Brush faces keep no vertex colors through dmap, so the painted weights live in a world space volume saved next to the map (maps/&lt;map>.blendpaint, see renderer/BlendLayers.h). It has its own undo, separate from the document's: paint strokes don't touch any entity.
+- enum `enum studioPatchShape_t` Patch tools (StudioPatch.cpp, stage 3). Control points in the patch's own space.
+- enum `enum studioShape_t`
+- constant `PAINT_BASE = 4` takes the painted layers away again
+- constant `PAINT_CHANNEL_COUNT = 5`
+- constant `PAINT_LAYER1 = 0`
+- constant `PAINT_LAYER2 = 1`
+- constant `PAINT_LAYER3 = 2`
+- constant `PAINT_WETNESS = 3`
+- constant `PATCH_BEVEL = 3` quarter pipe rounding the +a0/+a1 corner of the bounds
+- constant `PATCH_CONE = 2`
+- constant `PATCH_CYLINDER = 1`
+- constant `PATCH_ENDCAP = 4` half pipe (arch) over the bounds
+- constant `PATCH_PLANE = 0`
+- constant `PATCH_SHAPE_COUNT = 5`
+- constant `SHAPE_BOX = 0`
+- constant `SHAPE_CONE = 2`
+- constant `SHAPE_COUNT = 6`
+- constant `SHAPE_CYLINDER = 1`
+- constant `SHAPE_PYRAMID = 3`
+- constant `SHAPE_SPHERE = 5`
+- constant `SHAPE_WEDGE = 4`
+- class `class idStudioBrush` One brush as the editor keeps it: planes and texture vectors, with the windings made from them.
+- method `bool idStudioBrush::IsValid( void ) const`
+- member `idBounds idStudioBrush::bounds` entity-local
+- member `idDict idStudioBrush::epairs` primitive key/values, kept for a lossless round trip
+- member `idList<idWinding> idStudioBrush::windings` derived from the sides by BuildWindings(), not saved one per side (may be empty for a redundant side), entity-local
+- member `idList<studioBrushSide_t> idStudioBrush::sides`
+- class `class idStudioDoc` Document.
+- method `bool idStudioDoc::CanRedo( void ) const`
+- method `bool idStudioDoc::CanUndo( void ) const`
+- method `const char *idStudioDoc::RedoName( void ) const`
+- method `const char *idStudioDoc::UndoName( void ) const`
+- method `idStudioEntity *idStudioDoc::World( void ) const`
+- method `int idStudioDoc::NewUid( void )`
+- member `bool idStudioDoc::modified`
+- member `idList<idStudioEntity *> idStudioDoc::entities` [0] is always worldspawn
+- member `idList<studioUndoStep_t *> idStudioDoc::redoSteps`
+- member `idList<studioUndoStep_t *> idStudioDoc::undoSteps`
+- member `idStr idStudioDoc::mapName` "studio/untitled" style: relative to maps/, no extension; empty = never saved
+- member `idStrList idStudioDoc::layers` "Default" is always first
+- member `int idStudioDoc::changeDepth`
+- member `int idStudioDoc::nextUid`
+- member `studioUndoStep_t *idStudioDoc::current`
+- member `void (*)(idStudioEntity *) idStudioDoc::onEntityRemoved` called whenever an entity was created, removed or replaced by undo/redo, so the scene can follow
+- class `class idStudioEntity` Runtime entity: document data plus the render handles that show it.
+- method `bool idStudioEntity::IsWorld( void ) const`
+- method `const char *idStudioEntity::ClassName( void ) const`
+- method `const char *idStudioEntity::Name( void ) const`
+- method `idVec3 idStudioEntity::Origin( void ) const`
+- method `void idStudioEntity::MarkDirty( bool geometry )`
+- member `bool idStudioEntity::geometryDirty` brushes/patches changed: rebuild the model
+- member `bool idStudioEntity::hasModel`
+- member `bool idStudioEntity::isLight`
+- member `bool idStudioEntity::lightCulled` beyond studio_maxLights: its lightDef is freed
+- member `bool idStudioEntity::lightShadowsCut` beyond studio_maxShadowLights: drawn without shadows
+- member `bool idStudioEntity::lightSpawnNoShadows` the light's own noShadows
+- member `bool idStudioEntity::lightWanted` only the lights nearest the camera are in the render world a visible light entity whose rlight is valid
+- member `bool idStudioEntity::renderDirty` keys changed: update the render entity / light
+- member `bool idStudioEntity::shown` false while its layer is hidden
+- member `idBounds idStudioEntity::localBounds` editor display, refreshed with the render state selection box in entity space
+- member `idRenderModel *idStudioEntity::ownModel` brush/patch model or posed md5 mesh built for this entity
+- member `idVec4 idStudioEntity::editorColor`
+- member `qhandle_t idStudioEntity::lightDef`
+- member `qhandle_t idStudioEntity::renderEntity` render state, owned by idStudioScene
+- member `renderEntity_t idStudioEntity::rent`
+- member `renderLight_t idStudioEntity::rlight`
+- member `studioEntityData_t idStudioEntity::data`
+- class `class idStudioPaint` The painted layers of a level: the volume that is being painted and whether it has to be saved.
+- method `bool idStudioPaint::CanRedo( void ) const`
+- method `bool idStudioPaint::CanUndo( void ) const`
+- method `bool idStudioPaint::HasVolume( void ) const`
+- member `blendPaintVolume_t idStudioPaint::vol`
+- member `bool idStudioPaint::modified`
+- member `idList<blendPaintVolume_t> idStudioPaint::redo`
+- member `idList<blendPaintVolume_t> idStudioPaint::undo`
+- class `class idStudioPreview` A small render world that shows one model or material in a window of the editor.
+- member `bool idStudioPreview::modelDirty`
+- member `bool idStudioPreview::ready`
+- member `bool idStudioPreview::wanted`
+- member `const idMaterial *idStudioPreview::customShader`
+- member `float idStudioPreview::pitch`
+- member `float idStudioPreview::yaw`
+- member `float idStudioPreview::zoom`
+- member `idBounds idStudioPreview::frame` what the camera frames: the model's bounds when it was set
+- member `idRenderModel *idStudioPreview::model`
+- member `idRenderWorld *idStudioPreview::world`
+- member `idStr idStudioPreview::imageName`
+- member `idVec3 idStudioPreview::lightColor`
+- member `int idStudioPreview::startTime` com_frameTime the shown model's time starts from
+- member `qhandle_t idStudioPreview::entity`
+- member `qhandle_t idStudioPreview::light`
+- class `class idStudioScene` Scene: the editor's own render world, kept in sync with the document.
+- member `idRenderWorld *idStudioScene::world`
+- member `idStrList idStudioScene::errors`
+- member `idStrList idStudioScene::failedModels` models whose loading raised an error (the game's "different # of joints" checks, broken decls) are shown as editor boxes instead of stopping the editor; errors collects the messages for the editor's Messages tab
+- struct `struct studioBrushSide_t` Document data. Everything in studioEntityData_t is plain value data so a whole entity can be copied for undo/redo. Brush planes and patch vertices are kept in the same space the .map file uses: relative to the entity's "origin" key (worldspawn has no origin, so its brushes are in world space). The entity's "rotation"/"angle" is applied on top when rendering, exactly as the game does with the ...
+- member `idPlane studioBrushSide_t::plane` entity-local; the normal points out of the brush
+- member `idStr studioBrushSide_t::material`
+- member `idVec3[2] studioBrushSide_t::texMat` Doom 3 brush primitive texture matrix
+- struct `struct studioEntityData_t`
+- member `idDict studioEntityData_t::args`
+- member `idList<idStudioBrush> studioEntityData_t::brushes`
+- member `idList<studioPatch_t> studioEntityData_t::patches`
+- member `int studioEntityData_t::uid` stable id inside this editing session (not saved)
+- struct `struct studioPatch_t`
+- member `bool studioPatch_t::explicitSubdivisions`
+- member `idDict studioPatch_t::epairs` primitive key/values (rarely used, kept for a lossless round trip)
+- member `idList<idDrawVert> studioPatch_t::verts` width * height control points, entity-local
+- member `idStr studioPatch_t::material`
+- member `int studioPatch_t::height`
+- member `int studioPatch_t::horzSubdivisions`
+- member `int studioPatch_t::vertSubdivisions`
+- member `int studioPatch_t::width`
+- struct `struct studioTexParams_t` Brush tools (StudioBrush.cpp, stage 2). All of them work in the brush's own entity space.
+- member `float studioTexParams_t::offsetS` in repeats
+- member `float studioTexParams_t::offsetT` in repeats
+- member `float studioTexParams_t::rotation` degrees
+- member `float studioTexParams_t::sizeS` world units per texture repeat (negative = mirrored)
+- member `float studioTexParams_t::sizeT` world units per texture repeat (negative = mirrored)
+- struct `struct studioUndoEntry_t` Undo/redo: each step stores whole-entity snapshots of everything it touched, before and after. Simple and robust; entities are small next to the cost of the operations that change them.
+- member `bool studioUndoEntry_t::existedBefore`
+- member `bool studioUndoEntry_t::existsAfter`
+- member `int studioUndoEntry_t::indexAfter`
+- member `int studioUndoEntry_t::indexBefore`
+- member `int studioUndoEntry_t::uid`
+- member `studioEntityData_t studioUndoEntry_t::after`
+- member `studioEntityData_t studioUndoEntry_t::before`
+- struct `struct studioUndoStep_t`
+- member `bool studioUndoStep_t::mergeable` consecutive edits of the same field fold into one step
+- member `idList<studioUndoEntry_t> studioUndoStep_t::entries`
+- member `idStr studioUndoStep_t::name`
+- member `int studioUndoStep_t::time` Sys_Milliseconds() when it ended
+
+## neo/framework/studio/StudioMaterialEditor.cpp (ours)
+
+- enum `enum matEdKeywordType_t`
+- enum `enum matEdPending_t`
+- enum `enum matEdShape_t`
+- function `bool StudioMaterialEditor_HasFocus( void )` keeps Studio's shortcuts off the map while typing here
+- function `bool StudioMaterialEditor_IsOpen( void )`
+- function `static bool IsFormKeyword( const idStr &line )` A material level line the form shows as a field
+- function `static bool IsModified( void )`
+- function `static bool IsShorthandStage( const char *word )`
+- function `static bool LoadMaterial( const char *materialName )`
+- function `static bool MaterialBody( const idMaterial *mat, idStr &body )` The text between the outer braces of a material's definition
+- function `static bool SaveMaterial( bool overwriteConfirmed )` Writes the definition into the material's own file, or into studio_materialFile for a new one, then reparses the real material so the map and the browser show the saved version at once.
+- function `static bool SingleValue( const idStr &rest, bool isBlend )` True when the rest of a blend or map line is its value alone, not more statements on the same line ("blend add map x" stays an option line): GL_ factors and image programs may contain spaces
+- function `static bool SnippetMenu( const char *label, const matEdSnippet_t *snippets, int count, idStr &target )`
+- function `static bool StageCanBeCompact( const matEdStage_t &s )`
+- function `static idImage *ImageThumbnail( const char *imageName, textureDepth_t depth )`
+- function `static idRenderModel *BuildPreviewShape( int shape, float tiles )`
+- function `static idStr CleanName( const char *in )`
+- function `static idStr KeywordValue( const char *keyword, bool &present )`
+- function `static idStr NewMaterialName( void )`
+- function `static idStr TrimText( const char *s )`
+- function `static idStr Unquote( const idStr &s )`
+- function `static idStr WriteBody( void )`
+- function `static int AddPreviewVert( idList<idDrawVert> &verts, const idVec3 &xyz, const idVec3 &normal, float s, float t )`
+- function `static int BlendIndex( const idStr &blend )`
+- function `static int FindKeywordLine( const char *keyword )`
+- function `static int KeywordIndex( const char *word )`
+- function `static int SurfaceTypeIndex( const char *word )`
+- function `static textureDepth_t StageDepth( const matEdStage_t &s )`
+- function `static void AddPreviewTri( idList<idDrawVert> &verts, idList<glIndex_t> &indexes, int a, int b, int c, const idVec3 &outward )`
+- function `static void AddStage( const char *blend, const char *map )`
+- function `static void AppendLines( idStr &out, const char *text, const char *indent )`
+- function `static void CommitUndo( bool force )` One undo step per finished edit: a dragged slider or a typed word is one step
+- function `static void CopyOfPicked( void )`
+- function `static void DrawImagePopup( void )`
+- function `static void DrawKeywords( void )`
+- function `static void DrawPopups( void )`
+- function `static void DrawPreviewPanel( float width )`
+- function `static void DrawStages( void )`
+- function `static void DrawThumbnail( const char *imageName, textureDepth_t depth, float size )`
+- function `static void DrawToolbarRow( void )`
+- function `static void EnsureEditor( void )`
+- function `static void FormEdited( void )`
+- function `static void FreePreviewShapes( void )`
+- function `static void NewFromTemplate( int index )`
+- function `static void ParseForm( void )`
+- function `static void PickImage( const char *image )`
+- function `static void RefreshImageFiles( void )`
+- function `static void RefreshOpenList( void )`
+- function `static void Request( matEdPending_t what, const char *name, int templateIndex )` Replaces the text now, or after "discard changes?" when there are unsaved edits
+- function `static void RequestImage( int stage, const char *keyword )`
+- function `static void ResetText( const char *name, const char *loadedName, const char *body )`
+- function `static void RunPending( void )`
+- function `static void SetKeyword( const char *keyword, const char *value )` Value NULL takes the keyword out, "" leaves it bare
+- function `static void SplitFirstWord( const idStr &line, idStr &word, idStr &rest )` Splits "keyword rest of line" into its first word and the trimmed rest
+- function `static void TextEdited( void )`
+- function `static void UndoRedo( bool isRedo )`
+- function `static void UpdatePreview( bool reframe )` The preview entity is only rebuilt when the shape, its tiling or the parsed text changed
+- function `void StudioMaterialEditor_Draw( void )`
+- function `void StudioMaterialEditor_Open( const char *materialName )` NULL or "" = keep what is being edited
+- function `void StudioMaterialEditor_ReleasePreview( void )` leaving Studio: frees the render world, keeps the edits
+- function `void StudioMaterialEditor_RenderPreview( void )`
+- function `void StudioMaterialEditor_Shutdown( void )`
+- variable `static const char *MATED_IMPLICIT_FILE`
+- variable `static const char *MATED_PREVIEW_FILE`
+- variable `static const char *MATED_PREVIEW_NAME` the preview parses the edited text into this material, so the real one stays as saved until Save
+- variable `static const char *[10] matSortValues`
+- variable `static const char *[9] matSurfaceTypes`
+- variable `static const matEdBlend_t[10] matBlends`
+- variable `static const matEdKeyword_t[21] matKeywords` the material keywords the Form view shows as fields; everything else is kept in "Other keywords"
+- variable `static const matEdSnippet_t[14] matGlobalSnippets`
+- variable `static const matEdSnippet_t[17] matStageSnippets`
+- variable `static const matEdTemplate_t[7] matTemplates` built in images only (_white, _flat, _black), so every template renders before an image is picked
+- variable `static idStudioMaterialEditor *me`
+- constant `KW_FLAG = 0` a bare keyword: present or not
+- constant `KW_IMAGE = 2` keyword followed by an image (with the image browser)
+- constant `KW_TEXT = 3` keyword followed by a quoted text
+- constant `KW_VALUE = 1` keyword followed by a value
+- constant `MATED_CUBE = 1`
+- constant `MATED_PLANE = 2`
+- constant `MATED_SHAPE_COUNT = 3`
+- constant `MATED_SPHERE = 0`
+- constant `PENDING_COPY = 3`
+- constant `PENDING_NONE = 0`
+- constant `PENDING_OPEN = 1`
+- constant `PENDING_TEMPLATE = 2`
+- constant `static const int MATED_UNDO_STEPS`
+- constant `static const int NUM_MAT_BLENDS`
+- constant `static const int NUM_MAT_GLOBAL_SNIPPETS`
+- constant `static const int NUM_MAT_KEYWORDS`
+- constant `static const int NUM_MAT_SORT_VALUES`
+- constant `static const int NUM_MAT_STAGE_SNIPPETS`
+- constant `static const int NUM_MAT_SURFACE_TYPES`
+- constant `static const int NUM_MAT_TEMPLATES`
+- cvar `studio_materialFile "materials/studio_materials.mtr"` Studio editor: the .mtr file the material editor writes new materials to
+- class `class idStudioMaterialEditor` The material editor's window, see the top of this file.
+- method `idStudioMaterialEditor::idStudioMaterialEditor( void )`
+- member `bool idStudioMaterialEditor::discardRequest`
+- member `bool idStudioMaterialEditor::editedSinceSnapshot`
+- member `bool idStudioMaterialEditor::focused`
+- member `bool idStudioMaterialEditor::formStale` Form view, parsed from body whenever body changes outside the form
+- member `bool idStudioMaterialEditor::imageRequest`
+- member `bool idStudioMaterialEditor::open`
+- member `bool idStudioMaterialEditor::openRequest` popups
+- member `bool idStudioMaterialEditor::overwriteRequest`
+- member `bool idStudioMaterialEditor::previewFailed`
+- member `bool idStudioMaterialEditor::previewStale`
+- member `char[128] idStudioMaterialEditor::imageFilter`
+- member `char[128] idStudioMaterialEditor::openFilter`
+- member `float idStudioMaterialEditor::tiles`
+- member `float[3] idStudioMaterialEditor::shapeTiles`
+- member `idList<int> idStudioMaterialEditor::imageList`
+- member `idList<int> idStudioMaterialEditor::openList`
+- member `idList<matEdStage_t> idStudioMaterialEditor::stages`
+- member `idRenderModel *[3] idStudioMaterialEditor::shapes`
+- member `idRenderModel *idStudioMaterialEditor::previewModel` the shape the preview entity shows
+- member `idStr idStudioMaterialEditor::body` the definition between its outer braces: the edited source
+- member `idStr idStudioMaterialEditor::imageHovered`
+- member `idStr idStudioMaterialEditor::imageKeyword`
+- member `idStr idStudioMaterialEditor::imageListFilter`
+- member `idStr idStudioMaterialEditor::loadedName` the material this text came from ("" = new)
+- member `idStr idStudioMaterialEditor::name` what Save writes it as
+- member `idStr idStudioMaterialEditor::openListFilter`
+- member `idStr idStudioMaterialEditor::otherKeywords` every other material level line, as typed
+- member `idStr idStudioMaterialEditor::pendingName`
+- member `idStr idStudioMaterialEditor::savedBody`
+- member `idStr idStudioMaterialEditor::snapshot` undo: whole texts, one step per finished edit
+- member `idStrList idStudioMaterialEditor::imageFiles`
+- member `idStrList idStudioMaterialEditor::keywords` lines the form shows as fields
+- member `idStrList idStudioMaterialEditor::redo`
+- member `idStrList idStudioMaterialEditor::undo`
+- member `idStudioPreview idStudioMaterialEditor::preview`
+- member `int idStudioMaterialEditor::imageTarget` stage index, or -1 for imageKeyword
+- member `int idStudioMaterialEditor::openListCount`
+- member `int idStudioMaterialEditor::pendingTemplate`
+- member `int idStudioMaterialEditor::selectedStage`
+- member `int idStudioMaterialEditor::shape`
+- member `int idStudioMaterialEditor::view` 0 form, 1 text
+- member `matEdPending_t idStudioMaterialEditor::pending`
+- class `class idStudioMaterialParser` Splits material text into statements by line and by braces, outside comments and quotes, the way the material parser reads it for every material written one statement per line. A line that holds several statements stays together as one option line, so nothing is lost either way.
+- method `void idStudioMaterialParser::Close( void )`
+- method `void idStudioMaterialParser::Open( void )`
+- method `void idStudioMaterialParser::Parse( const char *text )`
+- method `void idStudioMaterialParser::Statement( const idStr &raw )`
+- member `idList<matEdStage_t> *idStudioMaterialParser::stages`
+- member `idStr *idStudioMaterialParser::otherKeywords`
+- member `idStrList *idStudioMaterialParser::keywords`
+- member `int idStudioMaterialParser::depth`
+- member `int idStudioMaterialParser::stage`
+- struct `struct matEdBlend_t`
+- member `const char *matEdBlend_t::label`
+- member `const char *matEdBlend_t::value` NULL = typed in by hand
+- struct `struct matEdKeyword_t`
+- member `const char *matEdKeyword_t::help`
+- member `const char *matEdKeyword_t::name`
+- member `matEdKeywordType_t matEdKeyword_t::type`
+- struct `struct matEdSnippet_t`
+- member `const char *matEdSnippet_t::label`
+- member `const char *matEdSnippet_t::line`
+- struct `struct matEdStage_t` one stage of the Form view
+- member `bool matEdStage_t::compact` written as "diffusemap image" instead of a { } block
+- member `idStr matEdStage_t::blend`
+- member `idStr matEdStage_t::map`
+- member `idStr matEdStage_t::options` every other line of the stage, as typed
+- struct `struct matEdTemplate_t`
+- member `const char *matEdTemplate_t::body`
+- member `const char *matEdTemplate_t::label`
+
+## neo/framework/studio/StudioPaint.cpp (ours)
+
+- constant `static const int STUDIO_PAINT_UNDO_STEPS` whole volume copies: at most 16 x 8 MB
+- method `bool idStudioPaint::Dab( const idVec3 &center, float radius, float strength, float hardness, studioPaintChannel_t channel, bool erase, int[3] mins, int[3] maxs )` one dab of the brush; returns false when it missed the area, else the changed cell box
+- method `bool idStudioPaint::Load( const char *mapName )` clears when the map has no painting
+- method `bool idStudioPaint::Redo( void )`
+- method `bool idStudioPaint::Save( const char *mapName )` removes an old file when nothing is painted
+- method `bool idStudioPaint::Undo( void )`
+- method `float idStudioPaint::CellSize( void ) const`
+- method `idStudioPaint::idStudioPaint( void )`
+- method `void idStudioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const` Layers stack in order (layer 2 is drawn over layer 1, layer 3 over both), so painting a layer also takes the layers above it away where it lands; otherwise they would keep hiding it.
+- method `void idStudioPaint::Clear( void )`
+- method `void idStudioPaint::ClearUndo( void )`
+- method `void idStudioPaint::Create( const idBounds &area, float cellSize )` Cubic cells snapped to the cell grid, so a refit with the same cell size lines up with the old one.
+- method `void idStudioPaint::Fill( studioPaintChannel_t channel, bool erase )` the whole area at once
+- method `void idStudioPaint::Fit( const idBounds &area, float cellSize )` Resamples the old cells (nearest) into a new area; cells outside the old one start unpainted.
+- method `void idStudioPaint::PushUndo( void )` call before a stroke
+
+## neo/framework/studio/StudioPatch.cpp (ours)
+
+- typedef `typedef idVec3 (*)(const idVec3 &, const void *) studioWantedDir_t` FrontAgreement How well the side the renderer draws agrees with a wanted direction: the sum over the tessellated triangles of (front normal . wanted). The renderer's front normal of a triangle a, b, c is ( c - a ) x ( b - a ), the same order brush faces are built in. wanted() gives the direction the visible side should face at a point.
+- function `bool Studio_MakePatch( studioPatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, studioPatch_t &out )` A patch shape fitted into bounds (world or entity space, whatever the bounds are in). upAxis is what a cylinder stands along and what a plane faces; planeSize is the number of control points per side of a plane patch (odd, 3 or more). The visible side faces out of cylinders and cones, up for planes, and into the bounds for bevels and end caps (they round off the corner or ceiling of a room). ...
+- function `bool Studio_PatchInsert_r( studioPatch_t &p, bool columns )` / Studio_PatchRemove_r Insert splits the last bezier section of every row (columns) or column (rows) in half with de Casteljau, which adds two control points and leaves the shape exactly as it was. Remove does the opposite: the last two sections become one through their middle point.
+- function `bool Studio_PatchRemove_r( studioPatch_t &p, bool columns )`
+- function `static const idDrawVert &CP( const studioPatch_t &p, int row, int col )`
+- function `static float FrontAgreement( const studioPatch_t &p, studioWantedDir_t wanted, const void *ctx )`
+- function `static idDrawVert &CP( studioPatch_t &p, int row, int col )`
+- function `static idDrawVert Mid( const idDrawVert &a, const idDrawVert &b )`
+- function `static idVec3 TessellatedFront( const studioPatch_t &p )`
+- function `static idVec3 WantedAway( const idVec3 &p, const void *ctx )`
+- function `static idVec3 WantedFromCenter( const idVec3 &p, const void *ctx )`
+- function `static idVec3 WantedInward( const idVec3 &p, const void *ctx )`
+- function `static idVec3 WantedRadial( const idVec3 &p, const void *ctx )`
+- function `static idVec3 WantedUp( const idVec3 &p, const void *ctx )`
+- function `static void InitPatch( studioPatch_t &p, int width, int height, const char *material )`
+- function `static void OrientPatch( studioPatch_t &p, studioWantedDir_t wanted, const void *ctx )`
+- function `static void Transpose( studioPatch_t &p )`
+- function `void Studio_PatchCaps( const studioPatch_t &p, idList<studioPatch_t> &caps )`
+- function `void Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT )` The texture repeats exactly repeatS x repeatT times over the patch
+- function `void Studio_PatchInvert( studioPatch_t &p )` Shows the other side: mirrors the columns, which reverses every triangle
+- function `void Studio_PatchNaturalTexture( studioPatch_t &p, float unitsPerRepeat )` Texture repeats every unitsPerRepeat world units along the surface: s follows the distance along the middle row, t the distance along the middle column.
+- function `void Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, idList<studioPatch_t> &out )`
+- struct `struct studioCapCtx_t` Studio_PatchCaps Closes the first and last rows (a cylinder's ends): each cap runs from the edge to the centre of the edge, a fan that tessellates into a flat disc. The caps face away from the patch, so they close it from the outside.
+- member `idVec3 studioCapCtx_t::away`
+- struct `struct studioSeamCtx_t` Studio_PatchThicken A back copy of the patch thickness units behind its visible side, facing the other way, and optionally the four seams that join their edges into a closed slab.
+- member `idVec3 studioSeamCtx_t::center`
+- struct `struct studioShapeCtx_t`
+- member `idBounds studioShapeCtx_t::bounds`
+- member `int studioShapeCtx_t::ua`
+
+## neo/framework/studio/StudioPreview.cpp (ours)
+
+- function `bool Studio_InputString( const char *label, idStr &value, bool multiline, float height, int imguiInputTextFlags )` an ImGui text field, or a text box when multiline, that edits an idStr of any length (StudioPreview.cpp)
+- function `static int InputStringResize( ImGuiInputTextCallbackData *data )`
+- function `static void StudioEditorPreviewImage( idImage *image )` The capture target exists from the start, so looking it up never tries to load a file of that name
+- variable `static idList<char> inputBuffer` Studio_InputString An ImGui text field (or text box) that edits an idStr of any length.
+- constant `static const int STUDIO_PREVIEW_SIZE`
+- method `idStudioPreview::idStudioPreview( const char *imageName )`
+- method `void idStudioPreview::DrawWidget( float size, const char *emptyText )` ImGui image, drag to turn, wheel to zoom
+- method `void idStudioPreview::DropModel( void )` now, not at the next Render(): before the model is freed
+- method `void idStudioPreview::Free( void )`
+- method `void idStudioPreview::Render( void )` from Studio_DrawScene(), only when the widget asked for it
+- method `void idStudioPreview::Restart( void )`
+- method `void idStudioPreview::SetModel( idRenderModel *model, const idMaterial *customShader, bool reframe )` model NULL clears the preview; the entity is rebuilt on the next Render(), so call this again whenever the model's decl changed (particle counts and materials are cached per entity)
+
+## neo/framework/studio/StudioScene.cpp (ours)
+
+- function `static int StudioLightDistanceCompare( const void *a, const void *b )` The editor's render world has no areas or portals, so unlike a level in game, where portals limit a frame to the few lights the player can see, every light of the map was drawn every frame, each with its shadow maps: several hundred in a level like delta1, enough to keep the GPU busy for seconds per frame. Only the lights nearest the camera stay in the render world now, and only the nearest of ...
+- macro `#define STUDIO_SURF_FOR( mat, out )` find or add the surface for a material a level's world surfaces reach many thousands of vertexes, and idList's default growth of 16 copied them over and over while they were filled
+- method `idRenderModel *idStudioScene::BuildBrushModel( idStudioEntity *ent )`
+- method `idStudioEntity *idStudioScene::TraceModels( idStudioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const` Precise picking against what is drawn (brush models, static models, posed md5s). renderEntity_t::entityNum carries the editor uid.
+- method `idStudioScene::idStudioScene( void )`
+- method `int idStudioScene::Sync( idStudioDoc &doc, const idStrList &hiddenLayers, int deadlineMs )` a time limit spreads a map's first build over frames creates/updates dirty entities until deadlineMs (Sys_Milliseconds, 0 = no limit); returns how many are left
+- method `void idStudioScene::ApplyLightBudget( idStudioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY, float maxRange, int maxLights, int maxShadowLights )` keeps the maxLights lights nearest viewOrg in the render world, the nearest maxShadowLights of them with shadows (0 = no limit) lights whose volume is outside the view (viewAxis, fovX/fovY in degrees) or farther than maxRange (0 = any) are left out as well: the editor world's single area makes every light cost a test against every entity
+- method `void idStudioScene::BuildEntity( idStudioEntity *ent, bool visible, bool allowModel )` allowModel
+- method `void idStudioScene::FreeAll( idStudioDoc &doc )`
+- method `void idStudioScene::FreeEntity( idStudioEntity *ent )`
+- method `void idStudioScene::Init( void )`
+- method `void idStudioScene::Shutdown( void )`
+- method `void idStudioScene::UpdateEntityDisplay( idStudioEntity *ent )` Editor-only display info: the entityDef's editor_color / editor_mins / editor_maxs, the same keys Radiant uses, so every game and mod's defs show up sensibly.
+- struct `struct studioMatSurf_t` file scope, not local: builds without ImGui compile as C++98, which can't use local types as template arguments
+- member `const idMaterial *studioMatSurf_t::material`
+- member `idList<glIndex_t> studioMatSurf_t::indexes`
+- member `idList<idDrawVert> studioMatSurf_t::verts`

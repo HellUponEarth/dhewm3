@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderWorldLocal: the functions the game calls, see RenderWorld.h for what each one does.
+
+	An entity or light changes:	UpdateEntityDef, UpdateLightDef
+	A frame:					RenderScene. It ends in R_RenderView (tr_main.cpp)
+	Bullets and use:			Trace, ModelTrace, GuiTrace
+	Blood and bullet holes:		ProjectDecalOntoWorld, ProjectDecal, ProjectOverlay
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Session.h"
@@ -37,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"	// Code Modification - Fast Model Traces
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "framework/GameProfile.h"	// Code Modification - Original Game Code
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
@@ -138,6 +152,7 @@ idRenderWorldLocal::idRenderWorldLocal
 idRenderWorldLocal::idRenderWorldLocal() {
 	pendingViewFlags = 0;	// Code Modification - Game Profiles
 	wallPanelsWanted = false;	// Code Modification - Wall Panels
+	ClearMeshesAhead();	// Code Modification - Meshes Ahead
 	mapName.Clear();
 	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 
@@ -153,8 +168,8 @@ idRenderWorldLocal::idRenderWorldLocal() {
 	numInterAreaPortals = 0;
 
 	interactionTable = 0;
-	interactionTableWidth = 0;
-	interactionTableHeight = 0;
+	interactionTableSize = 0;
+	interactionTableCount = 0;
 
 	// Code Modification - Uncapped Frame Rate
 	interp.active = interp.applied = false;
@@ -166,6 +181,9 @@ idRenderWorldLocal::idRenderWorldLocal() {
 		interp.views[i].prevTic = interp.views[i].tic = -1;
 		interp.views[i].drawnTime = -1;
 	}
+	interp.look.on = interp.look.turned = false;	// Code Modification - Late Look
+	interp.look.follows[0] = interp.look.follows[1] = false;
+	interp.look.judged.time = 0.0;
 	// End of Code Modification - Uncapped Frame Rate
 	lastDecalId = 0;	// Code Modification - Joined Decals
 }
@@ -185,18 +203,94 @@ idRenderWorldLocal::~idRenderWorldLocal() {
 	RB_ClearDebugText( 0 );
 }
 
+// Code Modification - Growing Interaction Table
 /*
 ===================
-ResizeInteractionTable
+idRenderWorldLocal::InteractionSlot
+
+The entities a light touches mostly follow each other in the list, so their slots do too.
 ===================
 */
-void idRenderWorldLocal::ResizeInteractionTable() {
-	// we overflowed the interaction table, so dump it
-	// we may want to resize this in the future if it turns out to be common
-	common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
-	R_StaticFree( interactionTable );
-	interactionTable = NULL;
+ID_INLINE int idRenderWorldLocal::InteractionSlot( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const {
+	return (int)( ( (unsigned int)ldef->index * 2654435761u + (unsigned int)edef->index ) & (unsigned int)( interactionTableSize - 1 ) );
 }
+
+/*
+===================
+idRenderWorldLocal::FindInteraction
+
+Only with an interactionTable. NULL if the two have no interaction. Worker threads call it as well.
+===================
+*/
+idInteraction *idRenderWorldLocal::FindInteraction( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const {
+	idInteraction *inter = interactionTable[ InteractionSlot( ldef, edef ) ];
+	while ( inter && ( inter->lightDef != ldef || inter->entityDef != edef ) ) {
+		inter = inter->tableNext;
+	}
+	return inter;
+}
+
+/*
+===================
+idRenderWorldLocal::AddToInteractionTable
+===================
+*/
+void idRenderWorldLocal::AddToInteractionTable( idInteraction *inter ) {
+	if ( interactionTableCount >= interactionTableSize / 2 ) {
+		ResizeInteractionTable( interactionTableSize * 2 );
+	}
+	idInteraction **slot = &interactionTable[ InteractionSlot( inter->lightDef, inter->entityDef ) ];
+	inter->tableNext = *slot;
+	*slot = inter;
+	interactionTableCount++;
+}
+
+/*
+===================
+idRenderWorldLocal::RemoveFromInteractionTable
+===================
+*/
+void idRenderWorldLocal::RemoveFromInteractionTable( idInteraction *inter ) {
+	idInteraction **link = &interactionTable[ InteractionSlot( inter->lightDef, inter->entityDef ) ];
+	while ( *link && *link != inter ) {
+		link = &(*link)->tableNext;
+	}
+	if ( !*link ) {
+		common->Error( "idRenderWorldLocal::RemoveFromInteractionTable: the interaction wasn't in the table" );
+	}
+	*link = inter->tableNext;
+	inter->tableNext = NULL;
+	interactionTableCount--;
+}
+
+/*
+===================
+idRenderWorldLocal::ResizeInteractionTable
+
+Makes the table if there is none, and puts every interaction of the world into it.
+===================
+*/
+void idRenderWorldLocal::ResizeInteractionTable( int size ) {
+	if ( interactionTable ) {
+		R_StaticFree( interactionTable );
+	}
+	interactionTable = (idInteraction **)R_ClearedStaticAlloc( size * sizeof( *interactionTable ) );
+	interactionTableSize = size;
+	interactionTableCount = 0;
+
+	for ( int i = 0; i < lightDefs.Num(); i++ ) {
+		if ( !lightDefs[i] ) {
+			continue;
+		}
+		for ( idInteraction *inter = lightDefs[i]->firstInteraction; inter; inter = inter->lightNext ) {
+			idInteraction **slot = &interactionTable[ InteractionSlot( inter->lightDef, inter->entityDef ) ];
+			inter->tableNext = *slot;
+			*slot = inter;
+			interactionTableCount++;
+		}
+	}
+}
+// End of Code Modification - Growing Interaction Table
 
 /*
 ===================
@@ -208,9 +302,6 @@ qhandle_t idRenderWorldLocal::AddEntityDef( const renderEntity_t *re ){
 	int entityHandle = entityDefs.FindNull();
 	if ( entityHandle == -1 ) {
 		entityHandle = entityDefs.Append( NULL );
-		if ( interactionTable && entityDefs.Num() > interactionTableWidth ) {
-			ResizeInteractionTable();
-		}
 	}
 
 	UpdateEntityDef( entityHandle, re );
@@ -236,7 +327,13 @@ int c_callbackUpdate;
 idCVar r_skipUnchangedPose( "r_skipUnchangedPose", "1", CVAR_RENDERER | CVAR_BOOL,
 	"keep the skinned snapshot of an animated entity whose update has the same pose and parms as the last one" );
 
-// 0 = no joints; never 0 otherwise
+/*
+====================
+R_JointsHash
+
+	0 = no joints; never 0 otherwise
+====================
+*/
 static uint64_t R_JointsHash( const renderEntity_t *re ) {
 	if ( !re->joints || re->numJoints <= 0 ) {
 		return 0;
@@ -267,6 +364,8 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 	if ( entityHandle < 0 || entityHandle > LUDICROUS_INDEX ) {
 		common->Error( "idRenderWorld::UpdateEntityDef: index = %i", entityHandle );
 	}
+	renderEntity_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	re = Com_StructFromGame( re, whole );
 	while ( entityHandle >= entityDefs.Num() ) {
 		entityDefs.Append( NULL );
 	}
@@ -337,6 +436,7 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 
 	def->parms = *re;
 	def->jointsHash = r_skipUnchangedPose.GetBool() ? R_JointsHash( re ) : 0;	// Code Modification - Unchanged Pose
+	R_Interp_HoldEntity( this, def, re );	// Code Modification - Late Look
 
 	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, def->modelMatrix );
 
@@ -431,9 +531,6 @@ qhandle_t idRenderWorldLocal::AddLightDef( const renderLight_t *rlight ) {
 
 	if ( lightHandle == -1 ) {
 		lightHandle = lightDefs.Append( NULL );
-		if ( interactionTable && lightDefs.Num() > interactionTableHeight ) {
-			ResizeInteractionTable();
-		}
 	}
 	UpdateLightDef( lightHandle, rlight );
 
@@ -461,6 +558,8 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 	if ( lightHandle < 0 || lightHandle > LUDICROUS_INDEX ) {
 		common->Error( "idRenderWorld::UpdateLightDef: index = %i", lightHandle );
 	}
+	renderLight_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	rlight = Com_StructFromGame( rlight, whole );
 	while ( lightHandle >= lightDefs.Num() ) {
 		lightDefs.Append( NULL );
 	}
@@ -481,6 +580,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 		} else {
 			// if we are updating shadows, the prelight model is no longer valid
 			light->lightHasMoved = true;
+			light->lastMovedFrameNum = tr.frameCount;	// Code Modification - Moving Lights
 			R_Interp_LightUpdate( this, light, rlight );	// Code Modification - Uncapped Frame Rate
 			R_FreeLightDefDerivedData( light );
 		}
@@ -494,6 +594,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 	}
 
 	light->parms = *rlight;
+	R_Interp_HoldLight( this, light );	// Code Modification - Late Look
 	light->lastModifiedFrameNum = tr.frameCount;
 	if ( session->writeDemo && light->archived ) {
 		WriteFreeLight( lightHandle );
@@ -644,6 +745,11 @@ int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const id
 // End of Code Modification - Joined Decals
 
 // Code Modification - Decal Volumes
+/*
+====================
+R_HasTranslucentSurface
+====================
+*/
 static bool R_HasTranslucentSurface( const idRenderModel *model ) {
 	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
 		const idMaterial *shader = model->Surface( i )->shader;
@@ -844,6 +950,11 @@ typedef struct {
 
 static idList<pendingOverlay_t>	pendingOverlays;
 
+/*
+====================
+R_DropPendingOverlays
+====================
+*/
 static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity ) {
 	for ( int i = pendingOverlays.Num() - 1; i >= 0; i-- ) {
 		if ( pendingOverlays[i].world == world && ( entity < 0 || pendingOverlays[i].entity == entity ) ) {
@@ -852,6 +963,11 @@ static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t en
 	}
 }
 
+/*
+====================
+R_ProjectPendingOverlays
+====================
+*/
 void R_ProjectPendingOverlays( void ) {
 	for ( int i = 0; i < pendingOverlays.Num(); i++ ) {
 		const pendingOverlay_t o = pendingOverlays[i];
@@ -870,6 +986,60 @@ idRenderWorldLocal::ProjectOverlay
 ====================
 */
 void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) {
+	ProjectDryingOverlay( entityHandle, localTextureAxis, material, 0 );
+}
+
+/*
+====================
+idRenderWorldLocal::ProjectSkinOverlay
+====================
+*/
+// Code Modification - Blood On Bodies
+/*
+====================
+idRenderWorldLocal::ProjectSkinOverlay
+====================
+*/
+void idRenderWorldLocal::ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) {
+	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
+	if ( !def || def->parms.hModel->IsDynamicModel() != DM_CACHED ) {
+		return;
+	}
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToSkin( def, localTextureAxis, material, localPoint, -localNormal, joint, shape, id ) ) {
+		return;
+	}
+	// the old overlays only know pictures, and can't be moved
+	if ( shape == SKIN_PICTURE && id == 0 ) {
+		ProjectOverlay( entityHandle, localTextureAxis, material );
+	}
+}
+
+bool idRenderWorldLocal::ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id ) {
+	return idDecalVolumes::Enabled() && decalVolumes.AddPool( this, origin, normal, radius, depth, material, startTime, id );
+}
+// End of Code Modification - Blood On Bodies
+
+// Code Modification - Spreading Fire
+/*
+====================
+idRenderWorldLocal::SetCharred
+====================
+*/
+void idRenderWorldLocal::SetCharred( qhandle_t entityHandle, const float charred ) {
+	idRenderEntityLocal *def = entityHandle >= 0 && entityHandle < entityDefs.Num() ? entityDefs[entityHandle] : NULL;
+	if ( def ) {
+		def->charred = idMath::ClampFloat( 0.0f, 1.0f, charred );
+	}
+}
+// End of Code Modification - Spreading Fire
+
+/*
+====================
+idRenderWorldLocal::ProjectDryingOverlay
+====================
+*/
+// Code Modification - Blood Tracks: startTime, for overlays that dry
+void idRenderWorldLocal::ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
 
 	if ( entityHandle < 0 || entityHandle >= entityDefs.Num() ) {
 		common->Error( "idRenderWorld::ProjectOverlay: index = %i", entityHandle );
@@ -888,7 +1058,7 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 		return;
 	}
 	// Code Modification - Decal Volumes
-	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material ) ) {
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material, startTime ) ) {
 		return;
 	}
 	// End of Code Modification - Decal Volumes
@@ -946,7 +1116,8 @@ Sets the current view so any calls to the render world will use the correct parm
 ====================
 */
 void idRenderWorldLocal::SetRenderView( const renderView_t *renderView ) {
-	tr.primaryRenderView = *renderView;
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	tr.primaryRenderView = *Com_StructFromGame( renderView, whole );
 }
 
 /*
@@ -984,10 +1155,36 @@ struct sceneScope_t {
 	~sceneScope_t( void ) { sceneDepth--; }
 };
 
+/*
+====================
+R_FrontEndBusy
+====================
+*/
 bool R_FrontEndBusy( void ) {
 	return sceneDepth > 0 || tr.currentRenderCrop > 0;
 }
 // End of Code Modification - Render Thread
+
+// Code Modification - Two Eyes
+/*
+====================
+SetupEye
+
+	Moves the view to one eye and to its half of the picture. Real headsets look a little outward with each eye, which
+	needs lopsided projections; for the cost, the size and the angle count (vrTest, framework/Benchmark.cpp).
+====================
+*/
+static void SetupEye( viewDef_t *view, int eye ) {
+	const int width = tr.renderCrops[tr.currentRenderCrop].width / 2;
+	view->viewport.x1 = eye * width;
+	view->viewport.x2 = view->viewport.x1 + width - 1;
+	view->scissor.x1 = 0;
+	view->scissor.x2 = width - 1;
+	view->renderView.fov_y = EYE_FOV_Y;
+	view->renderView.fov_x = 2.0f * RAD2DEG( idMath::ATan( idMath::Tan( DEG2RAD( EYE_FOV_Y * 0.5f ) ) * EYE_WIDTH / EYE_HEIGHT ) );
+	view->renderView.vieworg += view->renderView.viewaxis[1] * ( eye ? -0.5f * EYE_DISTANCE : 0.5f * EYE_DISTANCE );
+}
+// End of Code Modification - Two Eyes
 
 void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	const sceneScope_t scope;	// Code Modification - Render Thread
@@ -1001,10 +1198,12 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		return;
 	}
 
+	renderView_t whole;	// Code Modification - Original Game Code: see Com_StructFromGame()
+	renderView = Com_StructFromGame( renderView, whole );
 	copy = *renderView;
 	// Code Modification - Uncapped Frame Rate: the camera and everything that moved are drawn part of the way from the previous tic to
 	// this one. The game's own values are back in place before this returns.
-	if ( interp.active ) {
+	if ( interp.active || interp.look.on ) {	// Code Modification - Late Look
 		R_Interp_View( this, copy );
 		renderView = &copy;
 	}
@@ -1021,6 +1220,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
+	R_Interp_ApplyLook( this );	// Code Modification - Late Look
+	TurnWallPanels( renderView->time );	// Code Modification - Turning Fans
 
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();
@@ -1056,6 +1257,11 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	parms->scissor.x2 = parms->viewport.x2 - parms->viewport.x1;
 	parms->scissor.y2 = parms->viewport.y2 - parms->viewport.y1;
 
+
+	const int eyes = renderView->viewID != 0 && mapName.Length() > 0 ? R_Stats_Eyes() : 0;	// Code Modification - Two Eyes
+	if ( eyes > 0 ) {
+		SetupEye( parms, 0 );	// Code Modification - Two Eyes
+	}
 
 	parms->isSubview = false;
 	parms->initialViewAreaOrigin = renderView->vieworg;
@@ -1113,7 +1319,22 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	// for mirrors / portals / shadows / environment maps
 	// this will also cause any necessary entities and lights to be
 	// updated to the demo file
+	// Code Modification - Two Eyes: copied before the first one fills in its surfaces and lights
+	viewDef_t *secondEye = NULL;
+	if ( eyes > 1 ) {
+		secondEye = (viewDef_t *)R_FrameAlloc( sizeof( *secondEye ) );
+		*secondEye = *parms;
+		secondEye->renderView.vieworg = renderView->vieworg;
+		secondEye->isSecondEye = true;
+		SetupEye( secondEye, 1 );
+	}
+	// End of Code Modification - Two Eyes
 	R_RenderView( parms );
+	// Code Modification - Two Eyes
+	if ( secondEye ) {
+		R_RenderView( secondEye );
+	}
+	// End of Code Modification - Two Eyes
 
 	// now write delete commands for any modified-but-not-visible entities, and
 	// add the renderView command to the demo
@@ -1121,19 +1342,6 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		WriteRenderView( renderView );
 	}
 
-#if 0
-	for ( int i = 0 ; i < entityDefs.Num() ; i++ ) {
-		idRenderEntityLocal	*def = entityDefs[i];
-		if ( !def ) {
-			continue;
-		}
-		if ( def->parms.callback ) {
-			continue;
-		}
-		if ( def->parms.hModel->IsDynamicModel() == DM_CONTINUOUS ) {
-		}
-	}
-#endif
 
 	R_Interp_RestoreWorld( this );	// Code Modification - Uncapped Frame Rate
 
@@ -1313,8 +1521,7 @@ int idRenderWorldLocal::BoundsInAreas( const idBounds &bounds, int *areas, int m
 	int numAreas = 0;
 
 	assert( areas );
-	//assert( bounds[0][0] <= bounds[1][0] && bounds[0][1] <= bounds[1][1] && bounds[0][2] <= bounds[1][2] );
-	// DG: apparently this happens sometimes.. handle it more gracefully than an assertion.
+	// DG: apparently this happens sometimes, so warn instead of asserting
 	if ( bounds[0][0] > bounds[1][0] || bounds[0][1] > bounds[1][1] || bounds[0][2] > bounds[1][2] ) {
 		common->Warning( "idRenderWorld::BoundsInAreas() called with invalid bounds: { { %f %f %f }, { %f %f %f } } !",
 		                 bounds[0][0], bounds[0][1], bounds[0][2], bounds[1][0], bounds[1][1], bounds[1][2] );
@@ -1415,6 +1622,11 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 // Code Modification - Fast Model Traces: 0 = not possible, trace the snapshot, 1 = traced, 2 = traced, but compare with the snapshot
 extern idCVar r_fastModelTrace;
 
+/*
+====================
+R_ModelTracePose
+====================
+*/
 static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace ) {
 	// inside a view the snapshot is there already
 	if ( r_fastModelTrace.GetInteger() == 0 || tr.viewDef || !def->parms.joints || !def->parms.hModel ) {
@@ -1474,7 +1686,6 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	trace.fraction = 1.0f;
 
 	if ( entityHandle < 0 || entityHandle >= entityDefs.Num() ) {
-//		common->Error( "idRenderWorld::ModelTrace: index = %i", entityHandle );
 		return false;
 	}
 
@@ -1539,6 +1750,11 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 				continue;
 			}
 		}
+		// Code Modification - Real Hair: a shot goes through the hair and hits the head
+		if ( surf->shader->IsHair() ) {
+			continue;
+		}
+		// End of Code Modification - Real Hair
 
 		localTrace = R_LocalTrace( localStart, localEnd, radius, surf->geometry );
 
@@ -1570,24 +1786,38 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	return ( trace.fraction < 1.0f );
 }
 
-/*
-===================
-idRenderWorldLocal::Trace
-===================
-*/
 // FIXME: _D3XP added those.
-const char* playerModelExcludeList[] = {
+static const char* playerModelExcludeList[] = {
 	"models/md5/characters/player/d3xp_spplayer.md5mesh",
 	"models/md5/characters/player/head/d3xp_head.md5mesh",
 	"models/md5/weapons/pistol_world/worldpistol.md5mesh",
 	NULL
 };
 
-const char* playerMaterialExcludeList[] = {
+static const char* playerMaterialExcludeList[] = {
 	"muzzlesmokepuff",
 	NULL
 };
 
+/*
+====================
+R_NameInList
+====================
+*/
+static bool R_NameInList( const char *name, const char * const *list ) {
+	for ( ; *list; list++ ) {
+		if ( !idStr::Cmp( name, *list ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
+idRenderWorldLocal::Trace
+===================
+*/
 bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, bool skipDynamic, bool skipPlayer /*_D3XP*/ ) const {
 	areaReference_t * ref;
 	idRenderEntityLocal *def;
@@ -1633,24 +1863,9 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-#if 1	/* _D3XP addition. could use a cleaner approach */
-				if ( skipPlayer ) {
-					idStr name = model->Name();
-					const char *exclude;
-					int k;
-
-					for ( k = 0; playerModelExcludeList[k]; k++ ) {
-						exclude = playerModelExcludeList[k];
-						if ( name == exclude ) {
-							break;
-						}
-					}
-
-					if ( playerModelExcludeList[k] ) {
-						continue;
-					}
+				if ( skipPlayer && R_NameInList( model->Name(), playerModelExcludeList ) ) {
+					continue;
 				}
-#endif
 
 				model = R_EntityDefDynamicModel( def );
 				if ( !model ) {
@@ -1676,24 +1891,9 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-#if 1 /* _D3XP addition. could use a cleaner approach */
-				if ( skipPlayer ) {
-					idStr name = shader->GetName();
-					const char *exclude;
-					int k;
-
-					for ( k = 0; playerMaterialExcludeList[k]; k++ ) {
-						exclude = playerMaterialExcludeList[k];
-						if ( name == exclude ) {
-							break;
-						}
-					}
-
-					if ( playerMaterialExcludeList[k] ) {
-						continue;
-					}
+				if ( skipPlayer && R_NameInList( shader->GetName(), playerMaterialExcludeList ) ) {
+					continue;
 				}
-#endif
 
 				tri = surf->geometry;
 
@@ -1910,28 +2110,16 @@ void idRenderWorldLocal::GenerateAllInteractions() {
 
 	// build the interaction table
 	if ( r_useInteractionTable.GetBool() ) {
-		interactionTableWidth = entityDefs.Num() + 100;
-		interactionTableHeight = lightDefs.Num() + 100;
-		int	size =  interactionTableWidth * interactionTableHeight * sizeof( *interactionTable );
-		interactionTable = (idInteraction **)R_ClearedStaticAlloc( size );
-
-		int	count = 0;
+		int count = 0;
 		for ( int i = 0 ; i < this->lightDefs.Num() ; i++ ) {
-			idRenderLightLocal	*ldef = this->lightDefs[i];
-			if ( !ldef ) {
-				continue;
-			}
-			idInteraction	*inter;
-			for ( inter = ldef->firstInteraction; inter != NULL; inter = inter->lightNext ) {
-				idRenderEntityLocal	*edef = inter->entityDef;
-				int index = ldef->index * interactionTableWidth + edef->index;
-
-				interactionTable[ index ] = inter;
+			for ( const idInteraction *inter = lightDefs[i] ? lightDefs[i]->firstInteraction : NULL; inter; inter = inter->lightNext ) {
 				count++;
 			}
 		}
+		// Code Modification - Growing Interaction Table: twice the room they need now, so that it seldom grows in play
+		ResizeInteractionTable( idMath::CeilPowerOfTwo( Max( count, 4096 ) * 4 ) );
 
-		common->Printf( "interactionTable size: %i bytes\n", size );
+		common->Printf( "interactionTable size: %i bytes\n", interactionTableSize * (int)sizeof( *interactionTable ) );
 		common->Printf( "%d interaction take %zd bytes\n", count, count * sizeof( idInteraction ) );
 	}
 
@@ -2036,56 +2224,6 @@ void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRende
 
 	// exact check all the points against the node plane
 	front = back = false;
-#ifdef MACOS_X	//loop unrolling & pre-fetching for performance
-	const idVec3 norm = node->plane.Normal();
-	const float plane3 = node->plane[3];
-	float D0, D1, D2, D3;
-
-	for ( i = 0 ; i < numPoints - 4; i+=4 ) {
-		D0 = points[i+0] * norm + plane3;
-		D1 = points[i+1] * norm + plane3;
-		if ( !front && D0 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D0 <= 0.0f ) {
-			back = true;
-		}
-		D2 = points[i+1] * norm + plane3;
-		if ( !front && D1 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D1 <= 0.0f ) {
-			back = true;
-		}
-		D3 = points[i+1] * norm + plane3;
-		if ( !front && D2 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D2 <= 0.0f ) {
-			back = true;
-		}
-
-		if ( !front && D3 >= 0.0f ) {
-			front = true;
-		} else if ( !back && D3 <= 0.0f ) {
-			back = true;
-		}
-		if ( back && front ) {
-			break;
-		}
-	}
-	if(!(back && front)) {
-		for (; i < numPoints ; i++ ) {
-			float d;
-			d = points[i] * node->plane.Normal() + node->plane[3];
-			if ( d >= 0.0f ) {
-				front = true;
-			} else if ( d <= 0.0f ) {
-				back = true;
-			}
-			if ( back && front ) {
-				break;
-			}
-		}
-	}
-#else
 	for ( i = 0 ; i < numPoints ; i++ ) {
 		float d;
 
@@ -2099,7 +2237,6 @@ void idRenderWorldLocal::PushVolumeIntoTree_r( idRenderEntityLocal *def, idRende
 			break;
 		}
 	}
-#endif
 	if ( front ) {
 		nodeNum = node->children[0];
 		if ( nodeNum ) {	// 0 = solid
@@ -2487,17 +2624,6 @@ void idRenderWorldLocal::DebugScreenRect( const idVec4 &color, const idScreenRec
 	for ( i = 0; i < 4; i++ ) {
 		DebugLine( color, p[i], p[(i+1)&3], false );
 	}
-}
-
-/*
-================
-idRenderWorldLocal::DrawTextLength
-
-  returns the length of the given text
-================
-*/
-float idRenderWorldLocal::DrawTextLength( const char *text, float scale, int len ) {
-	return RB_DrawTextLength( text, scale, len );
 }
 
 /*

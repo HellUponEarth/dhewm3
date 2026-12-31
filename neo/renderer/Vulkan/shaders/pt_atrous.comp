@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: denoiser, edge avoiding a-trous wavelet filter (SVGF). One
+// denoiser, edge avoiding a-trous wavelet filter (SVGF). One
 // iteration of a 5x5 B3 spline kernel with holes (step 1, 2, 4, ...), on the diffuse and the specular
 // signal at once. Weights stop at edges in view distance, normal and luminance, the luminance tolerance
 // scaled by the standard deviation (3x3 Gaussian of the variance), so noisy regions blur more than clean
@@ -31,7 +33,13 @@ layout( push_constant ) uniform AtrousParms {
 
 const float KERNEL[3] = float[3]( 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0 );
 
-// 3x3 Gaussian of the variance around the pixel
+/*
+====================
+FilteredVariance
+
+	3x3 Gaussian of the variance around the pixel
+====================
+*/
 vec2 FilteredVariance( ivec2 pixel, ivec2 size ) {
 	const float g[2] = float[2]( 0.25, 0.125 );
 	vec2 v = vec2( 0.0 );
@@ -66,7 +74,7 @@ void main() {
 		return;
 	}
 	vec2 sigma = sqrt( FilteredVariance( pixel, size ) );
-	float ld = Luma( cd.rgb ), ls = Luma( cs.rgb );
+	float ld = Luminance( cd.rgb ), ls = Luminance( cs.rgb );
 	float rough = texelFetch( gSpecular, pixel, 0 ).a;
 	// smooth surfaces keep sharp reflections: a stricter normal test for the specular signal
 	float normalPowerS = mix( 4.0, 1.0, clamp( rough * 2.0, 0.0, 1.0 ) ) * pt.denoise.w;
@@ -91,8 +99,8 @@ void main() {
 			float nd = max( dot( gq.n, g.n ), 0.0 );
 			float wnD = pow( nd, pt.denoise.w );
 			float wnS = pow( nd, normalPowerS );
-			float wlD = exp( -abs( Luma( qd.rgb ) - ld ) / ( pt.denoise.z * sigma.x + 1e-4 ) );
-			float wlS = exp( -abs( Luma( qs.rgb ) - ls ) / ( pt.denoise.z * sigma.y + 1e-4 ) );
+			float wlD = exp( -abs( Luminance( qd.rgb ) - ld ) / ( pt.denoise.z * sigma.x + 1e-4 ) );
+			float wlS = exp( -abs( Luminance( qs.rgb ) - ls ) / ( pt.denoise.z * sigma.y + 1e-4 ) );
 			vec2 w = vec2( k * wz * wnD * wlD, k * wz * wnS * wlS );
 			sumD += qd.rgb * w.x;
 			sumS += qs.rgb * w.y;
@@ -110,4 +118,3 @@ void main() {
 		imageStore( histSpecular, pixel, rs );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 10

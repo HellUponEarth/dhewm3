@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_AF: articulated figures, bodies held together by constraints: ragdolls, vehicles, chains, swinging lamps.
+
+	A frame:				idPhysics_AF::Evaluate: contacts and constraints are set up, PrimaryForces and
+							AuxiliaryForces solve them, Evolve moves the bodies
+	Constraints:			the classes made from idAFConstraint fill in their equations in Evaluate. New kind: also a value in
+							constraintType_t, and a case in idAF::LoadConstraint and DeclAF.cpp
+	Solving them:			joints that form no loop belong to an idAFTree and are solved exactly
+	Coming to rest:			TestIfAtRest
+	Which body is where:	the .af files, framework/DeclAF.cpp, and game/AF.cpp which loads them
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 #include "idlib/Timer.h"
@@ -67,7 +83,6 @@ static int lastTimerReset = 0;
 static int numArticulatedFigures = 0;
 static idTimer timer_total, timer_pc, timer_ac, timer_collision, timer_lcp;
 #endif
-
 
 
 //===============================================================
@@ -160,6 +175,29 @@ idAFConstraint::Evaluate
 */
 void idAFConstraint::Evaluate( float invTimeStep ) {
 	assert( 0 );
+}
+
+/*
+================
+idAFConstraint::ApplyImpulseFriction
+
+  slows down the turning of the bodies against each other directly, instead of with a friction constraint
+================
+*/
+void idAFConstraint::ApplyImpulseFriction( float friction ) {
+	idVec3 angular = body1->GetAngularVelocity();
+	float invMass = body1->GetInverseMass();
+	if ( body2 ) {
+		angular -= body2->GetAngularVelocity();
+		invMass += body2->GetInverseMass();
+	}
+
+	angular *= friction / invMass;
+
+	body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
+	if ( body2 ) {
+		body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
+	}
 }
 
 /*
@@ -668,30 +706,14 @@ idAFConstraint_BallAndSocketJoint::ApplyFriction
 ================
 */
 void idAFConstraint_BallAndSocketJoint::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -1202,30 +1224,14 @@ idAFConstraint_UniversalJoint::ApplyFriction
 ================
 */
 void idAFConstraint_UniversalJoint::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -1845,30 +1851,14 @@ idAFConstraint_Hinge::ApplyFriction
 ================
 */
 void idAFConstraint_Hinge::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -3419,6 +3409,33 @@ idAFConstraint_ConeLimit::ApplyFriction
 void idAFConstraint_ConeLimit::ApplyFriction( float invTimeStep ) {
 }
 
+// Code Modification - Ragdoll Tension
+/*
+================
+SoftenLimit
+
+A limb used to swing freely until it hit its limit like a wall. In the last third of the way tendons and skin brake it.
+axis and limitAxis are apart by the angle whose cosine is a. Only ever takes speed away, so bodies come to rest as before.
+================
+*/
+static void SoftenLimit( const idPhysics_AF *physics, idAFBody *body1, idAFBody *body2, const idVec3 &axis, const idVec3 &limitAxis, float a, float cosLimit, float invTimeStep ) {
+	const float start = 0.5f * ( 1.0f + cosLimit );		// about 70% of the angle
+	if ( !physics->HasSoftLimits() || !body2 || a >= start ) {
+		return;
+	}
+	idVec3 inward = axis.Cross( limitAxis );
+	if ( inward.Normalize() < 1e-3f ) {
+		return;
+	}
+	const float speed = ( body1->GetAngularVelocity() - body2->GetAngularVelocity() ) * inward;
+	if ( speed >= 0.0f ) {
+		return;				// on its way back
+	}
+	const float depth = Min( ( start - a ) / Max( start - cosLimit, 1e-3f ), 1.0f );
+	idPhysics_AF::AddRelativeSpin( body1, body2, inward * ( -speed * ( 1.0f - idMath::Exp( -25.0f * depth / invTimeStep ) ) ) );
+}
+// End of Code Modification - Ragdoll Tension
+
 /*
 ================
 idAFConstraint_ConeLimit::Add
@@ -3452,6 +3469,8 @@ bool idAFConstraint_ConeLimit::Add( idPhysics_AF *phys, float invTimeStep ) {
 	body1ax = body1Axis * body1->GetWorldAxis();
 
 	a = ax * body1ax;
+
+	SoftenLimit( physics, body1, body2, body1ax, ax, a, cosAngle, invTimeStep );	// Code Modification - Ragdoll Tension
 
 	// if the body1 axis is inside the cone
 	if ( a > cosAngle ) {
@@ -3717,6 +3736,12 @@ bool idAFConstraint_PyramidLimit::Add( idPhysics_AF *phys, float invTimeStep ) {
 		a[i] = worldBase[2] * ax[i];
 	}
 
+	// Code Modification - Ragdoll Tension
+	for ( i = 0; i < 2; i++ ) {
+		SoftenLimit( physics, body1, body2, ax[i], worldBase[2], a[i], cosAngle[i], invTimeStep );
+	}
+	// End of Code Modification - Ragdoll Tension
+
 	// if the body1 axis is inside the pyramid
 	if ( a[0] > cosAngle[0] && a[1] > cosAngle[1] ) {
 		lm.Zero();	// constraint exerts no force
@@ -3912,6 +3937,11 @@ idAFConstraint_Suspension::idAFConstraint_Suspension( void ) {
 	wheelModel = NULL;
 	memset( &trace, 0, sizeof( trace ) );
 	epsilon = LCP_EPSILON;
+	// Code Modification - Drivable Vehicles
+	wheelOffset.Zero();
+	memset( &wheel, 0, sizeof( wheel ) );
+	spin = 0.0f;
+	// End of Code Modification - Drivable Vehicles
 }
 
 /*
@@ -3926,6 +3956,7 @@ void idAFConstraint_Suspension::Setup( const char *name, idAFBody *body, const i
 	localOrigin = ( origin - body->GetWorldOrigin() ) * body->GetWorldAxis().Transpose();
 	localAxis = axis * body->GetWorldAxis().Transpose();
 	wheelModel = clipModel;
+	wheelOffset = localOrigin;	// Code Modification - Drivable Vehicles: until the first step
 }
 
 /*
@@ -3971,7 +4002,9 @@ void idAFConstraint_Suspension::Evaluate( float invTimeStep ) {
 
 	axis *= rotation.ToMat3();
 
-	gameLocal.clip.Translation( trace, start, end, wheelModel, axis, MASK_SOLID, NULL );
+	// Code Modification - Drivable Vehicles: the way of a wheel starts inside the hull
+	gameLocal.clip.Translation( trace, start, end, wheelModel, axis, MASK_SOLID, body1->GetClipModel()->GetEntity() );
+	// End of Code Modification - Drivable Vehicles
 
 	wheelOffset = ( trace.endpos - body1->GetWorldOrigin() ) * body1->GetWorldAxis().Transpose();
 
@@ -4471,7 +4504,6 @@ void idAFBody::Restore( idRestoreGame *saveFile ) {
 }
 
 
-
 //===============================================================
 //                                                        M
 //  idAFTree                                             MrE
@@ -4860,6 +4892,85 @@ void idAFTree::DebugDraw( const idVec4 &color ) const {
 //                                                        E
 //===============================================================
 
+// Code Modification - Ragdoll Tension
+/*
+================
+idPhysics_AF::AddRelativeSpin
+================
+*/
+void idPhysics_AF::AddRelativeSpin( idAFBody *body1, idAFBody *body2, const idVec3 &spin ) {
+	// the lighter one turns more, which keeps the angular momentum of both together
+	const idMat3 inv1 = body1->GetInverseWorldInertia(), inv2 = body2->GetInverseWorldInertia();
+	const float ease1 = inv1[0][0] + inv1[1][1] + inv1[2][2], ease2 = inv2[0][0] + inv2[1][1] + inv2[2][2];
+	if ( ease1 + ease2 <= 0.0f ) {
+		return;
+	}
+	const float share = ease1 / ( ease1 + ease2 );
+	body1->SetAngularVelocity( body1->GetAngularVelocity() + spin * share );
+	body2->SetAngularVelocity( body2->GetAngularVelocity() - spin * ( 1.0f - share ) );
+}
+
+/*
+================
+idPhysics_AF::Tense
+================
+*/
+void idPhysics_AF::Tense( float seconds, float strength ) {
+	muscles.Clear();
+	softLimits = strength > 0.0f;
+	if ( strength <= 0.0f || seconds <= 0.0f ) {
+		return;
+	}
+	muscleStrength = strength;
+	muscleDuration = seconds;
+	muscleTime = 0.0f;
+	for ( int i = 0; i < constraints.Num(); i++ ) {
+		const idAFConstraint *c = constraints[i];
+		if ( c->body1 && c->body2 && ( c->type == CONSTRAINT_BALLANDSOCKETJOINT || c->type == CONSTRAINT_UNIVERSALJOINT || c->type == CONSTRAINT_HINGE ) ) {
+			muscle_t &m = muscles.Alloc();
+			m.joint = c;
+			m.body1 = c->body1;
+			m.pose = c->body1->GetWorldAxis() * c->body2->GetWorldAxis().Transpose();
+		}
+	}
+}
+
+/*
+================
+idPhysics_AF::ApplyMuscles
+
+Turns the bodies back towards the pose they were in, less and less. The solver then keeps the joints together.
+================
+*/
+void idPhysics_AF::ApplyMuscles( float timeStep ) {
+	if ( !muscles.Num() ) {
+		return;
+	}
+	muscleTime += timeStep;
+	if ( muscleTime >= muscleDuration ) {
+		muscles.Clear();
+		return;
+	}
+	const float left = 1.0f - muscleTime / muscleDuration;
+	const float strength = muscleStrength * left * left;
+	const float grip = 1.0f - idMath::Exp( -20.0f * strength * timeStep );
+	for ( int i = 0; i < muscles.Num(); i++ ) {
+		const muscle_t &m = muscles[i];
+		const int num = constraints.FindIndex( const_cast<idAFConstraint *>( m.joint ) );
+		if ( num < 0 || constraints[num]->body1 != m.body1 || !constraints[num]->body2 ) {
+			muscles.RemoveIndex( i-- );		// torn off
+			continue;
+		}
+		idAFBody *body1 = constraints[num]->body1, *body2 = constraints[num]->body2;
+		// the turn that is missing, as an axis times twice the sine of the angle
+		const idMat3 miss = body1->GetWorldAxis().Transpose() * ( m.pose * body2->GetWorldAxis() );
+		const idVec3 way( miss[1][2] - miss[2][1], miss[2][0] - miss[0][2], miss[0][1] - miss[1][0] );
+		const idVec3 spin = way * ( 5.0f * strength ) - ( body1->GetAngularVelocity() - body2->GetAngularVelocity() );
+		AddRelativeSpin( body1, body2, spin * grip );
+	}
+}
+// End of Code Modification - Ragdoll Tension
+
 /*
 ================
 idPhysics_AF::EvaluateConstraints
@@ -4972,17 +5083,11 @@ void idPhysics_AF::RemoveFrameConstraints( void ) {
 
 /*
 ================
-idPhysics_AF::ApplyFriction
+idPhysics_AF::UpdateFrictionDents
 ================
 */
-void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec ) {
-	int i;
-	float invTimeStep;
-
-	if ( af_skipFriction.GetBool() ) {
-		return;
-	}
-
+// Code Modification - Jolt Ragdolls: was the first half of ApplyFriction, both solvers need it
+void idPhysics_AF::UpdateFrictionDents( float endTimeMSec ) {
 	if ( jointFrictionDentStart < MS2SEC( endTimeMSec ) && jointFrictionDentEnd > MS2SEC( endTimeMSec ) ) {
 		float halfTime = ( jointFrictionDentEnd - jointFrictionDentStart ) * 0.5f;
 		if ( jointFrictionDentStart + halfTime > MS2SEC( endTimeMSec ) ) {
@@ -5004,6 +5109,23 @@ void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec ) {
 	} else {
 		contactFrictionDentScale = 0.0f;
 	}
+}
+// End of Code Modification - Jolt Ragdolls
+
+/*
+================
+idPhysics_AF::ApplyFriction
+================
+*/
+void idPhysics_AF::ApplyFriction( float timeStep, float endTimeMSec ) {
+	int i;
+	float invTimeStep;
+
+	if ( af_skipFriction.GetBool() ) {
+		return;
+	}
+
+	UpdateFrictionDents( endTimeMSec );
 
 	invTimeStep = 1.0f / timeStep;
 
@@ -5277,38 +5399,6 @@ idPhysics_AF::VerifyContactConstraints
 ================
 */
 void idPhysics_AF::VerifyContactConstraints( void ) {
-#if 0
-	int i;
-	float impulseNumerator, impulseDenominator;
-	idVec3 r, velocity, normalVelocity, normal, impulse;
-	idAFBody *body;
-
-	for ( i = 0; i < contactConstraints.Num(); i++ ) {
-		body = contactConstraints[i]->body1;
-		const contactInfo_t &contact = contactConstraints[i]->GetContact();
-
-		r = contact.point - body->GetCenterOfMass();
-
-		// calculate velocity at contact point
-		velocity = body->GetLinearVelocity() + body->GetAngularVelocity().Cross( r );
-
-		// velocity along normal vector
-		normalVelocity = ( velocity * contact.normal ) * contact.normal;
-
-		// if moving towards the surface at the contact point
-		if ( normalVelocity * contact.normal < 0.0f ) {
-			// calculate impulse
-			normal = -normalVelocity;
-			impulseNumerator = normal.Normalize();
-			impulseDenominator = body->GetInverseMass() + ( ( body->GetInverseWorldInertia() * r.Cross( normal ) ).Cross( r ) * normal );
-			impulse = (impulseNumerator / impulseDenominator) * normal * 1.0001f;
-
-			// apply impulse
-			body->SetLinearVelocity( body->GetLinearVelocity() + impulse );
-			body->SetAngularVelocity( body->GetAngularVelocity() + r.Cross( impulse ) );
-		}
-	}
-#else
 	int i;
 	idAFBody *body;
 	idVec3 normal;
@@ -5328,7 +5418,6 @@ void idPhysics_AF::VerifyContactConstraints( void ) {
 			body->next->spatialVelocity.SubVec3(0) -= 1.0001f * (normal * body->next->spatialVelocity.SubVec3(0)) * normal;
 		}
 	}
-#endif
 }
 
 /*
@@ -5648,7 +5737,6 @@ bool idPhysics_AF::EvaluateContacts( void ) {
 		numContacts = gameLocal.clip.Contacts( contactInfo, 10, body->current->worldOrigin, dir.SubVec6(0), 2.0f, //CONTACT_EPSILON,
 						body->clipModel, body->current->worldAxis, body->clipMask, passEntity );
 
-#if 1
 		// merge nearby contacts between the same bodies
 		// and assure there are at most three planar contacts between any pair of bodies
 		for ( j = 0; j < numContacts; j++ ) {
@@ -5674,15 +5762,6 @@ bool idPhysics_AF::EvaluateContacts( void ) {
 				contactBodies.Append( i );
 			}
 		}
-
-#else
-
-		for ( j = 0; j < numContacts; j++ ) {
-			contacts.Append( contactInfo[j] );
-			contactBodies.Append( i );
-		}
-#endif
-
 	}
 
 	AddContactEntitiesForContacts();
@@ -5713,32 +5792,6 @@ void idPhysics_AF::SetupContactConstraints( void ) {
 			contactConstraints[i]->Setup( bodies[contactBodies[i]], NULL, contacts[i] );
 		}
 	}
-}
-
-/*
-================
-idPhysics_AF::ApplyContactForces
-================
-*/
-void idPhysics_AF::ApplyContactForces( void ) {
-#if 0
-	int i;
-	idEntity *ent;
-	idVec3 force;
-
-	for ( i = 0; i < contactConstraints.Num(); i++ ) {
-		if ( contactConstraints[i]->body2 != NULL ) {
-			continue;
-		}
-		const contactInfo_t &contact = contactConstraints[i]->GetContact();
-		ent = gameLocal.entities[contact.entityNum];
-		if ( !ent ) {
-			continue;
-		}
-		force.Zero();
-		ent->AddForce( self, contact.id, contact.point, force );
-	}
-#endif
 }
 
 /*
@@ -6259,6 +6312,27 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		return false;
 	}
 
+	// Code Modification - Jolt Ragdolls: Jolt moved the figure this frame
+	bool joltMoved;
+	if ( JoltEvaluate( timeStep, joltMoved ) ) {
+		return joltMoved;
+	}
+	// End of Code Modification - Jolt Ragdolls
+
+	// Code Modification - Game Steps: much of what follows works per step (friction, muscles, contacts) and every figure is
+	// tuned for 60 of them, so it goes on in 60 Hz tics
+	if ( !gameLocal.newTic60 ) {
+		return false;
+	}
+	if ( gameLocal.ticScale != 1.0f ) {
+		timeStep *= gameLocal.Tic60Seconds() / MS2SEC( timeStepMSec );
+		current.lastTimeStep = timeStep;
+		for ( int j = 0; j < bodies.Num(); j++ ) {
+			bodies[j]->current->externalForce *= gameLocal.ticScale;	// was added up in every step
+		}
+	}
+	// End of Code Modification - Game Steps
+
 	// move the af velocity into the frame of a pusher
 	AddPushVelocity( -current.pushVelocity );
 
@@ -6279,6 +6353,8 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 #ifdef AF_TIMINGS
 	timer_collision.Stop();
 #endif
+
+	ApplyMuscles( timeStep );	// Code Modification - Ragdoll Tension
 
 	// evaluate constraint equations
 	EvaluateConstraints( timeStep );
@@ -6326,9 +6402,6 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 
 	// clear external forces on all bodies
 	ClearExternalForce();
-
-	// apply contact force to other entities
-	ApplyContactForces();
 
 	// remove all frame constraints
 	RemoveFrameConstraints();
@@ -6434,27 +6507,6 @@ int idPhysics_AF::GetTime( void ) const {
 
 /*
 ================
-DrawTraceModelSilhouette
-================
-*/
-void DrawTraceModelSilhouette( const idVec3 &projectionOrigin, const idClipModel *clipModel ) {
-	int i, numSilEdges;
-	int silEdges[MAX_TRACEMODEL_EDGES];
-	idVec3 v1, v2;
-	const idTraceModel *trm = clipModel->GetTraceModel();
-	const idVec3 &origin = clipModel->GetOrigin();
-	const idMat3 &axis = clipModel->GetAxis();
-
-	numSilEdges = trm->GetProjectionSilhouetteEdges( ( projectionOrigin - origin ) * axis.Transpose(), silEdges );
-	for ( i = 0; i < numSilEdges; i++ ) {
-		v1 = trm->verts[ trm->edges[ abs(silEdges[i]) ].v[ INTSIGNBITSET( silEdges[i] ) ] ];
-		v2 = trm->verts[ trm->edges[ abs(silEdges[i]) ].v[ INTSIGNBITNOTSET( silEdges[i] ) ] ];
-		gameRenderWorld->DebugArrow( colorRed, origin + v1 * axis, origin + v2 * axis, 1 );
-	}
-}
-
-/*
-================
 idPhysics_AF::DebugDraw
 ================
 */
@@ -6511,7 +6563,6 @@ void idPhysics_AF::DebugDraw( void ) {
 			}
 			collisionModelManager->DrawModel( body->clipModel->Handle(), body->clipModel->GetOrigin(),
 										body->clipModel->GetAxis(), vec3_origin, 0.0f );
-			//DrawTraceModelSilhouette( gameLocal.GetLocalPlayer()->GetEyePosition(), body->clipModel );
 		}
 	}
 
@@ -6651,6 +6702,18 @@ idPhysics_AF::idPhysics_AF( void ) {
 	worldConstraintsLocked = false;
 	forcePushable = false;
 
+	// Code Modification - Ragdoll Tension
+	muscleStrength = 0.0f;
+	muscleTime = 0.0f;
+	muscleDuration = 0.0f;
+	softLimits = false;
+	// End of Code Modification - Ragdoll Tension
+	joltFigure = NULL;	// Code Modification - Jolt Ragdolls
+	// Code Modification - Drivable Vehicles
+	memset( &vehicle, 0, sizeof( vehicle ) );
+	memset( vehicleInput, 0, sizeof( vehicleInput ) );
+	// End of Code Modification - Drivable Vehicles
+
 #ifdef AF_TIMINGS
 	lastTimerReset = 0;
 #endif
@@ -6663,6 +6726,8 @@ idPhysics_AF::~idPhysics_AF
 */
 idPhysics_AF::~idPhysics_AF( void ) {
 	int i;
+
+	JoltRelease();	// Code Modification - Jolt Ragdolls
 
 	trees.DeleteContents( true );
 
@@ -6736,10 +6801,18 @@ void idPhysics_AF::Save( idSaveGame *saveFile ) const {
 		saveFile->WriteBool( false );
 	}
 
-	saveFile->WriteInt( constraints.Num() );
+	// Code Modification - Drivable Vehicles: suspensions aren't part of the figure's file, their vehicle adds them later
+	int numSaved = 0;
 	for ( i = 0; i < constraints.Num(); i++ ) {
-		constraints[i]->Save( saveFile );
+		numSaved += constraints[i]->GetType() != CONSTRAINT_SUSPENSION;
 	}
+	saveFile->WriteInt( numSaved );
+	for ( i = 0; i < constraints.Num(); i++ ) {
+		if ( constraints[i]->GetType() != CONSTRAINT_SUSPENSION ) {
+			constraints[i]->Save( saveFile );
+		}
+	}
+	// End of Code Modification - Drivable Vehicles
 
 	saveFile->WriteBool( changedAF );
 
@@ -7935,10 +8008,6 @@ const float	AF_VELOCITY_MAX				= 16000;
 const int	AF_VELOCITY_TOTAL_BITS		= 16;
 const int	AF_VELOCITY_EXPONENT_BITS	= idMath::BitsForInteger( idMath::BitsForFloat( AF_VELOCITY_MAX ) ) + 1;
 const int	AF_VELOCITY_MANTISSA_BITS	= AF_VELOCITY_TOTAL_BITS - 1 - AF_VELOCITY_EXPONENT_BITS;
-//const float	AF_FORCE_MAX				= 1e20f;
-//const int	AF_FORCE_TOTAL_BITS			= 16;
-//const int	AF_FORCE_EXPONENT_BITS		= idMath::BitsForInteger( idMath::BitsForFloat( AF_FORCE_MAX ) ) + 1;
-//const int	AF_FORCE_MANTISSA_BITS		= AF_FORCE_TOTAL_BITS - 1 - AF_FORCE_EXPONENT_BITS;
 
 /*
 ================

@@ -1,29 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
 
-// Code Modification - Benchmark: this whole file is new.
 #ifndef __BENCHMARK_H__
 #define __BENCHMARK_H__
 
@@ -34,6 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 	See docs/Benchmark.md
 
 	benchmark <map> [monsters]	runs the views of a level
+	vrTest [map]				the same with both eyes of a headset, side by side in the window
 	benchmarkAdd [name]			adds the current view to the level's list
 	benchmarkStop				ends a run early
 
@@ -45,4 +34,3 @@ void		Benchmark_Frame( void );	// call once per frame, outside of the game frame
 bool		Benchmark_Active( void );
 
 #endif /* !__BENCHMARK_H__ */
-// End of Code Modification - Benchmark

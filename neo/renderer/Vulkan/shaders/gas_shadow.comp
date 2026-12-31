@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Volumetric Gas: the shadow the smoke throws on the level, at half resolution. The light image is already
+// the shadow the smoke throws on the level, at half resolution. The light image is already
 // complete, so this takes the light that matters most at the pixel, finds how much of it the smoke stops, and
 // darkens the pixel by that light's share.
 #extension GL_GOOGLE_include_directive : require
@@ -21,8 +23,11 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "gas_view.glsl"
 layout( local_size_x = 8, local_size_y = 8 ) in;
 layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 47 ) uniform texture2D gParams;
 layout( set = 0, binding = 384, r8 ) uniform writeonly image2D shadowOut;
 layout( push_constant ) uniform Parms { vec4 mins; vec4 maxs; } parms;	// world box of all smoke
+
+const float GAS_DARKEST = 0.35;	// most of a light that smoke takes away; thin smoke shades as before
 
 void main() {
 	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
@@ -32,7 +37,9 @@ void main() {
 	}
 	float result = 1.0;
 	float w = texelFetch( viewDepth, full, 0 ).r;
-	if ( w > 0.0 && ( gas.counts.w & GASF_LIGHTS ) != 0u ) {
+	// the sky and glowing surfaces are not lit, so nothing throws a shadow on them
+	bool lit = uint( texelFetch( gParams, full, 0 ).g * 255.0 + 0.5 ) != SHADING_UNLIT;
+	if ( w > 0.0 && lit && ( gas.counts.w & GASF_LIGHTS ) != 0u ) {
 		vec3 p = ReconstructPosition( PixelToNdc( full ), w );
 		int grid = LightGridCell( p );
 		if ( grid >= 0 ) {
@@ -72,11 +79,11 @@ void main() {
 							}
 						}
 					}
-					result = 1.0 - ( 1.0 - exp( -depth ) ) * best / sum;
+					// light that thick smoke scatters still reaches the floor: under a long bank of dust it would be black
+					result = 1.0 - GAS_DARKEST * ( 1.0 - exp( -depth / GAS_DARKEST ) ) * best / sum;
 				}
 			}
 		}
 	}
 	imageStore( shadowOut, pixel, vec4( result ) );
 }
-// End of Code Modification - Volumetric Gas

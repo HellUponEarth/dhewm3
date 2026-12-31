@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The client's side of a network game: finding and joining a server, the clock, sending user commands and reading
+	snapshots.
+
+	Life of a connection:	ConnectToServer, SetupConnection, ProcessUnreliableServerMessage, RunFrame
+	Everything from the network is hostile until checked: ReadBits returns -1 at the end of a message.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"
@@ -39,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 const int SETUP_CONNECTION_RESEND_TIME	= 1000;
 const int EMPTY_RESEND_TIME				= 500;
 const int PREDICTION_FAST_ADJUST		= 4;
+const int CONNECT_HINT_TIME				= 8000;		// Code Modification - Modern Multiplayer
 
 /*
 ==================
@@ -48,6 +61,12 @@ idAsyncClient::idAsyncClient
 idAsyncClient::idAsyncClient( void ) {
 	guiNetMenu = NULL;
 	updateState = UPDATE_NONE;
+	// Code Modification - Modern Multiplayer
+	memset( &serverAddress, 0, sizeof( serverAddress ) );
+	memset( &lastRconAddress, 0, sizeof( lastRconAddress ) );
+	numCandidates = 0;
+	challengeStartTime = 0;
+	// End of Code Modification - Modern Multiplayer
 	Clear();
 }
 
@@ -106,6 +125,10 @@ void idAsyncClient::Shutdown( void ) {
 	updateFallback.Clear();
 	backgroundDownload.url.url.Clear();
 	dlList.Clear();
+	// Code Modification - Modern Multiplayer
+	introduction.Stop();
+	joinCode.Clear();
+	// End of Code Modification - Modern Multiplayer
 }
 
 /*
@@ -180,7 +203,25 @@ const char* idAsyncClient::HandleGuiCommand( const char *cmd ) {
 idAsyncClient::ConnectToServer
 ==================
 */
+// Code Modification - Modern Multiplayer: several addresses
 void idAsyncClient::ConnectToServer( const netadr_t adr ) {
+	ConnectToServer( &adr, 1, "" );
+}
+
+/*
+==================
+idAsyncClient::ConnectToServer
+==================
+*/
+void idAsyncClient::ConnectToServer( const netadr_t *list, int num, const char *introCode ) {
+	// the caller's list may be our own, and disconnecting clears that
+	netadr_t copy[MAX_PEER_ADDRESSES];
+	num = Min( num, MAX_PEER_ADDRESSES );
+	for ( int i = 0; i < num; i++ ) {
+		copy[i] = list[i];
+	}
+	const idStr code = introCode;
+
 	// shutdown any current game. that includes network disconnect
 	session->Stop();
 
@@ -196,13 +237,30 @@ void idAsyncClient::ConnectToServer( const netadr_t adr ) {
 	// trash any currently pending packets
 	ClearPendingPackets();
 
-	serverAddress = adr;
+	for ( int i = 0; i < num; i++ ) {
+		candidates[i] = copy[i];
+	}
+	numCandidates = num;
+	if ( num > 0 ) {
+		serverAddress = candidates[0];
+	} else {
+		memset( &serverAddress, 0, sizeof( serverAddress ) );
+	}
+	joinCode = code;
+	challengeStartTime = Sys_Milliseconds();
 
 	// clear the client state
 	Clear();
 
-	// get a pseudo random client id, but don't use the id which is reserved for connectionless packets
-	clientId = Sys_Milliseconds() & CONNECTIONLESS_MESSAGE_ID_MASK;
+	introduction.Stop();
+	if ( joinCode.Length() ) {
+		introduction.StartGuest( &clientPort, joinCode.c_str() );
+	}
+
+	// a random client id that strangers can't guess. -1 is reserved for connectionless packets and never comes up
+	Sys_RandomBytes( &clientId, sizeof( clientId ) );
+	clientId &= CONNECTIONLESS_MESSAGE_ID_MASK;
+	// End of Code Modification - Modern Multiplayer
 
 	// calculate a checksum on some of the essential data used
 	clientDataChecksum = declManager->GetChecksum();
@@ -213,7 +271,13 @@ void idAsyncClient::ConnectToServer( const netadr_t adr ) {
 	active = true;
 
 	guiNetMenu = uiManager->FindGui( "guis/netmenu.gui", true, false, true );
-	guiNetMenu->SetStateString( "status", va( common->GetLanguageDict()->GetString( "#str_06749" ), Sys_NetAdrToString( adr ) ) );
+	// Code Modification - Modern Multiplayer: an address on the screen ends up in videos. A friend's home isn't shown
+	if ( numCandidates == 1 && Sys_IsLANAddress( serverAddress ) ) {
+		guiNetMenu->SetStateString( "status", va( common->GetLanguageDict()->GetString( "#str_06749" ), Sys_NetAdrToString( serverAddress ) ) );
+	} else {
+		guiNetMenu->SetStateString( "status", "Looking for the host..." );
+	}
+	// End of Code Modification - Modern Multiplayer
 	session->SetGUI( guiNetMenu, HandleGuiCommand );
 }
 
@@ -223,8 +287,77 @@ idAsyncClient::Reconnect
 ==================
 */
 void idAsyncClient::Reconnect( void ) {
-	ConnectToServer( serverAddress );
+	// Code Modification - Modern Multiplayer
+	if ( serverAddress.type == NA_BAD && !joinCode.Length() ) {
+		common->Printf( "no server to reconnect to\n" );
+		return;
+	}
+	// with a code, the introduction is needed again: the routers may have closed the way in the meantime
+	ConnectToServer( &serverAddress, serverAddress.type == NA_BAD ? 0 : 1, joinCode.c_str() );
+	// End of Code Modification - Modern Multiplayer
 }
+
+// Code Modification - Modern Multiplayer
+/*
+==================
+idAsyncClient::Join
+==================
+*/
+void idAsyncClient::Join( const char *text ) {
+	while ( *text == ' ' || *text == '\t' || *text == '\r' || *text == '\n' ) {
+		text++;
+	}
+	idStr trimmed = text;
+	trimmed.StripTrailingWhitespace();
+	if ( trimmed.Length() && idIntroduction::IsAvailable() && idIntroduction::IsCode( trimmed ) ) {
+		ConnectToServer( NULL, 0, trimmed );
+	} else if ( trimmed.Length() ) {
+		ConnectToServer( trimmed.c_str() );
+	}
+}
+
+/*
+==================
+idAsyncClient::IsCandidate
+==================
+*/
+bool idAsyncClient::IsCandidate( const netadr_t &from ) const {
+	for ( int i = 0; clientState == CS_CHALLENGING && i < numCandidates; i++ ) {
+		if ( Sys_CompareNetAdrBase( from, candidates[i] ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+==================
+idAsyncClient::ShowConnectProblem
+
+Keeps trying, but says why it may take forever.
+==================
+*/
+void idAsyncClient::ShowConnectProblem( void ) {
+	if ( !guiNetMenu ) {
+		return;
+	}
+	const char *text = NULL;
+	if ( joinCode.Length() ) {
+		switch ( introduction.GetState() ) {
+			case INTRO_NO_SERVER:		text = "The introduction server doesn't answer."; break;
+			case INTRO_UNKNOWN_CODE:	text = "No game with this code. Is the host still playing?"; break;
+			case INTRO_REFUSED:			text = "The introduction server is full, try again later."; break;
+			default:					break;
+		}
+	}
+	if ( !text && Sys_Milliseconds() - challengeStartTime > CONNECT_HINT_TIME ) {
+		text = "The host doesn't answer. The game may be over, or the host's router lets nobody in.";
+	}
+	if ( text ) {
+		guiNetMenu->SetStateString( "status", text );
+	}
+}
+// End of Code Modification - Modern Multiplayer
 
 /*
 ==================
@@ -232,29 +365,41 @@ idAsyncClient::ConnectToServer
 ==================
 */
 void idAsyncClient::ConnectToServer( const char *address ) {
+	// Code Modification - Modern Multiplayer: invites and names with several addresses
 	int serverNum;
-	netadr_t adr;
+	int num;
+	netadr_t list[MAX_PEER_ADDRESSES];
 
-	if ( idStr::IsNumeric( address ) ) {
+	if ( Invite_IsInvite( address ) ) {
+		num = Invite_Decode( address, list, MAX_PEER_ADDRESSES );
+		if ( !num ) {
+			session->MessageBox( MSG_OK, "This invite is incomplete or has a typing mistake. Copy all of it.", common->GetLanguageDict()->GetString( "#str_06735" ), true );
+			return;
+		}
+	} else if ( idStr::IsNumeric( address ) ) {
 		serverNum = atoi( address );
 		if ( serverNum < 0 || serverNum >= serverList.Num() ) {
 			session->MessageBox( MSG_OK, va( common->GetLanguageDict()->GetString( "#str_06733" ), serverNum ), common->GetLanguageDict()->GetString( "#str_06735" ), true );
 			return;
 		}
-		adr = serverList[ serverNum ].adr;
+		list[0] = serverList[ serverNum ].adr;
+		num = 1;
 	} else {
-		if ( !Sys_StringToNetAdr( address, &adr, true ) ) {
+		num = Sys_StringToNetAdrs( address, list, MAX_PEER_ADDRESSES, true );
+		if ( !num ) {
 			session->MessageBox( MSG_OK, va( common->GetLanguageDict()->GetString( "#str_06734" ), address ), common->GetLanguageDict()->GetString( "#str_06735" ), true );
 			return;
 		}
 	}
-	if ( !adr.port ) {
-		adr.port = PORT_SERVER;
+	for ( int i = 0; i < num; i++ ) {
+		if ( !list[i].port ) {
+			list[i].port = PORT_SERVER;
+		}
+		common->DPrintf( "\"%s\" resolved to %s\n", address, Sys_NetAdrToString( list[i] ) );
 	}
 
-	common->Printf( "\"%s\" resolved to %s\n", address, Sys_NetAdrToString( adr ) );
-
-	ConnectToServer( adr );
+	ConnectToServer( list, num, "" );
+	// End of Code Modification - Modern Multiplayer
 }
 
 /*
@@ -290,6 +435,7 @@ void idAsyncClient::DisconnectFromServer( void ) {
 	}
 
 	active = false;
+	introduction.Stop();	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -369,6 +515,7 @@ void idAsyncClient::GetLANServers( void ) {
 	msg.WriteString( "getInfo" );
 	msg.WriteInt( serverList.GetChallenge() );
 
+	memset( &broadcastAddress, 0, sizeof( broadcastAddress ) );		// Code Modification - Modern Multiplayer
 	broadcastAddress.type = NA_BROADCAST;
 	for ( i = 0; i < MAX_SERVER_PORTS; i++ ) {
 		broadcastAddress.port = PORT_SERVER + i;
@@ -446,7 +593,12 @@ void idAsyncClient::RemoteConsole( const char *command ) {
 	if ( active ) {
 		adr = serverAddress;
 	} else {
-		Sys_StringToNetAdr( idAsyncNetwork::clientRemoteConsoleAddress.GetString(), &adr, true );
+		// Code Modification - Modern Multiplayer
+		if ( !Sys_StringToNetAdr( idAsyncNetwork::clientRemoteConsoleAddress.GetString(), &adr, true ) ) {
+			common->Printf( "net_clientRemoteConsoleAddress \"%s\" not found\n", idAsyncNetwork::clientRemoteConsoleAddress.GetString() );
+			return;
+		}
+		// End of Code Modification - Modern Multiplayer
 	}
 
 	if ( !adr.port ) {
@@ -1096,6 +1248,12 @@ void idAsyncClient::ProcessChallengeResponseMessage( const netadr_t from, const 
 	}
 	// End of Code Modification - Network Hardening
 
+	// Code Modification - Modern Multiplayer: the first address to answer is the one. Before the restart below, which reconnects to it
+	serverAddress = from;
+	numCandidates = 1;
+	candidates[0] = from;
+	// End of Code Modification - Modern Multiplayer
+
 	// the server is running a different game... we need to reload in the correct fs_game
 	// even pure pak checks would fail if we didn't, as there are files we may not even see atm
 	// NOTE: we could read the pure list from the server at the same time and set it up for the restart
@@ -1122,9 +1280,7 @@ void idAsyncClient::ProcessChallengeResponseMessage( const netadr_t from, const 
 	clientState = CS_CONNECTING;
 	lastConnectTime = -9999;
 
-	// take this address as the new server address.  This allows
-	// a server proxy to hand off connections to multiple servers
-	serverAddress = from;
+	guiNetMenu->SetStateString( "status", "Found the host, joining..." );	// Code Modification - Modern Multiplayer
 }
 
 /*
@@ -1160,6 +1316,7 @@ void idAsyncClient::ProcessConnectResponseMessage( const netadr_t from, const id
 	}
 	channel.Init( from, clientId );
 	clientNum = newClientNum;
+	introduction.Stop();	// Code Modification - Modern Multiplayer: the way is open, the server has nothing more to do
 	// End of Code Modification - Network Hardening
 	clientState = CS_CONNECTED;
 	lastPacketTime = -9999;
@@ -1565,6 +1722,10 @@ void idAsyncClient::ConnectionlessMessage( const netadr_t from, const idBitMsg &
 
 	msg.ReadString( string, sizeof( string ) );
 
+	if ( introduction.ProcessMessage( from, string, msg ) ) {	// Code Modification - Modern Multiplayer
+		return;
+	}
+
 	// info response from a server, are accepted from any source
 	if ( idStr::Icmp( string, "infoResponse" ) == 0 ) {
 		ProcessInfoResponseMessage( from, msg );
@@ -1591,7 +1752,7 @@ void idAsyncClient::ConnectionlessMessage( const netadr_t from, const idBitMsg &
 	}
 
 	// ignore if not from the current/last server
-	if ( !Sys_CompareNetAdrBase( from, serverAddress ) && ( lastRconTime + 10000 < realTime || !Sys_CompareNetAdrBase( from, lastRconAddress ) ) ) {
+	if ( !IsCandidate( from ) && !Sys_CompareNetAdrBase( from, serverAddress ) && ( lastRconTime + 10000 < realTime || !Sys_CompareNetAdrBase( from, lastRconAddress ) ) ) {
 		common->DPrintf( "got message '%s' from bad source: %s\n", string, Sys_NetAdrToString( from ) );
 		return;
 	}
@@ -1696,12 +1857,28 @@ void idAsyncClient::SetupConnection( void ) {
 	}
 
 	if ( clientState == CS_CHALLENGING ) {
-		common->Printf( "sending challenge to %s\n", Sys_NetAdrToString( serverAddress ) );
+		// Code Modification - Modern Multiplayer: knock at every address, the introduction may have found more
+		netadr_t found[MAX_PEER_ADDRESSES];
+		const int numFound = introduction.GetPeers( found, MAX_PEER_ADDRESSES );
+		for ( int i = 0; i < numFound; i++ ) {
+			int j = 0;
+			while ( j < numCandidates && !Sys_CompareNetAdr( found[i], candidates[j] ) ) {
+				j++;
+			}
+			if ( j == numCandidates && numCandidates < MAX_PEER_ADDRESSES ) {
+				candidates[numCandidates++] = found[i];
+			}
+		}
+		ShowConnectProblem();
 		msg.Init( msgBuf, sizeof( msgBuf ) );
 		msg.WriteShort( CONNECTIONLESS_MESSAGE_ID );
 		msg.WriteString( "challenge" );
 		msg.WriteInt( clientId );
-		clientPort.SendPacket( serverAddress, msg.GetData(), msg.GetSize() );
+		for ( int i = 0; i < numCandidates; i++ ) {
+			common->DPrintf( "sending challenge to %s\n", Sys_NetAdrToString( candidates[i] ) );
+			clientPort.SendPacket( candidates[i], msg.GetData(), msg.GetSize() );
+		}
+		// End of Code Modification - Modern Multiplayer
 	} else if ( clientState == CS_CONNECTING ) {
 		common->Printf( "sending connect to %s with challenge 0x%x\n", Sys_NetAdrToString( serverAddress ), serverChallenge );
 		msg.Init( msgBuf, sizeof( msgBuf ) );
@@ -1711,7 +1888,7 @@ void idAsyncClient::SetupConnection( void ) {
 		msg.WriteInt( clientDataChecksum );
 		msg.WriteInt( serverChallenge );
 		msg.WriteShort( clientId );
-		msg.WriteInt( cvarSystem->GetCVarInteger( "net_clientMaxRate" ) );
+		msg.WriteInt( idAsyncNetwork::GetMaxRate( idAsyncNetwork::clientMaxRate ) );	// Code Modification - Modern Multiplayer
 		msg.WriteString( cvarSystem->GetCVarString( "com_guid" ) );
 		msg.WriteString( cvarSystem->GetCVarString( "password" ), -1, false );
 		// do not make the protocol depend on PB
@@ -1820,6 +1997,8 @@ void idAsyncClient::RunFrame( void ) {
 
 	// handle ongoing pk4 downloads and patch downloads
 	HandleDownloads();
+
+	introduction.RunFrame();	// Code Modification - Modern Multiplayer
 
 	gameTimeResidual += msec;
 

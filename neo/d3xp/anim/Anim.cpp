@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idMD5Anim: one .md5anim file, the pose of a skeleton over time. idAnimManager keeps each file once.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/math/Quat.h"
@@ -355,28 +363,6 @@ idMD5Anim::NumRefs
 */
 int idMD5Anim::NumRefs( void ) const {
 	return ref_count;
-}
-
-/*
-====================
-idMD5Anim::GetFrameBlend
-====================
-*/
-void idMD5Anim::GetFrameBlend( int framenum, frameBlend_t &frame ) const {
-	frame.cycleCount	= 0;
-	frame.backlerp		= 0.0f;
-	frame.frontlerp		= 1.0f;
-
-	// frame 1 is first frame
-	framenum--;
-	if ( framenum < 0 ) {
-		framenum = 0;
-	} else if ( framenum >= numFrames ) {
-		framenum = numFrames - 1;
-	}
-
-	frame.frame1 = framenum;
-	frame.frame2 = framenum;
 }
 
 /*
@@ -810,10 +796,127 @@ void idMD5Anim::GetInterpolatedFrame( frameBlend_t &frame, idJointQuat *joints, 
 
 	SIMDProcessor->BlendJoints( joints, blendJoints, frame.backlerp, lerpIndex, numLerpJoints );
 
+	// Code Modification - Smooth Animations
+	if ( g_smoothAnims.GetBool() ) {
+		SmoothKeys( frame, joints, lerpIndex, numLerpJoints );
+	}
+	// End of Code Modification - Smooth Animations
+
 	if ( frame.cycleCount ) {
 		joints[ 0 ].t += totaldelta * ( float )frame.cycleCount;
 	}
 }
+
+// Code Modification - Smooth Animations
+/*
+====================
+KeySpeed
+
+The speed of a curve at a key, from the steps before and after it. The harmonic mean never lets the curve
+swing past a key, so feet don't sink into the floor and hands don't leave what they hold.
+====================
+*/
+static ID_INLINE float KeySpeed( float before, float after ) {
+	const float product = before * after;
+	return ( product > 0.0f ) ? 2.0f * product / ( before + after ) : 0.0f;
+}
+
+/*
+====================
+idMD5Anim::SmoothKeys
+
+The animations have 24 key frames a second, and straight lines between them make every key a small jerk.
+This bends the straight lines into a curve through the same keys, so nothing changes at the keys themselves.
+The first joint, the origin, stays as it is: monsters walk by it.
+====================
+*/
+void idMD5Anim::SmoothKeys( const frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const {
+	if ( frame.frame1 == frame.frame2 || frame.backlerp <= 0.0f ) {
+		return;
+	}
+
+	// the keys before and after the two; in an animation that ends as it began the curve goes on around the seam
+	const int last = numFrames - 1;
+	int before = frame.frame1 - 1;
+	int after = frame.frame2 + 1;
+	if ( before < 0 || after > last ) {
+		const float *first = &componentFrames[ 0 ];
+		const float *end = &componentFrames[ last * numAnimatedComponents ];
+		bool closed = true;
+		// the components of the origin come first
+		for ( int i = ( numJoints > 1 ) ? jointInfo[ 1 ].firstComponent : 0; i < numAnimatedComponents && closed; i++ ) {
+			closed = idMath::Fabs( first[ i ] - end[ i ] ) < 0.01f;
+		}
+		if ( before < 0 ) {
+			before = closed ? last - 1 : -1;
+		}
+		if ( after > last ) {
+			after = closed ? 1 : -1;
+		}
+	}
+
+	const float *key[ 4 ];
+	key[ 1 ] = &componentFrames[ frame.frame1 * numAnimatedComponents ];
+	key[ 2 ] = &componentFrames[ frame.frame2 * numAnimatedComponents ];
+	key[ 0 ] = ( before >= 0 ) ? &componentFrames[ before * numAnimatedComponents ] : NULL;
+	key[ 3 ] = ( after >= 0 ) ? &componentFrames[ after * numAnimatedComponents ] : NULL;
+
+	// how much of the speeds at both keys, less that of the straight line, is added
+	const float s = frame.backlerp;
+	const float add1 = s * ( 1.0f - s ) * ( 1.0f - s );
+	const float add2 = -s * s * ( 1.0f - s );
+
+	for ( int i = 0; i < numIndexes; i++ ) {
+		const int j = index[ i ];
+		if ( j == 0 ) {
+			continue;
+		}
+		const int bits = jointInfo[ j ].animBits;
+		int c = jointInfo[ j ].firstComponent;
+
+		for ( int k = 0; k < 3; k++ ) {
+			if ( bits & ( ANIM_TX << k ) ) {
+				const float step = key[ 2 ][ c ] - key[ 1 ][ c ];
+				const float speed1 = key[ 0 ] ? KeySpeed( key[ 1 ][ c ] - key[ 0 ][ c ], step ) : step;
+				const float speed2 = key[ 3 ] ? KeySpeed( step, key[ 3 ][ c ] - key[ 2 ][ c ] ) : step;
+				joints[ j ].t[ k ] += add1 * ( speed1 - step ) + add2 * ( speed2 - step );
+				c++;
+			}
+		}
+
+		if ( !( bits & ( ANIM_QX | ANIM_QY | ANIM_QZ ) ) ) {
+			continue;
+		}
+		idQuat q[ 4 ];
+		for ( int n = 0; n < 4; n++ ) {
+			if ( !key[ n ] ) {
+				continue;
+			}
+			q[ n ] = baseFrame[ j ].q;
+			int qc = c;
+			for ( int k = 0; k < 3; k++ ) {
+				if ( bits & ( ANIM_QX << k ) ) {
+					q[ n ][ k ] = key[ n ][ qc++ ];
+				}
+			}
+			q[ n ].w = q[ n ].CalcW();
+			// the same rotation has two quaternions: take the one near the blended joint
+			const idQuat &joint = joints[ j ].q;
+			if ( q[ n ].x * joint.x + q[ n ].y * joint.y + q[ n ].z * joint.z + q[ n ].w * joint.w < 0.0f ) {
+				q[ n ] = -q[ n ];
+			}
+		}
+		idQuat &blended = joints[ j ].q;
+		for ( int k = 0; k < 4; k++ ) {
+			const float step = q[ 2 ][ k ] - q[ 1 ][ k ];
+			const float speed1 = key[ 0 ] ? KeySpeed( q[ 1 ][ k ] - q[ 0 ][ k ], step ) : step;
+			const float speed2 = key[ 3 ] ? KeySpeed( step, q[ 3 ][ k ] - q[ 2 ][ k ] ) : step;
+			blended[ k ] += add1 * ( speed1 - step ) + add2 * ( speed2 - step );
+		}
+		blended.Normalize();
+	}
+}
+// End of Code Modification - Smooth Animations
 
 /*
 ====================

@@ -38,6 +38,10 @@ extern const idEventDef EV_Thread_SetCallback;
 extern const idEventDef EV_Thread_TerminateThread;
 extern const idEventDef EV_Thread_Pause;
 extern const idEventDef EV_Thread_Wait;
+// Code Modification - Game Steps
+extern const idEventDef EV_Thread_GetFrameTime;
+extern const idEventDef EV_Thread_GetTicsPerSecond;
+// End of Code Modification - Game Steps
 extern const idEventDef EV_Thread_WaitFrame;
 extern const idEventDef EV_Thread_WaitFor;
 extern const idEventDef EV_Thread_WaitForThread;
@@ -98,6 +102,7 @@ private:
 	bool						manualControl;
 
 	static int					threadIndex;
+	static int					frameSteps;		// Code Modification - Game Steps
 	static idList<idThread *>	threadList;
 
 	static trace_t				trace;
@@ -234,6 +239,10 @@ public:
 	static void					KillThread( const char *name );
 	static void					KillThread( int num );
 	bool						Execute( void );
+	// Code Modification - Game Steps: how many steps go by between two runs of the script a weapon or an actor is about to
+								// run, for sys.getFrameTime() and sys.getTicsPerSecond()
+	static void					SetFrameSteps( int steps ) { frameSteps = steps; }
+	// End of Code Modification - Game Steps
 	void						ManualControl( void ) { manualControl = true; CancelEvents( &EV_Thread_Execute ); };
 	void						DoneProcessing( void ) { interpreter.doneProcessing = true; };
 	void						ContinueProcessing( void ) { interpreter.doneProcessing = false; };

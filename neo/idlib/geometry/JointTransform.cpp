@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A joint as rotation and position (idJointQuat, for blending) or as a matrix (idJointMat, for skinning).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/geometry/JointTransform.h"

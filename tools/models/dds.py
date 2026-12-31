@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Writes textures in the engine's image cache format (imagecache/*.dds), block compressed with mipmaps.
 
 The engine uses these files whatever its compression cvars say and needs no source image next to them

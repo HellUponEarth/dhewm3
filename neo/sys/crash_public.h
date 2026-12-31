@@ -1,32 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The memory the game shares with its crash watcher.
+// The memory the game shares with its crash watcher.
 //
 // A crash report can't be written by the process that crashed: its heap, its stack or the GPU driver may be
 // what broke, and some ends (stack corruption, heap corruption, a kill from outside) never run any code of the
@@ -67,8 +52,8 @@ typedef enum {
 } crashNote_t;
 
 typedef struct {
-	volatile unsigned int	id;
-	char					name[28];
+	volatile unsigned int		id;
+	char						name[28];
 	// addresses of names in the game's memory: setting one is a single store, so it can be done per surface.
 	// The watcher reads the names out of the crashed process
 	volatile unsigned long long	notes[CRASH_NUM_NOTES];
@@ -143,6 +128,9 @@ typedef struct crashShared_s {
 	float					renderScale;
 	int						gpuMemoryUsedMB;	// by the game
 	int						gpuMemoryBudgetMB;	// what Windows lets the game use right now
+	// written by the watcher every 2 seconds, so the log can say why the game waits for the graphics card longer
+	// than its own drawing takes. The last byte is never written, so a half written text still ends
+	char					otherGpuUse[256];
 
 	crashThread_t			threads[CRASH_NUM_THREADS];
 	volatile int			logPos;				// bytes ever written, the ring holds the last ones
@@ -162,6 +150,5 @@ crashThread_t *		Sys_CrashInitThread( const char *name );
 // has the watcher write a report of the running game and waits for it; only the first fatal one counts
 void				Sys_CrashReport( crashKind_t kind, const char *message );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__CRASH_PUBLIC_H__ */

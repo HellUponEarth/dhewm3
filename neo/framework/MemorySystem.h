@@ -1,32 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Memory System: Whole file is new. Tagged allocations with per-system budgets, per-thread
+// Tagged allocations with per-system budgets, per-thread
 // frame (linear) allocators, per-thread small object pools and fixed capacity arrays sized at startup.
 
 #ifndef __FRAMEWORK_MEMORYSYSTEM_H__
@@ -145,12 +130,12 @@ public:
 					~idFixedList( void ) { Shutdown(); }
 
 	// allocates room for exactly 'capacity' elements; call again to resize (drops the contents)
-	void			Init( int capacity_, memTag_t tag_ = MEMTAG_FIXED_LISTS ) {
+	void			Init( int newCapacity, memTag_t newTag = MEMTAG_FIXED_LISTS ) {
 		Shutdown();
-		tag = tag_;
-		if ( capacity_ > 0 ) {
-			list = (T *)Mem_AllocTagged( sizeof( T ) * capacity_, tag, sizeof( T ) >= 16 ? 16 : 8 );
-			capacity = list ? capacity_ : 0;
+		tag = newTag;
+		if ( newCapacity > 0 ) {
+			list = (T *)Mem_AllocTagged( sizeof( T ) * newCapacity, tag, sizeof( T ) >= 16 ? 16 : 8 );
+			capacity = list ? newCapacity : 0;
 		}
 	}
 	void			Shutdown( void ) {
@@ -204,15 +189,14 @@ public:
 	const T &		operator[]( int index ) const { assert( index >= 0 && index < num ); return list[index]; }
 
 private:
-					idFixedList( const idFixedList & );
-	void			operator=( const idFixedList & );
-
 	T *				list;
 	int				num;
 	int				capacity;
 	memTag_t		tag;
+
+					idFixedList( const idFixedList & );
+	void			operator=( const idFixedList & );
 };
 
-// End of Code Modification - Memory System
 
 #endif /* !__FRAMEWORK_MEMORYSYSTEM_H__ */

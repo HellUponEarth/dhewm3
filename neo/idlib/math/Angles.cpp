@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Pitch, yaw and roll in degrees, and their way to matrices, quaternions and directions.
+
+===============================================================================
+*/
+
 #include <float.h>
 
 #include "sys/platform.h"
@@ -186,7 +194,6 @@ idRotation idAngles::ToRotation( void ) const {
 	if ( angle == 0.0f ) {
 		vec.Set( 0.0f, 0.0f, 1.0f );
 	} else {
-		//vec *= (1.0f / sin( angle ));
 		vec.Normalize();
 		vec.FixDegenerateNormal();
 		angle *= 2.0f * idMath::M_RAD2DEG;

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A console command cut into its arguments.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Lexer.h"
 #include "idlib/Lib.h"

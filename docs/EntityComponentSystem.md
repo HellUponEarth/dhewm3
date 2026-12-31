@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Entity Component System
 
 The game code keeps everything an entity knows in one large object, and every object updates itself, one after the
@@ -6,15 +7,18 @@ scripts, maps and savegames stay as they are.
 
 - **Entity**: still its number in `gameLocal.entities`.
 - **Component**: a small plain struct. All components of a kind are packed in one array, `idEcsPool<type>`
-  (`neo/game/ecs/Ecs.h`). They are working data and never saved: `idAI::AddComponents` adds them when a monster spawns or
+  (`neo/game_shared/ecs/Ecs.h`). They are working data and never saved: `idAI::AddComponents` adds them when a monster spawns or
   is restored, `UnregisterEntity` removes them.
 - **System**: a function that goes over the components once per game tick, before the entities think
   (`idEcs::RunFrame`). `idEcs::ForEach` splits it over the processor cores. The rules of `framework/JobSystem.h` apply: a
   job only reads the game and writes only to the component it was called for.
 
+The world runs at 120 steps a second (`g_gameHz`). A tick in this text is one of 60 a second: monsters only decide in every
+second step, while movement and physics go on in all of them (`game_shared/GameSteps.cpp`).
+
 `ecs_info` prints the components, what each system costs per tick, and why monsters got their turn.
 
-`neo/d3xp/ecs` is a copy of `neo/game/ecs`. Keep both the same.
+The files are in `neo/game_shared`, so both games compile the same ones.
 
 ## What runs on it
 

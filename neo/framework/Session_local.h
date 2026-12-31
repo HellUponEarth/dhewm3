@@ -95,9 +95,9 @@ typedef enum {
 	TD_YES_THEN_QUIT
 } timeDemo_t;
 
-const int USERCMD_PER_DEMO_FRAME	= 2;
+const int USERCMD_PER_DEMO_FRAME	= 2;		// at 60 steps a second
 const int CONNECT_TRANSMIT_TIME		= 1000;
-const int MAX_LOGGED_USERCMDS		= 60*60*60;	// one hour of single player, 15 minutes of four player
+const int MAX_LOGGED_USERCMDS		= 60*60*120;	// one hour of single player, 15 minutes of four player	// Code Modification - Game Steps: was 60*60*60
 
 class idSessionLocal : public idSession {
 public:
@@ -223,6 +223,7 @@ public:
 	int					numClients;				// from serverInfo
 
 	int					logIndex;
+	int					loggedGameHz;		// Code Modification - Game Steps: com_gameHz of loggedUsercmds
 	logCmd_t			loggedUsercmds[MAX_LOGGED_USERCMDS];
 	int					statIndex;
 	logStats_t			loggedStats[MAX_LOGGED_STATS];
@@ -318,7 +319,6 @@ public:
 	void				AdvanceRenderDemo( bool singleFrameOnly );
 	void				RunGameTic();
 
-	void				FinishCmdLoad();
 	void				LoadLoadingGui(const char *mapName);
 
 	void				DemoShot( const char *name );
@@ -347,7 +347,6 @@ public:
 	bool				HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd );
 	void				HandleInGameCommands( const char *menuCommand );
 	void				HandleMainMenuCommands( const char *menuCommand );
-	void				HandleChatMenuCommands( const char *menuCommand );
 	void				HandleIntroMenuCommands( const char *menuCommand );
 	void				HandleRestartMenuCommands( const char *menuCommand );
 	void				HandleMsgCommands( const char *menuCommand );

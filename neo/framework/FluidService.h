@@ -1,23 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -25,10 +14,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __FLUIDSERVICE_H__
 #define __FLUIDSERVICE_H__
 
-// Code Modification - Blood Fluid: an engine side particle fluid whose surface is drawn as real 3D geometry.
+// an engine side particle fluid whose surface is drawn as real 3D geometry.
 // Game DLLs get it through
 //     common->GetAdditionalFunction( idCommon::FT_FluidService, (idCommon::FunctionPointer *)&getService, NULL )
-// and fill it from their gore code (neo/game/BloodFluid.cpp).
+// and fill it from their gore code (neo/game_shared/BloodFluid.cpp).
 //
 // Why it is a service of the engine: the fluid is simulated and meshed on threads of its own, which a game DLL
 // can't start safely (idlib's allocator is single threaded there), and its meshes are render models. The
@@ -108,6 +97,16 @@ typedef struct fluidStats_s {
 	float					msec;				// of a step, on its own threads
 } fluidStats_t;
 
+/*
+===============================================================================
+
+	idFluidService
+
+	What a game library sees of the 3D blood. The implementation is in FluidService.cpp.
+
+===============================================================================
+*/
+
 class idFluidService {
 public:
 	virtual					~idFluidService( void ) {}
@@ -131,7 +130,9 @@ public:
 
 // engine side
 idFluidService *			Fluid_GetService( void );
+// Blood of another color. It has its own drops, so the two colors never mix, and always runs on the processor: the graphics
+// card's fluid is one global simulation. Few monsters need it.
+idFluidService *			Fluid_GetSecondService( void );
 void						Fluid_ShutdownService( void );
-// End of Code Modification - Blood Fluid
 
 #endif /* !__FLUIDSERVICE_H__ */

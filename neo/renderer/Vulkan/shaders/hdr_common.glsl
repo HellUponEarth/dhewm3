@@ -1,8 +1,14 @@
-// Code Modification - HDR Output: whole file is new.
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Display values (sRGB like, 1 = paper white) to what an HDR monitor takes.
 const float HDR_PQ		= 1.0;	// HDR10: Rec. 2020, SMPTE ST 2084
 const float HDR_SCRGB	= 2.0;	// linear, 1 = 80 nits
 
+/*
+====================
+HdrEncode
+====================
+*/
 vec3 HdrEncode( vec3 nits, float mode ) {
 	if ( mode > 1.5 ) {
 		return nits / 80.0;

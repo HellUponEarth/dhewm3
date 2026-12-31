@@ -850,6 +850,26 @@ aseModel_t *ASE_Load( const char *fileName ) {
 
 /*
 =================
+ASE_FreeMesh
+=================
+*/
+static void ASE_FreeMesh( aseMesh_t *mesh ) {
+	if ( mesh->vertexes ) {
+		Mem_Free( mesh->vertexes );
+	}
+	if ( mesh->tvertexes ) {
+		Mem_Free( mesh->tvertexes );
+	}
+	if ( mesh->cvertexes ) {
+		Mem_Free( mesh->cvertexes );
+	}
+	if ( mesh->faces ) {
+		Mem_Free( mesh->faces );
+	}
+}
+
+/*
+=================
 ASE_Free
 =================
 */
@@ -866,37 +886,14 @@ void ASE_Free( aseModel_t *ase ) {
 		obj = ase->objects[i];
 		for ( j = 0; j < obj->frames.Num(); j++ ) {
 			mesh = obj->frames[j];
-			if ( mesh->vertexes ) {
-				Mem_Free( mesh->vertexes );
-			}
-			if ( mesh->tvertexes ) {
-				Mem_Free( mesh->tvertexes );
-			}
-			if ( mesh->cvertexes ) {
-				Mem_Free( mesh->cvertexes );
-			}
-			if ( mesh->faces ) {
-				Mem_Free( mesh->faces );
-			}
+			ASE_FreeMesh( mesh );
 			Mem_Free( mesh );
 		}
 
 		obj->frames.Clear();
 
 		// free the base nesh
-		mesh = &obj->mesh;
-		if ( mesh->vertexes ) {
-			Mem_Free( mesh->vertexes );
-		}
-		if ( mesh->tvertexes ) {
-			Mem_Free( mesh->tvertexes );
-		}
-		if ( mesh->cvertexes ) {
-			Mem_Free( mesh->cvertexes );
-		}
-		if ( mesh->faces ) {
-			Mem_Free( mesh->faces );
-		}
+		ASE_FreeMesh( &obj->mesh );
 		Mem_Free( obj );
 	}
 	ase->objects.Clear();

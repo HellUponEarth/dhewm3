@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Remaster Liquids (Vulkan): GLSL version of mods/d3remaster/glprogs/d3remaster_liquid.vfp,
+// the program that materials name d3remaster_liquid.vfp,
 // which the Vulkan renderer can't run. Drawn as the postProcessOverlay of a lava, slime, blood or water
 // surface: reads the liquid back from _currentRender at an offset made of the interactive ripple field
 // (_liquidRipples, r_liquidSim 1 + r_liquidRipples) and two drifting layers of a normal map, lets ripple
@@ -18,10 +20,6 @@ layout( location = 2 ) in vec3 inNormal;
 layout( location = 3 ) in vec3 inToEye;
 
 layout( location = 0 ) out vec4 outColor;
-
-vec4 Tex2D( ivec4 info, vec2 uv ) {
-	return texture( sampler2D( textures2D[info.x], samplers[info.y] ), uv );
-}
 
 void main() {
 	const vec4 l0 = parms.prog[0];	// flow scale (per world unit), flow strength, flow scroll u, v
@@ -69,4 +67,3 @@ void main() {
 	}
 	outColor = vec4( col, 1.0 );
 }
-// End of Code Modification - Remaster Liquids (Vulkan)

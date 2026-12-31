@@ -1,22 +1,12 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
@@ -47,6 +37,11 @@ static const int NEVER_ENDS = 0x7fffffff;
 
 static std::atomic<uint64_t> decalVolumesSent( 0 );
 
+/*
+====================
+R_DecalVolumes_SetSent
+====================
+*/
 void R_DecalVolumes_SetSent( uint32_t store, uint32_t serial ) {
 	decalVolumesSent = ( (uint64_t)store << 32 ) | serial;
 }
@@ -55,8 +50,8 @@ void R_DecalVolumes_SetSent( uint32_t store, uint32_t serial ) {
 ====================
 R_DecalVolumeMode
 
-Lit decals keep to the rules of the G-buffer decals. Of the unlit ones only those that multiply what is below them can
-go into the G-buffer: that is what Doom 3's bullet holes and scorch marks do.
+	Lit decals keep to the rules of the G-buffer decals. Of the unlit ones only those that multiply what is below them can
+	go into the G-buffer: that is what Doom 3's bullet holes and scorch marks do.
 ====================
 */
 decalMode_t R_DecalVolumeMode( const idMaterial *material ) {
@@ -105,6 +100,11 @@ idDecalVolumes::idDecalVolumes() {
 	Clear();
 }
 
+/*
+====================
+idDecalVolumes::Enabled
+====================
+*/
 bool idDecalVolumes::Enabled( void ) {
 #ifdef D3_VULKAN
 	// a demo records the pieces of the meshes
@@ -114,6 +114,11 @@ bool idDecalVolumes::Enabled( void ) {
 #endif
 }
 
+/*
+====================
+idDecalVolumes::Clear
+====================
+*/
 void idDecalVolumes::Clear( void ) {
 	for ( int i = 0; i < slots.Num(); i++ ) {
 		if ( slots[i].used ) {
@@ -133,6 +138,11 @@ void idDecalVolumes::Clear( void ) {
 	spaces.Append( world );
 }
 
+/*
+====================
+idDecalVolumes::FindMaterial
+====================
+*/
 int idDecalVolumes::FindMaterial( const idMaterial *material ) {
 	const int found = materials.FindIndex( material );
 	if ( found >= 0 ) {
@@ -157,6 +167,11 @@ int idDecalVolumes::FindMaterial( const idMaterial *material ) {
 	return -1;
 }
 
+/*
+====================
+idDecalVolumes::FindSpace
+====================
+*/
 int idDecalVolumes::FindSpace( int entity, int joint ) {
 	int unused = -1;
 	for ( int i = 0; i < spaces.Num(); i++ ) {
@@ -177,6 +192,11 @@ int idDecalVolumes::FindSpace( int entity, int joint ) {
 	return unused;
 }
 
+/*
+====================
+idDecalVolumes::FreeSlot
+====================
+*/
 void idDecalVolumes::FreeSlot( int slot ) {
 	slotInfo_t &info = slots[slot];
 	info.used = false;
@@ -196,9 +216,9 @@ void idDecalVolumes::FreeSlot( int slot ) {
 ====================
 idDecalVolumes::Evict
 
-A ring buffer would drop the oldest decals, which may be the pool the player stands in. Decals out of sight are worth
-less the farther away they are, and one in sight goes only when there is nothing else. Makes room for many at once, so
-that a long fight does this rarely.
+	A ring buffer would drop the oldest decals, which may be the pool the player stands in. Decals out of sight are worth
+	less the farther away they are, and one in sight goes only when there is nothing else. Makes room for many at once, so
+	that a long fight does this rarely.
 ====================
 */
 void idDecalVolumes::Evict( void ) {
@@ -231,6 +251,11 @@ void idDecalVolumes::Evict( void ) {
 	}
 }
 
+/*
+====================
+idDecalVolumes::AllocSlot
+====================
+*/
 int idDecalVolumes::AllocSlot( void ) {
 	if ( numUsed >= r_decalVolumesMax.GetInteger() ) {
 		Evict();
@@ -252,6 +277,11 @@ int idDecalVolumes::AllocSlot( void ) {
 	return slot;
 }
 
+/*
+====================
+idDecalVolumes::Add
+====================
+*/
 int idDecalVolumes::Add( const decalVolume_t &volume, const decalBox_t &box, int entity, int endTime, int decalId ) {
 	const int slot = AllocSlot();
 	volumes[slot] = volume;
@@ -283,8 +313,8 @@ int idDecalVolumes::Add( const decalVolume_t &volume, const decalBox_t &box, int
 ====================
 idDecalVolumes::BeginDecal
 
-The winding lies behind the surface, the origin in front of it. Texture coordinates and depth are linear in space, with
-one division for decals that spread from a point.
+	The winding lies behind the surface, the origin in front of it. Texture coordinates and depth are linear in space, with
+	one division for decals that spread from a point.
 ====================
 */
 bool idDecalVolumes::BeginDecal( const idFixedWinding &winding, const idVec3 &origin, bool parallel, float fadeDepth,
@@ -366,7 +396,13 @@ bool idDecalVolumes::BeginDecal( const idFixedWinding &winding, const idVec3 &or
 	return true;
 }
 
-// the decal from BeginDecal() in the space of an entity
+/*
+====================
+idDecalVolumes::MakeVolume
+
+	The decal from BeginDecal() in the space of an entity
+====================
+*/
 void idDecalVolumes::MakeVolume( const idVec3 &origin, const idMat3 &axis, decalVolume_t &volume, decalBox_t &box ) const {
 	volume = pending.volume;
 	const float *from[3] = { pending.volume.s, pending.volume.t, pending.volume.z };
@@ -388,6 +424,11 @@ void idDecalVolumes::MakeVolume( const idVec3 &origin, const idMat3 &axis, decal
 	}
 }
 
+/*
+====================
+idDecalVolumes::AddToLevel
+====================
+*/
 void idDecalVolumes::AddToLevel( const idRenderWorldLocal *world ) {
 	decalVolume_t volume;
 	decalBox_t box;
@@ -396,6 +437,11 @@ void idDecalVolumes::AddToLevel( const idRenderWorldLocal *world ) {
 	slots[slot].area = world->PointInArea( pending.center );
 }
 
+/*
+====================
+idDecalVolumes::AddToEntity
+====================
+*/
 void idDecalVolumes::AddToEntity( const idRenderEntityLocal *def ) {
 	decalVolume_t volume;
 	decalBox_t box;
@@ -415,7 +461,13 @@ void idDecalVolumes::AddToEntity( const idRenderEntityLocal *def ) {
 	Add( volume, box, def->index, pending.endTime, pending.decalId );
 }
 
-// a * b, both rows of 3x4 matrices
+/*
+====================
+R_JoinRows
+
+	A * b, both rows of 3x4 matrices
+====================
+*/
 static void R_JoinRows( const float a[12], const float b[12], float out[12] ) {
 	for ( int r = 0; r < 3; r++ ) {
 		for ( int c = 0; c < 4; c++ ) {
@@ -424,7 +476,13 @@ static void R_JoinRows( const float a[12], const float b[12], float out[12] ) {
 	}
 }
 
-// from the rest pose to where a joint has its vertexes now: pose * inverse( rest )
+/*
+====================
+R_RestToPose
+
+	From the rest pose to where a joint has its vertexes now: pose * inverse( rest )
+====================
+*/
 static void R_RestToPose( const idJointMat &joint, const float rest[12], float out[12] ) {
 	float inverse[12];
 	for ( int r = 0; r < 3; r++ ) {
@@ -438,14 +496,80 @@ static void R_RestToPose( const idJointMat &joint, const float rest[12], float o
 
 /*
 ====================
-idDecalVolumes::AddToBody
+idDecalVolumes::PutOnSkin
 
-An overlay goes through the whole body along a line. Where the line enters and where it leaves, a stain is put onto the
-skin, in the rest pose of the model. The skin under it stretches and bends with the body, and no vertex has to be read:
-the traces work from the joints, so this never waits for the render thread.
+	One stain on the skin around a point, stored in the rest pose of the joint that moves the skin there
 ====================
 */
-bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material ) {
+void idDecalVolumes::PutOnSkin( const idRenderEntityLocal *def, const idRenderModelMD5 *model, const idPlane axis[2], int material, const idVec3 &point,
+		const idVec3 &inward, int joint, float halfDepth, uint32_t flags, uint32_t order, int startTime, int endTime, int decalId ) {
+	const int space = FindSpace( def->index, joint );
+	if ( spaces[space].users == 0 ) {
+		model->RestJoint( joint, spaces[space].rest );
+	}
+	float restToPose[12];
+	R_RestToPose( def->parms.joints[joint], spaces[space].rest, restToPose );
+
+	decalVolume_t volume;
+	decalBox_t box;
+	memset( &box, 0, sizeof( box ) );
+	const idVec3 z = inward * ( 0.5f / halfDepth );
+	const idVec4 rows[3] = {
+		idVec4( axis[0][0], axis[0][1], axis[0][2], axis[0][3] ), idVec4( axis[1][0], axis[1][1], axis[1][2], axis[1][3] ),
+		idVec4( z.x, z.y, z.z, 0.5f - z * point ) };
+	float *to[3] = { volume.s, volume.t, volume.z };
+	for ( int i = 0; i < 3; i++ ) {
+		for ( int c = 0; c < 4; c++ ) {
+			to[i][c] = rows[i][0] * restToPose[c] + rows[i][1] * restToPose[4 + c] + rows[i][2] * restToPose[8 + c] + ( c == 3 ? rows[i][3] : 0.0f );
+		}
+	}
+	volume.info = (uint32_t)material | DECAL_BODY | flags | ( 16384u << 16 );
+	volume.startTime = startTime;
+	volume.order = order;
+	volume.receiver = (uint32_t)def->index + 1;
+
+	// the box, larger than it is: skin at its rim may hang on another joint that bends away
+	const idVec3 gradientS = axis[0].Normal() * ( 1.0f / axis[0].Normal().LengthSqr() ), gradientT = axis[1].Normal() * ( 1.0f / axis[1].Normal().LengthSqr() );
+	const idVec3 center = gradientS * ( 0.5f - axis[0][3] ) + gradientT * ( 0.5f - axis[1][3] ) + inward * ( inward * point );
+	const idVec3 sides[3] = { gradientS * 0.75f, gradientT * 0.75f, inward * ( halfDepth * 1.5f ) };
+	for ( int r = 0; r < 3; r++ ) {
+		const idVec3 column( restToPose[r], restToPose[4 + r], restToPose[8 + r] );
+		box.center[r] = column * ( center - idVec3( restToPose[3], restToPose[7], restToPose[11] ) );
+		for ( int i = 0; i < 3; i++ ) {
+			box.axis[i][r] = column * sides[i];
+		}
+	}
+	box.space = (uint32_t)space;
+	slots[Add( volume, box, def->index, endTime, decalId )].body = true;
+}
+
+/*
+====================
+idDecalVolumes::LimitBody
+====================
+*/
+void idDecalVolumes::LimitBody( int entity ) {
+	while ( entityDecals.Num() > entity && entityDecals[entity] > r_decalVolumesPerBody.GetInteger() ) {
+		int oldest = -1;
+		for ( int i = 0; i < slots.Num(); i++ ) {
+			if ( slots[i].used && slots[i].entity == entity && ( oldest < 0 || volumes[i].order < volumes[oldest].order ) ) {
+				oldest = i;
+			}
+		}
+		FreeSlot( oldest );
+	}
+}
+
+/*
+====================
+idDecalVolumes::AddToBody
+
+	An overlay goes through the whole body along a line. Where the line enters and where it leaves, a stain is put onto the
+	skin, in the rest pose of the model. The skin under it stretches and bends with the body, and no vertex has to be read:
+	the traces work from the joints, so this never waits for the render thread.
+====================
+*/
+bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, int startTime ) {
 	if ( R_DecalVolumeMode( material ) == DECALMODE_NONE || !def->parms.joints ) {
 		return false;
 	}
@@ -467,6 +591,9 @@ bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2],
 	const float reach = bounds.GetRadius() + ( bounds.GetCenter() ).Length() + 64.0f;
 	const float halfDepth = idMath::ClampFloat( 1.0f, 32.0f, 0.5f / Max( lengthS, lengthT ) );
 	const uint32_t order = ++lastOrder;
+	const uint32_t flags = ( startTime > 0 ? DECAL_DRIES : 0 ) | ( def->parms.weaponDepthHack ? DECAL_WEAPON : 0 );
+	const decalInfo_t times = material->GetDecalInfo();
+	const int endTime = startTime > 0 ? startTime + times.stayTime + times.fadeTime : NEVER_ENDS;
 	// the middle may go past the body, or through a hole in it, while the stain does not
 	static const float places[5][2] = { { 0.5f, 0.5f }, { 0.3f, 0.5f }, { 0.7f, 0.5f }, { 0.5f, 0.3f }, { 0.5f, 0.7f } };
 	const idVec3 gradientS = axis[0].Normal() * ( 1.0f / ( lengthS * lengthS ) ), gradientT = axis[1].Normal() * ( 1.0f / ( lengthT * lengthT ) );
@@ -485,61 +612,89 @@ bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2],
 			hit = true;
 			const idVec3 point = middle + inward * ( reach * ( 2.0f * trace.fraction - 1.0f ) );
 
-			const int space = FindSpace( def->index, (int)trace.jointNumber );
-			if ( spaces[space].users == 0 ) {
-				model->RestJoint( (int)trace.jointNumber, spaces[space].rest );
-			}
-			float restToPose[12];
-			R_RestToPose( def->parms.joints[trace.jointNumber], spaces[space].rest, restToPose );
-
-			decalVolume_t volume;
-			decalBox_t box;
-			memset( &box, 0, sizeof( box ) );
-			const idVec3 z = inward * ( 0.5f / halfDepth );
-			const idVec4 rows[3] = {
-				idVec4( axis[0][0], axis[0][1], axis[0][2], axis[0][3] ), idVec4( axis[1][0], axis[1][1], axis[1][2], axis[1][3] ),
-				idVec4( z.x, z.y, z.z, 0.5f - z * point ) };
-			float *to[3] = { volume.s, volume.t, volume.z };
-			for ( int i = 0; i < 3; i++ ) {
-				for ( int c = 0; c < 4; c++ ) {
-					to[i][c] = rows[i][0] * restToPose[c] + rows[i][1] * restToPose[4 + c] + rows[i][2] * restToPose[8 + c] + ( c == 3 ? rows[i][3] : 0.0f );
-				}
-			}
-			volume.info = (uint32_t)slot | DECAL_NO_TIME | ( 16384u << 16 );
-			volume.startTime = 0;
-			volume.order = order;
-			volume.receiver = (uint32_t)def->index + 1;
-
-			// the box, larger than it is: skin at its rim may hang on another joint that bends away
-			const idVec3 center = gradientS * ( 0.5f - axis[0][3] ) + gradientT * ( 0.5f - axis[1][3] ) + dir * ( dir * point );
-			const idVec3 sides[3] = { gradientS * 0.75f, gradientT * 0.75f, inward * ( halfDepth * 1.5f ) };
-			for ( int r = 0; r < 3; r++ ) {
-				const idVec3 column( restToPose[r], restToPose[4 + r], restToPose[8 + r] );
-				box.center[r] = column * ( center - idVec3( restToPose[3], restToPose[7], restToPose[11] ) );
-				for ( int i = 0; i < 3; i++ ) {
-					box.axis[i][r] = column * sides[i];
-				}
-			}
-			box.space = (uint32_t)space;
-			slots[Add( volume, box, def->index, NEVER_ENDS, 0 )].body = true;
+			PutOnSkin( def, model, axis, slot, point, inward, (int)trace.jointNumber, halfDepth, flags, order, startTime, endTime, 0 );
 		}
 	}
 
-	while ( entityDecals.Num() > def->index && entityDecals[def->index] > r_decalVolumesPerBody.GetInteger() ) {
-		int oldest = -1;
-		for ( int i = 0; i < slots.Num(); i++ ) {
-			if ( slots[i].used && slots[i].entity == def->index && ( oldest < 0 || volumes[i].order < volumes[oldest].order ) ) {
-				oldest = i;
-			}
-		}
-		FreeSlot( oldest );
-	}
+	LimitBody( def->index );
 	return true;
 }
 
 /*
 ====================
+idDecalVolumes::AddToSkin
+====================
+*/
+bool idDecalVolumes::AddToSkin( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, const idVec3 &point, const idVec3 &inward, int joint, int shape, int id ) {
+	if ( R_DecalVolumeMode( material ) == DECALMODE_NONE || !def->parms.joints || joint < 0 || joint >= def->parms.numJoints ) {
+		return false;
+	}
+	const idRenderModelMD5 *model = dynamic_cast<const idRenderModelMD5 *>( def->parms.hModel );
+	const float lengthS = axis[0].Normal().Length(), lengthT = axis[1].Normal().Length();
+	if ( !model || def->parms.numJoints != model->NumJoints() || lengthS < 1e-4f || lengthT < 1e-4f ) {
+		return false;
+	}
+	const int slot = FindMaterial( material );
+	if ( slot < 0 ) {
+		return false;
+	}
+	const int decalId = id ? -id : 0;		// the game's own ids are positive
+	for ( int i = 0; decalId && i < slots.Num(); i++ ) {
+		if ( slots[i].used && slots[i].decalId == decalId ) {
+			FreeSlot( i );
+			break;
+		}
+	}
+	uint32_t flags = def->parms.weaponDepthHack ? DECAL_WEAPON : 0;
+	const bool patch = shape == idRenderWorld::SKIN_PATCH;
+	flags |= patch ? DECAL_SOAKED | DECAL_PATCH : ( shape == idRenderWorld::SKIN_SOAKED ? DECAL_SOAKED : ( shape == idRenderWorld::SKIN_BEAD ? DECAL_BEAD : 0 ) );
+	// deep enough for skin that curves away over the longer side, not for the arm next to it
+	const float halfDepth = idMath::ClampFloat( 1.0f, patch ? 6.0f : 4.0f, 0.4f / Min( lengthS, lengthT ) );
+	PutOnSkin( def, model, axis, slot, point, inward, joint, halfDepth, flags, ++lastOrder, 0, NEVER_ENDS, decalId );
+	LimitBody( def->index );
+	return true;
+}
+
+/*
+====================
+idDecalVolumes::AddPool
+====================
+*/
+bool idDecalVolumes::AddPool( const idRenderWorldLocal *world, const idVec3 &origin, const idVec3 &normal, float radius, float depth, const idMaterial *material, int startTime, int id ) {
+	idVec3 s, t;
+	normal.NormalVectors( s, t );
+	// the same two directions every time, or the pool would turn while it grows
+	const idVec3 center = origin - normal * depth;
+	idFixedWinding winding;
+	winding += idVec5( center + ( s + t ) * radius, idVec2( 1, 1 ) );
+	winding += idVec5( center + ( t - s ) * radius, idVec2( 0, 1 ) );
+	winding += idVec5( center - ( s + t ) * radius, idVec2( 0, 0 ) );
+	winding += idVec5( center + ( s - t ) * radius, idVec2( 1, 0 ) );
+	idPlane plane;
+	winding.GetPlane( plane );
+	if ( plane.Distance( origin ) < 0.0f ) {
+		winding.ReverseSelf();
+	}
+	if ( !BeginDecal( winding, origin + normal * depth, true, depth * 0.5f, material, startTime, -id ) ) {
+		return false;
+	}
+	Expire( -id );
+	pending.volume.info |= DECAL_POOL;
+	AddToLevel( world );
+	return true;
+}
+
+/*
+===============================================================================
+
 	Decals that go
+
+===============================================================================
+*/
+
+/*
+====================
+idDecalVolumes::Expire
 ====================
 */
 void idDecalVolumes::Expire( int decalId ) {
@@ -556,6 +711,11 @@ void idDecalVolumes::Expire( int decalId ) {
 	}
 }
 
+/*
+====================
+idDecalVolumes::RemoveFromEntity
+====================
+*/
 void idDecalVolumes::RemoveFromEntity( int entity, bool body ) {
 	if ( entity >= entityDecals.Num() || entityDecals[entity] <= 0 || ( body && entity == keptBody ) ) {
 		return;
@@ -567,6 +727,11 @@ void idDecalVolumes::RemoveFromEntity( int entity, bool body ) {
 	}
 }
 
+/*
+====================
+idDecalVolumes::ChangeModel
+====================
+*/
 void idDecalVolumes::ChangeModel( const idRenderEntityLocal *def, const idRenderModel *next ) {
 	keptBody = -1;
 	if ( def && next && def->index < entityDecals.Num() && entityDecals[def->index] > 0 && !idStr::Icmp( def->parms.hModel->Name(), next->Name() )
@@ -575,6 +740,11 @@ void idDecalVolumes::ChangeModel( const idRenderEntityLocal *def, const idRender
 	}
 }
 
+/*
+====================
+idDecalVolumes::RemoveExpired
+====================
+*/
 void idDecalVolumes::RemoveExpired( int time ) {
 	if ( time < nextExpiry ) {
 		return;
@@ -593,11 +763,20 @@ void idDecalVolumes::RemoveExpired( int time ) {
 }
 
 /*
-====================
+===============================================================================
+
 	The switch
 
-r_decalVolumes can be turned in the middle of a game to compare the two ways: the decals that are on the level are made
-again. Blood on bodies stays with the way that made it, a body has moved since.
+	r_decalVolumes can be turned in the middle of a game to compare the two ways: the decals
+	that are on the level are made again. Blood on bodies stays with the way that made it, a
+	body has moved since.
+
+===============================================================================
+*/
+
+/*
+====================
+idDecalVolumes::Note
 ====================
 */
 void idDecalVolumes::Note( const decalRequest_t &request ) {
@@ -624,6 +803,11 @@ void idDecalVolumes::Note( const decalRequest_t &request ) {
 	requests.Append( request );
 }
 
+/*
+====================
+idDecalVolumes::FollowSwitch
+====================
+*/
 void idDecalVolumes::FollowSwitch( idRenderWorldLocal *world ) {
 	const bool enabled = Enabled();
 	if ( enabled == wasEnabled ) {
@@ -657,7 +841,7 @@ void idDecalVolumes::FollowSwitch( idRenderWorldLocal *world ) {
 ====================
 idDecalVolumes::AddView
 
-Runs after the animated models of the view have their joints. Costs a pass over the slots and a matrix per receiver.
+	Runs after the animated models of the view have their joints. Costs a pass over the slots and a matrix per receiver.
 ====================
 */
 decalVolumesView_t *idDecalVolumes::AddView( const viewDef_t *view ) {
@@ -754,6 +938,11 @@ decalVolumesView_t *idDecalVolumes::AddView( const viewDef_t *view ) {
 	return out;
 }
 
+/*
+====================
+idDecalVolumes::PrintStats
+====================
+*/
 void idDecalVolumes::PrintStats( void ) const {
 	int bodies = 0, entities = 0;
 	for ( int i = 0; i < slots.Num(); i++ ) {
@@ -764,6 +953,11 @@ void idDecalVolumes::PrintStats( void ) const {
 		numUsed, bodies, entities, slots.Num(), r_decalVolumesMax.GetInteger(), materials.Num(), spaces.Num() );
 }
 
+/*
+====================
+R_DecalVolumesInfo_f
+====================
+*/
 void R_DecalVolumesInfo_f( const idCmdArgs &args ) {
 	if ( tr.primaryWorld ) {
 		static_cast<idRenderWorldLocal *>( tr.primaryWorld )->decalVolumes.PrintStats();

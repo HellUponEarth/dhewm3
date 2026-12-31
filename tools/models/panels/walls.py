@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Wall panels of Mars City and its Underground: machinery walls, shutters, the X brace, pipe sets and the lattice column.
 
 Modelled facing +x (see neo/renderer/WallPanels.h). Walls are recessed: rim at x = 0, everything behind it. Pipe sets stand
@@ -37,13 +39,13 @@ def tube(pts, r, x, mat='frame', n=10, fil=16, seg=4):
         rings.append([p+(up*math.cos(2*math.pi*k/n)+s*math.sin(2*math.pi*k/n))*r/S for k in range(n)])
     return loft('tube', rings, mat)
 
-def done(name, P, w, h, wall=True, rays=160):
+def done(name, P, w, h, wall=True, rays=160, back=BACK):
     """wall: a recessed panel, trimmed to its exact size with an open back. Otherwise something that stands on a wall"""
     if not wall: P = P+[plate('wall', rect(-20, -20, w+20, h+20), -1, 0, 'dark')]
     o = join(name, P); print('INFO buried', cull_hidden(o, rays, 30, mirrored=False)); bm = bmesh.new(); bm.from_mesh(o.data)
     for ax, v, s in ((1, 0, -1), (1, w, 1), (2, 0, -1), (2, h, 1)):
         n = Vector([s if i == ax else 0 for i in range(3)]); bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=n*(v*s), plane_no=n, dist=1e-4, clear_outer=True)
-    low = BACK+.01 if wall else .002
+    low = back+.01 if wall else .002
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().x < low], context='FACES'); bm.to_mesh(o.data); bm.free(); return o
 
 def body(w=64, h=128, mat='paint'): return plate('body', rect(-3, -3, w+3, h+3), BACK, 0, mat)
@@ -95,6 +97,56 @@ def mcityc5():
     P += [slab(R(4, 884, 52, 926, 6), -2.4, -.05, 'frame', .2), slab(R(414, 884, 462, 926, 6), -2.4, -.05, 'frame', .2), hp(905, 9, 40, 426, -1.2, 'steel', 12)]
     P += [slab(R(x, 892, x+14, 918, 2), -2.3, .0, 'dark', w=.1) for x in (112, 226, 340)]; P += bolts((28, 438), (905,), -.05, .6, .25)
     return done('mcityc5', P, 64, 128)
+
+# ---- Mars City, white and olive wall with the striped box and the twelve shutters (mcityc2)
+def mcityc2():
+    scale(8, 128); b = body(); P = []
+    hole(b, R(48, 14, 464, 620, 8), 2.0, 'paint', taper=.5); hole(b, R(76, 594, 436, 630, 3), 3.0, 'dark')
+    hole(b, R(84, 704, 428, 940, 6), 1.5, 'dark')
+    for x0, x1 in ((-8, 12), (500, 520)): hole(b, R(x0, -24, x1, 962), 1.0, 'frame')
+    for x0, x1 in ((14, 48), (464, 498)): grv(b, x0, 320, x1, 324, .5)
+    grv(b, 12, 640, 500, 645, .6); grv(b, 12, 914, 84, 918, .5); grv(b, 428, 914, 500, 918, .5); hole(b, R(-24, 962, 536, 1050), .9, 'paint')
+    P.append(bevel(b, .18, 1, 28))
+    # raised lining of the recess, behind the box
+    for r in (R(82, 48, 430, 376, 5), R(82, 388, 188, 586, 4), R(322, 388, 430, 586, 4)): P.append(slab(r, -3, -1.55, 'paint', .1, .14))
+    P += [slab(R(56, y, 72, y+44, 3), -3, -1.6, 'paint', w=.1) for y in (120, 300, 480)]+[slab(R(438, y, 454, y+44, 3), -3, -1.6, 'paint', w=.1) for y in (120, 300, 480)]
+    for y in (100, 552):          # rubber buffers in steel cups
+        for x in (149, 358):
+            c = p2(x, y); P.append(bevel(cyl('cup', (-1.7, *c), X, 2.5, .75, 26, 'frame', 2.25), .14, 1)); P.append(bevel(cyl('pad', (-1.2, *c), X, 1.75, 1.0, 24, 'rubber', 1.45), .2, 2)); P.append(cyl('b', (-.25, *c), X, .55, .22, 6, 'steel', .46))
+    P += bolts((64, 448), (70, 198, 326, 454, 580), -2.0, .42, .22); P += bolts((96, 256, 416), (62, 362), -1.55, .36, .22); P += bolts((172, 340), (402, 572), -1.55, .36, .22)
+    # the box: frame, slanted louvres behind it, slot, orange plate with a grip
+    f = plate('box', R(190, 336, 320, 614, 6), -4, .55, 'frame', .25); hole(f, R(204, 356, 306, 504, 4), 1.9, 'dark', .55); hole(f, R(222, 514, 288, 529, 2), 1.4, 'dark', .55); hole(f, R(205, 556, 305, 603, 4), .5, 'dark', .55); P.append(bevel(f, .16, 1, 28))
+    lo, hi = p2(204, 504), p2(306, 356)
+    for k in range(-3, 8):
+        z0 = lo[1]+k*2.75; a, e = (lo[0]-.1, z0), (hi[0]+.1, z0+(hi[0]-lo[0])*.6); q = []
+        for y, z in (a, e): q.append((y, z))
+        # keep every louvre inside the opening
+        t = lambda zz: a[0]+(zz-a[1])/(e[1]-a[1])*(e[0]-a[0])
+        if q[0][1] < lo[1]-.1: q[0] = (t(lo[1]-.1), lo[1]-.1)
+        if q[1][1] > hi[1]-.6: q[1] = (t(hi[1]-.6), hi[1]-.6)
+        if q[1][0]-q[0][0] < .8: continue
+        P.append(loft('louvre', [[(-1.3, y, z), (.12, y, z+.55), (.12, y, z+1.35), (-.15, y, z+1.35), (-1.3, y, z+.35)] for y, z in q], 'steel'))
+    P.append(slab(R(208, 559, 302, 600, 3), -.2, .5, 'accent', w=.1)); P.append(slab(R(228, 564, 282, 595, 5), .3, .78, 'dark', .1, .1))
+    P += [beam((236, 568), (274, 591), 8, .6, 1.0, 'steel', w2=.08), beam((236, 591), (274, 568), 8, .6, .98, 'steel', w2=.08)]
+    P += bolts((198, 312), (346, 440, 542, 604), .55, .36, .22); P.append(cyl('lock', (.5, *p2(212, 521)), X, .6, .3, 14, 'steel', .5))
+    P.append(hp(612, 7, 82, 188, -1.4, 'steel')); P.append(hp(612, 7, 322, 430, -1.4, 'steel'))
+    for x0 in (22, 460): P.append(slab(R(x0, 594, x0+30, 636, 3), -.4, .5, 'paint', .15, .12))
+    # belt with the notice
+    P += [slab(R(14, 660, 216, 696, 3), -.4, .22, 'paint', w=.08), slab(R(292, 660, 498, 696, 3), -.4, .22, 'paint', w=.08), slab(R(228, 650, 280, 699, 3), -.4, .3, 'frame', w=.08), slab(R(232, 654, 276, 695, 2), .1, .38, 'paint', w=.04)]
+    # vent: twelve shutters and the service strip
+    v = plate('vent', R(90, 710, 422, 934, 4), -3, -.1, 'frame'); cols = ((107, 145), (157, 195), (208, 246), (260, 298), (312, 350), (364, 402)); hole(v, R(166, 894, 306, 928, 2), .5, 'frame', -.1)
+    for y0, y1 in ((720, 790), (810, 880)):
+        for a, c in cols:
+            hole(v, R(a, y0, c, y1, 2), 2.2, 'dark', -.1)
+            for k in range(6):
+                y = y0+k*(y1-y0)/6; P.append(loft('fin', [[(x-.1, q/S+o, H-yy/S) for x, yy in ((-1.9, y+1), (-.2, y+7.5), (-.08, y+9.5), (-.35, y+10), (-1.9, y+3.5))] for q, o in ((a, -.05), (c, .05))], 'steel'))
+    for x in (104, 146, 236, 300): grv(v, x, 893, x+1.6, 930, .3, -.1)
+    P.append(bevel(v, .1, 1, 28)); P += [slab(R(108, 899, 142, 926, 2), -.4, .12, 'paint', w=.05), slab(R(252, 899, 300, 924, 2), -1, -.2, 'paint', w=.05), slab(R(374, 899, 408, 926, 2), -.4, .12, 'paint', w=.05)]
+    P += [slab(R(x, y, x+12, y+8, 1), -1, -.25, 'dark', w=.05) for x in (178, 196) for y in (901, 914)]; P += [cyl('key', (-.2, *p2(x, 912)), X, .8, .4, 14, 'steel' if x != 330 else 'accent', .66) for x in (318, 342)]
+    P += bolts((97, 415), (717, 800, 889, 927), -.1, .34, .2); P += bolts((201, 305), (717, 800), -.1, .34, .2)
+    P += bolts((30, 482), (40, 180, 290, 360, 470, 560, 780, 885), 0, .46, .24)
+    P += [slab(R(x, 976, x+22, 984, 2), -1.2, -.5, 'dark', w=0) for x in (16, 474)]; P += [slab(R(-24, 1008, 536, 1050), -2, -.35, 'paint', w=.12)]; P += bolts((128, 384), (992,), -.9, .46, .3)
+    return done('mcityc2', P, 64, 128)
 
 # ---- Mars City, grey plates with the cable slot (mcityc12)
 def mcityc12():

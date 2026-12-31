@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+The light interactions are adapted from id Software's renderer/tr_render.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -22,7 +27,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 6 ////////////////////////////////////////////////////////
 // Forward lighting of translucent surfaces.
 //
 // Translucent surfaces (glass, energy fields, liquids) are not in the visibility buffer, so the deferred
@@ -84,8 +88,8 @@ typedef struct {
 const uint32_t VK_FORWARD_AMBIENT	= 1;
 const uint32_t VK_FORWARD_SHADOWS	= 2;
 const uint32_t VK_FORWARD_SPECULAR	= 4;
-const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;	// Code Modification - Quake 4 Vulkan
-const uint32_t VK_FORWARD_LINEAR			= 16;	// Code Modification - Linear Light
+const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;
+const uint32_t VK_FORWARD_LINEAR			= 16;
 
 enum {
 	VK_FORWARD_VERTEX_COLOR_IGNORE,
@@ -111,16 +115,15 @@ typedef struct {
 static struct {
 	bool							initialized;
 	nvrhi::ShaderHandle				vs;
-	nvrhi::ShaderHandle				packedVS;	// Code Modification - Packed Vertexes
+	nvrhi::ShaderHandle				packedVS;
 	nvrhi::ShaderHandle				ps;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
-	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle> pipelines;	// by cull mode and depth bias
-	nvrhi::IFramebuffer *			pipelinesFor;
+	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>	pipelines;	// by cull mode and depth bias
 
 	// binding set of the scene buffers and TLAS it was made for
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];
+	nvrhi::BindingSetDesc			setDesc;
 
 	// the light and surface being drawn
 	const viewLight_t *				vLight;
@@ -142,39 +145,29 @@ static struct {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_ForwardShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
+/*
+====================
+VK_Forward_Init
+====================
+*/
 void VK_Forward_Init( void ) {
-	memset( vkf.setKey, 0, sizeof( vkf.setKey ) );
-	vkf.pipelinesFor = NULL;
+	vkf.setDesc = nvrhi::BindingSetDesc();
 	vkf.draws = 0;
 	vkf.drawsSerial = 0;
 	vkf.initialized = false;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	vkf.vs = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex );
-	vkf.packedVS = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );	// Code Modification - Packed Vertexes
-	vkf.ps = VK_ForwardShader( "forward_interaction.frag", nvrhi::ShaderType::Pixel );
+	vkf.vs = VK_LoadShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex );
+	vkf.packedVS = VK_LoadShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );
+	vkf.ps = VK_LoadShader( "forward_interaction.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkf.vs || !vkf.ps ) {
 		return;
 	}
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::All;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc( nvrhi::ShaderType::All );
 	layout.addItem( nvrhi::BindingLayoutItem::VolatileConstantBuffer( 0 ) );
-	for ( int i = 11; i <= 16; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	VK_AddSceneLayout( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	vkf.layout = vkr.device->createBindingLayout( layout );
 
@@ -185,17 +178,21 @@ void VK_Forward_Init( void ) {
 	vkf.initialized = vkf.layout && vkf.cb;
 }
 
+/*
+====================
+VK_Forward_Shutdown
+====================
+*/
 void VK_Forward_Shutdown( void ) {
 	vkf.initialized = false;
 	vkf.set = nullptr;
-	memset( vkf.setKey, 0, sizeof( vkf.setKey ) );
+	vkf.setDesc = nvrhi::BindingSetDesc();
 	vkf.pipelines.clear();
-	vkf.pipelinesFor = NULL;
 	vkf.cb = nullptr;
 	vkf.layout = nullptr;
 	vkf.ps = nullptr;
 	vkf.vs = nullptr;
-	vkf.packedVS = nullptr;	// Code Modification - Packed Vertexes
+	vkf.packedVS = nullptr;
 }
 
 /*
@@ -206,70 +203,46 @@ void VK_Forward_Shutdown( void ) {
 ================================================================================================
 */
 
-// additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
-static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// Code Modification - Packed Vertexes: + packed
-	if ( vkf.pipelinesFor != vkr.backFramebuffer.Get() ) {
-		vkf.pipelines.clear();
-		vkf.pipelinesFor = vkr.backFramebuffer.Get();
-	}
-	uint32_t key = (uint32_t)cull | ( (uint32_t)biasIndex << 4 ) | ( packed ? 0x80000000u : 0u );
-	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkf.pipelines.find( key );
-	if ( it != vkf.pipelines.end() ) {
-		return it->second;
-	}
-	nvrhi::GraphicsPipelineDesc desc;
-	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setInputLayout( VK_Backend_StageInput( packed ) );
-	desc.setVertexShader( packed ? vkf.packedVS : vkf.vs );
-	desc.setPixelShader( vkf.ps );
-	desc.addBindingLayout( vkf.layout );
-	desc.addBindingLayout( VK_BindlessLayout() );
+/*
+====================
+VK_ForwardPipeline
 
-	nvrhi::RenderState &rs = desc.renderState;
-	rs.blendState.targets[0].enableBlend().setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::One )
-		.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
-	rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( false ).setDepthFunc( nvrhi::ComparisonFunc::Less )
-		.setStencilEnable( false );
-	rs.rasterState.setCullMode( cull ).setFrontCounterClockwise( true ).setDepthClipEnable( true ).setScissorEnable( true );
-	if ( biasIndex > 0 ) {
-		float factor, units;
-		VK_Backend_GetDepthBias( biasIndex, &factor, &units );
-		rs.rasterState.setSlopeScaleDepthBias( factor );
-		rs.rasterState.setDepthBias( (int)units );
+	Additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
+====================
+*/
+static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// + packed
+	uint32_t key = (uint32_t)cull | ( (uint32_t)biasIndex << 4 ) | ( packed ? 0x80000000u : 0u );
+	const bool made = vkf.pipelines.find( key ) != vkf.pipelines.end();
+	nvrhi::GraphicsPipelineHandle &pipeline = vkf.pipelines[key];
+	if ( !made ) {
+		VK_Backend_OrderSurfacePipeline( pipeline, packed ? vkf.packedVS : vkf.vs, vkf.ps, vkf.layout, packed, cull, biasIndex,
+			nvrhi::ComparisonFunc::Less, nvrhi::BlendFactor::One, nvrhi::BlendFactor::One );
 	}
-	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
-	if ( !pipeline ) {
-		common->Warning( "Vulkan: creating a forward interaction pipeline failed" );
-	}
-	vkf.pipelines[key] = pipeline;
 	return pipeline;
 }
 
+/*
+====================
+VK_Forward_PrepareMaterial
+====================
+*/
+void VK_Forward_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {
+	if ( vkf.initialized && material->ReceivesLighting() && material->Coverage() == MC_TRANSLUCENT ) {
+		VK_ForwardPipeline( cull, biasIndex, packed );
+	}
+}
+
+/*
+====================
+VK_ForwardSet
+====================
+*/
 static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas ) {
-	nvrhi::IBuffer *buffers[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	const void *key[8] = { buffers[0], buffers[1], buffers[2], buffers[3], buffers[4], buffers[5], tlas, vkf.cb.Get() };
-	for ( int i = 0; i < 6; i++ ) {
-		if ( !buffers[i] ) {
-			return NULL;
-		}
-	}
-	if ( vkf.set && !memcmp( key, vkf.setKey, sizeof( key ) ) ) {
-		return vkf.set;
-	}
 	nvrhi::BindingSetDesc desc;
 	desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkf.cb ) );
-	for ( int i = 0; i < 6; i++ ) {
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-	}
-	desc.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		desc.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
-	vkf.set = vkr.device->createBindingSet( desc, vkf.layout );
-	memcpy( vkf.setKey, key, sizeof( key ) );
-	return vkf.set;
+	VK_AddSceneItems( desc, tlas );
+	VK_AddSamplers( desc );
+	return VK_KeepSet( vkf.set, vkf.setDesc, desc, vkf.layout );
 }
 
 /*
@@ -280,6 +253,11 @@ static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_CopyVec4
+====================
+*/
 static void VK_CopyVec4( float dst[4], const idVec4 &v ) {
 	dst[0] = v[0];
 	dst[1] = v[1];
@@ -287,21 +265,13 @@ static void VK_CopyVec4( float dst[4], const idVec4 &v ) {
 	dst[3] = v[3];
 }
 
-// a 2D image as a bindless code; cube and 3D images (not valid here) become the fallback
-static uint32_t VK_ForwardTextureCode( idImage *image, idImage *fallback ) {
-	if ( !image ) {
-		image = fallback;
-	}
-	image->Bind();	// loads it and puts it into the bindless table
-	vkTextureRef_t ref = VK_GetTexture( image->texnum );
-	if ( ref.cube || ref.is3D ) {
-		fallback->Bind();
-		ref = VK_GetTexture( fallback->texnum );
-	}
-	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
-}
+/*
+====================
+VK_DrawForwardInteraction
 
-// RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
+	RB_ARB2_DrawInteraction for the forward pass: one draw of the surface with one interaction
+====================
+*/
 static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindingSet *set ) {
 	if ( vkf.draws >= (int)VK_MAX_FORWARD_DRAWS ) {
 		return;		// the constant buffer ring is exhausted, drop the rest of the frame
@@ -347,15 +317,15 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 	VK_CopyVec4( u.diffuseColor, din.diffuseColor );
 	VK_CopyVec4( u.specularColor, din.specularColor );
-	u.textures0[0] = VK_ForwardTextureCode( din.lightImage, globalImages->whiteImage );
-	u.textures0[1] = VK_ForwardTextureCode( vkf.vLight->falloffImage, globalImages->whiteImage );
-	u.textures0[2] = VK_ForwardTextureCode( din.bumpImage, globalImages->flatNormalMap );
-	u.textures0[3] = VK_ForwardTextureCode( din.diffuseImage, globalImages->blackImage );
-	u.textures1[0] = VK_ForwardTextureCode( din.specularImage, globalImages->blackImage );
+	u.textures0[0] = VK_TextureCode( din.lightImage, globalImages->whiteImage );
+	u.textures0[1] = VK_TextureCode( vkf.vLight->falloffImage, globalImages->whiteImage );
+	u.textures0[2] = VK_TextureCode( din.bumpImage, globalImages->flatNormalMap );
+	u.textures0[3] = VK_TextureCode( din.diffuseImage, globalImages->blackImage );
+	u.textures1[0] = VK_TextureCode( din.specularImage, globalImages->blackImage );
 	u.textures1[1] = ( vkf.ambient ? VK_FORWARD_AMBIENT : 0 ) | ( vkf.shadows ? VK_FORWARD_SHADOWS : 0 )
 		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 )
 		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 )
-		| ( VK_LinearLight() ? VK_FORWARD_LINEAR : 0 );	// Code Modification - Quake 4 Vulkan
+		| ( VK_LinearLight() ? VK_FORWARD_LINEAR : 0 );
 	switch ( din.vertexColor ) {
 		case SVC_MODULATE:			u.textures1[2] = VK_FORWARD_VERTEX_COLOR_MODULATE; break;
 		case SVC_INVERSE_MODULATE:	u.textures1[2] = VK_FORWARD_VERTEX_COLOR_INVERSE; break;
@@ -363,18 +333,24 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 	u.shadow[0] = r_vkShadowBias.GetFloat();
 	u.shadow[1] = r_vkShadowBiasScale.GetFloat();
-	u.shadow[2] = VK_LampRadius( vkf.vLight );	// Code Modification - Lamp Sizes
+	u.shadow[2] = VK_LampRadius( vkf.vLight );
 
 	const idMaterial *material = surf->material;
-	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	nvrhi::IGraphicsPipeline *pipeline = VK_ForwardPipeline( VK_Backend_CullMode( material->GetCullType() ),
-		VK_Backend_DepthBiasIndex( polygonOffset ), VK_Backend_PackedSurface( surf, false ) );	// Code Modification - Packed Vertexes
+		VK_Backend_DepthBiasIndex( polygonOffset ), VK_Backend_PackedSurface( surf, false ) );
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, set, vkf.cb, &u, sizeof( u ), false ) ) {
 		vkf.draws++;
 	}
 }
 
-// RB_SubmittInteraction
+/*
+====================
+VK_SubmitInteraction
+
+	RB_SubmittInteraction
+====================
+*/
 static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set ) {
 	if ( !din.bumpImage ) {
 		return;
@@ -389,14 +365,20 @@ static void VK_SubmitInteraction( vkInteraction_t &din, nvrhi::IBindingSet *set 
 		din.bumpImage = globalImages->flatNormalMap;
 	}
 	// if we wouldn't draw anything, don't draw
-	bool diffuse = ( din.diffuseColor[0] > 0 || din.diffuseColor[1] > 0 || din.diffuseColor[2] > 0 ) && din.diffuseImage != globalImages->blackImage;
-	bool specular = ( din.specularColor[0] > 0 || din.specularColor[1] > 0 || din.specularColor[2] > 0 ) && din.specularImage != globalImages->blackImage;
+	const bool diffuse = ( din.diffuseColor[0] > 0 || din.diffuseColor[1] > 0 || din.diffuseColor[2] > 0 ) && din.diffuseImage != globalImages->blackImage;
+	const bool specular = ( din.specularColor[0] > 0 || din.specularColor[1] > 0 || din.specularColor[2] > 0 ) && din.specularImage != globalImages->blackImage;
 	if ( diffuse || specular ) {
 		VK_DrawForwardInteraction( din, set );
 	}
 }
 
-// RB_CreateSingleDrawInteractions: every light stage times every bump / diffuse / specular group
+/*
+====================
+VK_SurfaceInteractions
+
+	RB_CreateSingleDrawInteractions: every light stage times every bump / diffuse / specular group
+====================
+*/
 static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *set ) {
 	const idMaterial *surfaceShader = surf->material;
 	const float *surfaceRegs = surf->shaderRegisters;
@@ -416,10 +398,10 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 		R_GlobalPlaneToLocal( surf->space->modelMatrix, vLight->lightProject[i], lightProject[i] );
 	}
 
-	int noSpecVar = r_supportNoSpecular.GetInteger();
-	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
-	// Code Modification - Render Thread: render snapshot, the lightDef may be gone (r_renderThread)
-	bool lightNoSpecular = allowNoSpecular && vLight->noSpecular;
+	const int noSpecVar = r_supportNoSpecular.GetInteger();
+	const bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
+	// render snapshot, the lightDef may be gone (r_renderThread)
+	const bool lightNoSpecular = allowNoSpecular && vLight->noSpecular;
 
 	vkInteraction_t din;
 	for ( int lightStageNum = 0; lightStageNum < lightShader->GetNumStages(); lightStageNum++ ) {
@@ -428,7 +410,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 			continue;
 		}
 		memset( &din, 0, sizeof( din ) );
-		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );	// Code Modification - Flashlight Beam
+		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );
 		for ( int i = 0; i < 4; i++ ) {
 			din.lightProjection[i] = idVec4( lightProject[i][0], lightProject[i][1], lightProject[i][2], lightProject[i][3] );
 		}
@@ -471,7 +453,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 					}
 					R_SetDrawInteraction( surfaceStage, surfaceRegs, &din.diffuseImage, din.diffuseMatrix, din.diffuseColor.ToFloatPtr() );
 					for ( int i = 0; i < 4; i++ ) {
-						din.diffuseColor[i] *= lightColor[i];
+						din.diffuseColor[i] *= lightColor[i] * VK_CharredDiffuse( surf->space->charred );
 					}
 					din.vertexColor = surfaceStage->vertexColor;
 					break;
@@ -483,7 +465,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 					if ( !lightNoSpecular ) {
 						R_SetDrawInteraction( surfaceStage, surfaceRegs, &din.specularImage, din.specularMatrix, din.specularColor.ToFloatPtr() );
 						for ( int i = 0; i < 4; i++ ) {
-							din.specularColor[i] *= lightColor[i];
+							din.specularColor[i] *= lightColor[i] * VK_CharredSpecular( surf->space->charred );
 						}
 						din.vertexColor = surfaceStage->vertexColor;
 					}
@@ -497,6 +479,11 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 	}
 }
 
+/*
+====================
+VK_Forward_DrawTranslucentInteractions
+====================
+*/
 void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view ) {
 	if ( !vkf.initialized || !r_vkTranslucentLighting.GetBool() || r_skipInteractions.GetBool() || r_skipTranslucent.GetBool() ) {
 		return;
@@ -525,12 +512,11 @@ void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view ) {
 		vkf.vLight = vLight;
 		vkf.ambient = lightShader->IsAmbientLight();
 		vkf.allowSpecular = !r_skipSpecular.GetBool() && !vkf.ambient;
-		// the deferred pass's rule: the front end leaves the caster lists empty when nothing may shadow
+		// the deferred pass's rule: the front end finds no casters when nothing may shadow
 		vkf.shadows = haveTlas && r_vkShadows.GetBool() && r_vkTranslucentShadows.GetBool() && !vkf.ambient
-			&& ( vLight->shadowMapCasters || vLight->shadowMapLocalCasters );
+			&& vLight->hasCasters && !vLight->fillShadows;	// + fillShadows
 		for ( const drawSurf_t *surf = vLight->translucentInteractions; surf; surf = surf->nextOnLight ) {
 			VK_SurfaceInteractions( surf, set );
 		}
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////

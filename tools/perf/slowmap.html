@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Slow spot map</title>
+<meta name="claude:search" content="Performance heat map of a game's levels. Each level is drawn from above on a dark ground, with numbered circles where the frame rate dropped and diamonds where the picture stopped. Pick a level and a build, zoom and drag the plan, and tap a mark to see the frame rate, what limited it and the exact position.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#141110;--panel:#1f1a18;--line:#4a403b;--ink:#f2ebe6;--soft:#b9aca4;--a:#f3c9a5;--b:#f08a4b;--c:#e8382c;--stop:#8fc7e8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1400px;margin:auto;padding:24px max(16px,3vw) 48px}
+h1,h2,button{font-family:"Chakra Petch","Segoe UI",sans-serif}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px;font-weight:600}
+h2{font-size:20px;margin:0 0 8px;font-weight:600}
+p{margin:0;color:var(--soft);max-width:70ch}
+nav,#runs{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);background:none;color:var(--ink);font-size:16px;font-weight:500;border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,g:focus-visible{outline:2px solid var(--stop);outline-offset:2px}
+#sum{margin:16px 0;color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+#map{position:relative;background:#141110;border:1px solid var(--line)}
+svg{display:block;width:100%;height:min(74vh,820px);touch-action:none;cursor:grab}
+.zoom{position:absolute;right:8px;top:8px;display:grid;gap:4px}
+.zoom button{width:44px;padding:0;background:var(--panel)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:14px;color:var(--soft)}
+.key i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px}
+.key i.d{border-radius:0;transform:rotate(45deg) scale(.75)}
+#one{background:var(--panel);padding:16px;margin-bottom:16px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0}
+dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+ol{list-style:none;margin:0;padding:0;max-height:min(44vh,480px);overflow-y:auto}
+li button{display:grid;grid-template-columns:28px 74px minmax(0,1fr);gap:8px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font:15px/1.35 Barlow,"Segoe UI",sans-serif;padding:8px 6px}
+li b{font-weight:600}
+text{font:600 12px Barlow,"Segoe UI",sans-serif;text-anchor:middle;fill:#141110;pointer-events:none}
+g[role=button]{cursor:pointer}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}svg{height:56vh}ol{max-height:none}}
+</style></head><body><main>
+<h1>Where the game gets slow</h1>
+<p id="note"></p>
+<nav id="levels" aria-label="Level"></nav>
+<div id="runs" aria-label="Build"></div>
+<p id="sum"></p>
+<div class="two">
+<div><div id="map"><svg id="svg" role="group" aria-label="Level seen from above"></svg>
+<div class="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button><button id="all" aria-label="Show the whole level">⤢</button></div></div>
+<div class="key" id="key"></div></div>
+<div><div id="one"></div><h2 id="head"></h2><ol id="list"></ol></div>
+</div></main>
+<script>{
+const DATA = /*DATA*/;
+const $ = id => document.getElementById(id), SVG = 'http://www.w3.org/2000/svg';
+const colour = fps => fps < 30 ? '#e8382c' : fps < 45 ? '#f08a4b' : fps < 55 ? '#f3c9a5' : '#7d7570';
+const title = n => ({mars_city1:'Mars City',mc_underground:'Mars City Underground',mars_city2:'Mars City, second visit',admin:'Administration',enpro:'EnPro Plant',commoutside:'Communications Transfer',comm1:'Communications',recycling1:'Recycling 1',recycling2:'Recycling 2',monorail:'Monorail',caverns1:'Caverns 1',caverns2:'Caverns 2',hell1:'Hell',hellhole:'Primary Excavation',cpu:'Central Processing',cpuboss:'Central Processing, boss',site3:'Site 3'})[n]
+	|| n.replace(/^alphalabs/, 'Alpha Labs ').replace(/^delta/, 'Delta Labs ').replace(/_/g, ' ');
+const range = s => s.low === s.high ? s.low + ' FPS' : s.low + '–' + s.high + ' FPS';
+let level = DATA.levels[0], run = level.runs[0], picked = null, view, marks = [];
+
+const el = (tag, set, parent) => { const e = document.createElementNS(SVG, tag); for (const k in set) e.setAttribute(k, set[k]); parent?.append(e); return e; };
+const X = at => (at[0] - level.left) * level.scale, Y = at => (level.top - at[1]) * level.scale;
+const button = (text, on, click) => { const b = document.createElement('button'); b.textContent = text; b.setAttribute('aria-pressed', on); b.onclick = click; return b; };
+
+function details() {
+	const rows = !picked ? [] : picked.ms ? [['Place', picked.place], ['Picture stood still', picked.ms + ' ms'], ['Longest part', picked.why]]
+		: [['Place', picked.place], ['Speed', range(picked)], ['Measured', picked.times === 1 ? 'once' : picked.times + ' times'],
+			['Limited by', picked.by.map(([k, n]) => k + (picked.by.length > 1 ? ' (' + n + '×)' : '')).join(', ')], ['Costliest on the card', picked.passes.join(', ')]];
+	if (picked) rows.push(['Go there', 'setviewpos ' + picked.at.join(' ') + (picked.ms ? '' : ' ' + picked.yaw)]);
+	const h = document.createElement('h2'), dl = document.createElement('dl');
+	h.textContent = !picked ? 'Nothing slow was logged here' : picked.ms ? 'Stop' : 'Slow place ' + (run.slow.indexOf(picked) + 1);
+	for (const [k, v] of rows) if (v) { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; dl.append(a, b); }
+	$('one').replaceChildren(h, dl);
+}
+// marks keep their size on the screen while the plan is zoomed
+function place() {
+	$('svg').setAttribute('viewBox', view.join(' '));
+	const box = $('svg').getBoundingClientRect(), unit = 1 / Math.min(box.width / view[2], box.height / view[3]);
+	for (const m of marks) m.g.setAttribute('transform', `translate(${X(m.s.at)} ${Y(m.s.at)}) scale(${unit * (m.s === picked ? 1.35 : 1)})`);
+}
+function pick(s, centre) {
+	picked = s;
+	for (const m of marks) m.ring.setAttribute('stroke', m.s === s ? '#ffffff' : '#141110');
+	for (const b of $('list').querySelectorAll('button')) b.setAttribute('aria-pressed', b.spot === s);
+	const m = marks.find(m => m.s === s);
+	if (m) m.g.parentNode.append(m.g);
+	if (centre && s) { view[0] = X(s.at) - view[2] / 2; view[1] = Y(s.at) - view[3] / 2; }
+	details(); place();
+}
+function whole() { view = [0, 0, level.width, level.height]; place(); }
+function zoom(by, cx = view[0] + view[2] / 2, cy = view[1] + view[3] / 2) {
+	const f = Math.min(1, Math.max(.05, view[2] * by / level.width)) * level.width / view[2];
+	view = [cx - (cx - view[0]) * f, cy - (cy - view[1]) * f, view[2] * f, view[3] * f]; place();
+}
+function draw() {
+	$('levels').replaceChildren(...DATA.levels.map(l => button(title(l.name), l === level, () => { level = l; run = l.runs[0]; draw(); })));
+	$('runs').replaceChildren(...level.runs.map(r => button('Build of ' + (r.built || 'unknown date') + (r.changed ? ', level of ' + r.changed : ''), r === run, () => { run = r; draw(); })));
+	$('sum').textContent = `${Math.max(1, Math.round(run.seconds / 60))} minutes played, ${run.fps} FPS on average, ${run.under55} % of the time under 55 FPS, ${run.under30} % under 30.`;
+	const svg = $('svg'); svg.replaceChildren(); marks = [];
+	el('image', {href: level.plan, width: level.width, height: level.height}, svg);
+	run.way.forEach((w, i) => {
+		const n = run.way[i + 1];
+		// a jump is a loaded game or a teleport, not a walk
+		if (n && Math.hypot(n[0] - w[0], n[1] - w[1]) < 700) el('line', {x1: X(w), y1: Y(w), x2: X(n), y2: Y(n), stroke: colour(n[4]), 'stroke-width': 3, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke'}, svg);
+	});
+	const add = (s, r, shape, label) => {
+		const g = el('g', {role: 'button', tabindex: 0, 'aria-label': label}, svg);
+		el('circle', {r: 16, fill: 'transparent'}, g);
+		const ring = el(...shape, g); marks.push({s, g, ring}); el('title', {}, g).textContent = label;
+		g.onclick = () => pick(s); g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(s); } };
+		return g;
+	};
+	for (const s of run.stops) add(s, 7, ['path', {d: 'M0-7L7 0L0 7L-7 0Z', fill: '#8fc7e8', stroke: '#141110', 'stroke-width': 2}], `Stop of ${s.ms} ms`);
+	[...run.slow].reverse().forEach(s => {
+		const n = run.slow.indexOf(s) + 1, r = s.low < 30 ? 15 : s.low < 45 ? 12.5 : 10;
+		el('text', {y: 4}, add(s, r, ['circle', {r, fill: colour(s.low), stroke: '#141110', 'stroke-width': 2}], `Slow place ${n}, ${range(s)}`)).textContent = n;
+	});
+	$('head').textContent = `${run.slow.length} slow places, ${run.stops.length} stops`;
+	$('list').replaceChildren(...[...run.slow, ...run.stops].map(s => {
+		const li = document.createElement('li'), b = button('', false, () => pick(s, true));
+		const cells = s.ms ? ['◆', s.ms + ' ms', s.place || s.why] : [run.slow.indexOf(s) + 1, range(s), s.place || s.by[0][0]];
+		for (const c of cells) { const e = document.createElement(b.children.length === 1 ? 'b' : 'span'); e.textContent = c; b.append(e); }
+		b.spot = s; li.append(b); return li;
+	}));
+	whole(); pick(run.slow[0] || run.stops[0] || null);
+	const key = [['#e8382c', 'under 30 FPS'], ['#f08a4b', '30 to 44'], ['#f3c9a5', '45 to 54'], ...(run.way.length ? [['#7d7570', 'your way, 55 or more']] : []), ['#8fc7e8', 'picture stood still for 0.1 s or more', 1]];
+	$('key').replaceChildren(...key.map(([c, t, d]) => { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c; if (d) i.className = 'd'; s.append(i, t); return s; }));
+}
+const svg = $('svg'), touches = new Map();
+const point = e => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; };
+svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, ...point(e)); }, {passive: false});
+svg.addEventListener('pointerdown', e => touches.set(e.pointerId, [e.clientX, e.clientY]));
+addEventListener('pointermove', e => {
+	const was = touches.get(e.pointerId); if (!was) return;
+	const others = [...touches].filter(([id]) => id !== e.pointerId).map(t => t[1]);
+	if (others.length) {
+		const o = others[0], d0 = Math.hypot(was[0] - o[0], was[1] - o[1]), d1 = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
+		if (d1 > 0) zoom(d0 / d1, ...point({clientX: (e.clientX + o[0]) / 2, clientY: (e.clientY + o[1]) / 2}));
+	} else {
+		const k = svg.getScreenCTM().a; view[0] -= (e.clientX - was[0]) / k; view[1] -= (e.clientY - was[1]) / k; place();
+	}
+	touches.set(e.pointerId, [e.clientX, e.clientY]);
+});
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, e => touches.delete(e.pointerId));
+$('in').onclick = () => zoom(1 / 1.5); $('out').onclick = () => zoom(1.5); $('all').onclick = whole;
+$('note').textContent = DATA.note;
+draw();
+const resized = new ResizeObserver(place); resized.observe(svg);
+}</script></body></html>

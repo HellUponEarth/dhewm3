@@ -271,6 +271,8 @@ private:
 ===============================================================================
 */
 
+class idBendDoor;	// Code Modification - Bending Metal
+
 class idAnimated : public idAFEntity_Gibbable {
 public:
 	CLASS_PROTOTYPE( idAnimated );
@@ -286,6 +288,15 @@ public:
 	bool					StartRagdoll( void );
 	virtual bool			GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis );
 
+	// Code Modification - Bending Metal
+	virtual void			Think( void );
+	virtual void			Present( void );
+	// End of Code Modification - Bending Metal
+	// Code Modification - Cutscene Editor: "def_head" puts a head on the body, id's people have theirs in a model of its own
+	virtual void			Hide( void );
+	virtual void			Show( void );
+	// End of Code Modification - Cutscene Editor
+
 private:
 	int						num_anims;
 	int						current_anim_index;
@@ -294,7 +305,10 @@ private:
 	jointHandle_t			soundJoint;
 	idEntityPtr<idEntity>	activator;
 	bool					activated;
+	idBendDoor *			bendDoor;		// Code Modification - Bending Metal: draws this model bent by blows, NULL = the animation
 
+	void					SetupHead( void );		// Code Modification - Cutscene Editor
+	idAFAttachment *		GetHead( void ) const;	// Code Modification - Cutscene Editor: NULL = the model is complete
 	void					PlayNextAnim( void );
 
 	void					Event_Activate( idEntity *activator );

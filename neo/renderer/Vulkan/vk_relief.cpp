@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Texture Relief ////////////////////////////////////////////////////////////////
 //
 // Real 3D geometry from textures, for the brushes and patches of a map.
 //
@@ -42,7 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // cached in reliefcache/ under the save path.
 //
 // Threads and data: the height fields are requested by the main thread while the back end is idle
-// (VK_Relief_LoadWorld), since image files can't be read anywhere else. Everything per surface belongs to the back
+// (VK_Relief_LoadWorld), since images can't be decoded anywhere else. Everything per surface belongs to the back
 // end's thread. The background threads only see jobs, which own copies of all they need.
 //
 // Cost: about 45 bytes per triangle in the pools plus its acceleration structure (r_vkReliefMaxTriangles limits it),
@@ -70,10 +58,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <algorithm>
 
 #include "sys/platform.h"
+#include "idlib/containers/UnionFind.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "framework/Session.h"
+#include "framework/StreamingIO.h"
 #include "framework/DeclSkin.h"
 
 #include "renderer/ReliefMesh.h"
@@ -138,33 +128,36 @@ typedef enum {
 
 // the heights of one texture. Written by one thread, then published through state.
 typedef struct reliefSource_s {
-	std::string				program;		// image program
+	std::string				program;	// image program
 	bool					isHeightMap;
-	bool					atlas;			// of a prop, from a normal map
+	bool					atlas;		// of a prop, from a normal map
 	reliefField_t			field;
 	std::atomic<int>		state;
-	bool					saveCache;		// main thread: not in the cache yet
-	std::vector<uint8_t>	rgba;			// input, empty when the heights came from the cache
+	bool					saveCache;	// main thread: not in the cache yet
+	int						request;	// main thread: the I/O threads look for its cache file, 0 = done
+	bool					needsImage;	// what they found: not in the cache
+	std::vector<uint8_t>	rgba;		// input, empty when the heights came from the cache
 	int						width, height;
 	int						size;
-	reliefSource_s() : isHeightMap( false ), atlas( false ), state( RSRC_WORKING ), saveCache( false ), width( 0 ), height( 0 ), size( 0 ) {}
+							reliefSource_s() : isHeightMap( false ), atlas( false ), state( RSRC_WORKING ), saveCache( false ), request( 0 ), needsImage( false ), width( 0 ), height( 0 ), size( 0 ) {}
+							~reliefSource_s() { if ( request ) { StreamIO_Release( request ); } }	// may still be reading into it
 } reliefSource_t;
 
 typedef struct {
 	// input
-	uint64_t							ticket;		// 0: a height field job (source), else a mesh
-	std::shared_ptr<reliefSource_t>		source;
-	std::vector<reliefVert_t>			verts;
-	std::vector<int>					indexes;
-	reliefParms_t						parms;
+	uint64_t								ticket;	// 0: a height field job (source), else a mesh
+	std::shared_ptr<reliefSource_t>			source;
+	std::vector<reliefVert_t>				verts;
+	std::vector<int>						indexes;
+	reliefParms_t							parms;
 	std::shared_ptr<std::vector<float> >	solid;	// parms.solid
-	std::vector<float>					others;		// parms.others (Relief Contact Fix)
+	std::vector<float>						others;	// parms.others (Relief Contact Fix)
 	std::shared_ptr<const std::vector<idVec3> >	worldTris;	// that others is picked from, null = none
-	float								modelMatrix[16];
+	float									modelMatrix[16];
 	// output
-	reliefResult_t						result;
-	reliefMesh_t						mesh;
-	vkMeshletData_t						meshlets;
+	reliefResult_t							result;
+	reliefMesh_t							mesh;
+	vkMeshletData_t							meshlets;
 } reliefJob_t;
 
 typedef std::shared_ptr<reliefJob_t> reliefJobPtr_t;
@@ -185,6 +178,11 @@ static struct reliefThreads_s {
 	size_t							fieldBytes;		// of the images waiting
 } vkrq;
 
+/*
+====================
+VK_Relief_RunField
+====================
+*/
 static void VK_Relief_RunField( reliefSource_t &src ) {
 	bool ok = false;
 	try {
@@ -205,6 +203,11 @@ static void VK_Relief_RunField( reliefSource_t &src ) {
 
 static void VK_Relief_CollectOthers( reliefJob_t &job );
 
+/*
+====================
+VK_Relief_RunMesh
+====================
+*/
 static void VK_Relief_RunMesh( reliefJob_t &job ) {
 	try {
 		if ( job.worldTris ) {
@@ -229,6 +232,11 @@ static void VK_Relief_RunMesh( reliefJob_t &job ) {
 	job.worldTris.reset();
 }
 
+/*
+====================
+VK_Relief_Thread
+====================
+*/
 static void VK_Relief_Thread( int number ) {
 	std::unique_lock<std::mutex> guard( vkrq.lock );
 	while ( !vkrq.quit ) {
@@ -255,6 +263,11 @@ static void VK_Relief_Thread( int number ) {
 	}
 }
 
+/*
+====================
+VK_Relief_StartThreads
+====================
+*/
 static void VK_Relief_StartThreads( void ) {
 	if ( !vkrq.threads.empty() ) {
 		return;
@@ -269,6 +282,11 @@ static void VK_Relief_StartThreads( void ) {
 	}
 }
 
+/*
+====================
+VK_Relief_StopThreads
+====================
+*/
 static void VK_Relief_StopThreads( void ) {
 	{
 		std::lock_guard<std::mutex> guard( vkrq.lock );
@@ -301,8 +319,8 @@ typedef struct {
 struct reliefKey_t {
 	const srfTriangles_t *	tri;
 	const idMaterial *		material;	// a skin can change it
-	int						level;		// of distance, props only; -1 = made for a camera position (map geometry)
-	bool operator==( const reliefKey_t &o ) const { return tri == o.tri && material == o.material && level == o.level; }
+	int						level;	// of distance, props only; -1 = made for a camera position (map geometry)
+	bool					operator==( const reliefKey_t &o ) const { return tri == o.tri && material == o.material && level == o.level; }
 };
 struct reliefKeyHash_t {
 	size_t operator()( const reliefKey_t &k ) const {
@@ -313,7 +331,7 @@ struct reliefKeyHash_t {
 struct reliefDrawnKey_t {
 	const void *	block;
 	const void *	space;
-	bool operator==( const reliefDrawnKey_t &o ) const { return block == o.block && space == o.space; }
+	bool			operator==( const reliefDrawnKey_t &o ) const { return block == o.block && space == o.space; }
 };
 struct reliefDrawnHash_t {
 	size_t operator()( const reliefDrawnKey_t &k ) const { return std::hash<const void *>()( k.block ) * 31 + std::hash<const void *>()( k.space ); }
@@ -322,6 +340,11 @@ struct reliefDrawnHash_t {
 // distance ranges of props: below 64 units, then doubling
 const int PROP_LEVELS = 7;
 
+/*
+====================
+VK_Relief_PropLevel
+====================
+*/
 static int VK_Relief_PropLevel( float distance ) {
 	int level = 0;
 	for ( float end = 64.0f; distance >= end && level < PROP_LEVELS - 1; end *= 2.0f ) {
@@ -330,7 +353,13 @@ static int VK_Relief_PropLevel( float distance ) {
 	return level;
 }
 
-// the nearest distance of a range, where the mesh must be good enough
+/*
+====================
+VK_Relief_PropDistance
+
+	The nearest distance of a range, where the mesh must be good enough
+====================
+*/
 static float VK_Relief_PropDistance( int level ) {
 	return level == 0 ? 24.0f : 32.0f * (float)( 1 << level );
 }
@@ -363,14 +392,14 @@ typedef struct {
 } reliefEntry_t;
 
 typedef struct {
-	float			distance;
-	reliefKey_t		key;
+	float				distance;
+	reliefKey_t			key;
 	const idDrawVert *	verts;
 	const glIndex_t *	indexes;
-	idVec3			camera;
-	float			reuseRadius;
-	float			errorPerUnit;
-	float			modelMatrix[16];	// Code Modification - Relief Contact Fix: where the surface is in the world
+	idVec3				camera;
+	float				reuseRadius;
+	float				errorPerUnit;
+	float				modelMatrix[16];	// where the surface is in the world
 } reliefRequest_t;
 
 typedef std::unordered_map<reliefKey_t, reliefEntry_t, reliefKeyHash_t>	reliefEntries_t;
@@ -385,36 +414,41 @@ typedef struct {
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
 static struct reliefState_s {
-	bool			initialized;
-	uint32_t		poolTriangles;	// what the static pools have room for
+	bool														initialized;
+	uint32_t													poolTriangles;		// what the static pools have room for
 
 	std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >	sources;
-	std::unordered_map<const idMaterial *, reliefMaterial_t>			materials;
-	std::unordered_map<const idMaterial *, reliefMaterial_t>			propMaterials[2];	// [1]: heights for an atlas
-	std::unordered_map<const srfTriangles_t *, reliefProp_t>			props;
+	std::unordered_map<const idMaterial *, reliefMaterial_t>	materials;
+	std::unordered_map<const idMaterial *, reliefMaterial_t>	propMaterials[2];	// [1]: heights for an atlas
+	std::unordered_map<const srfTriangles_t *, reliefProp_t>	props;
 	// opaque triangles of the areas, 3 corners each. The threads read it: never changed while a job holds it.
-	std::shared_ptr<std::vector<idVec3> >	worldTris;
-	int				loadMsec;		// what the level load spent here
+	std::shared_ptr<std::vector<idVec3> >						worldTris;
+	int															loadMsec;			// what the level load spent here
 
-	reliefEntries_t	entries;
-	std::unordered_map<uint64_t, reliefKey_t>	byId;
-	uint64_t		nextId;
-	reliefBudget_t	budget[2];		// [0] map geometry, [1] props
-	int				pending;
-	uint32_t		settings;		// checksum of the cvars that shape a mesh
+	reliefEntries_t												entries;
+	std::unordered_map<uint64_t, reliefKey_t>					byId;
+	uint64_t													nextId;
+	reliefBudget_t												budget[2];			// [0] map geometry, [1] props
+	int															pending;
+	uint32_t													settings;			// checksum of the cvars that shape a mesh
 
 	// this view
-	uint64_t		viewSerial;
-	const viewDef_t *	view;
-	bool			historyView;
-	float			pixelsPerUnit;
-	float			decalTolerance;
+	uint64_t													viewSerial;
+	const viewDef_t *											view;
+	bool														historyView;
+	float														pixelsPerUnit;
+	float														decalTolerance;
 	std::unordered_map<reliefDrawnKey_t, std::pair<const idMaterial *, int>, reliefDrawnHash_t>	drawn;	// -> material, slot
-	std::vector<reliefRequest_t>	requests;
+	std::vector<reliefRequest_t>								requests;
 } vkrl;
 
 const int RELIEF_CACHE_MAGIC = ( '2' << 24 ) | ( 'F' << 16 ) | ( 'L' << 8 ) | 'R';
 
+/*
+====================
+VK_Relief_TextureSize
+====================
+*/
 static int VK_Relief_TextureSize( void ) {
 	int size = 64;
 	while ( size * 2 <= r_vkReliefTextureSize.GetInteger() ) {
@@ -423,6 +457,11 @@ static int VK_Relief_TextureSize( void ) {
 	return size;
 }
 
+/*
+====================
+VK_Relief_CacheName
+====================
+*/
 static idStr VK_Relief_CacheName( const reliefSource_t &src ) {
 	uint64_t h = 14695981039346656037ull;
 	for ( size_t i = 0; i < src.program.size(); i++ ) {
@@ -431,7 +470,13 @@ static idStr VK_Relief_CacheName( const reliefSource_t &src ) {
 	return idStr( va( "reliefcache/%08x%08x_%c%d.rlf", (unsigned int)( h >> 32 ), (unsigned int)h, src.isHeightMap ? 'h' : ( src.atlas ? 'a' : 'n' ), src.size ) );
 }
 
-// false: not cached, or older than its image
+/*
+====================
+VK_Relief_ReadCache
+
+	false: not cached, or older than its image
+====================
+*/
 static bool VK_Relief_ReadCache( reliefSource_t &src, ID_TIME_T sourceTime, bool &flat ) {
 	if ( !r_vkReliefCache.GetBool() ) {
 		return false;
@@ -474,6 +519,11 @@ static bool VK_Relief_ReadCache( reliefSource_t &src, ID_TIME_T sourceTime, bool
 	return ok;
 }
 
+/*
+====================
+VK_Relief_WriteCache
+====================
+*/
 static void VK_Relief_WriteCache( reliefSource_t &src ) {
 	src.saveCache = false;
 	idFile *f = fileSystem->OpenFileWrite( VK_Relief_CacheName( src ) );
@@ -493,7 +543,13 @@ static void VK_Relief_WriteCache( reliefSource_t &src ) {
 	fileSystem->CloseFile( f );
 }
 
-// halves an image, so that the queue doesn't hold hundreds of 4K images (the heights are coarser anyway)
+/*
+====================
+VK_Relief_HalfImage
+
+	Halves an image, so that the queue doesn't hold hundreds of 4K images (the heights are coarser anyway)
+====================
+*/
 static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &height ) {
 	const int w = width / 2, h = height / 2;
 	for ( int y = 0; y < h; y++ ) {
@@ -510,47 +566,61 @@ static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &he
 	rgba.resize( (size_t)w * h * 4 );
 }
 
-// the heights of an image program, from memory, the cache or the image; NULL = no such image
-static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop ) {
-	const int size = VK_Relief_TextureSize();
-	const std::string key = std::string( va( "%c%d ", isHeightMap ? 'h' : ( prop ? 'a' : 'n' ), size ) ) + program;
-	std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.find( key );
-	if ( it != vkrl.sources.end() ) {
-		return it->second;
-	}
-	std::shared_ptr<reliefSource_t> src = std::make_shared<reliefSource_t>();
-	src->program = program;
-	src->isHeightMap = isHeightMap;
-	src->atlas = prop && !isHeightMap;
-	src->size = size;
-	vkrl.sources[key] = src;
+/*
+====================
+VK_Relief_FindCached
 
+	Any thread
+====================
+*/
+static bool VK_Relief_FindCached( idFile *, void *, void *data ) {
+	reliefSource_t &src = *(reliefSource_t *)data;
 	ID_TIME_T sourceTime = FILE_NOT_FOUND_TIMESTAMP;
-	R_LoadImageProgram( program, NULL, NULL, NULL, &sourceTime );
-	if ( sourceTime == FILE_NOT_FOUND_TIMESTAMP ) {
-		src->state = RSRC_NONE;
-		return src;
-	}
+	R_LoadImageProgram( src.program.c_str(), NULL, NULL, NULL, &sourceTime );
 	bool flat = false;
-	if ( VK_Relief_ReadCache( *src, sourceTime, flat ) ) {
-		if ( flat ) {
+	if ( sourceTime == FILE_NOT_FOUND_TIMESTAMP ) {
+		src.state = RSRC_NONE;
+	} else if ( !VK_Relief_ReadCache( src, sourceTime, flat ) ) {
+		src.needsImage = true;
+	} else if ( flat ) {
+		src.state = RSRC_NONE;
+	}
+	return true;
+}
+
+/*
+====================
+VK_Relief_FinishSource
+
+	Reads the image if the heights weren't cached, and queues the work on them
+====================
+*/
+static void VK_Relief_FinishSource( const std::shared_ptr<reliefSource_t> &src ) {
+	if ( src->request ) {
+		const bool read = StreamIO_Wait( src->request ) == STREAMIO_DONE;
+		StreamIO_Release( src->request );
+		src->request = 0;
+		if ( !read ) {
 			src->state = RSRC_NONE;
-			return src;
 		}
-	} else {
+	}
+	if ( src->state == RSRC_NONE ) {
+		return;
+	}
+	if ( src->needsImage ) {
 		byte *pic = NULL;
 		int width = 0, height = 0;
-		R_LoadImageProgram( program, &pic, &width, &height, NULL );
+		R_LoadImageProgram( src->program.c_str(), &pic, &width, &height, NULL );
 		if ( !pic || width < 1 || height < 1 ) {
 			if ( pic ) {
 				R_StaticFree( pic );
 			}
 			src->state = RSRC_NONE;
-			return src;
+			return;
 		}
 		src->rgba.assign( pic, pic + (size_t)width * height * 4 );
 		R_StaticFree( pic );
-		while ( Min( width, height ) >= 2 * Max( 2, size ) && ( width & 1 ) == 0 && ( height & 1 ) == 0 ) {
+		while ( Min( width, height ) >= 2 * Max( 2, src->size ) && ( width & 1 ) == 0 && ( height & 1 ) == 0 ) {
 			VK_Relief_HalfImage( src->rgba, width, height );
 		}
 		src->width = width;
@@ -571,10 +641,60 @@ static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bo
 		vkrq.fieldJobs.push_back( job );
 	}
 	vkrq.wake.notify_all();		// not notify_one: it could wake a thread that is only here for the other kind
+}
+
+/*
+====================
+VK_Relief_FinishSources
+====================
+*/
+static void VK_Relief_FinishSources( void ) {
+	for ( std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.begin(); it != vkrl.sources.end(); ++it ) {
+		if ( it->second->request ) {
+			VK_Relief_FinishSource( it->second );
+			session->PacifierUpdate();
+		}
+	}
+}
+
+/*
+====================
+VK_Relief_Source
+
+	The heights of an image program, from memory, the cache or the image; state is RSRC_NONE if there are none.
+	While a level loads the I/O threads look for the cache files, and VK_Relief_EndLevelLoad() waits for them.
+====================
+*/
+static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop ) {
+	const int size = VK_Relief_TextureSize();
+	const std::string key = std::string( va( "%c%d ", isHeightMap ? 'h' : ( prop ? 'a' : 'n' ), size ) ) + program;
+	std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.find( key );
+	if ( it != vkrl.sources.end() ) {
+		return it->second;
+	}
+	std::shared_ptr<reliefSource_t> src = std::make_shared<reliefSource_t>();
+	src->program = program;
+	src->isHeightMap = isHeightMap;
+	src->atlas = prop && !isHeightMap;
+	src->size = size;
+	vkrl.sources[key] = src;
+	if ( StreamIO_ReadsInParallel() ) {
+		src->request = StreamIO_ReadWith( NULL, 0, NULL, 0, VK_Relief_FindCached, src.get() );
+	}
+	if ( !src->request ) {
+		VK_Relief_FindCached( NULL, NULL, src.get() );
+		VK_Relief_FinishSource( src );
+	}
 	return src;
 }
 
-// can this material have relief, and where do its heights come from
+/*
+====================
+VK_Relief_MaterialSource
+
+	Can this material have relief, and where do its heights come from
+====================
+*/
 static bool VK_Relief_MaterialSource( const idMaterial *material, idStr &program, bool &isHeightMap ) {
 	if ( !material || !material->IsDrawn() || !material->ReceivesLighting() || material->NoDisplacement() || material->HasGui()
 		|| material->HasSubview() || material->IsPortalSky() || material->Deform() != DFRM_NONE || material->GetGpuDeform() != GPUDEFORM_NONE
@@ -608,6 +728,11 @@ static bool VK_Relief_MaterialSource( const idMaterial *material, idStr &program
 	return program.Length() > 0 && program[0] != '_';	// _flat and other generated images
 }
 
+/*
+====================
+VK_Relief_FreeEntry
+====================
+*/
 static void VK_Relief_FreeEntry( reliefEntry_t &e ) {
 	if ( e.slot >= 0 ) {
 		VK_Scene_FreeStaticMesh( e.slot );
@@ -617,6 +742,11 @@ static void VK_Relief_FreeEntry( reliefEntry_t &e ) {
 	}
 }
 
+/*
+====================
+VK_Relief_ClearEntries
+====================
+*/
 static void VK_Relief_ClearEntries( void ) {
 	for ( reliefEntries_t::iterator it = vkrl.entries.begin(); it != vkrl.entries.end(); ++it ) {
 		VK_Relief_FreeEntry( it->second );
@@ -629,6 +759,11 @@ static void VK_Relief_ClearEntries( void ) {
 	vkrl.decalTolerance = 0.0f;
 }
 
+/*
+====================
+VK_Relief_EraseEntry
+====================
+*/
 static void VK_Relief_EraseEntry( reliefEntries_t::iterator &it ) {
 	VK_Relief_FreeEntry( it->second );
 	vkrl.pending -= it->second.pending ? 1 : 0;
@@ -636,7 +771,13 @@ static void VK_Relief_EraseEntry( reliefEntries_t::iterator &it ) {
 	it = vkrl.entries.erase( it );
 }
 
-// looks up the heights of a material once
+/*
+====================
+VK_Relief_AddMaterial
+
+	Looks up the heights of a material once
+====================
+*/
 static void VK_Relief_AddMaterial( std::unordered_map<const idMaterial *, reliefMaterial_t> &table, const idMaterial *material, bool prop ) {
 	if ( table.find( material ) != table.end() ) {
 		return;
@@ -654,7 +795,13 @@ static void VK_Relief_AddMaterial( std::unordered_map<const idMaterial *, relief
 	session->PacifierUpdate();
 }
 
-// monsters and weapons stay as they are (user), so do the pieces of the former
+/*
+====================
+VK_Relief_IsProp
+
+	Monsters and weapons stay as they are (user), so do the pieces of the former
+====================
+*/
 static bool VK_Relief_IsProp( const idRenderModel *model ) {
 	static const char *leftOut[] = { "models/weapons/", "models/md5/", "models/monsters/", "models/gibs/", "models/particles/", "models/characters/" };
 	if ( model->IsDynamicModel() != DM_STATIC || idStr::Icmpn( model->Name(), "models/", 7 ) ) {
@@ -668,44 +815,49 @@ static bool VK_Relief_IsProp( const idRenderModel *model ) {
 	return true;
 }
 
-// Do most of a surface's parts use only a piece of the image, or is it covered or tiled like on a wall? The heights of
-// the latter can keep their widest shapes, the ones of an atlas can't (Relief_FieldFromNormals).
+/*
+====================
+VK_Relief_IsAtlas
+
+	Do most of a surface's parts use only a piece of the image, or is it covered or tiled like on a wall? The heights of
+	the latter can keep their widest shapes, the ones of an atlas can't (Relief_FieldFromNormals).
+====================
+*/
 static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea ) {
 	std::vector<int> part( tri->numVerts );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
 		part[i] = i;
 	}
-	auto find = [&]( int v ) {
-		while ( part[v] != v ) {
-			part[v] = part[part[v]];
-			v = part[v];
-		}
-		return v;
-	};
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
-		part[find( tri->indexes[i + 1] )] = find( tri->indexes[i] );
-		part[find( tri->indexes[i + 2] )] = find( tri->indexes[i] );
+		part[UnionFind_Root( part, tri->indexes[i + 1] )] = UnionFind_Root( part, tri->indexes[i] );
+		part[UnionFind_Root( part, tri->indexes[i + 2] )] = UnionFind_Root( part, tri->indexes[i] );
 	}
 	std::vector<idBounds> extent( tri->numVerts );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
 		extent[i].Clear();
 	}
 	for ( int i = 0; i < tri->numVerts; i++ ) {
-		extent[find( i )].AddPoint( idVec3( tri->verts[i].st[0], tri->verts[i].st[1], 0.0f ) );
+		extent[UnionFind_Root( part, i )].AddPoint( idVec3( tri->verts[i].st[0], tri->verts[i].st[1], 0.0f ) );
 	}
 	float pieces = 0.0f, whole = 0.0f;
 	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
 		const idVec3 &a = tri->verts[tri->indexes[i]].xyz;
 		const float area = ( tri->verts[tri->indexes[i + 1]].xyz - a ).Cross( tri->verts[tri->indexes[i + 2]].xyz - a ).Length();
-		const idVec3 size = extent[find( tri->indexes[i] )][1] - extent[find( tri->indexes[i] )][0];
+		const idVec3 size = extent[UnionFind_Root( part, tri->indexes[i] )][1] - extent[UnionFind_Root( part, tri->indexes[i] )][0];
 		( Max( size.x, size.y ) >= 0.75f ? whole : pieces ) += area;
 	}
 	surfaceArea = ( pieces + whole ) * 0.5f;
 	return pieces > whole;
 }
 
-// the static models that the level loaded. Entities don't exist in the renderer yet, so the models count, with every
-// skin that was asked for.
+/*
+====================
+VK_Relief_LoadProps
+
+	The static models that the level loaded. Entities don't exist in the renderer yet, so the models count, with every
+	skin that was asked for.
+====================
+*/
 static void VK_Relief_LoadProps( void ) {
 	if ( !r_vkReliefProps.GetBool() ) {
 		return;
@@ -772,6 +924,11 @@ static void VK_Relief_LoadProps( void ) {
 	}
 }
 
+/*
+====================
+VK_Relief_FreeSurface
+====================
+*/
 void VK_Relief_FreeSurface( const srfTriangles_t *tri ) {
 	R_RenderThread_Sync();
 	vkrl.props.erase( tri );
@@ -785,6 +942,60 @@ void VK_Relief_FreeSurface( const srfTriangles_t *tri ) {
 	vkrl.drawn.clear();
 }
 
+/*
+====================
+VK_Relief_CopySurface
+
+	to is another surface with the same shape as from.
+====================
+*/
+void VK_Relief_CopySurface( const srfTriangles_t *from, srfTriangles_t *to ) {
+	std::unordered_map<const srfTriangles_t *, reliefProp_t>::const_iterator prop = vkrl.props.find( from );
+	if ( prop != vkrl.props.end() ) {
+		const reliefProp_t copy = prop->second;		// the insertion can move what the iterator points to
+		vkrl.props[to] = copy;
+		to->propGeometry = true;
+	}
+}
+
+/*
+====================
+VK_Relief_MoveSurface
+
+	to is from with a hole in it, and shows from's mesh until its own is made.
+====================
+*/
+void VK_Relief_MoveSurface( const srfTriangles_t *from, srfTriangles_t *to ) {
+	VK_Relief_CopySurface( from, to );
+	std::vector<std::pair<reliefKey_t, reliefEntry_t> > moved;
+	for ( reliefEntries_t::iterator it = vkrl.entries.begin(); it != vkrl.entries.end(); ) {
+		if ( it->first.tri == from ) {
+			moved.push_back( *it );
+			it = vkrl.entries.erase( it );
+		} else {
+			++it;
+		}
+	}
+	for ( size_t i = 0; i < moved.size(); i++ ) {
+		moved[i].first.tri = to;
+		reliefEntry_t &e = moved[i].second;
+		e.outdated = true;
+		// a mesh that is in work still has the triangles of the hole, under a new number nobody waits for it
+		vkrl.byId.erase( e.id );
+		vkrl.pending -= e.pending ? 1 : 0;
+		e.pending = false;
+		e.id = ++vkrl.nextId;
+		vkrl.byId[e.id] = moved[i].first;
+		vkrl.entries.insert( moved[i] );
+	}
+	vkrl.drawn.clear();
+}
+
+/*
+====================
+VK_Relief_LoadWorld
+====================
+*/
 void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 	if ( !vkrl.initialized || !r_vkRelief.GetBool() || !vkrl.poolTriangles ) {
 		return;
@@ -797,7 +1008,7 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 			const modelSurface_t *surf = models[i]->Surface( j );
 			if ( surf->geometry && surf->geometry->mapGeometry ) {
 				VK_Relief_AddMaterial( vkrl.materials, surf->shader, false );
-				// Code Modification - Relief Contact Fix: only the areas, brush entities have no place in the world yet
+				// only the areas, brush entities have no place in the world yet
 				const srfTriangles_t *tri = surf->geometry;
 				if ( !idStr::Icmpn( models[i]->Name(), "_area", 5 ) && tri->verts && tri->indexes && surf->shader->IsDrawn()
 					&& surf->shader->Coverage() != MC_TRANSLUCENT && !R_MeshDecals_IsDecalMaterial( surf->shader ) ) {
@@ -805,13 +1016,17 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 						vkrl.worldTris->push_back( tri->verts[tri->indexes[k]].xyz );
 					}
 				}
-				// End of Code Modification - Relief Contact Fix
 			}
 		}
 	}
 	vkrl.loadMsec += Sys_Milliseconds() - start;
 }
 
+/*
+====================
+VK_Relief_FreeWorld
+====================
+*/
 void VK_Relief_FreeWorld( const idList<idRenderModel *> &models ) {
 	if ( models.Num() == 0 || ( vkrl.entries.empty() && vkrl.materials.empty() ) ) {
 		return;
@@ -839,6 +1054,11 @@ void VK_Relief_FreeWorld( const idList<idRenderModel *> &models ) {
 	vkrl.sources.clear();
 }
 
+/*
+====================
+VK_Relief_EndLevelLoad
+====================
+*/
 void VK_Relief_EndLevelLoad( void ) {
 	if ( !vkrl.initialized || !r_vkRelief.GetBool() || !vkrl.poolTriangles ) {
 		return;
@@ -848,6 +1068,7 @@ void VK_Relief_EndLevelLoad( void ) {
 	if ( vkrl.sources.empty() ) {
 		return;
 	}
+	VK_Relief_FinishSources();
 	const int waitStart = Sys_Milliseconds();
 	{
 		std::unique_lock<std::mutex> guard( vkrq.lock );
@@ -877,6 +1098,11 @@ void VK_Relief_EndLevelLoad( void ) {
 	vkrl.loadMsec = 0;
 }
 
+/*
+====================
+VK_ReloadRelief_f
+====================
+*/
 static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 	R_RenderThread_Sync();
 	VK_Relief_ClearEntries();
@@ -901,13 +1127,24 @@ static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 ================================================================================================
 */
 
-// asked by VK_Scene_Init, before VK_Relief_Init
+/*
+====================
+VK_Relief_PoolTriangles
+
+	Asked by VK_Scene_Init, before VK_Relief_Init
+====================
+*/
 uint32_t VK_Relief_PoolTriangles( void ) {
 	// a quarter more: a mesh and its replacement exist side by side for a few frames
 	vkrl.poolTriangles = r_vkRelief.GetBool() ? (uint32_t)( r_vkReliefMaxTriangles.GetInteger() + r_vkReliefPropTriangles.GetInteger() ) / 4 * 5 : 0;
 	return vkrl.poolTriangles;
 }
 
+/*
+====================
+VK_Relief_Init
+====================
+*/
 void VK_Relief_Init( void ) {
 	for ( int i = 0; i < 2; i++ ) {
 		vkrl.budget[i].liveTris = 0;
@@ -926,7 +1163,13 @@ void VK_Relief_Init( void ) {
 	}
 }
 
-// before VK_Scene_Shutdown. The height data doesn't live on the GPU and stays for a vid_restart.
+/*
+====================
+VK_Relief_Shutdown
+
+	Before VK_Scene_Shutdown. The height data doesn't live on the GPU and stays for a vid_restart.
+====================
+*/
 void VK_Relief_Shutdown( void ) {
 	VK_Relief_StopThreads();
 	VK_Relief_ClearEntries();
@@ -942,7 +1185,13 @@ void VK_Relief_Shutdown( void ) {
 ================================================================================================
 */
 
-// a finished mesh takes the place of the one it was made for
+/*
+====================
+VK_Relief_Integrate
+
+	A finished mesh takes the place of the one it was made for
+====================
+*/
 static void VK_Relief_Integrate( reliefJob_t &job ) {
 	std::unordered_map<uint64_t, reliefKey_t>::iterator id = vkrl.byId.find( job.ticket );
 	if ( id == vkrl.byId.end() ) {
@@ -980,6 +1229,11 @@ static void VK_Relief_Integrate( reliefJob_t &job ) {
 	e.lastBuilt = vkr.frameSerial;
 }
 
+/*
+====================
+VK_Relief_Settings
+====================
+*/
 static uint32_t VK_Relief_Settings( void ) {
 	const float values[6] = { r_vkReliefScale.GetFloat(), r_vkReliefAutoScale.GetFloat(), r_vkReliefMaxDepth.GetFloat(), r_vkReliefFade.GetFloat(),
 		r_vkReliefOutward.GetFloat(), r_vkReliefMinError.GetFloat() };
@@ -991,6 +1245,11 @@ static uint32_t VK_Relief_Settings( void ) {
 	return h;
 }
 
+/*
+====================
+VK_Relief_BeginFrame
+====================
+*/
 void VK_Relief_BeginFrame( void ) {
 	if ( !vkrl.initialized ) {
 		return;
@@ -1067,6 +1326,11 @@ void VK_Relief_BeginFrame( void ) {
 	}
 }
 
+/*
+====================
+VK_Relief_BeginView
+====================
+*/
 void VK_Relief_BeginView( const viewDef_t *view, bool historyView ) {
 	vkrl.drawn.clear();
 	vkrl.requests.clear();
@@ -1079,6 +1343,11 @@ void VK_Relief_BeginView( const viewDef_t *view, bool historyView ) {
 	vkrl.pixelsPerUnit = Max( fabsf( view->projectionMatrix[0] ) * width * 0.5f, 1.0f );
 }
 
+/*
+====================
+VK_Relief_Slot
+====================
+*/
 int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, const void *indexes ) {
 	const srfTriangles_t *tri = surf->geo;
 	const bool prop = tri->propGeometry;
@@ -1152,7 +1421,7 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 			r.camera = eye;
 			r.reuseRadius = Max( 64.0f, distance * 0.35f );
 			r.errorPerUnit = wanted * e.boost;
-			memcpy( r.modelMatrix, surf->space->modelMatrix, sizeof( r.modelMatrix ) );	// Code Modification - Relief Contact Fix
+			memcpy( r.modelMatrix, surf->space->modelMatrix, sizeof( r.modelMatrix ) );
 			vkrl.requests.push_back( r );
 		}
 	}
@@ -1183,6 +1452,11 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 	return slot;
 }
 
+/*
+====================
+VK_Relief_DrawnSlot
+====================
+*/
 int VK_Relief_DrawnSlot( const drawSurf_t *surf ) {
 	if ( vkrl.drawn.empty() || vkrl.viewSerial != vkr.frameSerial || !surf->geo ) {
 		return -1;
@@ -1192,12 +1466,23 @@ int VK_Relief_DrawnSlot( const drawSurf_t *surf ) {
 	return it != vkrl.drawn.end() && it->second.first == surf->material ? it->second.second : -1;
 }
 
+/*
+====================
+VK_Relief_DecalTolerance
+====================
+*/
 float VK_Relief_DecalTolerance( void ) {
 	return vkrl.decalTolerance;
 }
 
-// The world triangles near a surface, in its space: one pass over all triangles of the level. On the thread that builds
-// the mesh, because with a dozen new meshes in a frame of a moving camera these passes held up the render thread.
+/*
+====================
+VK_Relief_CollectOthers
+
+	The world triangles near a surface, in its space: one pass over all triangles of the level. On the thread that builds
+	the mesh, because with a dozen new meshes in a frame of a moving camera these passes held up the render thread.
+====================
+*/
 static void VK_Relief_CollectOthers( reliefJob_t &job ) {
 	const std::vector<idVec3> &tris = *job.worldTris;
 	idBounds bounds;
@@ -1228,8 +1513,12 @@ static void VK_Relief_CollectOthers( reliefJob_t &job ) {
 	job.parms.others = job.others.data();
 	job.parms.numOthers = (int)( job.others.size() / 9 );
 }
-// End of Code Modification - Relief Contact Fix
 
+/*
+====================
+VK_Relief_EndView
+====================
+*/
 void VK_Relief_EndView( void ) {
 	if ( vkrl.requests.empty() ) {
 		return;
@@ -1282,12 +1571,10 @@ void VK_Relief_EndView( void ) {
 				p.numSolidTris = (int)( job->solid->size() / 9 );
 			}
 		}
-		// Code Modification - Relief Contact Fix
 		if ( !prop ) {
 			job->worldTris = vkrl.worldTris;
 			memcpy( job->modelMatrix, r.modelMatrix, sizeof( job->modelMatrix ) );
 		}
-		// End of Code Modification - Relief Contact Fix
 		e.pending = true;
 		e.askedCamera = r.camera;
 		e.askedReuse = r.reuseRadius;
@@ -1302,4 +1589,3 @@ void VK_Relief_EndView( void ) {
 		vkrq.wake.notify_all();
 	}
 }
-// End of Code Modification - Texture Relief /////////////////////////////////////////////////////////

@@ -1,6 +1,15 @@
-// Code Modification - Lumen GI: the surface under a pixel. The G-buffer's normal is the bumped one; a probe on a bump would
-// look into the wall, so probes use the normal of the depth buffer's surface where that is clear.
-// Needs viewDepth, ids and gNormal.
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/*
+====================
+SP_Surface
+
+	The surface under a pixel. The G-buffer's normal is the bumped one; a probe on a bump would
+	look into the wall, so probes use the normal of the depth buffer's surface where that is clear.
+	Needs viewDepth, ids and gNormal.
+====================
+*/
 bool SP_Surface( ivec2 px, out vec3 p, out vec3 n, out float w ) {
 	p = vec3( 0.0 );
 	n = vec3( 0.0, 0.0, 1.0 );
@@ -41,4 +50,3 @@ bool SP_Surface( ivec2 px, out vec3 p, out vec3 n, out float w ) {
 	}
 	return true;
 }
-// End of Code Modification - Lumen GI

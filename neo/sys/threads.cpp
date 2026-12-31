@@ -26,14 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-#include "sys/sys_sdl.h"
+/*
+===============================================================================
 
-#if 0 // TODO: was there a reason not to include full SDL.h?
-  #include <SDL_version.h>
-  #include <SDL_mutex.h>
-  #include <SDL_thread.h>
-  #include <SDL_timer.h>
-#endif
+	Threads and critical sections over SDL. For work that should spread over the cores use framework/JobSystem.h.
+
+===============================================================================
+*/
+
+#include "sys/sys_sdl.h"
 
 #include "sys/platform.h"
 #include "framework/Common.h"
@@ -325,41 +326,6 @@ void Sys_DestroyThread(xthreadInfo& info) {
 
 	Sys_LeaveCriticalSection( );
 }
-
-/*
-==================
-Sys_GetThreadName
-find the name of the calling thread
-==================
-*/
-const char *Sys_GetThreadName(int *index) {
-	const char *name;
-
-	Sys_EnterCriticalSection();
-
-	SDL_threadID id = SDL_GetCurrentThreadID();
-
-	for (int i = 0; i < thread_count; i++) {
-		if (id == thread[i]->threadId) {
-			if (index)
-				*index = i;
-
-			name = thread[i]->name;
-
-			Sys_LeaveCriticalSection();
-
-			return name;
-		}
-	}
-
-	if (index)
-		*index = -1;
-
-	Sys_LeaveCriticalSection();
-
-	return "main";
-}
-
 
 /*
 ==================

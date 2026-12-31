@@ -10,4 +10,9 @@ Local changes (marked "Code Modification - dhewm3 Vulkan Renderer"):
 - Barrier stages (src/vulkan/vulkan-state-tracking.cpp, sanitizeBarrierStages): the ray tracing shader stage is
   dropped (the engine only uses ray queries; rayTracingPipeline isn't enabled), and barriers recorded on a
   compute / copy queue that name graphics stages wait on all commands instead (validation errors
-  VUID-VkBufferMemoryBarrier2-srcStageMask-07946 and VUID-vkCmdPipelineBarrier2-srcStageMask-09675).
+  VUID-VkBufferMemoryBarrier2-srcStageMask-07946 and VUID-vkCmdPipelineBarrier2-srcStageMask-09675). On a copy
+  queue the same goes for the compute and acceleration structure stages.
+
+All files that differ from the original commit: include/nvrhi/nvrhi.h, include/nvrhi/vulkan.h, src/validation/validation-commandlist.cpp
+and in src/vulkan: vulkan-allocator, -backend.h, -buffer, -constants, -device, -queries, -raytracing, -resource-bindings,
+-state-tracking, -texture, -upload.

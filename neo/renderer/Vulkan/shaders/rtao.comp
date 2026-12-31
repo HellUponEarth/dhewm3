@@ -1,0 +1,101 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Ray traced ambient occlusion (r_vkRTAO, vk_rtao.cpp) at half resolution: each pixel sends a few short rays into the
+// ray tracing world and stores the share that got away. gtao.comp finds the same creases in the depth buffer, which ends
+// at the edge of the screen and knows nothing of what is behind something else.
+//
+// The rays are spread by the cosine around the normal, so their average is the visibility itself. What is far away
+// should block less: gtao.glsl weighs a blocker by its distance. Here the rays have different lengths instead, spread so
+// that a blocker stops just that share of them. The average is the same, and a ray may end at the first thing
+// it meets, which is the cheapest question to ask the hardware.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#include "lighting_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "rt_shadow.glsl"
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( std430, set = 0, binding = 4 ) readonly buffer Clusters { Cluster clusters[]; };
+layout( set = 0, binding = 384, r8 ) uniform writeonly image2D aoOut;	// visibility, 1 = open
+
+#include "gtao.glsl"
+#include "sp_geometry.glsl"
+#include "rtao_common.glsl"
+
+/*
+====================
+RayGetsAway
+
+	true: nothing within reach
+====================
+*/
+bool RayGetsAway( vec3 origin, vec3 dir, float reach ) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT( q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+		rtao.mask, origin, 0.0, dir, reach );
+	while ( rayQueryProceedEXT( q ) ) {
+		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
+			rayQueryConfirmIntersectionEXT( q );
+		}
+	}
+	return rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+void main() {
+	ivec2 half_ = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
+	if ( any( greaterThanEqual( half_, halfSize ) ) ) {
+		return;
+	}
+	ivec2 pixel = min( half_ * 2, ivec2( lc.renderSize.xy ) - 1 );
+	vec3 p, face;
+	float w;
+	if ( !SP_Surface( pixel, p, face, w ) ) {
+		imageStore( aoOut, half_, vec4( 1.0 ) );
+		return;
+	}
+	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	// the view weapon has its own field of view and reaches into walls: it isn't where the ray tracing world would
+	// have it, so its creases still come from the depth buffer
+	uint cluster = texelFetch( ids, pixel, 0 ).r >> VIS_TRI_BITS;
+	if ( ( instances[clusters[cluster].instance].flags & INSTANCE_WEAPON ) != 0u ) {
+		imageStore( aoOut, half_, vec4( ScreenVisibility( half_, pixel, w, p, n ) ) );
+		return;
+	}
+
+	vec3 v = normalize( lc.viewOrigin.xyz - p );
+	float bias = lc.shadow.x + lc.shadow.y * w;
+	vec3 origin = p + face * bias + v * bias;
+	vec3 tangent, bitangent;
+	Basis( n, tangent, bitangent );
+	float turn = InterleavedGradientNoise( vec2( half_ ), 0u );
+	float tilt = InterleavedGradientNoise( vec2( half_ ) + vec2( 47.0, 17.0 ), 0u );
+	float length_ = InterleavedGradientNoise( vec2( half_ ) + vec2( 23.0, 71.0 ), 0u );
+	uint first = ( lc.options.y % 1024u ) * rtao.rays;
+	float open = 0.0;
+	for ( uint i = 0u; i < rtao.rays; i++ ) {
+		// steps of an additive sequence (the plastic number's in three dimensions): evenly spread over the rays of a pixel
+		// and over the frames that rtao_temporal.comp averages
+		vec3 u = fract( vec3( turn, tilt, length_ ) + float( first + i ) * vec3( 0.8191725, 0.6710436, 0.5497005 ) );
+		float angle = u.x * 2.0 * PI;
+		float r = sqrt( u.y );
+		vec3 dir = ( tangent * cos( angle ) + bitangent * sin( angle ) ) * r + n * sqrt( 1.0 - u.y );
+		// a bump's normal looks into the wall with a part of its half circle, and the wall is in the way there
+		if ( dot( dir, face ) <= 0.0 ) {
+			continue;
+		}
+		// full weight up to 0.4 of the radius, none at its end: the falloff of gtao.glsl
+		open += RayGetsAway( origin, dir, lc.ssao.x * ( 0.4 + 0.6 * u.z ) ) ? 1.0 : 0.0;
+	}
+	imageStore( aoOut, half_, vec4( open / float( rtao.rays ) ) );
+}

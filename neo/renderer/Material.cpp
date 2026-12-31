@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Parses materials. The result is a list of stages and a list of expression registers that are evaluated each frame.
+
+	New keyword for the whole material:	ParseMaterial
+	New keyword for a stage:			ParseStage
+	Values that change over time:		ParseExpression, EvaluateRegisters
+	What bumpmap, diffusemap... mean:	SortInteractionStages
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "renderer/Cinematic.h"
@@ -40,7 +53,6 @@ If you have questions concerning this license or the applicable additional terms
 
 // Code Modification - PBR Materials
 idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
-idCVar r_pbrMaxRoughness( "r_pbrMaxRoughness", "0.7", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "PBR materials rougher than this don't reflect (saves the reflection ray)" );
 // Code Modification - Image Cache: the remaster mod's ~500 ORM maps took 1.9 GB of video memory as RGBA8.
 // image_compressORM 1 compresses them like specular maps (BC1: AO 5 bits, roughness 6, metalness 5 per endpoint,
 // four levels between), a quarter of that; 0 keeps them uncompressed
@@ -340,6 +352,11 @@ void idMaterial::CommonInit() {
 	subsurfaceAutoGen = 0;
 	subsurfaceAutoMatch = false;
 	// End of Code Modification - Subsurface Scattering
+	// Code Modification - Real Hair
+	hair = false;
+	hairOn = NULL;
+	hairLooks.Clear();
+	// End of Code Modification - Real Hair
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -381,6 +398,28 @@ idMaterial::~idMaterial
 */
 idMaterial::~idMaterial() {
 }
+
+// Code Modification - Real Hair
+/*
+===============
+idMaterial::HairFor
+===============
+*/
+const idMaterial *idMaterial::HairFor( const idMaterial *head ) const {
+	if ( head == hairOn ) {
+		return this;
+	}
+	if ( !head || !head->IsDrawn() ) {
+		return head;
+	}
+	for ( int i = 0; i < hairLooks.Num(); i++ ) {
+		if ( hairLooks[i].head == head ) {
+			return hairLooks[i].hair;
+		}
+	}
+	return this;
+}
+// End of Code Modification - Real Hair
 
 /*
 ===============
@@ -1212,6 +1251,41 @@ void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage ) {
 
 /*
 ================
+ParseImageKeyword
+
+How an image is filtered, repeated and compressed: the words that map and fragmentMap share.
+Returns false if the token is none of them.
+================
+*/
+static bool ParseImageKeyword( const idToken &token, textureFilter_t &tf, textureRepeat_t &trp, textureDepth_t &td, bool &allowPicmip ) {
+	if ( !token.Icmp( "nearest" ) ) {
+		tf = TF_NEAREST;
+	} else if ( !token.Icmp( "linear" ) ) {
+		tf = TF_LINEAR;
+	} else if ( !token.Icmp( "clamp" ) ) {
+		trp = TR_CLAMP;
+	} else if ( !token.Icmp( "noclamp" ) ) {
+		trp = TR_REPEAT;
+	} else if ( !token.Icmp( "zeroclamp" ) ) {
+		trp = TR_CLAMP_TO_ZERO;
+	} else if ( !token.Icmp( "alphazeroclamp" ) ) {
+		trp = TR_CLAMP_TO_ZERO_ALPHA;
+	} else if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
+		if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
+			td = TD_HIGH_QUALITY;
+		}
+	} else if ( !token.Icmp( "forceHighQuality" ) ) {
+		td = TD_HIGH_QUALITY;
+	} else if ( !token.Icmp( "nopicmip" ) ) {
+		allowPicmip = false;
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/*
+================
 idMaterial::ParseFragmentMap
 ================
 */
@@ -1258,43 +1332,8 @@ void idMaterial::ParseFragmentMap( idLexer &src, newShaderStage_t *newStage ) {
 			cubeMap = CF_CAMERA;
 			continue;
 		}
-		if ( !token.Icmp( "nearest" ) ) {
-			tf = TF_NEAREST;
-			continue;
-		}
-		if ( !token.Icmp( "linear" ) ) {
-			tf = TF_LINEAR;
-			continue;
-		}
-		if ( !token.Icmp( "clamp" ) ) {
-			trp = TR_CLAMP;
-			continue;
-		}
-		if ( !token.Icmp( "noclamp" ) ) {
-			trp = TR_REPEAT;
-			continue;
-		}
-		if ( !token.Icmp( "zeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO;
-			continue;
-		}
-		if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO_ALPHA;
-			continue;
-		}
-		if ( !token.Icmp( "forceHighQuality" ) ) {
-			td = TD_HIGH_QUALITY;
-			continue;
-		}
 
-		if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
-			if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
-				td = TD_HIGH_QUALITY;
-			}
-			continue;
-		}
-		if ( !token.Icmp( "nopicmip" ) ) {
-			allowPicmip = false;
+		if ( ParseImageKeyword( token, tf, trp, td, allowPicmip ) ) {
 			continue;
 		}
 
@@ -1520,42 +1559,7 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 			ss->ignoreAlphaTest = true;
 			continue;
 		}
-		if ( !token.Icmp( "nearest" ) ) {
-			tf = TF_NEAREST;
-			continue;
-		}
-		if ( !token.Icmp( "linear" ) ) {
-			tf = TF_LINEAR;
-			continue;
-		}
-		if ( !token.Icmp( "clamp" ) ) {
-			trp = TR_CLAMP;
-			continue;
-		}
-		if ( !token.Icmp( "noclamp" ) ) {
-			trp = TR_REPEAT;
-			continue;
-		}
-		if ( !token.Icmp( "zeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO;
-			continue;
-		}
-		if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO_ALPHA;
-			continue;
-		}
-		if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
-			if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
-				td = TD_HIGH_QUALITY;
-			}
-			continue;
-		}
-		if ( !token.Icmp( "forceHighQuality" ) ) {
-			td = TD_HIGH_QUALITY;
-			continue;
-		}
-		if ( !token.Icmp( "nopicmip" ) ) {
-			allowPicmip = false;
+		if ( ParseImageKeyword( token, tf, trp, td, allowPicmip ) ) {
 			continue;
 		}
 		if ( !token.Icmp( "vertexColor" ) ) {
@@ -2391,10 +2395,8 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		else if ( !token.Icmp( "pbrMap" ) ) {
 			str = R_ParsePastImageProgram( src );
 			pbrImageName = str;
-			// with r_pbr off nothing is loaded, so the original path uses no extra memory
-			if ( r_pbr.GetBool() ) {
-				GetPBRImage();
-			}
+			// the renderer uses it with r_pbr off as well: without this it is read from the drive in the frame that first shows it
+			GetPBRImage();
 			continue;
 		}
 		else if ( !token.Icmp( "pbrParms" ) ) {
@@ -2476,8 +2478,8 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		else if ( !token.Icmp( "subsurfaceMap" ) ) {
-			// the image is only loaded when the mask pass first needs it (r_sss 1)
 			subsurfaceImageName = R_ParsePastImageProgram( src );
+			GetSubsurfaceImage();	// as with pbrMap
 			if ( subsurfaceStrength < 0.0f ) {
 				subsurfaceStrength = 1.0f;
 			}
@@ -2488,6 +2490,34 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Subsurface Scattering
+		// Code Modification - Real Hair: strips with strands painted on them, their roots where t is 0 (Hair.h). Light goes
+		// through them, so both sides are drawn and they look the same.
+		else if ( !token.Icmp( "hair" ) ) {
+			hair = true;
+			cullType = CT_TWO_SIDED;
+			subsurfaceStrength = 0.0f;
+			continue;
+		}
+		// hairOn <skin of the head>: what a skin decl does to the head decides about its hair, which id's skins don't know
+		else if ( !token.Icmp( "hairOn" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				hairOn = static_cast<const idMaterial *>( declManager->FindDeclWithoutParsing( DECL_MATERIAL, token ) );
+			}
+			continue;
+		}
+		// hairWith <skin of the head> <hair>: the head is not parsed, that would load the textures of a look nobody wears
+		else if ( !token.Icmp( "hairWith" ) ) {
+			hairLook_t look;
+			if ( src.ReadTokenOnLine( &token ) ) {
+				look.head = static_cast<const idMaterial *>( declManager->FindDeclWithoutParsing( DECL_MATERIAL, token ) );
+				if ( src.ReadTokenOnLine( &token ) ) {
+					look.hair = declManager->FindMaterial( token );
+					hairLooks.Append( look );
+				}
+			}
+			continue;
+		}
+		// End of Code Modification - Real Hair
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
@@ -2658,7 +2688,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 
 	// we can't just call ReceivesLighting(), because the stages are still
 	// in temporary form
-	if ( cullType == CT_TWO_SIDED ) {
+	if ( cullType == CT_TWO_SIDED && !hair ) {	// Code Modification - Real Hair: one sheet, lit the same from both sides
 		for ( i = 0 ; i < numStages ; i++ ) {
 			if ( pd->parseStages[i].lighting != SL_AMBIENT || pd->parseStages[i].texture.texgen != TG_EXPLICIT ) {
 				cullType = CT_FRONT_SIDED;
@@ -2681,15 +2711,6 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			}
 		}
 	}
-}
-
-/*
-=========================
-idMaterial::SetGui
-=========================
-*/
-void idMaterial::SetGui( const char *_gui ) const {
-	gui = uiManager->FindGui( _gui, true, false, true );
 }
 
 /*
@@ -3156,21 +3177,6 @@ void idMaterial::UpdateCinematic( int time ) const {
 
 /*
 =============
-idMaterial::CloseCinematic
-=============
-*/
-void idMaterial::CloseCinematic( void ) const {
-	for( int i = 0; i < numStages; i++ ) {
-		if ( stages[i].texture.cinematic ) {
-			stages[i].texture.cinematic->Close();
-			delete stages[i].texture.cinematic;
-			stages[i].texture.cinematic = NULL;
-		}
-	}
-}
-
-/*
-=============
 idMaterial::ResetCinematicTime
 =============
 */
@@ -3301,20 +3307,6 @@ const char *idMaterial::DefaultDefinition() const {
 		"}";
 }
 
-
-/*
-===================
-idMaterial::GetBumpStage
-===================
-*/
-const shaderStage_t *idMaterial::GetBumpStage( void ) const {
-	for ( int i = 0 ; i < numStages ; i++ ) {
-		if ( stages[i].lighting == SL_BUMP ) {
-			return &stages[i];
-		}
-	}
-	return NULL;
-}
 
 /*
 ===================

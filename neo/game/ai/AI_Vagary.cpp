@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The Vagary, the one monster of id's with a class of its own: it lifts objects near it and throws them at the player.
+
+===============================================================================
+*/
+
 /***********************************************************************
 
 game/ai/AI_Vagary.cpp

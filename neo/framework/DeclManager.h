@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Declarations ("decls") are all the small text definitions in the pk4 files: materials, sounds, entities, particles...
+	They are found at startup and parsed when first used.
+
+	New decl type:			derive from idDecl, then RegisterDeclType and RegisterDeclFolder in idDeclManagerLocal::Init
+
+===============================================================================
+*/
+
 #ifndef __DECLMANAGER_H__
 #define __DECLMANAGER_H__
 

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Empty OpenAL functions, for the dedicated server.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "sound/snd_local.h"

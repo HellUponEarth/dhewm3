@@ -128,6 +128,8 @@ public:
 private:
 	idVec3					playerPos;
 
+	idStr					ShotName( void ) const;		// Code Modification - Smooth Level Starts: the picture of this objective
+
 	void					Event_Trigger( idEntity *activator );
 	void					Event_HideObjective( idEntity *e );
 	void					Event_GetPlayerPos();

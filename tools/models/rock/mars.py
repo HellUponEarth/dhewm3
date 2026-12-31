@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Rebuilds the canyon outside Mars City Underground as real geometry, like hangar.py does with the hangar's rock.
 
 The canyon is three models of the game (mc_ug_out*.lwo) in three materials: rock, sand, and a strip where one fades into

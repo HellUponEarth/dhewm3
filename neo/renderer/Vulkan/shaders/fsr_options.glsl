@@ -1,4 +1,6 @@
-// Code Modification - FSR Upscaling: the options AMD's headers are compiled with, the same in every pass of the upscaler.
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// the options AMD's headers are compiled with, the same in every pass of the upscaler.
 // The input is scene linear (HDR), at render resolution, with 1 at the near plane and 0 infinitely far away in the depth
 // (fsr_inputs.comp writes it like that), and motion vectors without the jitter.
 #define FFX_GPU 1
@@ -20,4 +22,3 @@
 #ifndef FFX_FSR3UPSCALER_OPTION_APPLY_SHARPENING
 #define FFX_FSR3UPSCALER_OPTION_APPLY_SHARPENING 0
 #endif
-// End of Code Modification - FSR Upscaling

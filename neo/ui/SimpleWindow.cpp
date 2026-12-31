@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A window without scripts, children or input. idWindow swaps itself for one of these after parsing to save memory, so
+	a new window variable has to be known here too.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "ui/DeviceContext.h"

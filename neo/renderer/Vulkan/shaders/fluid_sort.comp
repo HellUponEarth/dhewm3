@@ -1,6 +1,8 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: puts the drops in the order of the grid. op 0: into the other buffer, so that
+// puts the drops in the order of the grid. op 0: into the other buffer, so that
 // neighbours in the room are neighbours in memory; op 1: only their places, for this sub step's search
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
@@ -19,4 +21,3 @@ void main() {
 		gridItems[at] = vec4( p, uintBitsToFloat( i ) );
 	}
 }
-// End of Code Modification - GPU Blood Fluid

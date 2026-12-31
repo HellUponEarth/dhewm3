@@ -88,7 +88,6 @@ private:
 
 	void				UpdateBear();
 	void				UpdateHelicopter();
-	void				UpdateTurret();
 	void				UpdateButtons();
 	void				UpdateGame();
 	void				UpdateScore();

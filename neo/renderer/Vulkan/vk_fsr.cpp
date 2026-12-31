@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - FSR Upscaling //////////////////////////////////////////////////////////////////////
 // AMD FSR 3.1.4's temporal upscaler as an option in place of post_taa.comp. It rebuilds the picture from about half as many
 // pixels, where our own upscaler gets soft below three quarters of the resolution per axis.
 //
@@ -38,6 +26,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -131,10 +120,17 @@ typedef struct {
 
 static vkFsr_t vkfsr;
 
-// the largest render resolution per axis, 0 when FSR is off
+/*
+====================
+VK_Fsr_Scale
+
+	The largest render resolution per axis, 0 when FSR is off
+====================
+*/
 float VK_Fsr_Scale( void ) {
 	static const float scales[5] = { 0.0f, 1.0f, 1.0f / 1.5f, 1.0f / 1.7f, 0.5f };
-	return vkfsr.failed ? 0.0f : scales[idMath::ClampInt( 0, 4, r_vkFSR.GetInteger() )];
+	// FSR keeps one history, two eyes would need one each
+	return vkfsr.failed || R_Stats_Eyes() > 0 ? 0.0f : scales[idMath::ClampInt( 0, 4, r_vkFSR.GetInteger() )];
 }
 
 /*
@@ -145,25 +141,17 @@ float VK_Fsr_Scale( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_Fsr_Texture( const char *name, int width, int height, nvrhi::Format format, int mips = 1 ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( width, 1 );
-	desc.height = Max( height, 1 );
-	desc.mipLevels = mips;
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
+/*
+====================
+VK_Fsr_Fill
+====================
+*/
 static void VK_Fsr_Fill( int pass, nvrhi::BindingSetDesc &d ) {
 	const int read = vkfsr.odd, write = vkfsr.odd ^ 1;
 	int srv = 0, uav = 0;
-	auto in = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_SRV( srv++, t ) ); };
-	auto out = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_UAV( uav++, t ) ); };
-	auto outMips = [&]() {
+	const auto in = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_SRV( srv++, t ) ); };
+	const auto out = [&]( nvrhi::ITexture *t ) { d.addItem( nvrhi::BindingSetItem::Texture_UAV( uav++, t ) ); };
+	const auto outMips = [&]() {
 		for ( int i = 0; i < 6; i++ ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( uav++, vkfsr.spdMips, nvrhi::Format::UNKNOWN, nvrhi::TextureSubresourceSet( i, 1, 0, 1 ) ) );
 		}
@@ -273,50 +261,34 @@ static void VK_Fsr_Fill( int pass, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
+/*
+====================
+VK_Fsr_CreatePipelines
+====================
+*/
 static void VK_Fsr_CreatePipelines( void ) {
 	for ( int p = 0; p < FSR_COUNT; p++ ) {
-		const vkShaderBinary_t *bin = VK_FindShaderBinary( vkFsrShaders[p] );
-		nvrhi::ShaderHandle cs = bin ? vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size ) : nullptr;
-		if ( cs ) {
-			// only the slots and types of the set count here
-			nvrhi::BindingSetDesc probe;
-			VK_Fsr_Fill( p, probe );
-			nvrhi::BindingLayoutDesc layout;
-			layout.visibility = nvrhi::ShaderType::Compute;
-			layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-			for ( const nvrhi::BindingSetItem &item : probe.bindings ) {
-				if ( item.type == nvrhi::ResourceType::PushConstants ) {
-					layout.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-					continue;
-				}
-				nvrhi::BindingLayoutItem li = {};
-				li.slot = item.slot;
-				li.type = item.type;
-				li.size = 1;
-				layout.addItem( li );
-			}
-			vkfsr.passes[p].layout = vkr.device->createBindingLayout( layout );
-			nvrhi::ComputePipelineDesc desc;
-			desc.CS = cs;
-			desc.bindingLayouts = { vkfsr.passes[p].layout };
-			vkfsr.passes[p].pipeline = vkr.device->createComputePipeline( desc );
-		}
+		nvrhi::BindingSetDesc probe;
+		VK_Fsr_Fill( p, probe );
+		vkfsr.passes[p].layout = VK_LayoutFromSet( probe );
+		vkfsr.passes[p].pipeline = VK_CreateComputePipeline( VK_LoadShader( vkFsrShaders[p] ), vkfsr.passes[p].layout );
 		if ( !vkfsr.passes[p].pipeline ) {
 			common->Warning( "Vulkan: FSR pipeline %s failed, our own upscaler is used", vkFsrShaders[p] );
 			vkfsr.failed = true;
 			return;
 		}
 	}
-	auto constants = []( const char *name, int size ) {
-		return vkr.device->createBuffer( nvrhi::BufferDesc().setByteSize( size ).setIsConstantBuffer( true ).setDebugName( name )
-			.setInitialState( nvrhi::ResourceStates::ConstantBuffer ).setKeepInitialState( true ) );
-	};
-	vkfsr.constants = constants( "FSR constants", sizeof( vkFsrConstants_t ) );
-	vkfsr.spdConstants = constants( "FSR pyramid constants", sizeof( vkFsrSpdConstants_t ) );
-	vkfsr.rcasConstants = constants( "FSR sharpening constants", 16 );
+	vkfsr.constants = VK_CreateConstants( "FSR constants", sizeof( vkFsrConstants_t ) );
+	vkfsr.spdConstants = VK_CreateConstants( "FSR pyramid constants", sizeof( vkFsrSpdConstants_t ) );
+	vkfsr.rcasConstants = VK_CreateConstants( "FSR sharpening constants", 16 );
 	vkfsr.ready = true;
 }
 
+/*
+====================
+VK_Fsr_FreeTargets
+====================
+*/
 static void VK_Fsr_FreeTargets( void ) {
 	for ( int p = 0; p < FSR_COUNT; p++ ) {
 		for ( int i = 0; i < 2; i++ ) {
@@ -334,6 +306,11 @@ static void VK_Fsr_FreeTargets( void ) {
 	vkfsr.output = NULL;
 }
 
+/*
+====================
+VK_Fsr_EnsureTargets
+====================
+*/
 static void VK_Fsr_EnsureTargets( void ) {
 	// as large as the setting allows, so the dynamic resolution can go up and down without making them again
 	const int w = Min( (int)( vkr.width * VK_Fsr_Scale() ) + 1, vkr.width ), h = Min( (int)( vkr.height * VK_Fsr_Scale() ) + 1, vkr.height );
@@ -346,29 +323,29 @@ static void VK_Fsr_EnsureTargets( void ) {
 	while ( ( Max( halfW, halfH ) >> mips ) > 0 ) {
 		mips++;
 	}
-	vkfsr.solid = VK_Fsr_Texture( "FSR solid scene", w, h, vkr.backColor->getDesc().format );
-	vkfsr.mask = VK_Fsr_Texture( "FSR reactive mask", w, h, nvrhi::Format::R8_UNORM );
-	vkfsr.color = VK_Fsr_Texture( "FSR color", w, h, nvrhi::Format::RGBA16_FLOAT );
-	vkfsr.depth = VK_Fsr_Texture( "FSR depth", w, h, nvrhi::Format::R32_FLOAT );
-	vkfsr.motion = VK_Fsr_Texture( "FSR motion", w, h, nvrhi::Format::RG16_FLOAT );
+	vkfsr.solid = VK_CreateImage( "FSR solid scene", w, h, vkr.backColor->getDesc().format );
+	vkfsr.mask = VK_CreateImage( "FSR reactive mask", w, h, nvrhi::Format::R8_UNORM );
+	vkfsr.color = VK_CreateImage( "FSR color", w, h, nvrhi::Format::RGBA16_FLOAT );
+	vkfsr.depth = VK_CreateImage( "FSR depth", w, h, nvrhi::Format::R32_FLOAT );
+	vkfsr.motion = VK_CreateImage( "FSR motion", w, h, nvrhi::Format::RG16_FLOAT );
 	for ( int i = 0; i < 2; i++ ) {
-		vkfsr.accumulation[i] = VK_Fsr_Texture( "FSR accumulation", w, h, nvrhi::Format::R8_UNORM );
-		vkfsr.luma[i] = VK_Fsr_Texture( "FSR luma", w, h, nvrhi::Format::R16_FLOAT );
-		vkfsr.lumaHistory[i] = VK_Fsr_Texture( "FSR luma history", w, h, nvrhi::Format::RGBA16_FLOAT );
-		vkfsr.upscaled[i] = VK_Fsr_Texture( "FSR upscaled", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkfsr.accumulation[i] = VK_CreateImage( "FSR accumulation", w, h, nvrhi::Format::R8_UNORM );
+		vkfsr.luma[i] = VK_CreateImage( "FSR luma", w, h, nvrhi::Format::R16_FLOAT );
+		vkfsr.lumaHistory[i] = VK_CreateImage( "FSR luma history", w, h, nvrhi::Format::RGBA16_FLOAT );
+		vkfsr.upscaled[i] = VK_CreateImage( "FSR upscaled", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	}
-	vkfsr.frameInfo = VK_Fsr_Texture( "FSR frame info", 1, 1, nvrhi::Format::RGBA32_FLOAT );
-	vkfsr.intermediate = VK_Fsr_Texture( "FSR intermediate", w, h, nvrhi::Format::R16_FLOAT );
-	vkfsr.shadingChange = VK_Fsr_Texture( "FSR shading change", halfW, halfH, nvrhi::Format::R8_UNORM );
-	vkfsr.newLocks = VK_Fsr_Texture( "FSR new locks", w, h, nvrhi::Format::R8_UNORM );
-	vkfsr.spdMips = VK_Fsr_Texture( "FSR pyramid", halfW, halfH, nvrhi::Format::RG16_FLOAT, mips );
-	vkfsr.spdAtomic = VK_Fsr_Texture( "FSR pyramid counter", 1, 1, nvrhi::Format::R32_UINT );
-	vkfsr.farthestDepthMip1 = VK_Fsr_Texture( "FSR farthest depth", halfW, halfH, nvrhi::Format::R16_FLOAT );
-	vkfsr.dilatedMasks = VK_Fsr_Texture( "FSR dilated masks", w, h, nvrhi::Format::RGBA8_UNORM );
-	vkfsr.dilatedDepth = VK_Fsr_Texture( "FSR dilated depth", w, h, nvrhi::Format::R32_FLOAT );
-	vkfsr.dilatedMotion = VK_Fsr_Texture( "FSR dilated motion", w, h, nvrhi::Format::RG16_FLOAT );
-	vkfsr.previousDepth = VK_Fsr_Texture( "FSR previous depth", w, h, nvrhi::Format::R32_UINT );
-	vkfsr.noMask = VK_Fsr_Texture( "FSR no mask", 1, 1, nvrhi::Format::R8_UNORM );
+	vkfsr.frameInfo = VK_CreateImage( "FSR frame info", 1, 1, nvrhi::Format::RGBA32_FLOAT );
+	vkfsr.intermediate = VK_CreateImage( "FSR intermediate", w, h, nvrhi::Format::R16_FLOAT );
+	vkfsr.shadingChange = VK_CreateImage( "FSR shading change", halfW, halfH, nvrhi::Format::R8_UNORM );
+	vkfsr.newLocks = VK_CreateImage( "FSR new locks", w, h, nvrhi::Format::R8_UNORM );
+	vkfsr.spdMips = VK_CreateImage( "FSR pyramid", halfW, halfH, nvrhi::Format::RG16_FLOAT, mips );
+	vkfsr.spdAtomic = VK_CreateImage( "FSR pyramid counter", 1, 1, nvrhi::Format::R32_UINT );
+	vkfsr.farthestDepthMip1 = VK_CreateImage( "FSR farthest depth", halfW, halfH, nvrhi::Format::R16_FLOAT );
+	vkfsr.dilatedMasks = VK_CreateImage( "FSR dilated masks", w, h, nvrhi::Format::RGBA8_UNORM );
+	vkfsr.dilatedDepth = VK_CreateImage( "FSR dilated depth", w, h, nvrhi::Format::R32_FLOAT );
+	vkfsr.dilatedMotion = VK_CreateImage( "FSR dilated motion", w, h, nvrhi::Format::RG16_FLOAT );
+	vkfsr.previousDepth = VK_CreateImage( "FSR previous depth", w, h, nvrhi::Format::R32_UINT );
+	vkfsr.noMask = VK_CreateImage( "FSR no mask", 1, 1, nvrhi::Format::R8_UNORM );
 	vkfsr.width = vkr.width;
 	vkfsr.height = vkr.height;
 	vkfsr.renderWidth = w;
@@ -376,6 +353,11 @@ static void VK_Fsr_EnsureTargets( void ) {
 	vkfsr.clearTargets = true;
 }
 
+/*
+====================
+VK_Fsr_Shutdown
+====================
+*/
 void VK_Fsr_Shutdown( void ) {
 	vkfsr = vkFsr_t();
 }
@@ -388,11 +370,22 @@ void VK_Fsr_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_Fsr_TextureDetail
+====================
+*/
 float VK_Fsr_TextureDetail( void ) {
 	return vkfsr.active && VK_Post_Active() ? vkfsr.detail : 1.0f;
 }
 
-// Called before the passes of a view that goes through the post chain. False: our own upscaler does it.
+/*
+====================
+VK_Fsr_BeginView
+
+	Called before the passes of a view that goes through the post chain. False: our own upscaler does it.
+====================
+*/
 bool VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth ) {
 	vkfsr.active = false;
 	vkfsr.maskMade = false;
@@ -421,22 +414,22 @@ bool VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth ) {
 	return true;
 }
 
+/*
+====================
+VK_Fsr_Dispatch
+====================
+*/
 static bool VK_Fsr_Dispatch( nvrhi::ICommandList *cmd, int pass, int groupsX, int groupsY, const void *push = NULL, int pushBytes = 0 ) {
 	vkFsrPass_t &p = vkfsr.passes[pass];
 	nvrhi::BindingSetDesc desc;
 	VK_Fsr_Fill( pass, desc );
-	if ( !p.sets[vkfsr.odd] || p.setDescs[vkfsr.odd] != desc ) {
-		for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-			if ( item.type != nvrhi::ResourceType::PushConstants && !item.resourceHandle ) {
-				return false;
-			}
-		}
-		p.sets[vkfsr.odd] = vkr.device->createBindingSet( desc, p.layout );
-		p.setDescs[vkfsr.odd] = desc;
+	nvrhi::IBindingSet *set = VK_KeepSet( p.sets[vkfsr.odd], p.setDescs[vkfsr.odd], desc, p.layout );
+	if ( !set ) {
+		return false;
 	}
 	nvrhi::ComputeState state;
 	state.pipeline = p.pipeline;
-	state.bindings = { p.sets[vkfsr.odd] };
+	state.bindings = { set };
 	cmd->setComputeState( state );
 	if ( push ) {
 		cmd->setPushConstants( push, pushBytes );
@@ -445,7 +438,13 @@ static bool VK_Fsr_Dispatch( nvrhi::ICommandList *cmd, int pass, int groupsX, in
 	return true;
 }
 
-// the scene before anything translucent is drawn over it
+/*
+====================
+VK_Fsr_KeepSolidScene
+
+	The scene before anything translucent is drawn over it
+====================
+*/
 void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd ) {
 	if ( !vkfsr.active || !VK_Post_Active() ) {
 		return;		// also in the views of mirrors and screens, which don't go through the upscaler
@@ -457,7 +456,13 @@ void VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd ) {
 	vkfsr.maskMade = true;
 }
 
-// after the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
+/*
+====================
+VK_Fsr_MaskTranslucent
+
+	After the translucent surfaces, before the fog lights: fog covers the solid scene and moves with it
+====================
+*/
 void VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd ) {
 	if ( !vkfsr.active || !vkfsr.maskMade || !VK_Post_Active() ) {
 		return;
@@ -467,7 +472,13 @@ void VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd ) {
 	vkfsr.maskMade = VK_Fsr_Dispatch( cmd, FSR_MASK, ( rect[2] + 7 ) / 8, ( rect[3] + 7 ) / 8, rect, sizeof( rect ) );
 }
 
-// Upscales the view into output (from texel 0 on). reset: there is no usable last frame. False when nothing was written.
+/*
+====================
+VK_Fsr_Upscale
+
+	Upscales the view into output (from texel 0 on). reset: there is no usable last frame. False when nothing was written.
+====================
+*/
 bool VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITexture *output, int outWidth, int outHeight,
 					 const float jitter[2], const float previousJitter[2], float frameTime, bool reset ) {
 	if ( !vkfsr.active ) {
@@ -613,4 +624,3 @@ bool VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITe
 	}
 	return ok;
 }
-// End of Code Modification - FSR Upscaling ///////////////////////////////////////////////////////////////

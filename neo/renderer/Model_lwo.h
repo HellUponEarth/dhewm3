@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads LightWave objects (.lwo). Based on the sample of LightWave's own SDK: every chunk of the file has a struct here
+	and a function that reads it. Start at lwGetObject.
+
+===============================================================================
+*/
+
 #ifndef __LWO2_H__
 #define __LWO2_H__
 
@@ -604,13 +613,11 @@ int lwGetPolyVMaps( lwPolygonList *polygon, lwVMap *vmap );
 
 void lwFreeClip( lwClip *clip );
 lwClip *lwGetClip( idFile *fp, int cksize );
-lwClip *lwFindClip( lwClip *list, int index );
 
 /* envelope.c */
 
 void lwFreeEnvelope( lwEnvelope *env );
 lwEnvelope *lwGetEnvelope( idFile *fp, int cksize );
-lwEnvelope *lwFindEnvelope( lwEnvelope *list, int index );
 float lwEvalEnvelope( lwEnvelope *env, float time );
 
 /* surface.c */
@@ -653,8 +660,6 @@ void normalize( float v[] );
 void  set_flen( int i );
 int   get_flen( void );
 void *getbytes( idFile *fp, int size );
-void  skipbytes( idFile *fp, int n );
-int   getI1( idFile *fp );
 short getI2( idFile *fp );
 int   getI4( idFile *fp );
 unsigned char  getU1( idFile *fp );
@@ -663,10 +668,7 @@ unsigned int   getU4( idFile *fp );
 int   getVX( idFile *fp );
 float getF4( idFile *fp );
 char *getS0( idFile *fp );
-int   sgetI1( unsigned char **bp );
 short sgetI2( unsigned char **bp );
-int   sgetI4( unsigned char **bp );
-unsigned char  sgetU1( unsigned char **bp );
 unsigned short sgetU2( unsigned char **bp );
 unsigned int   sgetU4( unsigned char **bp );
 int   sgetVX( unsigned char **bp );
