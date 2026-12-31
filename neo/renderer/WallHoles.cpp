@@ -1468,9 +1468,6 @@ void idWallHoles::AddLining( idRenderWorldLocal *world, srfTriangles_t *tri, con
 
 	if ( index == -1 ) {
 		index = world->entityDefs.Append( def );
-		if ( world->interactionTable && world->entityDefs.Num() > world->interactionTableWidth ) {
-			world->ResizeInteractionTable();
-		}
 	} else {
 		world->entityDefs[index] = def;
 	}

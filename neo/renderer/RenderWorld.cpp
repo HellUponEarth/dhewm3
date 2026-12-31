@@ -168,8 +168,8 @@ idRenderWorldLocal::idRenderWorldLocal() {
 	numInterAreaPortals = 0;
 
 	interactionTable = 0;
-	interactionTableWidth = 0;
-	interactionTableHeight = 0;
+	interactionTableSize = 0;
+	interactionTableCount = 0;
 
 	// Code Modification - Uncapped Frame Rate
 	interp.active = interp.applied = false;
@@ -203,33 +203,92 @@ idRenderWorldLocal::~idRenderWorldLocal() {
 	RB_ClearDebugText( 0 );
 }
 
+// Code Modification - Growing Interaction Table
 /*
 ===================
-ResizeInteractionTable
+idRenderWorldLocal::InteractionSlot
+
+The entities a light touches mostly follow each other in the list, so their slots do too.
 ===================
 */
-// Code Modification - Growing Interaction Table: the table was thrown away as soon as a level got 100 entities or lights
-// more than it started with. From then on every light searched the interaction list of every entity it might touch, in
-// every frame: 8 ms next to the crane of Mars City Underground.
-void idRenderWorldLocal::ResizeInteractionTable() {
-	const int width = Max( interactionTableWidth, entityDefs.Num() + entityDefs.Num() / 4 );
-	const int height = Max( interactionTableHeight, lightDefs.Num() + lightDefs.Num() / 4 );
-	const size_t size = (size_t)width * height * sizeof( *interactionTable );
+ID_INLINE int idRenderWorldLocal::InteractionSlot( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const {
+	return (int)( ( (unsigned int)ldef->index * 2654435761u + (unsigned int)edef->index ) & (unsigned int)( interactionTableSize - 1 ) );
+}
 
-	idInteraction **grown = NULL;
-	if ( size <= 256 * 1024 * 1024 ) {
-		grown = (idInteraction **)R_ClearedStaticAlloc( (int)size );
-		for ( int i = 0; i < interactionTableHeight; i++ ) {
-			memcpy( grown + (size_t)i * width, interactionTable + (size_t)i * interactionTableWidth, interactionTableWidth * sizeof( *grown ) );
-		}
-		common->DPrintf( "interaction table: %d x %d grows to %d x %d\n", interactionTableWidth, interactionTableHeight, width, height );
-	} else {
-		common->Printf( "idRenderWorldLocal::ResizeInteractionTable: overflowed interactionTableWidth, dumping\n" );
+/*
+===================
+idRenderWorldLocal::FindInteraction
+
+Only with an interactionTable. NULL if the two have no interaction. Worker threads call it as well.
+===================
+*/
+idInteraction *idRenderWorldLocal::FindInteraction( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const {
+	idInteraction *inter = interactionTable[ InteractionSlot( ldef, edef ) ];
+	while ( inter && ( inter->lightDef != ldef || inter->entityDef != edef ) ) {
+		inter = inter->tableNext;
 	}
-	R_StaticFree( interactionTable );
-	interactionTable = grown;
-	interactionTableWidth = width;
-	interactionTableHeight = height;
+	return inter;
+}
+
+/*
+===================
+idRenderWorldLocal::AddToInteractionTable
+===================
+*/
+void idRenderWorldLocal::AddToInteractionTable( idInteraction *inter ) {
+	if ( interactionTableCount >= interactionTableSize / 2 ) {
+		ResizeInteractionTable( interactionTableSize * 2 );
+	}
+	idInteraction **slot = &interactionTable[ InteractionSlot( inter->lightDef, inter->entityDef ) ];
+	inter->tableNext = *slot;
+	*slot = inter;
+	interactionTableCount++;
+}
+
+/*
+===================
+idRenderWorldLocal::RemoveFromInteractionTable
+===================
+*/
+void idRenderWorldLocal::RemoveFromInteractionTable( idInteraction *inter ) {
+	idInteraction **link = &interactionTable[ InteractionSlot( inter->lightDef, inter->entityDef ) ];
+	while ( *link && *link != inter ) {
+		link = &(*link)->tableNext;
+	}
+	if ( !*link ) {
+		common->Error( "idRenderWorldLocal::RemoveFromInteractionTable: the interaction wasn't in the table" );
+	}
+	*link = inter->tableNext;
+	inter->tableNext = NULL;
+	interactionTableCount--;
+}
+
+/*
+===================
+idRenderWorldLocal::ResizeInteractionTable
+
+Makes the table if there is none, and puts every interaction of the world into it.
+===================
+*/
+void idRenderWorldLocal::ResizeInteractionTable( int size ) {
+	if ( interactionTable ) {
+		R_StaticFree( interactionTable );
+	}
+	interactionTable = (idInteraction **)R_ClearedStaticAlloc( size * sizeof( *interactionTable ) );
+	interactionTableSize = size;
+	interactionTableCount = 0;
+
+	for ( int i = 0; i < lightDefs.Num(); i++ ) {
+		if ( !lightDefs[i] ) {
+			continue;
+		}
+		for ( idInteraction *inter = lightDefs[i]->firstInteraction; inter; inter = inter->lightNext ) {
+			idInteraction **slot = &interactionTable[ InteractionSlot( inter->lightDef, inter->entityDef ) ];
+			inter->tableNext = *slot;
+			*slot = inter;
+			interactionTableCount++;
+		}
+	}
 }
 // End of Code Modification - Growing Interaction Table
 
@@ -243,9 +302,6 @@ qhandle_t idRenderWorldLocal::AddEntityDef( const renderEntity_t *re ){
 	int entityHandle = entityDefs.FindNull();
 	if ( entityHandle == -1 ) {
 		entityHandle = entityDefs.Append( NULL );
-		if ( interactionTable && entityDefs.Num() > interactionTableWidth ) {
-			ResizeInteractionTable();
-		}
 	}
 
 	UpdateEntityDef( entityHandle, re );
@@ -475,9 +531,6 @@ qhandle_t idRenderWorldLocal::AddLightDef( const renderLight_t *rlight ) {
 
 	if ( lightHandle == -1 ) {
 		lightHandle = lightDefs.Append( NULL );
-		if ( interactionTable && lightDefs.Num() > interactionTableHeight ) {
-			ResizeInteractionTable();
-		}
 	}
 	UpdateLightDef( lightHandle, rlight );
 
@@ -2057,28 +2110,16 @@ void idRenderWorldLocal::GenerateAllInteractions() {
 
 	// build the interaction table
 	if ( r_useInteractionTable.GetBool() ) {
-		interactionTableWidth = entityDefs.Num() + 100;
-		interactionTableHeight = lightDefs.Num() + 100;
-		int	size =  interactionTableWidth * interactionTableHeight * sizeof( *interactionTable );
-		interactionTable = (idInteraction **)R_ClearedStaticAlloc( size );
-
-		int	count = 0;
+		int count = 0;
 		for ( int i = 0 ; i < this->lightDefs.Num() ; i++ ) {
-			idRenderLightLocal	*ldef = this->lightDefs[i];
-			if ( !ldef ) {
-				continue;
-			}
-			idInteraction	*inter;
-			for ( inter = ldef->firstInteraction; inter != NULL; inter = inter->lightNext ) {
-				idRenderEntityLocal	*edef = inter->entityDef;
-				int index = ldef->index * interactionTableWidth + edef->index;
-
-				interactionTable[ index ] = inter;
+			for ( const idInteraction *inter = lightDefs[i] ? lightDefs[i]->firstInteraction : NULL; inter; inter = inter->lightNext ) {
 				count++;
 			}
 		}
+		// Code Modification - Growing Interaction Table: twice the room they need now, so that it seldom grows in play
+		ResizeInteractionTable( idMath::CeilPowerOfTwo( Max( count, 4096 ) * 4 ) );
 
-		common->Printf( "interactionTable size: %i bytes\n", size );
+		common->Printf( "interactionTable size: %i bytes\n", interactionTableSize * (int)sizeof( *interactionTable ) );
 		common->Printf( "%d interaction take %zd bytes\n", count, count * sizeof( idInteraction ) );
 	}
 

@@ -117,11 +117,14 @@ void R_CalcInteractionFacing( const idRenderEntityLocal *ent, const srfTriangles
 	cullInfo.facing = (byte *) R_StaticAlloc( ( numFaces + 1 ) * sizeof( cullInfo.facing[0] ) );
 
 	// calculate back face culling
-	float *planeSide = (float *) _alloca16( numFaces * sizeof( float ) );
+	// Code Modification - Detailed Props: a surface with more than 262144 corners or triangles doesn't fit on the stack
+	bool onStack;
+	float *planeSide = (float *) Mem_MallocA( numFaces * sizeof( float ), onStack );
 
 	// exact geometric cull against face
 	SIMDProcessor->Dot( planeSide, localLightOrigin, tri->facePlanes, numFaces );
 	SIMDProcessor->CmpGE( cullInfo.facing, planeSide, 0.0f, numFaces );
+	Mem_FreeA( planeSide, onStack );
 
 	cullInfo.facing[ numFaces ] = 1;	// for dangling edges to reference
 }
@@ -165,7 +168,9 @@ void R_CalcInteractionCullBits( const idRenderEntityLocal *ent, const srfTriangl
 	cullInfo.cullBits = (byte *) R_StaticAlloc( tri->numVerts * sizeof( cullInfo.cullBits[0] ) );
 	SIMDProcessor->Memset( cullInfo.cullBits, 0, tri->numVerts * sizeof( cullInfo.cullBits[0] ) );
 
-	float *planeSide = (float *) _alloca16( tri->numVerts * sizeof( float ) );
+	// Code Modification - Detailed Props: the same as in R_CalcInteractionFacing
+	bool onStack;
+	float *planeSide = (float *) Mem_MallocA( tri->numVerts * sizeof( float ), onStack );
 
 	for ( i = 0; i < 6; i++ ) {
 		// if completely infront of this clipping plane
@@ -175,6 +180,7 @@ void R_CalcInteractionCullBits( const idRenderEntityLocal *ent, const srfTriangl
 		SIMDProcessor->Dot( planeSide, cullInfo.localClipPlanes[i], tri->verts, tri->numVerts );
 		SIMDProcessor->CmpLT( cullInfo.cullBits, i, planeSide, LIGHT_CLIP_EPSILON, tri->numVerts );
 	}
+	Mem_FreeA( planeSide, onStack );
 }
 
 /*
@@ -495,6 +501,7 @@ idInteraction::idInteraction( void ) {
 	lightPrev				= NULL;
 	entityNext				= NULL;
 	entityPrev				= NULL;
+	tableNext				= NULL;
 	dynamicModelFrameCount	= 0;
 	frustumState			= FRUSTUM_UNINITIALIZED;
 	frustumAreas			= NULL;
@@ -526,6 +533,12 @@ idInteraction *idInteraction::AllocAndLink( idRenderEntityLocal *edef, idRenderL
 	interaction->frustumState = idInteraction::FRUSTUM_UNINITIALIZED;
 	interaction->frustumAreas = NULL;
 
+	// update the interaction table
+	if ( renderWorld->interactionTable ) {
+		// Code Modification - Growing Interaction Table: before it is linked, because growing takes all linked ones over
+		renderWorld->AddToInteractionTable( interaction );
+	}
+
 	// link at the start of the entity's list
 	interaction->lightNext = ldef->firstInteraction;
 	interaction->lightPrev = NULL;
@@ -544,15 +557,6 @@ idInteraction *idInteraction::AllocAndLink( idRenderEntityLocal *edef, idRenderL
 		interaction->entityNext->entityPrev = interaction;
 	} else {
 		edef->lastInteraction = interaction;
-	}
-
-	// update the interaction table
-	if ( renderWorld->interactionTable ) {
-		int index = ldef->index * renderWorld->interactionTableWidth + edef->index;
-		if ( renderWorld->interactionTable[index] != NULL ) {
-			common->Error( "idInteraction::AllocAndLink: non NULL table entry" );
-		}
-		renderWorld->interactionTable[ index ] = interaction;
 	}
 
 	return interaction;
@@ -632,11 +636,7 @@ void idInteraction::UnlinkAndFree( void ) {
 	// clear the table pointer
 	idRenderWorldLocal *renderWorld = this->lightDef->world;
 	if ( renderWorld->interactionTable ) {
-		int index = this->lightDef->index * renderWorld->interactionTableWidth + this->entityDef->index;
-		if ( renderWorld->interactionTable[index] != this ) {
-			common->Error( "idInteraction::UnlinkAndFree: interactionTable wasn't set" );
-		}
-		renderWorld->interactionTable[index] = NULL;
+		renderWorld->RemoveFromInteractionTable( this );	// Code Modification - Growing Interaction Table
 	}
 
 	Unlink();

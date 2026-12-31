@@ -263,12 +263,17 @@ public:
 	// all light / entity interactions are referenced here for fast lookup without
 	// having to crawl the doubly linked lists.  EnntityDefs are sequential for better
 	// cache access, because the table is accessed by light in idRenderWorldLocal::CreateLightDefInteractions()
-	// Growing this table is time consuming, so we add a pad value to the number
-	// of entityDefs and lightDefs
-	idInteraction **		interactionTable;
-	int						interactionTableWidth;		// entityDefs
-	int						interactionTableHeight;		// lightDefs
+	// Code Modification - Growing Interaction Table: it had a pointer for every light with every entity, 286 MB in Delta 1
+	// with 82,000 of them in use, and was given up when it got too large. Now it is a hash table, a few slots per interaction.
+	idInteraction **		interactionTable;			// chains by idInteraction::tableNext, NULL = not in use
+	int						interactionTableSize;		// a power of two
+	int						interactionTableCount;		// interactions in it
 
+	int						InteractionSlot( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const;
+	idInteraction *			FindInteraction( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const;
+	void					AddToInteractionTable( idInteraction *inter );
+	void					RemoveFromInteractionTable( idInteraction *inter );
+	// End of Code Modification - Growing Interaction Table
 
 	bool					generateAllInteractionsCalled;
 
@@ -345,7 +350,7 @@ public:
 	//--------------------------
 	// RenderWorld.cpp
 
-	void					ResizeInteractionTable();
+	void					ResizeInteractionTable( int size );
 
 	// Code Modification - Joined Decals: the wet decals on the world, so a spot that is hit again and again
 	// doesn't collect an unlimited stack of them (r_decalMaxOverlap)

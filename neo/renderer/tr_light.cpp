@@ -558,7 +558,7 @@ bool idRenderWorldLocal::CollectLightEntities( const idRenderLightLocal *ldef, i
 			// End of Code Modification - Area Reference Guard
 			idRenderEntityLocal *edef = eref->entity;
 			if ( r_useInteractionTable.GetBool() && interactionTable ) {
-				const idInteraction *inter = interactionTable[ ldef->index * interactionTableWidth + edef->index ];
+				const idInteraction *inter = FindInteraction( ldef, edef );
 				if ( inter ) {
 					if ( !inter->IsEmpty() && edef->viewCount != tr.viewCount ) {
 						touched.Append( edef );
@@ -644,8 +644,7 @@ void idRenderWorldLocal::CreateLightEntityInteraction( idRenderLightLocal *ldef,
 	if ( r_useInteractionTable.GetBool() && this->interactionTable ) {
 		// allocating these tables may take several megs on big maps, but it saves 3% to 5% of
 		// the CPU time.  The table is updated at interaction::AllocAndLink() and interaction::UnlinkAndFree()
-		int index = ldef->index * this->interactionTableWidth + edef->index;
-		inter = this->interactionTable[ index ];
+		inter = FindInteraction( ldef, edef );	// Code Modification - Growing Interaction Table: was an index into a full table
 		if ( inter ) {
 			// if this entity wasn't in view already, the scissor rect will be empty,
 			// so it will only be used for shadow casting

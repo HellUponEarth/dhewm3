@@ -110,6 +110,7 @@ public:
 	idInteraction *			lightPrev;
 	idInteraction *			entityNext;				// for entityDef chains
 	idInteraction *			entityPrev;
+	idInteraction *			tableNext;				// Code Modification - Growing Interaction Table: in the same slot of the world's table
 
 public:
 							idInteraction( void );
