@@ -30,8 +30,12 @@ struct PostConstants {
 	vec4	edgeAA;			// x: on, y: contrast threshold, z: smallest contrast, w: sub pixel blend
 	vec4	flare;			// x: ghosts and ring, y: streak, z: lens dirt, w: threshold above the bloom's
 	vec4	flare2;			// x: bloom levels, y: width / height of the view, z: unused, w: 1 = the lens pass ran
-	vec4	mood;			// rgb: tint of the shadows, w: 1 = tint or fear on
+	vec4	mood;			// rgb: tint of the shadows, w: 1 = mood or fear on
 	vec4	fear;			// x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
+	vec4	moodMids;		// rgb: tint of the middle tones, w: saturation of the level
+	vec4	moodHighs;		// rgb: tint of the highlights, w: unused
+	vec4	localExposure;	// x: strength (0 = off), y: log2 of the pivot, z: stops kept above it, w: edge (stops)
+	vec4	localExposure2;	// xy: used area of the local brightness image (pixels), zw: output pixel to its uv
 };
 
 layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; };

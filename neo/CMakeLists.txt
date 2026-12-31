@@ -709,6 +709,7 @@ set(src_renderer
 	renderer/VirtualTexture.cpp
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
 	renderer/MarsSky.cpp # Code Modification - Mars Sky
+	renderer/LevelMood.cpp # Code Modification - Level Mood
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/tr_subview.cpp

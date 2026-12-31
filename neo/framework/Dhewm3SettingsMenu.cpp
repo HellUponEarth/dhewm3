@@ -1872,7 +1872,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkHDRPeak", "HDR: Brightest the Monitor Can Show (nits)", OT_INT, 200, 4000 ),
 	CVarOption( "r_vkHDROutput", DrawHDRSetupButton ),
 	// End of Code Modification - HDR Setup
-	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	// Code Modification - Level Mood
+	CVarOption( "r_vkLocalExposure", "Keep Detail in Bright Lamps (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Level Mood
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
 	// Code Modification - Horror Director

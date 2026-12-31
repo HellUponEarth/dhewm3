@@ -178,6 +178,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
 | `r_vkSaturation` / `r_vkContrast` | `1` / `1.35` | Grade after tone mapping. The contrast drops dark grey to black (menus keep 1). |
 | `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
+| `r_vkLocalExposure` / `r_vkLocalExposurePivot` / `r_vkLocalExposureRange` | `1` / `0.5` / `0.5` | Bright places of the picture are brought down so lamps show detail instead of burning out; the dark is never brightened. Strength, the brightness below which nothing changes, and how many stops above it the brightest places may stay. |
 | `r_vkDOF` | `0` | Bokeh depth of field: auto focus on what the crosshair is on (the weapon never blurs). |
 | `r_vkDOFFocusDistance` / `r_vkDOFFocusRange` | `0` / `96` | Manual focus distance in world units (`0` = auto focus); range around the focus that stays sharp. |
 | `r_vkDOFStrength` / `r_vkDOFMaxBlur` | `0.5` / `16` | Aperture (how fast blur grows away from the focus); largest blur radius in pixels at 1080p. |
@@ -829,8 +830,13 @@ not covered by the headless test; there are no BC6H compressed or baked probes y
   smooth adaptation; manual exposure by default.
 * **Bloom**: dual Kawase (Bjorge 2015), down to 6 levels at half resolution and back up, soft threshold
   with a knee, after the exposure.
+* **Local exposure** (`r_vkLocalExposure`): the log brightness of the image at an eighth of the resolution,
+  blurred wide. Where a place of the picture is brighter than `r_vkLocalExposurePivot` the tone map brings it
+  down, at most to `r_vkLocalExposureRange` stops above the pivot, so a lamp and the wall under it stay below
+  white and show what is in them. The factor is never above 1 and exactly 1 below the pivot: nothing dark gets
+  brighter. Before the bloom, so the glow around lamps stays.
 * **Tone map and grade**: chromatic aberration, exposure, bloom, vignette, ACES filmic (Narkowicz's fit)
-  or clamp, saturation and contrast.
+  or clamp, saturation and contrast, then the level's colour mood (`r_vkLevelTint`).
 * **Final**: contrast adaptive sharpening (after the idea of AMD's CAS), film grain in the mid tones and a
   one step dither, drawn into the view's area. The 2D GUI (HUD, menus) is drawn over it at full output
   resolution, after the upscale.
@@ -1083,7 +1089,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
 | `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
 | `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |
-| `r_vkLevelTint` | 1 | colour of the shadows by level |
+| `r_vkLevelTint` | 1 | the colour mood of each level: a tint for its shadows, middle tones and highlights and how strong its colours are. 0 = off, above 1 = stronger. The moods are in `renderer/LevelMood.cpp`; a file `levelmoods.txt` in the game or mod folder changes them or adds levels (`writeLevelMoods` writes one to start from, `reloadLevelMoods` reads it again, `levelMood <level>` prints one, `r_vkLevelMoodTry` tries ten numbers without a file). A mood never changes the brightness |
 | `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
 | `g_muzzleFlashReach`, `g_muzzleFlashBrightness` | 3, 1.5 | how far and how bright the flash of every gun lights the room, the monsters' guns too; 1, 1 = the original game |
 | `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |

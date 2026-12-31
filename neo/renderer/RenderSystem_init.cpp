@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 // Code Modification - Vulkan Renderer
 #include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
+#include "renderer/LevelMood.h"	// Code Modification - Level Mood
 #include "renderer/Vulkan/vk_public.h"
 // End of Code Modification - Vulkan Renderer
 // Code Modification - Virtual Texturing: GL lifetime and console commands.
@@ -1862,6 +1863,9 @@ void R_InitCommands( void ) {
 	// Code Modification - Virtual Texturing: vt_build, vt_buildTest, vt_info, vt_purge.
 	R_VirtualTexture_RegisterCommands();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - Level Mood: reloadLevelMoods, writeLevelMoods, levelMood.
+	R_LevelMood_Init();
+	// End of Code Modification - Level Mood
 	cmdSystem->AddCommand( "sizeUp", R_SizeUp_f, CMD_FL_RENDERER, "makes the rendered view larger" );
 	cmdSystem->AddCommand( "sizeDown", R_SizeDown_f, CMD_FL_RENDERER, "makes the rendered view smaller" );
 	cmdSystem->AddCommand( "reloadGuis", R_ReloadGuis_f, CMD_FL_RENDERER, "reloads guis" );
