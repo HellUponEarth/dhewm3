@@ -1290,6 +1290,48 @@ bool					VK_SparkLights_Wanted( void );
 void					VK_SparkLights_AddLeader( const vkSparkLeader_t &leader );
 void					VK_SparkLights_Lights( std::vector<vkParticleLight_t> &out );
 void					VK_Sparks_AddLeaders( void );
+// the first surface of the level, a door or another solid thing between two points
+class idRenderWorldLocal;
+bool					VK_SparkLights_Trace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal );
+
+/*
+================================================================================================
+
+	Electric arcs (vk_arcs.cpp)
+
+================================================================================================
+*/
+
+// a discharge of this frame: a few forked arcs from one place, striking for a moment
+typedef struct {
+	uint64_t				key;		// the same in every frame of the discharge
+	idVec3					origin;
+	idVec3					dir;		// the side the arcs leave to; of arcs that crawl, away from their surface
+	idVec3					end;		// of a fixed one
+	idVec3					color;
+	float					reach;		// how far the arcs jump (units)
+	float					width;		// of the cores, times r_vkArcWidth
+	float					light;		// of the flash, times r_vkArcFlash
+	float					age;		// seconds
+	float					duration;
+	int						numArcs;
+	uint32_t				seed;
+	bool					fixed;		// between origin and end, instead of to the surfaces within reach
+	bool					crawl;		// over the surface around origin
+	bool					steady;		// never over
+} vkArcSource_t;
+void					VK_Arcs_Init( void );
+void					VK_Arcs_Shutdown( void );
+idVec3					VK_Arcs_Color( void );
+void					VK_Arcs_AddSource( const vkArcSource_t &source );
+// the main view: this frame's arcs go to the graphics card; the draw after the view's shader passes
+void					VK_Arcs_AddPasses( const viewDef_t *view );
+void					VK_Arcs_Draw( void );
+void					VK_Arcs_Lights( std::vector<vkParticleLight_t> &out );
+// vk_sparks.cpp: the bursts of the level's sparking panels that begin with an arc; a single burst of sparks from the
+// view's time start on (seconds), electric ones are cold
+void					VK_Sparks_AddArcs( float chance, float reach );
+void					VK_Sparks_AddOneShot( const idVec3 &origin, const idVec3 &dir, const idVec3 &color, int count, float speed, float cone, bool cold, float start );
 
 /*
 ================================================================================================

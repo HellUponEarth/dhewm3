@@ -76,6 +76,10 @@ void	VK_Relief_FreeSurface( const srfTriangles_t *tri );	// a surface of a stati
 void	VK_Relief_MoveSurface( const srfTriangles_t *from, srfTriangles_t *to );
 void	VK_Relief_CopySurface( const srfTriangles_t *from, srfTriangles_t *to );	// to is another surface with the same shape
 bool	VK_Decals_Available( void );	// the decal volumes can be drawn (vk_decals.cpp)
+// Electric arcs (vk_arcs.cpp): idRenderWorld::AddArcBurst(); a lightning model in a view; the main view after its models are made
+void	VK_Arcs_AddBurst( const class idRenderWorld *world, const struct arcBurst_s &burst );
+void	VK_Arcs_AddBolt( const struct renderEntity_s *ent, const struct viewDef_s *view );
+void	VK_Arcs_FrontEnd( const struct viewDef_s *view );
 
 #else // !D3_VULKAN
 
@@ -100,6 +104,9 @@ inline void VK_GLEmu_AverageColor( unsigned int, float color[4] ) { color[0] = c
 inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}
 inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}
 inline bool VK_Decals_Available( void ) { return false; }
+inline void VK_Arcs_AddBurst( const class idRenderWorld *, const struct arcBurst_s & ) {}
+inline void VK_Arcs_AddBolt( const struct renderEntity_s *, const struct viewDef_s * ) {}
+inline void VK_Arcs_FrontEnd( const struct viewDef_s * ) {}
 inline void VK_Relief_MoveSurface( const srfTriangles_t *, srfTriangles_t * ) {}
 inline void VK_Relief_CopySurface( const srfTriangles_t *, srfTriangles_t * ) {}
 inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}

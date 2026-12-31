@@ -347,6 +347,25 @@ typedef struct {
 } wallHole_t;
 // End of Code Modification - Wall Holes
 
+// Code Modification - Electric Arcs: what idRenderWorld::AddArcBurst() shows. Forked arcs jump from origin to the surfaces
+// within reach and strike again and again for the duration, each stroke a new shape and a flash of light with shadows;
+// between the strokes it is dark. Sparks that split in flight can leave with the first stroke.
+typedef struct arcBurst_s {
+	idVec3					origin;				// a little off the surface, not in it
+	idVec3					dir;				// away from the surface, or the way a cable end points
+	idVec3					color;				// of the arcs and their light
+	idVec3					sparkColor;			// more blue than red: electric sparks, else white hot metal that cools to orange
+	float					reach;				// how far the arcs jump (units)
+	float					light;				// of the flash: 1 = as a sparking panel of the level, 0 = none
+	float					sparkSpeed;			// units per second, 0 = as the level's sparks
+	int						numArcs;			// 1 to 4, 0 = sparks only
+	int						numSparks;
+	int						startTime;			// game time (ms)
+	int						duration;			// ms
+	bool					crawl;				// the arcs run over the surface around origin instead of jumping off it
+} arcBurst_t;
+// End of Code Modification - Electric Arcs
+
 class idRenderWorld {
 public:
 	virtual					~idRenderWorld() {};
@@ -553,6 +572,12 @@ public:
 	// Appended last so the vtable order is unchanged.
 	virtual void			SetCharred( qhandle_t entityHandle, const float charred ) = 0;
 	// End of Code Modification - Spreading Fire
+
+	// Code Modification - Electric Arcs: a discharge at a place of the level, see arcBurst_t. Only the picture and its light:
+	// it hurts nobody and makes no sound. Nothing has to be freed and a savegame doesn't keep it.
+	// Appended last so the vtable order is unchanged.
+	virtual void			AddArcBurst( const arcBurst_t &burst ) = 0;
+	// End of Code Modification - Electric Arcs
 };
 
 #endif /* !__RENDERWORLD_H__ */

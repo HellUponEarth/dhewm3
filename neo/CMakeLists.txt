@@ -662,6 +662,7 @@ set(src_renderer
 	renderer/ModelManager.cpp
 	renderer/ModelOverlay.cpp
 	renderer/Model_beam.cpp
+	renderer/Model_lightning.cpp	# Code Modification - Electric Arcs
 	renderer/Model_ase.cpp
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
@@ -750,6 +751,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_spark_lights.cpp	# Code Modification - Spark Lights
+	renderer/Vulkan/vk_arcs.cpp	# Code Modification - Electric Arcs
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
@@ -1120,6 +1122,7 @@ set(src_game_shared
 	game_shared/Cloth.cpp
 	game_shared/Coop.cpp
 	game_shared/DeathThroes.cpp
+	game_shared/ElectricArcs.cpp
 	game_shared/ecs/AISystems.cpp
 	game_shared/ecs/Ecs.cpp
 	game_shared/FaceAnim.cpp

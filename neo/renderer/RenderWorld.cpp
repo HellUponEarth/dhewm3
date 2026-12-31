@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/GameProfile.h"	// Code Modification - Original Game Code
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
+#include "renderer/Vulkan/vk_public.h"	// Code Modification - Electric Arcs
 
 static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity );	// Code Modification - Render Thread
 
@@ -1032,6 +1033,17 @@ void idRenderWorldLocal::SetCharred( qhandle_t entityHandle, const float charred
 	}
 }
 // End of Code Modification - Spreading Fire
+
+// Code Modification - Electric Arcs
+/*
+====================
+idRenderWorldLocal::AddArcBurst
+====================
+*/
+void idRenderWorldLocal::AddArcBurst( const arcBurst_t &burst ) {
+	VK_Arcs_AddBurst( this, burst );
+}
+// End of Code Modification - Electric Arcs
 
 /*
 ====================

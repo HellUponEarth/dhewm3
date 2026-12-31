@@ -2952,6 +2952,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_RayQueries_AddPasses( tlasPass );	// the frame's batch
 		VK_Embers_AddPasses( view );	// embers of burning bodies
 		VK_Sparks_AddPasses( view, tlasPass );	// GPU sparks
+		VK_Arcs_AddPasses( view );
 		VK_Gas_AddPasses( view );
 		// for the next frames, this one's scene was built already
 		if ( vkb.historyView && !view->isSecondEye ) {
@@ -3036,6 +3037,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		const idVkDetailTimer timer( "embers and sparks" );
 		VK_Embers_Draw();
 		VK_Sparks_Draw();
+		VK_Arcs_Draw();
 		VK_Gas_DrawEmbers();
 	}
 	// fog and blend lights over everything but the post

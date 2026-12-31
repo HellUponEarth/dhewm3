@@ -27,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "SteamLeaks.h"
 
 #include "PropBreak.h"
+#include "ElectricArcs.h"
 
 static idCVar g_propBreak( "g_propBreak", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"crates, boxes and other props break by their material, screens shatter, pipes leak steam (0 = as in the original)" );
@@ -1499,6 +1500,7 @@ bool idPropBreaker::ShatterScreens( idEntity *prop, const idVec3 &point, const f
 		const idVec3 middle = render->origin + origin * render->axis + worldNormal * 1.0f;
 		idMat3 fxAxis = worldNormal.ToMat3();
 		idEntityFx::StartFx( "fx/sparks", &middle, &fxAxis, NULL, false );
+		idElectricArcs::Broken( middle, worldNormal );
 		prop->StartSoundShader( declManager->FindSound( "glass_shatter" ), SND_CHANNEL_ANY, 0, false, NULL );
 		broke = true;
 	}

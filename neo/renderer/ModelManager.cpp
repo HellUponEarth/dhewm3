@@ -86,6 +86,7 @@ private:
 	idRenderModel *			beamModel;
 	idRenderModel *			spriteModel;
 	idRenderModel *			trailModel;
+	idRenderModel *			lightningModel;			// Code Modification - Electric Arcs
 	bool					insideLevelLoad;		// don't actually load now
 
 	idRenderModel *			GetModel( const char *modelName, bool createIfNotFound );
@@ -109,6 +110,7 @@ idRenderModelManagerLocal::idRenderModelManagerLocal() {
 	defaultModel = NULL;
 	beamModel = NULL;
 	spriteModel = NULL;
+	lightningModel = NULL;	// Code Modification - Electric Arcs
 	insideLevelLoad = false;
 	trailModel = NULL;
 }
@@ -257,6 +259,14 @@ void idRenderModelManagerLocal::Init() {
 	sprite->SetLevelLoadReferenced( true );
 	spriteModel = sprite;
 	AddModel( sprite );
+
+	// Code Modification - Electric Arcs: the class id declared in Model_local.h, see Model_lightning.cpp
+	idRenderModelStatic *lightning = new idRenderModelLightning;
+	lightning->InitEmpty( "_LIGHTNING" );
+	lightning->SetLevelLoadReferenced( true );
+	lightningModel = lightning;
+	AddModel( lightning );
+	// End of Code Modification - Electric Arcs
 }
 
 /*
@@ -413,6 +423,12 @@ void idRenderModelManagerLocal::FreeModel( idRenderModel *model ) {
 		common->Error( "idRenderModelManager::FreeModel: can't free the sprite model" );
 		return;
 	}
+	// Code Modification - Electric Arcs
+	if ( model == lightningModel ) {
+		common->Error( "idRenderModelManager::FreeModel: can't free the lightning model" );
+		return;
+	}
+	// End of Code Modification - Electric Arcs
 
 	R_CheckForEntityDefsUsingModel( model );
 

@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "script/Script_Thread.h"
 
 #include "Light.h"
+#include "ElectricArcs.h"	// Code Modification - Electric Arcs
 
 // Code Modification - Survival Tuning
 static idCVar g_ambientLightScale( "g_ambientLightScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -790,6 +791,12 @@ void idLight::BecomeBroken( idEntity *activator ) {
 	}
 
 		ActivateTargets( activator );
+
+	// Code Modification - Electric Arcs: a lamp that breaks arcs and sparks for a moment. A light without a lamp has nothing to break.
+	if ( renderEntity.hModel != NULL && !IsHidden() ) {
+		idElectricArcs::Broken( renderEntity.origin + renderEntity.bounds.GetCenter() * renderEntity.axis, idVec3( 0.0f, 0.0f, -1.0f ) );
+	}
+	// End of Code Modification - Electric Arcs
 
 	// offset the start time of the shader to sync it to the game time
 	renderEntity.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( gameLocal.time );

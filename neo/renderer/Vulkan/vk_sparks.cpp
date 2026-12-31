@@ -20,6 +20,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // the axis Doom 3's particle cones are around) within an r_vkSparkCone degree cone, instead of the old
 // steady fountain. One-shot effects (bullet impacts) keep the CPU particles with the GPU collisions.
 //
+// A spark can split in flight (r_vkSparkForks): at some point of its way a few finer sparks leave it to the sides
+// and burn out before it does, as welding sparks do. A fork is one more record, flown from where its parent was.
+// The game can also ask for a single burst anywhere (VK_Sparks_AddOneShot, through idRenderWorld::AddArcBurst):
+// a plasma ball that bursts, a lamp that breaks.
+//
 // Like the other GPU particles the sparks are stateless: a spark's launch only depends on its emitter, burst
 // and index. spark_sim.comp flies it under gravity from its launch with ray queries against the solid world
 // (bounces, then rests), cools it from white to orange and writes a small capsule shaped streak along its
@@ -67,23 +72,29 @@ idCVar r_vkSparkLightRadius( "r_vkSparkFlashRadius", "140", CVAR_RENDERER | CVAR
 idCVar r_vkSparkLightTime( "r_vkSparkLightTime", "0.18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds the flash takes to fade to a third" );
 
+idCVar r_vkSparkForks( "r_vkSparkForks", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"finer sparks that a spark splits into in flight; about a third of the sparks do (0 = none, as before)", 0, 4 );
+
 extern idCVar r_vkParticleBounce;
 extern idCVar r_vkParticleFriction;
 extern idCVar r_vkParticleMaxBounces;
 
 const float VK_SPARK_BURST_SPREAD = 0.08f;	// seconds over which a burst's sparks leave the emitter
+const float VK_SPARK_FORK_SHARE = 0.35f;	// of the sparks split
+const uint32_t VK_SPARK_COLD = 1;			// record flag: electric blue-white instead of white hot metal
+const size_t VK_SPARK_MAX_ONE_SHOTS = 64;
 
 // GPU records, mirrored in spark_sim.comp
 typedef struct {
 	float		origin[4];	// launch position (world), age (seconds)
 	float		dir[4];		// emitter direction (world, unit), launch speed
 	float		accel[4];	// gravity (world units / s^2), life (seconds)
-	float		color[4];	// the stage's color
-	uint32_t	info[4];	// seed, unused
+	float		color[4];	// the stage's color, cone half angle (radians)
+	uint32_t	info[4];	// seed, flags (VK_SPARK_COLD), which fork of its parent (0 = no fork), age of the parent at the split (float bits)
 } vkSparkRecord_t;
 
 typedef struct {
-	float		right[4];	// camera right, cone half angle (radians)
+	float		right[4];	// camera right, unused
 	float		up[4];		// camera up, half width
 	float		camera[4];	// camera position, streak (seconds)
 	float		params[4];	// bounce, friction, rest speed, lift
@@ -101,6 +112,9 @@ typedef struct {
 	float		time;		// the emitter's own time (seconds), as the particle model would see it
 	uint32_t	seed;
 	int			count;
+	float		cone;		// half angle (degrees) of a single burst, 0 = r_vkSparkCone
+	float		start;		// of a single burst: the view's time (seconds)
+	bool		cold;		// electric sparks
 } vkSparkEmitter_t;
 
 // where an emitter was seen, to tell emitters that stand still from moving trails
@@ -126,6 +140,7 @@ static struct {
 	std::vector<vkSparkEmitter_t>		emitters;
 	std::unordered_map<uint64_t, int>	emitterIndex;
 	std::unordered_map<uint64_t, vkSparkSeen_t>	seen;
+	std::vector<vkSparkEmitter_t>		oneShots;	// single bursts, until their sparks are out
 
 	// back end, this frame
 	std::vector<vkSparkRecord_t>		recordData;
@@ -179,6 +194,9 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 	seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( e.origin.z * 17.0f ) );
 	e.seed = seed;
 	e.count = idMath::ClampInt( 1, 512, r_vkSparkCount.GetInteger() );
+	e.cone = 0.0f;
+	e.start = 0.0f;
+	e.cold = false;
 
 	// one emitter per entity and stage, however many views instantiate it this frame
 	const uint64_t key = ( (uint64_t)(uintptr_t)ent << 8 ) ^ (uint64_t)stageNum;
@@ -381,6 +399,7 @@ void VK_Sparks_Shutdown( void ) {
 	vksp.emitters.clear();
 	vksp.emitterIndex.clear();
 	vksp.seen.clear();
+	vksp.oneShots.clear();
 	vksp.frontFrame = -1;
 }
 
@@ -437,6 +456,140 @@ static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
 
 /*
 ====================
+VK_Sparks_AddRecords
+
+	The live sparks of one burst, and the finer sparks they have split into
+====================
+*/
+static void VK_Sparks_AddRecords( const vkSparkEmitter_t &e, float start, int burst ) {
+	const int forks = idMath::ClampInt( 0, 4, r_vkSparkForks.GetInteger() );
+	const float cone = DEG2RAD( idMath::ClampFloat( 0.0f, 89.0f, e.cone > 0.0f ? e.cone : r_vkSparkCone.GetFloat() ) );
+	for ( int i = 0; i < e.count; i++ ) {
+		uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
+		const uint32_t seed = state;
+		const float delay = VK_RandomFloat( state ) * VK_SPARK_BURST_SPREAD;
+		const float life = e.life * ( 0.55f + 0.45f * VK_RandomFloat( state ) );
+		const float age = e.time - start - delay;
+		if ( age <= 0.0f || age >= life ) {
+			continue;
+		}
+		vkSparkRecord_t r;
+		r.origin[0] = e.origin.x;
+		r.origin[1] = e.origin.y;
+		r.origin[2] = e.origin.z;
+		r.origin[3] = age;
+		r.dir[0] = e.dir.x;
+		r.dir[1] = e.dir.y;
+		r.dir[2] = e.dir.z;
+		r.dir[3] = e.speed;
+		r.accel[0] = e.accel.x;
+		r.accel[1] = e.accel.y;
+		r.accel[2] = e.accel.z;
+		r.accel[3] = life;
+		r.color[0] = e.color.x;
+		r.color[1] = e.color.y;
+		r.color[2] = e.color.z;
+		r.color[3] = cone;
+		r.info[0] = seed;
+		r.info[1] = e.cold ? VK_SPARK_COLD : 0;
+		r.info[2] = r.info[3] = 0;
+		vksp.recordData.push_back( r );
+
+		// its forks leave it together and are all out before it is
+		uint32_t fork = VK_Hash( seed ^ 0x2f6b1d3u );
+		if ( forks == 0 || VK_RandomFloat( fork ) >= VK_SPARK_FORK_SHARE ) {
+			continue;
+		}
+		const float splitAge = life * ( 0.12f + 0.33f * VK_RandomFloat( fork ) );
+		for ( int f = 1; f <= forks; f++ ) {
+			const float forkLife = ( life - splitAge ) * ( 0.35f + 0.4f * VK_RandomFloat( fork ) );
+			if ( age <= splitAge || age - splitAge >= forkLife ) {
+				continue;
+			}
+			r.origin[3] = age - splitAge;
+			r.accel[3] = forkLife;
+			r.info[2] = (uint32_t)f;
+			memcpy( &r.info[3], &splitAge, sizeof( float ) );
+			vksp.recordData.push_back( r );
+		}
+	}
+}
+
+/*
+====================
+VK_Sparks_AddOneShot
+
+	A single burst of sparks at a place of the level, from the view's time start on (seconds). Cold ones are electric:
+	blue-white, and they fade to their color instead of cooling to orange.
+====================
+*/
+void VK_Sparks_AddOneShot( const idVec3 &origin, const idVec3 &dir, const idVec3 &color, int count, float speed, float cone, bool cold, float start ) {
+	if ( !vksp.initialized || !r_vkSparks.GetBool() || count <= 0 ) {
+		return;
+	}
+	vkSparkEmitter_t e;
+	e.origin = origin;
+	e.dir = dir;
+	if ( e.dir.Normalize() == 0.0f ) {
+		e.dir.Set( 0.0f, 0.0f, 1.0f );
+	}
+	e.accel.Set( 0.0f, 0.0f, -300.0f );		// as the emitters' sparks fall
+	e.color.Set( color.x, color.y, color.z, 1.0f );
+	e.speed = speed * Max( 0.0f, r_vkSparkSpeed.GetFloat() );
+	e.life = Max( 0.2f, r_vkSparkLife.GetFloat() ) * ( cold ? 0.5f : 1.0f );	// a discharge is over sooner than burning metal
+	e.time = 0.0f;
+	uint32_t seed = VK_Hash( (uint32_t)idMath::FtoiFast( start * 1000.0f ) ^ (uint32_t)idMath::FtoiFast( origin.x * 7.0f ) );
+	seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( origin.y * 13.0f ) );
+	e.seed = VK_Hash( seed ^ (uint32_t)idMath::FtoiFast( origin.z * 17.0f ) );
+	e.count = Min( count, 512 );
+	e.cone = cone;
+	e.start = start;
+	e.cold = cold;
+	std::lock_guard<std::mutex> guard( vksp.lock );
+	if ( vksp.oneShots.size() >= VK_SPARK_MAX_ONE_SHOTS ) {
+		vksp.oneShots.erase( vksp.oneShots.begin() );
+	}
+	vksp.oneShots.push_back( e );
+}
+
+/*
+====================
+VK_Sparks_AddArcs
+
+	Each burst of a sparking panel or cable may begin with a discharge to what is next to it (vk_arcs.cpp)
+====================
+*/
+void VK_Sparks_AddArcs( float chance, float reach ) {
+	std::lock_guard<std::mutex> guard( vksp.lock );
+	if ( vksp.frontFrame != tr.frameCount || !r_vkSparks.GetBool() ) {
+		return;
+	}
+	for ( const vkSparkEmitter_t &e : vksp.emitters ) {
+		VK_Sparks_ForBursts( e, 0.5f, [&]( float start, int burst ) {
+			uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 5381u + 0xa2c5u ) );
+			if ( VK_RandomFloat( state ) >= chance ) {
+				return;
+			}
+			vkArcSource_t s;
+			memset( &s, 0, sizeof( s ) );
+			s.key = ( (uint64_t)e.seed << 32 ) ^ ( (uint64_t)(uint32_t)burst << 4 ) ^ 0xaull;
+			s.origin = e.origin + e.dir * 1.0f;
+			s.dir = e.dir;
+			s.color = VK_Arcs_Color();
+			s.reach = reach * ( 0.7f + 0.6f * VK_RandomFloat( state ) );
+			s.width = 1.0f;
+			s.light = 1.0f;
+			s.duration = 0.14f + 0.3f * VK_RandomFloat( state );
+			s.age = e.time - start;
+			s.numArcs = 1 + (int)( VK_RandomFloat( state ) * 2.99f );
+			s.seed = state;
+			VK_Arcs_AddSource( s );
+		} );
+	}
+}
+
+/*
+====================
 VK_Sparks_AddPasses
 
 	The main view: the live sparks of this frame's emitters and their flight pass
@@ -451,42 +604,24 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	vksp.recordData.clear();
 	{
 		std::lock_guard<std::mutex> guard( vksp.lock );
-		if ( vksp.frontFrame != backEnd.frameCount ) {
-			return;
+		if ( vksp.frontFrame == backEnd.frameCount ) {
+			for ( const vkSparkEmitter_t &e : vksp.emitters ) {
+				VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
+					VK_Sparks_AddRecords( e, start, burst );
+				} );
+			}
 		}
-		for ( const vkSparkEmitter_t &e : vksp.emitters ) {
-			VK_Sparks_ForBursts( e, e.life + VK_SPARK_BURST_SPREAD, [&]( float start, int burst ) {
-				for ( int i = 0; i < e.count; i++ ) {
-					uint32_t state = VK_Hash( e.seed ^ VK_Hash( (uint32_t)burst * 7919u + (uint32_t)i ) );
-					const uint32_t seed = state;
-					const float delay = VK_RandomFloat( state ) * VK_SPARK_BURST_SPREAD;
-					const float life = e.life * ( 0.55f + 0.45f * VK_RandomFloat( state ) );
-					const float age = e.time - start - delay;
-					if ( age <= 0.0f || age >= life ) {
-						continue;
-					}
-					vkSparkRecord_t r;
-					r.origin[0] = e.origin.x;
-					r.origin[1] = e.origin.y;
-					r.origin[2] = e.origin.z;
-					r.origin[3] = age;
-					r.dir[0] = e.dir.x;
-					r.dir[1] = e.dir.y;
-					r.dir[2] = e.dir.z;
-					r.dir[3] = e.speed;
-					r.accel[0] = e.accel.x;
-					r.accel[1] = e.accel.y;
-					r.accel[2] = e.accel.z;
-					r.accel[3] = life;
-					r.color[0] = e.color.x;
-					r.color[1] = e.color.y;
-					r.color[2] = e.color.z;
-					r.color[3] = e.color.w;
-					r.info[0] = seed;
-					r.info[1] = r.info[2] = r.info[3] = 0;
-					vksp.recordData.push_back( r );
-				}
-			} );
+		const float now = view->renderView.time * 0.001f;
+		for ( size_t i = 0; i < vksp.oneShots.size(); ) {
+			vkSparkEmitter_t &e = vksp.oneShots[i];
+			e.time = now - e.start;
+			// over, or a loaded game went back in time
+			if ( e.time > e.life + VK_SPARK_BURST_SPREAD || e.time < -1.0f ) {
+				vksp.oneShots.erase( vksp.oneShots.begin() + i );
+				continue;
+			}
+			VK_Sparks_AddRecords( e, 0.0f, 0 );
+			i++;
 		}
 	}
 	if ( vksp.recordData.empty() || !VK_Sparks_Ensure( (uint32_t)vksp.recordData.size(), tlas ) ) {
@@ -499,7 +634,6 @@ void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.right[0] = -axis[1].x;
 	c.right[1] = -axis[1].y;
 	c.right[2] = -axis[1].z;
-	c.right[3] = DEG2RAD( idMath::ClampFloat( 0.0f, 89.0f, r_vkSparkCone.GetFloat() ) );
 	c.up[0] = axis[2].x;
 	c.up[1] = axis[2].y;
 	c.up[2] = axis[2].z;

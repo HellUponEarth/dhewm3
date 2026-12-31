@@ -144,6 +144,7 @@ public:
 	virtual void			CutWallHole( const wallHole_t &hole );	// Code Modification - Wall Holes
 	virtual idRenderModel *	OwnModel( idRenderModel *model );		// Code Modification - Wall Holes
 	virtual void			SetCharred( qhandle_t entityHandle, const float charred );	// Code Modification - Spreading Fire
+	virtual void			AddArcBurst( const arcBurst_t &burst );	// Code Modification - Electric Arcs
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );

@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Projectile.h"
+#include "ElectricArcs.h"	// Code Modification - Electric Arcs
 #include "WallDamage.h"	// Code Modification - Wall Holes
 #include "PropBreak.h"	// Code Modification - Breaking Props
 #include "FireSpread.h"	// Code Modification - Spreading Fire
@@ -901,6 +902,8 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 		lightEndTime = gameLocal.time + SEC2MS( light_fadetime );
 		BecomeActive( TH_THINK );
 	}
+
+	idElectricArcs::PlasmaHit( spawnArgs, GetEntityDefName(), collision );	// Code Modification - Electric Arcs
 
 	fl.takedamage = false;
 	physicsObj.SetContents( 0 );

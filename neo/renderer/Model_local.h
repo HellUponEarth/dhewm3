@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 	idRenderModelPrt			Model_prt.cpp		particle systems (.prt)
 	idRenderModelBeam			Model_beam.cpp		lightning and laser beams
 	idRenderModelSprite		Model_sprite.cpp	a picture that faces the viewer
+	idRenderModelLightning		Model_lightning.cpp	electric arcs that fork and light the room
 
 ===============================================================================
 */

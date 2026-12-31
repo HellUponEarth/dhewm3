@@ -1064,6 +1064,7 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 	VK_Embers_Lights( view, particleLights );
 	VK_Sparks_Lights( view, particleLights );
 	VK_SparkLights_Lights( particleLights );
+	VK_Arcs_Lights( particleLights );
 	if ( particleLights.empty() ) {
 		return;
 	}

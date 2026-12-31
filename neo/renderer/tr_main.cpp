@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
+#include "renderer/Vulkan/vk_public.h"	// Code Modification - Electric Arcs
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 
 //====================================================================
@@ -1168,6 +1169,7 @@ void R_RenderView( viewDef_t *parms ) {
 	R_AddModelSurfaces();
 	watch.Restart();	// Code Modification - Slow Frame Log: it times itself
 	VK_SparkLights_FrontEnd( tr.viewDef );	// Code Modification - Spark Lights
+	VK_Arcs_FrontEnd( tr.viewDef );			// Code Modification - Electric Arcs
 
 	// Code Modification - Decal Volumes: after the animated models got their joints
 	tr.viewDef->decalVolumes = static_cast<idRenderWorldLocal *>( parms->renderWorld )->decalVolumes.AddView( tr.viewDef );
