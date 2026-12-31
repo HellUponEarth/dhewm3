@@ -939,13 +939,11 @@ for n, pictures in dict(cbrick2={'': [HE+'cbrick2'], 'b': [HE+'cbrick2b']}, bric
     PANELS[n] = dict(make=('stone', n), size=stone.STONE[n]['size'], rusty=0, looks={v: (m, None, None) for v, m in pictures.items()})
 props.PROPS.clear()
 # Second pass: designs painted by the calm look of skin.py, which needs the scanned detail maps (D3R_SCANS).
-SECOND = tuple('''
-lfwall5 floorgrate pipeholes gotsilvercol1 pipeflange ribs enwall19 coffer lfwall13g superpipes lfwall2 lfwall2l mcity1 r2panel2 enwall12 mcityc13
-cavgrate1 lfwall13f outfactory11 floortiles lfwall15 enwall8a3 girder deckplates lfwall27a enwall13 outfactory15 enwall7 cavfgirder1 treadplate
-steslashtrim flatplate1d lfwall27b pipeworn skpanel20 grate4 lfwall4 lfwall26 lfwall14g4 sgirder2 enwall18 stetrim2 enwall9 deckplate wafer louvrewall'''.split())
+# Everything but masonry gets the calm look of the second pass: mostly unbroken paint, wear at edges, rust in a few places.
+SECOND = [n for n in PANELS if n not in stone.STONE]
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
-    if n in SECOND or os.environ.get('D3R_CALM'): p['calm'] = True
+    if n in SECOND: p['calm'] = True
     props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief', 'impacts', 'floor', 'edges', 'calm', 'film') if k in p}) if 'bare' in p or 'calm' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
         skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []), sharp=65, **{k: p[k] for k in ('lamp', 'glow', 'normals') if k in p})
 

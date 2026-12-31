@@ -10,4 +10,6 @@ Everything in it is our own work: the scripts are GPL v3, the models and texture
 
 `store.py` keeps the finished panels as Blender files with full size textures, to be worked on by hand. It needs `library.py`, which does the same for the other models, beside `kit.py`.
 
-Second pass: the designs in `SECOND` are painted by the calm look of `../skin.py`: mostly unbroken paint, wear at the edges, rust and dirt in a few places, and a roughness that comes from scanned detail maps. The scans are not in the repository. `D3R_SCANS` names the folder with them, `D3R_CALM=1` tries the look on any design.
+Second pass: every design but the masonry is painted by the calm look of `../skin.py`: mostly unbroken paint, wear at the edges, rust and dirt in a few places, and a roughness that comes from scanned detail maps. The scans are not in the repository, `D3R_SCANS` names the folder with them.
+
+`slim.py OLDDIR OUT NEWPACK...` copies older packs without the models and pictures that a newer pack replaces. In the game the pack whose name sorts last wins, so a replacement needs a name behind the old one.
