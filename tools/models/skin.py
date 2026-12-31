@@ -72,7 +72,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     film = scan('Dirt_vdepcicc_2K_Roughness', P, N, 64) if quiet else None; real_scans = film is not None   # with the scans the roughness is that of real handled, dusty metal
     if real_scans:
         brushed = scan('Dirty_Metal_rmmodbdp_2K_Roughness', P, N, 32); some = ss(.50, .66, blot*.5+mid_n*.5); rub = np.clip(scan('Scratched_Metal_uh4obimc_2K_Mask', P, N, 32)*1.4, 0, 1)*(.15+.85*some); nick = np.clip(scan('Scratched_Metal_uh4obekc_2K_Mask', P, N, 32)*1.5, 0, 1)*some
-        scr = np.clip(rub*.55+nick*.5, 0, 1); where = ss(.52, .68, fbm(P, .045, 3, 77+zlib.crc32(name.encode()) % 97)*.8+mid_n*.2+near*.06)*min(1., k/1.5)*(not plastic)*painted   # a few places where the paint is gone, with rust around them
+        scr = np.clip(rub*.55+nick*.5, 0, 1); old_ = look.get('worn', 0); where = ss(.52-old_, .68-old_, fbm(P, .045, 3, 77+zlib.crc32(name.encode()) % 97)*.8+mid_n*.2+near*.06)*min(1., k/1.5)*(not plastic)*painted   # a few places where the paint is gone, with rust around them
         patch = where*ss(.50, .72, scan('Rust_tedvffec_2K_Roughness', P, N, 48)+(fine-.5)*.25); rust = np.maximum(rust, patch*.95); chip = np.maximum(chip, patch*ss(.55, .70, fine)*ss(.3, .7, where))
     if 'plain' in look: rust = rust*np.min([ss(0, look['plain'], np.abs(c)) for c in (x, y)], axis=0)   # mirrored parts: no rust along the mirror planes, it would show as an ink-blot pattern
     if plastic: chip, halo, rust = chip*0, halo*0, rust*0; scr = scr*.3; grime = grime*.8   # nothing to rust, and no metal under the paint

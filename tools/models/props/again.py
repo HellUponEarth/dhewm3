@@ -18,6 +18,7 @@ AGAIN = {I+'aircannister/d3xp_aircannister.lwo': (I+'aircannister/aircannister.l
     I+'cell_ammo/d3xp_cells_small.lwo': (I+'cell_ammo/cells_small.lwo', (0, 0, 0)), I+'grenade_ammo/d3xp_grenade_lo.lwo': (I+'grenade_ammo/grenade.lwo', (0, 0, 0)), I+'medkit/d3xp_medkit_large.lwo': (I+'medkit/medkit_large.lwo', (0, 0, 0)),
     I+'medkit/d3xp_medkit_small.lwo': (I+'medkit/medkit_small.lwo', (0, 0, 0)), I+'rocket_ammo/d3xp_rocket_large_lo.lwo': (I+'rocket_ammo/rocket_large.lwo', (.2, .04, .14)), I+'rocket_ammo/d3xp_rocket_small_lo.lwo': (I+'rocket_ammo/rocket_small.lwo', (-.02, .15, .14)),
     I+'shells_ammo/d3xp_shells_large_lo.lwo': (I+'shells_ammo/shells_large.lwo', (-.01, .02, -.1)), I+'shells_ammo/d3xp_shells_small_lo.lwo': (I+'shells_ammo/shells_small.lwo', (.02, -.43, .03)),
+    I+'clip_ammo/d3xp_clip_large_lo.lwo': (I+'clip_ammo/clip_large.lwo', (0, 0, .1), (1.025, 1.04, 1.05)), I+'clip_ammo/d3xp_clip_small_lo.lwo': (I+'clip_ammo/clip_small.lwo', (0, .17, 0), (1.045, 1.03, 1.02)),
     C+'digtools/d3xp_pickaxe.lwo': (C+'digtools/pickaxe.lwo', (0, 0, 0)), C+'digtools/d3xp_shovel.lwo': (C+'digtools/shovel.lwo', (0, 0, 0)), C+'jackhammer/d3xp_jackhammer.lwo': (C+'jackhammer/jackhammer.lwo', (0, 0, 0)),
     'mapobjects/lab/fridge1/fridge1.lwo': ('mapobjects/lab/fridge1/fridge1_delta2b.lwo', (-.45, -4.7, .61), (.8714, .889, .8699)),   # the same refrigerator in another size
     'mapobjects/chairs/d3xp_chair2.lwo': (B+'chair2.ase', (-.15, -.37, 0)), 'mapobjects/chairs/d3xp_chair5.lwo': (B+'chair5.ase', (0, 0, 0))}
