@@ -712,6 +712,7 @@ set(src_renderer
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
 	renderer/MarsSky.cpp # Code Modification - Mars Sky
 	renderer/LevelMood.cpp # Code Modification - Level Mood
+	renderer/SurfaceShine.cpp # Code Modification - Surface Shine
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/LampShapes.cpp # Code Modification - Lamp Shapes

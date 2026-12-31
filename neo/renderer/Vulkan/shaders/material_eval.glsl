@@ -13,6 +13,7 @@
 #include "material_tiles.glsl"
 #define EYE_NO_LIGHT
 #include "eye_surface.glsl"
+#include "shine_gbuffer.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -429,6 +430,10 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		metalness = 0.0;
 		sss = vec2( 0.0 );
 	}
+	// brushed metal, lacquer and cloth: PBR whose highlight has its own shape; their numbers go where the color was
+	if ( model == SHADING_PBR && surf.shine != 0u ) {
+		SHINE_Write( surf.shine, t, bt, roughness, metalness, sss.x, model, g.specular.rgb );
+	}
 	g.params = vec4( metalness, float( model ) / 255.0, sss );	// + scattering mask
 	// r_showBlendLayers 2 tints the painted weights
 	if ( parms.blendDebug != 0u ) {
@@ -554,7 +559,7 @@ void main() {
 	// glitter. What the normals of the 2x2 quad differ by is roughness the pixel can't show otherwise (Kaplanyan 2016).
 	if ( shade && ( parms.streamFlags & MATERIAL_SHINE ) != 0u ) {
 		uint shading = uint( g.params.y * 255.0 + 0.5 );
-		if ( shading == SHADING_DOOM || shading == SHADING_PBR ) {
+		if ( shading == SHADING_DOOM || ShadingIsPBR( shading ) ) {
 			vec3 mine = DecodeNormal( g.normal );
 			float spread = 0.0;
 			for ( uint k = 1u; k < 4u; k++ ) {

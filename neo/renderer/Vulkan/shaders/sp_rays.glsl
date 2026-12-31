@@ -143,7 +143,7 @@ bool ScreenRay( vec3 origin, vec3 dir, float reach, out vec4 result, out float c
 	if ( index == ~0u ) {
 		albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );
 		vec2 params = texelFetch( gParams, px, 0 ).rg;
-		if ( uint( params.g * 255.0 + 0.5 ) == SHADING_PBR ) {
+		if ( ShadingIsPBR( uint( params.g * 255.0 + 0.5 ) ) ) {
 			albedo *= 1.0 - params.r;
 		}
 		emissive = ToLinear( texelFetch( gEmissive, px, 0 ).rgb );

@@ -15,6 +15,7 @@
 #include "wet_surface.glsl"
 #include "hair_surface.glsl"
 #include "eye_surface.glsl"
+#include "shine_surface.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -497,7 +498,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	float shown = 0.0;		// the sum of what each light shows on its own
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
-	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	bool pbr = ShadingIsPBR( model ) && ( lc.options.x & LIGHTING_PBR ) != 0u;
 	vec3 strand = DecodeNormal( specRough.rg );		// hair only; of an eye, the normal below its clear front
 
 	vec4 contact = vec4( n, 1.0 );
@@ -618,13 +619,13 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			color = WET_DirectLight( n, ld, v, albedoOcc.rgb, specRough.rgb, specRough.a, specularScale );
 		} else
 		if ( pbr ) {
-			if ( ( lc.options.x & LIGHTING_LAMP_SHAPES ) != 0u ) {
-				// the highlight has the shape of the lamp
+			// a streak, a coat or a sheen has a shape of its own, so only the plain highlight takes that of the lamp
+			if ( model == SHADING_PBR && ( lc.options.x & LIGHTING_LAMP_SHAPES ) != 0u ) {
 				float energy;
 				vec3 highlight = LampHighlight( l, p, n, v, specRough.a, energy );
 				color = PBR_DirectLightShaped( n, ld, highlight, v, albedoOcc.rgb, specRough.a, params.r, specularScale, energy );
 			} else {
-				color = PBR_DirectLight( n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
+				color = SHINE_DirectLight( model, specRough.rgb, n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
 			}
 		} else {
 			vec3 h = normalize( ld + v );

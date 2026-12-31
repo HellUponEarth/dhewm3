@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "renderer/Material.h"
+#include "renderer/SurfaceShine.h" // Code Modification - Surface Shine
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
 #include "renderer/Eyes.h"	// Code Modification - Realistic Eyes
@@ -366,6 +367,10 @@ void idMaterial::CommonInit() {
 	eyeStage = -1;
 	eyeIrisRadius = EYE_IRIS_RADIUS;
 	// End of Code Modification - Realistic Eyes
+	// Code Modification - Surface Shine
+	shineKind = SHINE_UNSET;
+	shineFirst = shineSecond = 0.0f;
+	// End of Code Modification - Surface Shine
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -2551,6 +2556,18 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Realistic Eyes
+		// Code Modification - Surface Shine: shine <none | brushed | lacquer | cloth> [first] [second]. How a PBR material
+		// catches the light, instead of the guess from the lists and its name (SurfaceShine.h explains the numbers).
+		else if ( !token.Icmp( "shine" ) ) {
+			shine_t shine;
+			if ( R_Shine_Parse( src, NULL, shine ) ) {
+				shineKind = shine.kind;
+				shineFirst = shine.first;
+				shineSecond = shine.second;
+			}
+			continue;
+		}
+		// End of Code Modification - Surface Shine
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes

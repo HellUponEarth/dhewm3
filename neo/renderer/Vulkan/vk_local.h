@@ -785,7 +785,7 @@ typedef struct {
 	uint32_t	detailTexture;		// reserved: fine detail up close
 	uint32_t	detailParms;
 	uint32_t	weather;			// reserved: dust, grime and rust
-	uint32_t	shine;				// reserved: brushed metal, lacquer, cloth
+	uint32_t	shine;				// brushed metal, lacquer, cloth (R_Shine_Pack), 0 = none
 	// skin wrinkles (shaders/skin_wrinkles.glsl), 0 = none: depth / 4 in 15 bits | 32768 to show the pressure |
 	// unorm16 distance between two folds / 4 units << 16
 	uint32_t	wrinkle;

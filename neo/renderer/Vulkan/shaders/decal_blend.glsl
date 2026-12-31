@@ -215,10 +215,11 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 	}
 	vec3 strand = surface.specular.rgb;
 	uint shading = uint( surface.params.g * 255.0 + 0.5 );
-	bool hair = shading == 4u || shading == 8u;	// SHADING_HAIR = 4, SHADING_EYE = 8: a direction is kept there
+	bool hair = shading >= 4u && shading <= 8u;	// ShadingKeepsSpecular: hair, brushed metal, lacquer, cloth, eyes
 	surface.specular = vec4( surface.specular.rgb * ( 1.0 - s.a ) + s.rgb, surface.specular.a * ( 1.0 - r.a ) + r.r );
 	surface.specular.rgb = mix( surface.specular.rgb, litSpecular, light );
-	// hair keeps the direction of its strands there and stays hair, until a liquid covers it
+	// hair keeps the direction of its strands there and stays hair, until a liquid covers it; the same for the numbers
+	// of brushed metal, lacquer and cloth
 	if ( hair ) {
 		surface.specular.rgb = join == 2u && r.a > 0.3 ? s.rgb / max( s.a, 1e-3 ) : strand;
 	}

@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 // Code Modification - Vulkan Renderer
 #include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
 #include "renderer/LevelMood.h"	// Code Modification - Level Mood
+#include "renderer/SurfaceShine.h"	// Code Modification - Surface Shine
 #include "renderer/Vulkan/vk_public.h"
 // End of Code Modification - Vulkan Renderer
 // Code Modification - Virtual Texturing: GL lifetime and console commands.
@@ -1780,6 +1781,7 @@ R_InitMaterials
 =================
 */
 void R_InitMaterials( void ) {
+	R_Shine_LoadLists();	// Code Modification - Surface Shine
 	tr.defaultMaterial = declManager->FindMaterial( "_default", false );
 	if ( !tr.defaultMaterial ) {
 		common->FatalError( "_default material not found" );
@@ -1859,6 +1861,10 @@ R_InitCommands
 =================
 */
 void R_InitCommands( void ) {
+	// Code Modification - Surface Shine
+	cmdSystem->AddCommand( "listShine", R_ListShine_f, CMD_FL_RENDERER, "lists the materials in use that shine like brushed metal, lacquer or cloth, and why" );
+	cmdSystem->AddCommand( "reloadShine", R_ReloadShine_f, CMD_FL_RENDERER, "reads the lists in shine/*.txt again" );
+	// End of Code Modification - Surface Shine
 	cmdSystem->AddCommand( "MakeMegaTexture", idMegaTexture::MakeMegaTexture_f, CMD_FL_RENDERER|CMD_FL_CHEAT, "processes giant images" );
 	// Code Modification - Virtual Texturing: vt_build, vt_buildTest, vt_info, vt_purge.
 	R_VirtualTexture_RegisterCommands();

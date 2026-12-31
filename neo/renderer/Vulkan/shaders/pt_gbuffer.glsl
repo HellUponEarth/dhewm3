@@ -39,7 +39,8 @@ PTSurface LoadSurface( ivec2 pixel ) {
 	s.specular = specRough.rgb;
 	s.roughness = specRough.a;
 	s.metalness = params.r;
-	s.pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	s.pbr = ShadingIsPBR( model ) && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	s.model = model;
 	s.unlit = model == SHADING_UNLIT;
 	s.wet = model == SHADING_WET;
 	s.hair = model == SHADING_HAIR;
