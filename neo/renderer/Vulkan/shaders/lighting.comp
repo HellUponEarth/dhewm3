@@ -14,6 +14,7 @@
 #include "pbr_brdf.glsl"
 #include "wet_surface.glsl"
 #include "hair_surface.glsl"
+#include "eye_surface.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -497,7 +498,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
 	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
-	vec3 strand = DecodeNormal( specRough.rg );		// hair only
+	vec3 strand = DecodeNormal( specRough.rg );		// hair only; of an eye, the normal below its clear front
 
 	vec4 contact = vec4( n, 1.0 );
 	bool useSsdo = ( lc.options.x & LIGHTING_SSDO ) != 0u;
@@ -602,13 +603,16 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 				throughLight = entry;
 			}
 		}
-		if ( nl <= ( model == SHADING_HAIR ? HAIR_BEHIND : 0.0 ) ) {	// light comes through hair
+		if ( nl <= ( model == SHADING_HAIR ? HAIR_BEHIND : model == SHADING_EYE ? EYE_BEHIND : 0.0 ) ) {	// light comes through hair, and around an eye
 			continue;
 		}
 		float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
 		vec3 color;
 		if ( model == SHADING_HAIR ) {
 			color = HAIR_DirectLight( strand, n, ld, v, albedoOcc.rgb, specRough.a, specRough.b, specularScale );
+		} else
+		if ( model == SHADING_EYE ) {
+			color = EYE_DirectLight( n, strand, ld, v, albedoOcc.rgb, specRough.b, specRough.a, specularScale );
 		} else
 		if ( model == SHADING_WET ) {
 			color = WET_DirectLight( n, ld, v, albedoOcc.rgb, specRough.rgb, specRough.a, specularScale );

@@ -11,6 +11,8 @@
 #define STREAM_FEEDBACK
 #include "material_common.glsl"
 #include "material_tiles.glsl"
+#define EYE_NO_LIGHT
+#include "eye_surface.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -283,6 +285,21 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	}
 	// the vertex color is applied after the blend layers, as
 	// the OpenGL blend layer program applies it to the whole result
+	// an eye: where the ray that the clear front bends meets the iris, in the picture of the iris (eye_surface.glsl)
+	EyeTexel eye;
+	vec3 eyeAcross = vec3( 0.0 ), eyeUp = vec3( 0.0 );
+	if ( ( surf.flags & SURFACE_EYE ) != 0u ) {
+		// R_Eye_SetVertexes(): the gaze is the normal, the tangents span the picture, the color holds the sizes
+		eyeAcross = SafeNormalize( TransformVector( inst.model, v0.tangent0 * b.lambda.x + v1.tangent0 * b.lambda.y + v2.tangent0 * b.lambda.z ) );
+		eyeUp = SafeNormalize( TransformVector( inst.model, v0.tangent1 * b.lambda.x + v1.tangent1 * b.lambda.y + v2.tangent1 * b.lambda.z ) );
+		vec3 at = TransformPoint( inst.model, v0.position * b.lambda.x + v1.position * b.lambda.y + v2.position * b.lambda.z );
+		vec3 toViewer = normalize( view.viewOrigin.xyz - at );
+		// the picture is drawn smaller or larger than the patch by the material's centerScale
+		float texelsPerUnit = max( length( surf.diffuseMatrix[0].xy ), 1e-4 );
+		eye = EYE_Evaluate( st - 0.5, vec3( dot( toViewer, eyeAcross ), dot( toViewer, eyeUp ), dot( toViewer, n ) ),
+			color.r * 4.0, color.b * 0.5 / texelsPerUnit, color.g, color.a, max( length( stdx ), length( stdy ) ) );
+		st += eye.shift;
+	}
 	vec4 diffuse = SampleTexture( surf.diffuseTexture, TransformST( surf.diffuseMatrix, st ),
 		TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) ) * surf.diffuseColor;
 	vec4 specular = SampleTexture( surf.specularTexture, TransformST( surf.specularMatrix, st ),
@@ -398,6 +415,19 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		model = SHADING_HAIR;
 		g.specular.rgb = vec3( EncodeNormal( dot( bt, bt ) > 0.0 ? bt : n ), metalness );
 		metalness = 0.0;
+	}
+	// an eye has two surfaces: the normal is the wet front, and what lies below it goes where the specular color was
+	if ( ( surf.flags & SURFACE_EYE ) != 0u ) {
+		vec3 gaze = normalize( TransformVector( inst.model, v0.normal * b.lambda.x + v1.normal * b.lambda.y + v2.normal * b.lambda.z ) );
+		model = SHADING_EYE;
+		// a clouded, dead iris has no color and shows no fibres
+		float most = max( diffuse.r, max( diffuse.g, diffuse.b ) ), least = min( diffuse.r, min( diffuse.g, diffuse.b ) );
+		float colored = smoothstep( 0.12, 0.3, ( most - least ) / max( most, 1e-3 ) );
+		g.albedo.rgb = clamp( diffuse.rgb * eye.tint * ( 1.0 + eye.fibres * colored ), 0.0, 1.0 );
+		g.specular = vec4( EncodeNormal( normalize( eyeAcross * eye.below.x + eyeUp * eye.below.y + gaze * eye.below.z ) ), eye.iris, eye.roughness );
+		n = normalize( eyeAcross * eye.front.x + eyeUp * eye.front.y + gaze * eye.front.z );
+		metalness = 0.0;
+		sss = vec2( 0.0 );
 	}
 	g.params = vec4( metalness, float( model ) / 255.0, sss );	// + scattering mask
 	// r_showBlendLayers 2 tints the painted weights

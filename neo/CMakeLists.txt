@@ -675,6 +675,7 @@ set(src_renderer
 	renderer/Model_md5.cpp
 	renderer/Model_iqm.cpp		# Code Modification - IQM Models
 	renderer/Hair.cpp		# Code Modification - Real Hair
+	renderer/Eyes.cpp		# Code Modification - Realistic Eyes
 	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving

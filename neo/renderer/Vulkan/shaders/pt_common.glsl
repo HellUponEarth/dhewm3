@@ -157,6 +157,7 @@ struct PTSurface {
 	bool	unlit;
 	bool	wet;		// specular is the reflectance at normal incidence
 	bool	hair;		// specular is the direction of the strands and which one it is, packed
+	bool	eye;		// specular is the normal below the clear front and the mask of the iris, packed
 };
 
 /*
@@ -183,6 +184,9 @@ vec3 SpecularF0( PTSurface s ) {
 	}
 	if ( s.hair ) {
 		return vec3( 0.0 );
+	}
+	if ( s.eye ) {
+		return vec3( EYE_F0 );
 	}
 	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );
 }
@@ -217,6 +221,15 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 		}
 		total = HAIR_DirectLight( DecodeNormal( s.specular.rg ), s.n, ld, s.v, s.albedo, s.roughness, s.specular.b, specularScale ) * light;
 		diffuse = total;
+		return true;
+	}
+	if ( s.eye ) {
+		if ( nl <= EYE_BEHIND ) {
+			return false;
+		}
+		vec3 below = DecodeNormal( s.specular.rg );
+		total = EYE_DirectLight( s.n, below, ld, s.v, s.albedo, s.specular.b, s.roughness, specularScale ) * light;
+		diffuse = min( s.albedo * clamp( dot( below, ld ), 0.0, 1.0 ) * light, total );
 		return true;
 	}
 	if ( nl <= 0.0 ) {
