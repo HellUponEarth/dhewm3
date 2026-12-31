@@ -36,6 +36,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -155,6 +156,8 @@ static struct {
 	uint64_t						lastHistorySerial;
 	int								historyWidth, historyHeight;
 	bool							haveHistory;
+	bool							historyFfx;			// AMD's denoiser has it
+	nvrhi::ITexture *				ffx;				// where AMD's denoiser leaves its result, NULL: our own does it
 	bool							swapPending;		// the last main view's results become the history
 } vkrf;
 
@@ -284,7 +287,7 @@ static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int ) {
 	VK_Refl_Common( d, false );
 	VK_Refl_GBufferItems( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkrf.in.ssdo ) );
-	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkrf.resolved ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkrf.ffx ? vkrf.ffx : vkrf.resolved.Get() ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 34, vkrf.guide ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkrf.in.litImage ) );
 }
@@ -416,6 +419,7 @@ void VK_Reflections_Shutdown( void ) {
 	vkrf.targetScale = vkrf.targetWidth = vkrf.targetHeight = 0;
 	vkrf.swapPending = false;
 	vkrf.haveHistory = false;
+	vkrf.ffx = NULL;
 	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
 }
 
@@ -478,15 +482,63 @@ static void VK_Refl_EnsureTargets( void ) {
 	}
 	vkrf.raw = VK_CreateImage( "reflections traced", width, height, nvrhi::Format::RGBA16_FLOAT );
 	vkrf.guide = VK_CreateImage( "reflection guide", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.resolved = VK_CreateImage( "reflections resolved", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.count = VK_CreateImage( "reflection frames", width, height, nvrhi::Format::R16_FLOAT );
-	vkrf.history = VK_CreateImage( "reflection history", width, height, nvrhi::Format::RGBA16_FLOAT );
 	vkrf.historyGuide = VK_CreateImage( "reflection history guide", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.historyCount = VK_CreateImage( "reflection history frames", width, height, nvrhi::Format::R16_FLOAT );
+	vkrf.resolved = nullptr;
 	vkrf.targetScale = scale;
 	vkrf.targetWidth = width;
 	vkrf.targetHeight = height;
 	vkrf.haveHistory = false;
+}
+
+/*
+====================
+VK_Refl_EnsureDenoiser
+
+	The images of our own denoiser. While AMD's does the main view, only mirrors and cameras need them.
+====================
+*/
+static void VK_Refl_EnsureDenoiser( void ) {
+	if ( vkrf.resolved ) {
+		return;
+	}
+	const int width = vkrf.targetWidth, height = vkrf.targetHeight;
+	vkrf.resolved = VK_CreateImage( "reflections resolved", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.count = VK_CreateImage( "reflection frames", width, height, nvrhi::Format::R16_FLOAT );
+	vkrf.history = VK_CreateImage( "reflection history", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.historyCount = VK_CreateImage( "reflection history frames", width, height, nvrhi::Format::R16_FLOAT );
+	vkrf.historyFfx = true;		// nothing in them yet
+}
+
+/*
+====================
+VK_Refl_PrepareFfx
+
+	Hands the main view's reflections over to AMD's denoiser. False: our own has to do it.
+====================
+*/
+static bool VK_Refl_PrepareFfx( bool history ) {
+	vkrf.ffx = NULL;
+	if ( !vkrf.historyView ) {
+		return false;		// AMD's keeps one history, the main view's
+	}
+	if ( !r_vkReflDenoise.GetBool() || !r_vkReflTemporal.GetBool() || R_Stats_Eyes() > 0 || !VK_Denoiser_Active( DENOISE_REFLECTIONS ) ) {
+		VK_Denoiser_Free( DENOISE_REFLECTIONS );
+		return false;
+	}
+	vkDenoiserInputs_t in;
+	memset( &in, 0, sizeof( in ) );
+	in.signal = vkrf.raw;
+	in.guide = vkrf.guide;
+	in.prevGuide = vkrf.historyGuide;
+	in.width = vkrf.traceWidth;
+	in.height = vkrf.traceHeight;
+	in.scale = vkrf.targetScale;
+	in.cell = vkrf.in.frame % ( in.scale * in.scale );	// as in reflect_trace.comp
+	in.history = history && vkrf.historyFfx;
+	in.invRows = vkrf.in.invRows;
+	in.viewOrigin = vkrf.in.viewOrigin;
+	vkrf.ffx = VK_Denoiser_Prepare( DENOISE_REFLECTIONS, in );
+	return vkrf.ffx != NULL;
 }
 
 /*
@@ -628,12 +680,18 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 	uint32_t tx = (uint32_t)( vkrf.traceWidth + 7 ) / 8;
 	uint32_t ty = (uint32_t)( vkrf.traceHeight + 7 ) / 8;
 	VK_Refl_Dispatch( cmd, RFP_TRACE, vkrfSets.sets[RFP_TRACE], tx, ty, 1 );
-	VK_Refl_Dispatch( cmd, RFP_RESOLVE, vkrfSets.sets[RFP_RESOLVE], tx, ty, 1 );
+	if ( vkrf.ffx ) {
+		VK_Denoiser_Dispatch( cmd, DENOISE_REFLECTIONS );
+	} else {
+		VK_Refl_Dispatch( cmd, RFP_RESOLVE, vkrfSets.sets[RFP_RESOLVE], tx, ty, 1 );
+	}
 	VK_Refl_Dispatch( cmd, RFP_APPLY, vkrfSets.sets[RFP_APPLY], ( vkrf.in.renderWidth + 7 ) / 8, ( vkrf.in.renderHeight + 7 ) / 8, 1 );
 	if ( vkrf.historyView && !vkrf.swapPending ) {	// + swapPending
-		cmd->copyTexture( vkrf.history, nvrhi::TextureSlice(), vkrf.resolved, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkrf.historyGuide, nvrhi::TextureSlice(), vkrf.guide, nvrhi::TextureSlice() );
-		cmd->copyTexture( vkrf.historyCount, nvrhi::TextureSlice(), vkrf.count, nvrhi::TextureSlice() );
+		if ( !vkrf.ffx ) {
+			cmd->copyTexture( vkrf.history, nvrhi::TextureSlice(), vkrf.resolved, nvrhi::TextureSlice() );
+			cmd->copyTexture( vkrf.historyCount, nvrhi::TextureSlice(), vkrf.count, nvrhi::TextureSlice() );
+		}
 	}
 }
 
@@ -672,6 +730,10 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		&& vkrf.historyHeight == in.renderHeight;
 	const bool history = vkrf.historyView && continuous && vkrf.haveHistory && r_vkReflTemporal.GetBool();
 	bool probes = r_vkReflProbes.GetBool();
+	const bool ffx = VK_Refl_PrepareFfx( history );
+	if ( !ffx ) {
+		VK_Refl_EnsureDenoiser();
+	}
 
 	vkReflectConstants_t &c = vkrf.frameConstants;
 	memset( &c, 0, sizeof( c ) );
@@ -710,7 +772,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	c.traceParams[3] = ( r_vkReflRT.GetBool() ? VK_REFL_RT : 0 )
 		| ( r_vkSSR.GetBool() ? VK_REFL_SSR : 0 )
 		| ( probes ? VK_REFL_PROBES : 0 )
-		| ( history ? VK_REFL_HISTORY : 0 )
+		| ( history && !vkrf.historyFfx ? VK_REFL_HISTORY : 0 )
 		| ( VK_GI_VolumesValid() ? VK_REFL_VOLUMES : 0 )
 		| ( r_vkReflLumen.GetBool() && VK_GI_Mode() >= 1 ? VK_REFL_LUMEN : 0 );
 	c.traceParams2[0] = r_vkReflRTRoughness.GetFloat();
@@ -739,7 +801,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 
 	for ( int p = 0; p < RFP_COUNT; p++ ) {
 		vkrfSets.sets[p] = NULL;
-		if ( p == RFP_PROBE_FILTER ) {
+		if ( p == RFP_PROBE_FILTER || ( p == RFP_RESOLVE && ffx ) ) {
 			continue;
 		}
 		if ( ( p == RFP_PROBE_TRACE || p == RFP_PROBE_AVERAGE ) && !vkrf.capture ) {
@@ -778,6 +840,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		vkrf.historyWidth = in.renderWidth;
 		vkrf.historyHeight = in.renderHeight;
 		vkrf.haveHistory = true;
+		vkrf.historyFfx = ffx;
 	}
 	return pass;
 }

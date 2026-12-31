@@ -404,6 +404,7 @@ ClosestOnTri in neo/framework/fluid/FluidSim.cpp and neo/renderer/Vulkan/shaders
 | [miniupnpc](https://github.com/miniupnp/miniupnp) 2.3.3 | neo/libs/miniupnpc | BSD-3-Clause, Copyright (c) 2005-2025 Thomas Bernard, see LICENSE there |
 | [NVRHI](https://github.com/NVIDIA-RTX/NVRHI), changed | neo/libs/nvrhi | MIT, Copyright (c) 2014-2021 NVIDIA CORPORATION, see LICENSE.txt and ThirdPartyLicenses.txt there |
 | [AMD FidelityFX Super Resolution 3](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) upscaler | neo/libs/fsr3upscaler | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., see LICENSE.txt there |
+| AMD FidelityFX Denoiser 1.3 (reflections part, same SDK 1.1.4) | neo/libs/fsr3upscaler/denoiser | MIT, Copyright (C) 2024 Advanced Micro Devices, Inc., with a function Copyright (c) 2015 Playdead (MIT), see the files there |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.4.370 | neo/libs/vulkan | Apache-2.0 or MIT, Copyright The Khronos Group Inc. and others, see include/LICENSE.md there |
 | [Zstandard](https://github.com/facebook/zstd) 1.6.0 | neo/libs/zstd | BSD-3-Clause, Copyright (c) Meta Platforms, Inc. and affiliates, see LICENSE there |
 | [Vosk](https://github.com/alphacep/vosk-api) 0.3.45 with an English speech model, optional | not included, see [docs/VoiceControls.md](docs/VoiceControls.md) | Apache-2.0, Copyright Alpha Cephei Inc. |

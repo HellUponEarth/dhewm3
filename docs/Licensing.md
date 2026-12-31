@@ -23,6 +23,8 @@ nothing made by id Software is shipped with the engine.
   Vulkan headers, and the Real-ESRGAN weights (BSD-3-Clause), which the tool downloads.
 * The MPEG-1 decoder in `neo/libs/pl_mpeg` is Dominic Szablewski's, under the MIT license (stated in the file).
 * The FSR 3.1 shader headers in `neo/libs/fsr3upscaler` are AMD's, under the MIT license (`LICENSE.txt` there).
+* AMD's FidelityFX Denoiser in `neo/libs/fsr3upscaler/denoiser` is under the MIT license too (stated in each file). Its clipping
+  function is Playdead's, also MIT, with its notice in `ffx_denoiser_reflections_common.h`.
 * The path reuse shaders `neo/renderer/Vulkan/shaders/pt_reuse_*` are adapted from yuphin's Lumen, under the MIT license (stated in
   `pt_reuse_common.glsl` and the README).
 * Zstandard in `neo/libs/zstd` is Meta Platforms', under the BSD-3-Clause license (`LICENSE` there).
