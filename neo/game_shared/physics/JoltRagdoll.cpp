@@ -992,7 +992,14 @@ bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved ) {
 		comeToRest = true;
 	}
 	const bool stuck = joltFigure && joltFigure->stuckTime > 0.0f && joltFigure->stuckTime < MAX_STUCK_TIME;
-	if ( comeToRest && TestIfAtRest( timeStep ) && !stuck ) {
+	// Gravity is added after a step, for the next one (JoltAfterStep), and Activate adds it only to a figure that was
+	// at rest. One that starts awake, like a character shot where it stands, had no force at all in its first step:
+	// no speed and no acceleration, so it came to rest standing.
+	const bool firstStep = current.atRest < 0 && current.activateTime == 0.0f;
+	if ( firstStep ) {
+		current.activateTime += timeStep;
+	}
+	if ( comeToRest && !firstStep && TestIfAtRest( timeStep ) && !stuck ) {
 		// what it lies on wakes it when that moves
 		EvaluateContacts();
 		Rest();
