@@ -365,6 +365,7 @@ protected:
 	idVec3					eyesOffset;				// for models without a joint for the eyes
 	idEntityPtr<idEntity>	runOver;				// the last one that was hit
 	int						runOverTime;
+	idVec3					lastVelocity;			// of the hull, one frame ago
 
 	void					ReadSpawnArgs( void );
 	void					SpawnHeadlights( void );
@@ -373,6 +374,7 @@ protected:
 	void					GetIn( idPlayer *driver );
 	bool					GetOut( void );
 	void					RunOver( void );
+	void					HoldAgainstActors( void );
 	virtual float			GetSteerLimit( void ) const { return 30.0f; }	// degrees
 	// End of Code Modification - Drivable Vehicles
 

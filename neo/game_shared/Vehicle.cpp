@@ -47,6 +47,8 @@ static const float	ENGINE_SOUND_SPEED	= 5.0f;		// how fast it follows the engine
 static const float	EXIT_GAP			= 6.0f;		// between the hull and who got out
 static const float	RUN_OVER_LEAD		= 0.06f;	// seconds it looks ahead, a standing actor stops it like a wall
 static const int	RUN_OVER_AGAIN		= 500;		// milliseconds until the same actor is hurt again
+static const float	THROWN_SPEED		= 60.0f;	// a change by more than this in one step was a collision
+static const float	ACTOR_REACH			= 16.0f;	// how far from the hull an actor that just hit it can be
 static const float	CAMERA_SIZE			= 6.0f;
 
 /*
@@ -335,6 +337,37 @@ void idAFEntity_Vehicle::RunOver( void ) {
 
 /*
 ================
+idAFEntity_Vehicle::HoldAgainstActors
+
+	  Nothing moves a living actor, so to the physics an imp that leaps at the vehicle is a wall coming at full speed,
+	  which would throw it back. An actor may stop the vehicle, but not push it away.
+================
+*/
+void idAFEntity_Vehicle::HoldAgainstActors( void ) {
+	idPhysics *hull = GetPhysics();
+	const idVec3 before = lastVelocity;
+	lastVelocity = hull->GetLinearVelocity();
+	if ( ( lastVelocity - before ).LengthSqr() < Square( THROWN_SPEED ) ) {
+		return;
+	}
+	idEntity *touched[MAX_GENTITIES];
+	const int num = gameLocal.clip.EntitiesTouchingBounds( hull->GetAbsBounds().Expand( ACTOR_REACH ), CONTENTS_BODY, touched, MAX_GENTITIES );
+	for ( int i = 0; i < num; i++ ) {
+		if ( touched[i] == player || !touched[i]->IsType( idActor::Type ) || touched[i]->health <= 0 || touched[i]->IsHidden() ) {
+			continue;
+		}
+		// what is left of the way it was going
+		idVec3 way = before;
+		const float speed = way.Normalize();
+		lastVelocity = way * idMath::ClampFloat( 0.0f, speed, lastVelocity * way );
+		hull->SetLinearVelocity( lastVelocity );
+		hull->SetAngularVelocity( vec3_origin );
+		return;
+	}
+}
+
+/*
+================
 idAFEntity_Vehicle::HasChaseCamera
 ================
 */
@@ -409,6 +442,7 @@ void idAFEntity_Vehicle::Restore( idRestoreGame *savefile ) {
 		runOver.Restore( savefile );
 		savefile->ReadInt( runOverTime );
 	}
+	lastVelocity = GetPhysics()->GetLinearVelocity();
 }
 
 /*

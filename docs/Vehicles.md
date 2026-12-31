@@ -20,7 +20,7 @@ gears, brakes and tires that slip.
 `g_physicsJolt` has to be 1, id's own suspensions only make a vehicle stand. There is no driving in multiplayer.
 
 Monsters attack a vehicle with a driver and hurt the driver, though less (`driverDamage`). What gets in the way of a
-fast vehicle is run over.
+fast vehicle is run over. Who survives that stops the vehicle, but can't push it away.
 
 ## Where to start
 
