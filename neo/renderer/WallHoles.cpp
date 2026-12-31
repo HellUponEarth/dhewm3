@@ -1123,7 +1123,8 @@ srfTriangles_t *ReplaceTris( const srfTriangles_t *from, const std::vector<bool>
 			}
 		}
 	}
-	if ( !tri->numIndexes ) {
+	// a model may have a surface without anything in it, and a triangle without corners can't be drawn
+	if ( !tri->numIndexes && from->numIndexes ) {
 		tri->indexes[0] = tri->indexes[1] = tri->indexes[2] = 0;
 		if ( tri->facePlanes ) {
 			tri->facePlanes[0] = from->facePlanes[0];
