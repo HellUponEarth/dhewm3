@@ -123,6 +123,11 @@ struct Surface {
 	uint	vtInfo;
 	uint	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint	sheen;				// unorm16 wet film on flesh and eyes
+	// the fine texture that shows up close (detail_surface.glsl)
+	uint	detailTexture;		// bindless slot | sampler << 24
+	uint	detailParms;		// 6 bits each: normal, shade, roughness strength (63 = 2.0), fade bias; 8 bits: scale. 0 = none
+	uint	weather;			// dust, grime and rust
+	uint	shine;				// brushed metal, lacquer, cloth
 };
 
 const uint SURFACE_LIT					= 1u;

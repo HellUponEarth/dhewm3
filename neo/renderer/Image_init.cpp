@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Image.h"
 #include "renderer/ImageCacheFile.h"		// Code Modification - Image Cache
+#include "renderer/DetailTextures.h"		// Code Modification - Detail Textures
 
 #include "framework/GameCallbacks_local.h"
 
@@ -1899,6 +1900,7 @@ void idImageManager::Init() {
 	normalCubeMapImage = ImageFromFunction( "_normalCubeMap", makeNormalizeVectorCubeMap );
 	noFalloffImage = ImageFromFunction( "_noFalloff", R_CreateNoFalloffImage );
 	ImageFromFunction( "_quadratic", R_QuadraticImage );
+	R_InitDetailImages();	// Code Modification - Detail Textures
 
 	// cinematicImage is used for cinematic drawing
 	// scratchImage is used for screen wipes/doublevision etc..

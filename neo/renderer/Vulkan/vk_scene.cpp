@@ -44,6 +44,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/MarsSky.h"
 #include "renderer/RenderWorld_local.h"	// mapName
 #include "renderer/BlendLayers.h"
+#include "renderer/DetailTextures.h"
 #include "renderer/GpuSkinning.h"
 #include "renderer/RenderStats.h"	// R_Stats_VideoMemory
 #include "renderer/VirtualTexture.h"
@@ -2358,11 +2359,21 @@ idCVar r_vkWetness( "r_vkWetness", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIV
 idCVar r_vkFlesh( "r_vkFlesh", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off", 0.0f, 2.0f );
 
+// one more texture read per pixel, and only where the eye is close enough to see it: nothing measurable in the cloud's
+// renders; not timed on a real card yet. 0 skips the read and is the picture as it was.
+idCVar r_vkDetail( "r_vkDetail", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"fine detail on surfaces seen from up close (scratches on metal, pores in concrete and skin, the weave of cloth), from a second "
+	"texture the engine makes itself: strength, 0 = off. Materials choose with \"detailKind <kind> [strength]\" or \"detailMap <image> [size]\"", 0.0f, 2.0f );
+idCVar r_vkDetailDistance( "r_vkDetailDistance", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"from how far the fine detail shows: 2 = from twice as far, 0.5 = only from half the distance", 0.25f, 4.0f );
+
 struct vkMaterialLook_t {
 	bool	known;
 	bool	flesh;
 	float	floorWater, wallWater;
 	float	sheen;
+	int		detail;			// detailKind_t
+	float	detailRepeat;	// units of the world one repeat of the base texture covers, 0 = not measured yet
 };
 static std::vector<vkMaterialLook_t>	vkMaterialLooks;	// by material index
 static idStr							vkMaterialLookMap;
@@ -2395,6 +2406,8 @@ static void VK_BeginMaterialLooks( const viewDef_t *view ) {
 		vkMaterialLooks.clear();
 	}
 }
+
+static detailKind_t VK_DetailKind( const idMaterial *material, const idStr &name, bool flesh );
 
 /*
 ====================
@@ -2453,7 +2466,151 @@ static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
 			look.sheen = 0.45f;
 		}
 	}
+	look.detail = VK_DetailKind( material, name, look.flesh );
 	return look;
+}
+
+/*
+====================
+VK_DetailKind
+
+	What a material is made of, for the detail texture it gets: its own keyword, else its surface type and name
+====================
+*/
+static detailKind_t VK_DetailKind( const idMaterial *material, const idStr &name, bool flesh ) {
+	if ( material->GetDetailKind() != DETAIL_AUTOMATIC ) {
+		return (detailKind_t)material->GetDetailKind();
+	}
+	if ( material->GetDetailImage() ) {
+		return DETAIL_METAL;	// any kind: the picture is the material's own
+	}
+	// nothing to see up close, or not a solid surface: glass and liquids are smooth, decals and screens have no texels to run out of
+	static const char * const smooth[] = { "/glass", "glass_", "/decals", "/sfx", "/skies", "/particles", "/common", "monitor", "screen", "gui",
+		"eye", "teeth", "tooth", "tongue", "/lights", "blood", NULL };
+	const surfTypes_t type = material->GetSurfaceType();
+	if ( !material->ReceivesLighting() || material->Coverage() == MC_TRANSLUCENT || material->IsHair() || material->HasDecalTransmittance()
+			|| material->Deform() != DFRM_NONE || material->GetSort() == SS_DECAL || material->TestMaterialFlag( MF_POLYGONOFFSET )
+			|| type == SURFTYPE_GLASS || type == SURFTYPE_LIQUID || VK_NameHas( name, smooth ) ) {
+		return DETAIL_NONE;
+	}
+	// the name says more than the surface type, which only knows "stone" for a cave and a concrete floor alike
+	static const char * const rock[] = { "rock", "cave", "canyon", "cliff", "lava", "/hell", "boulder", NULL };
+	static const char * const cloth[] = { "cloth", "fabric", "carpet", "canvas", "curtain", "sack", "bandage", "labcoat", "suit", "shirt", "pants", NULL };
+	static const char * const concrete[] = { "concrete", "cement", "brick", "plaster", "stone", "marble", "bone", "skull", NULL };
+	static const char * const wood[] = { "wood", "plank", "crate_wood", NULL };
+	static const char * const skin[] = { "skin", "head", "face", "hand", NULL };
+	static const char * const plastic[] = { "plastic", "rubber", "hose", "cable", "wire", "paint", "poster", "keyboard", "helmet", NULL };
+	if ( VK_NameHas( name, rock ) ) {
+		return DETAIL_ROCK;
+	}
+	if ( flesh ) {
+		return DETAIL_SKIN;
+	}
+	if ( VK_NameHas( name, cloth ) ) {
+		return DETAIL_CLOTH;
+	}
+	switch ( type ) {
+		case SURFTYPE_METAL:
+		case SURFTYPE_RICOCHET:		return DETAIL_METAL;
+		case SURFTYPE_STONE:		return DETAIL_STONE;
+		case SURFTYPE_FLESH:		return DETAIL_SKIN;
+		case SURFTYPE_WOOD:			return DETAIL_WOOD;
+		case SURFTYPE_CARDBOARD:	return DETAIL_CLOTH;	// fibres, as close as the kinds get
+		case SURFTYPE_PLASTIC:		return DETAIL_PLASTIC;
+		default:					break;
+	}
+	if ( VK_NameHas( name, concrete ) ) {
+		return DETAIL_STONE;
+	}
+	if ( VK_NameHas( name, wood ) ) {
+		return DETAIL_WOOD;
+	}
+	if ( VK_NameHas( name, plastic ) ) {
+		return DETAIL_PLASTIC;
+	}
+	if ( name.Icmpn( "models/characters/", 18 ) == 0 ) {
+		// people: one texture for the face and what they wear
+		static const char * const armour[] = { "marine", "sarge", "security", "armor", "zsec", "commando", NULL };
+		if ( VK_NameHas( name, skin ) && name.Find( "armor", false ) < 0 ) {
+			return DETAIL_SKIN;
+		}
+		return VK_NameHas( name, armour ) ? DETAIL_PLASTIC : DETAIL_CLOTH;
+	}
+	// Mars City is built of sheet metal, and so are its machines, weapons and robots
+	if ( name.Icmpn( "textures/", 9 ) == 0 || name.Icmpn( "models/", 7 ) == 0 ) {
+		return DETAIL_METAL;
+	}
+	return DETAIL_NONE;
+}
+
+/*
+====================
+VK_DetailRepeat
+
+	Units of the world that one repeat of the texture covers on this surface: the detail texture gets its size in the
+	world from it, whatever scale the mapper or modeller gave the base texture. Measured once per material on the
+	first surface that shows it; a later surface with another scale gets a detail that is finer or coarser with it,
+	as its base texture is.
+====================
+*/
+static float VK_DetailRepeat( const drawSurf_t *surf ) {
+	const srfTriangles_t *tri = surf->geo;
+	const float unknown = 64.0f;	// a wall panel, a monster's skin
+	if ( !tri || !tri->verts || !tri->indexes ) {
+		return unknown;
+	}
+	double world = 0.0, picture = 0.0;
+	const int count = Min( tri->numIndexes, 3 * 512 );
+	for ( int i = 0; i + 2 < count; i += 3 ) {
+		const idDrawVert &a = tri->verts[tri->indexes[i]], &b = tri->verts[tri->indexes[i + 1]], &c = tri->verts[tri->indexes[i + 2]];
+		world += ( b.xyz - a.xyz ).Cross( c.xyz - a.xyz ).Length();
+		const idVec2 e0 = b.st - a.st, e1 = c.st - a.st;
+		picture += idMath::Fabs( e0.x * e1.y - e0.y * e1.x );
+	}
+	if ( world < 1e-6 || picture < 1e-9 ) {
+		return unknown;
+	}
+	return idMath::ClampFloat( 1.0f, 65536.0f, (float)idMath::Sqrt( (float)( world / picture ) ) );
+}
+
+/*
+====================
+VK_BuildDetail
+====================
+*/
+static void VK_BuildDetail( const drawSurf_t *surf, bool hasDiffuse, vkGpuSurface_t &out ) {
+	const idMaterial *material = surf->material;
+	const float strength = r_vkDetail.GetFloat() * material->GetDetailStrength();
+	if ( strength <= 0.0f || !hasDiffuse || !( out.flags & VK_SURFACE_LIT ) || ( out.flags & ( VK_SURFACE_WET | VK_SURFACE_HAIR ) ) ) {
+		return;
+	}
+	VK_MaterialLook( material );
+	vkMaterialLook_t &look = vkMaterialLooks[material->Index()];
+	if ( look.detail == DETAIL_NONE ) {
+		return;
+	}
+	idImage *image = material->GetDetailImage();
+	if ( !image ) {
+		image = R_DetailImage( (detailKind_t)look.detail );
+	}
+	if ( !image ) {
+		return;
+	}
+	if ( look.detailRepeat <= 0.0f ) {
+		look.detailRepeat = VK_DetailRepeat( surf );
+	}
+	const detailKindInfo_t &kind = R_DetailKindInfo( (detailKind_t)look.detail );
+	const float size = material->GetDetailSize() > 0.0f ? material->GetDetailSize() : kind.size;
+	const int scale = idMath::ClampInt( 0, 255, idMath::FtoiFast( 8.0f * idMath::Log( look.detailRepeat / size ) / idMath::Log( 2.0f ) + 128.5f ) );
+	const int bias = idMath::ClampInt( 0, 63, idMath::FtoiFast( 8.0f * idMath::Log( r_vkDetailDistance.GetFloat() ) / idMath::Log( 2.0f ) + 32.5f ) );
+	// an artist's own picture is as strong as it was painted
+	const bool own = material->GetDetailImage() != NULL;
+	const int normal = idMath::ClampInt( 0, 63, idMath::FtoiFast( ( own ? 1.0f : kind.normal ) * strength * 31.5f + 0.5f ) );
+	const int shade = idMath::ClampInt( 0, 63, idMath::FtoiFast( ( own ? 1.0f : kind.shade ) * strength * 31.5f + 0.5f ) );
+	const int roughness = idMath::ClampInt( 0, 63, idMath::FtoiFast( ( own ? 1.0f : kind.roughness ) * strength * 31.5f + 0.5f ) );
+	out.detailTexture = VK_TextureCode( image, globalImages->blackImage );
+	out.detailParms = ( (uint32_t)normal << VK_DETAIL_NORMAL_SHIFT ) | ( (uint32_t)shade << VK_DETAIL_SHADE_SHIFT ) | ( (uint32_t)roughness << VK_DETAIL_ROUGHNESS_SHIFT )
+		| ( (uint32_t)bias << VK_DETAIL_BIAS_SHIFT ) | ( (uint32_t)scale << VK_DETAIL_SCALE_SHIFT );
 }
 
 // skin subsurface scattering (r_sss, vk_sss.cpp): the
@@ -2649,6 +2806,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	}
 	VK_BuildSubsurface( surf, diffuse != NULL, out );
 	VK_BuildVirtualTexture( surf, out );
+	VK_BuildDetail( surf, diffuse != NULL, out );
 	// decals have no blend layers, so their scales carry the optical depth
 	// and the surface record doesn't grow for every surface in the view
 	if ( R_DecalTransmits( material ) ) {

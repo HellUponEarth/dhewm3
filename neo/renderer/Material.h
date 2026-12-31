@@ -448,6 +448,14 @@ public:
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
 	float				GetWetness( void ) const { return wetness; }	// Code Modification - Wet Rooms: "wetness <0-1>", < 0 = not set
+	// Code Modification - Detail Textures: the fine second texture that shows up close (DetailTextures.h).
+	// "detailKind <kind> [strength]" picks a built-in one (metal, stone, rock, skin, cloth, plastic, wood) or "none";
+	// "detailMap <image> [size]" brings the material's own, size = units of the world one repeat covers.
+	int					GetDetailKind( void ) const { return detailKind; }			// detailKind_t, DETAIL_AUTOMATIC = not set
+	float				GetDetailStrength( void ) const { return detailStrength; }	// 1 = as the kind is made
+	float				GetDetailSize( void ) const { return detailSize; }			// <= 0: the kind's own
+	idImage *			GetDetailImage( void ) const;								// NULL without "detailMap"
+	// End of Code Modification - Detail Textures
 	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
 	// their first hit with r_vkParticleCollisions instead of bouncing
 	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
@@ -815,6 +823,13 @@ private:
 	// one that was built for dhewm3 would read the wrong member.
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	float				wetness;			// Code Modification - Wet Rooms
+	// Code Modification - Detail Textures
+	int					detailKind;
+	float				detailStrength;
+	float				detailSize;
+	idStr				detailImageName;	// empty = no map of its own
+	mutable idImage *	detailImage;		// loaded with the material
+	// End of Code Modification - Detail Textures
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
 	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials

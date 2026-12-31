@@ -753,8 +753,21 @@ typedef struct {
 	uint32_t	vtInfo;
 	uint32_t	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint32_t	sheen;				// unorm16 wet film on flesh and eyes
+	// the fine texture that shows up close (DetailTextures.h, shaders/detail_surface.glsl)
+	uint32_t	detailTexture;		// bindless slot | sampler << 24
+	uint32_t	detailParms;		// VK_DETAIL_* bit fields, 0 = no detail
+	uint32_t	weather;			// dust, grime and rust (vk_weather.cpp)
+	uint32_t	shine;				// brushed metal, lacquer, cloth (SurfaceShine.h)
 } vkGpuSurface_t;
-typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// std430 size of Surface
+typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 304 ? 1 : -1];	// std430 size of Surface
+
+// vkGpuSurface_t::detailParms. Strengths are 6 bits each (63 = 2.0); the scale is what the base texture's coordinates are
+// multiplied by, as 8 * log2 + 128; the bias moves the distance at which the detail fades in, in eighths of a MIP level + 32.
+const int VK_DETAIL_NORMAL_SHIFT		= 0;
+const int VK_DETAIL_SHADE_SHIFT		= 6;
+const int VK_DETAIL_ROUGHNESS_SHIFT	= 12;
+const int VK_DETAIL_BIAS_SHIFT		= 18;
+const int VK_DETAIL_SCALE_SHIFT		= 24;
 
 const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
 const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms

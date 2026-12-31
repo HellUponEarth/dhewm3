@@ -666,6 +666,7 @@ set(src_renderer
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
 	renderer/GlassReflections.cpp	# Code Modification - Glass Reflections
+	renderer/DetailTextures.cpp		# Code Modification - Detail Textures
 	renderer/MeshesAhead.cpp	# Code Modification - Meshes Ahead
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp

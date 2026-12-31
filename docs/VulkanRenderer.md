@@ -1059,6 +1059,8 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
 | `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
 | `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |
+| `r_vkDetail` | 1 | fine detail on surfaces seen from up close, strength; `0` = off ([DetailTextures.md](DetailTextures.md)) |
+| `r_vkDetailDistance` | 1 | from how far that detail shows |
 | `r_vkLevelTint` | 1 | colour of the shadows by level |
 | `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
 | `g_muzzleFlashReach`, `g_muzzleFlashBrightness` | 3, 1.5 | how far and how bright the flash of every gun lights the room, the monsters' guns too; 1, 1 = the original game |

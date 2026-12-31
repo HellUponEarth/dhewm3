@@ -205,6 +205,7 @@ struct GBufferTexel {
 // armor that share the texture with the face don't scatter.
 // virtual texturing (reads parms.vt*)
 #include "vt_sample.glsl"
+#include "detail_surface.glsl"
 
 /*
 ====================
@@ -309,6 +310,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	}
 	diffuse *= vertexScale;
 	specular *= vertexScale;
+	// the fine texture that shows up close; before the water, which lies on top of it
+	float detailRoughness = ApplyDetail( surf.detailTexture, surf.detailParms, TransformST( surf.diffuseMatrix, st ),
+		TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ), local, diffuse, specular );
 	vec2 wet = vec2( 0.0 );
 	if ( surf.wetness != 0u ) {
 		vec2 amount = unpackUnorm2x16( surf.wetness );
@@ -346,6 +350,10 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		float shine = max( specular.r, max( specular.g, specular.b ) );
 		roughness = mix( 0.72, 0.18, sqrt( clamp( shine, 0.0, 1.0 ) ) );
 		roughness = mix( roughness, 0.3, sheen );
+	}
+	// 0 is "no roughness known" (r_vkMaterialShine 0), not a mirror to scratch
+	if ( roughness > 0.0 ) {
+		roughness = clamp( roughness + detailRoughness, 0.02, 1.0 );
 	}
 	roughness = mix( mix( roughness, min( roughness, 0.3 ), wet.y ), 0.04, wet.x );
 	// the 3D blood; its reflectance is in the specular color
