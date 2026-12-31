@@ -347,6 +347,9 @@ typedef struct {
 } wallHole_t;
 // End of Code Modification - Wall Holes
 
+// Code Modification - Room Temperature: idRenderWorld::SetAreaTemperature()
+const float ROOM_TEMPERATURE_BY_NAME = -1000.0f;
+
 class idRenderWorld {
 public:
 	virtual					~idRenderWorld() {};
@@ -553,6 +556,14 @@ public:
 	// Appended last so the vtable order is unchanged.
 	virtual void			SetCharred( qhandle_t entityHandle, const float charred ) = 0;
 	// End of Code Modification - Spreading Fire
+
+	// Code Modification - Room Temperature: degrees Celsius of the air at a point, see renderer/RoomTemperature.h.
+	// 18 where nobody said anything. Appended last so the vtable order is unchanged.
+	virtual float			Temperature( const idVec3 &point ) = 0;
+	// What the map says about a room: the "temperature" of its info_location, or ROOM_TEMPERATURE_BY_NAME to let the
+	// engine guess from the room's name ("Freezer", "Reactor"). leveltemps.txt still overrules both. Once per level.
+	virtual void			SetAreaTemperature( int areaNum, const float celsius, const char *roomName ) = 0;
+	// End of Code Modification - Room Temperature
 };
 
 #endif /* !__RENDERWORLD_H__ */

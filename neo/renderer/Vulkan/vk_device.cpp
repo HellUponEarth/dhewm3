@@ -2038,6 +2038,7 @@ static void VK_Cleanup( void ) {
 	VK_Particles_Shutdown();
 	VK_Embers_Shutdown();
 	VK_Sparks_Shutdown();
+	VK_Temperature_Shutdown();
 	VK_Gas_Shutdown();
 	VK_Fluid_Shutdown();
 	VK_Deform_Shutdown();
@@ -2224,6 +2225,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Embers_Init();	// embers of burning bodies
 	VK_Sparks_Init();	// GPU sparks
 	VK_Gas_Init();
+	VK_Temperature_Init();	// before the first view: the material passes bind its volume
 	VK_Fluid_Init();
 	VK_Deform_Init();
 	VK_Skin_Init();

@@ -112,6 +112,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.00002` / `0.3` / `4096` | Fog extinction per world unit (0.0002 greys out the dark), Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFanShafts` | `0.3` | Strength of the light shafts below turning fans (`spin`, `light` and `shafts` in `wallpanels/*.txt`, see `WallPanels.h`), `0` = none. Independent of `r_vkFogDensity`, needs `r_vkVolumetricFog 1`. |
 | `r_vkMarsSky` | `1` | The real sky over Mars, see "The sky of Mars"; `0` = id's pictures, nothing of it runs. |
+| `r_vkRoomTemperature` | `1` | Rooms have a temperature: frost in freezing ones (`r_vkFrost`), shimmering air in hot ones (`r_vkHeatShimmer`), see [RoomTemperature.md](RoomTemperature.md); `0` = none of it runs. |
 | `r_vkMarsStorm` / `r_vkMarsDust` | `-1` / `1` | Storms: below 0 = one every four minutes of level time, 0 = never, up to 1 = always, that strong. Thickness of the dust in the open air (`0` = none). |
 | `r_vkMarsSun` / `r_vkMarsSkyLight` | `1` / `1` | Brightness of the sun (`0` = no such light) and of the sky as rays see it: bounce light through windows, reflections. |
 | `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
@@ -1306,6 +1307,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_clusterlod.cpp`, `vk_halfres.cpp`, `vk_blascompact.cpp`, `vk_micromap.cpp`: cluster LOD, half resolution translucency, BLAS compaction, opacity micromaps.
 * `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces and static models; `vk_meshlod.cpp`: simplified mesh levels.
 * `neo/renderer/MarsSky.cpp`, `vk_sky.cpp`, `shaders/sky*`: the sky, sun, dust and storms of Mars.
+* `neo/renderer/RoomTemperature.cpp`, `vk_temperature.cpp`, `shaders/room_temperature.glsl`, `frost_surface.glsl`, `room_shimmer.frag`: the temperature of each room, frost and shimmering air.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
 * `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game_shared/physics/JoltWorld.cpp`: its game side (stage 11b).

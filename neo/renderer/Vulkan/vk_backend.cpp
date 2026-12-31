@@ -3008,6 +3008,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_DrawMarsSky( drawSurfs, numDrawSurfs );
 		if ( vkb.lit ) {
 			VK_Gas_Composite( VK_FrameList() );
+			VK_Temperature_Shimmer( VK_FrameList() );	// the smoke of a hot room shimmers with the room
 		}
 		// r_vkShowVisBuffer draws the IDs over the preview.
 		VK_VisBuffer_DrawDebug( VK_FrameList() );

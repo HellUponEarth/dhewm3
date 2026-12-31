@@ -186,7 +186,7 @@ static struct {
 
 	nvrhi::BindingSetHandle			classifySet, detailSet, argsSet, materialSet, updateSet, debugSet;
 	// 23 with the MIP feedback buffer
-	const void *					setKey[23];	// + virtual texturing buffers
+	const void *					setKey[25];	// + virtual texturing buffers, the room temperatures
 	int								vtSlot;		// feedback readback, -1 = none
 
 	// this view
@@ -270,6 +270,8 @@ void VK_Material_Init( void ) {
 	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 14 ) );
 	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 15 ) );	// paint volume
 	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 16 ) );	// page tables
+	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 20 ) );	// room temperatures
+	material.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 1 ) );
 	material.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
@@ -494,13 +496,14 @@ VK_EnsureMaterialSets
 ====================
 */
 static void VK_EnsureMaterialSets( void ) {
-	// 23 with the MIP feedback buffer
-	const void *key[23] = {	// 22
+	// 23 with the MIP feedback buffer, 25 with the room temperatures
+	const void *key[25] = {	// 22
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles.Get(), VK_VisBuffer_IDs(), VK_VisBuffer_Depth(),
 		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(),
-		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), VK_Stream_FeedbackBuffer(), NULL };
+		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), VK_Stream_FeedbackBuffer(),
+		VK_Temperature_Volume(), VK_Temperature_Constants(), NULL };
 	if ( !memcmp( key, vkm.setKey, sizeof( key ) ) && vkm.materialSet ) {
 		return;
 	}
@@ -539,6 +542,9 @@ static void VK_EnsureMaterialSets( void ) {
 	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 14, VK_VisBuffer_Depth() ) );
 	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.paintVolume ) );
 	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 16, VK_VT_TableBuffer() ) );
+	// room temperatures (shaders/room_temperature.glsl)
+	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 20, VK_Temperature_Volume() ) );
+	material.addItem( nvrhi::BindingSetItem::ConstantBuffer( 1, VK_Temperature_Constants() ) );
 	VK_AddSamplers( material );
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i] ) );
@@ -734,6 +740,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 		return;
 	}
 	VK_UpdatePaintVolume();	// before the sets, it may recreate the texture
+	const bool frost = VK_Temperature_BeginView( view );	// so may this
 	// virtual texturing streams in last frames' requests and
 	// may grow its buffers, so before the sets too. Nothing below returns early: a started feedback is
 	// always written and copied.
@@ -754,6 +761,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	// the history view reports which texture sizes it sampled
 	vkm.materialParms.streamFlags = VK_Stream_BeginView( VK_Backend_IsHistoryView() );
 	vkm.materialParms.streamFlags |= r_vkMaterialShine.GetBool() ? 2 : 0;
+	vkm.materialParms.streamFlags |= frost ? 4 : 0;	// MATERIAL_FROST
 	vkm.materialParms.textureDetail = VK_Fsr_TextureDetail();
 	VK_EnsureMaterialSets();
 

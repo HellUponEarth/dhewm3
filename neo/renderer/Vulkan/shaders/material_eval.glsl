@@ -52,11 +52,17 @@ layout( push_constant ) uniform MaterialParms {
 	float	textureDetail;
 } parms;
 const uint MATERIAL_SHINE = 2u;
+const uint MATERIAL_FROST = 4u;	// streamFlags: the level has a freezing room (vk_temperature.cpp)
 
 // blend layers, the math of the OpenGL blend layer program
 // (tr_blendlayers.cpp). RGBA8 weights of layer 1-3 and wetness, sampled with linear filtering.
 layout( set = 0, binding = 15 ) uniform texture3D paintVolume;
 const uint SAMPLER_LINEAR_CLAMP = 13u;	// VKR_FILTER_LINEAR * 9 + VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP
+
+// frost on the surfaces of freezing rooms
+#define ROOM_TEMP_SAMPLER samplers[SAMPLER_LINEAR_CLAMP]
+#include "room_temperature.glsl"
+#include "frost_surface.glsl"
 
 /*
 ====================
@@ -319,6 +325,14 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		specular.rgb = max( specular.rgb, vec3( 0.1 * wet.y + 0.1 * wet.x ) );	// water reflects 2 % (0.14 on screen) head on
 		local = normalize( mix( local, vec3( 0.0, 0.0, 1.0 ), 0.25 * wet.y + 0.72 * wet.x ) );
 	}
+	// frost: on the level and what stands in it. Not on what lives or is carried, which is warm, and not on liquids.
+	float frost = 0.0;
+	if ( ( parms.streamFlags & MATERIAL_FROST ) != 0u && ( inst.flags & ( INSTANCE_ANIMATED | INSTANCE_WEAPON | INSTANCE_MODEL_HACK ) ) == 0u
+			&& ( surf.flags & ( SURFACE_WET | SURFACE_SSS | SURFACE_HAIR ) ) == 0u ) {
+		vec3 object = v0.position * b.lambda.x + v1.position * b.lambda.y + v2.position * b.lambda.z;
+		vec3 at = TransformPoint( inst.model, object );
+		frost = FrostCoat( at, ( inst.flags & INSTANCE_LEVEL ) != 0u ? at : object, n, local, diffuse.rgb, specular.rgb );
+	}
 	// a thin wet film: skin and gums glisten where a lamp hits them
 	float sheen = unpackUnorm2x16( surf.sheen ).x;
 	specular.rgb += sheen * ( 0.25 + 0.75 * dot( diffuse.rgb, vec3( 0.333 ) ) ) * 0.35;
@@ -348,6 +362,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		roughness = mix( roughness, 0.3, sheen );
 	}
 	roughness = mix( mix( roughness, min( roughness, 0.3 ), wet.y ), 0.04, wet.x );
+	// ice is no metal and scatters the light of a lamp widely
+	roughness = mix( roughness, 0.55, frost );
+	metalness *= 1.0 - 0.8 * frost;
 	// the 3D blood; its reflectance is in the specular color
 	if ( ( surf.flags & SURFACE_WET ) != 0u ) {
 		model = SHADING_WET;

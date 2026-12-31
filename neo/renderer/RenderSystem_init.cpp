@@ -1978,6 +1978,7 @@ void idRenderSystemLocal::Init( void ) {
 	// Code Modification - Texture Streaming
 	R_ImageStreaming_Init();
 	// End of Code Modification - Texture Streaming
+	R_RoomTemperature_Init();	// Code Modification - Room Temperature
 }
 
 /*

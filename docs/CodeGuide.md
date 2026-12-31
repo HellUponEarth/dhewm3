@@ -125,6 +125,7 @@ for people who want the original game.
 | Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
 | Fog | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/shaders/fog_inject.comp` |
 | Sky, sun, dust and storms of Mars | `renderer/MarsSky.cpp` (weather, places), `renderer/Vulkan/shaders/sky_common.glsl` (look), `renderer/Vulkan/vk_sky.cpp` |
+| Frost, breath and shimmering air by room | which room is how cold: `TEMP_BUILT_IN` in `renderer/RoomTemperature.cpp`, or `roomTemp` in the game; look: `shaders/frost_surface.glsl`, `shaders/room_shimmer.frag`; breath: `game_shared/Breath.cpp`; see [RoomTemperature.md](RoomTemperature.md) |
 | Videos on screens and in cutscenes | `renderer/Cinematic.cpp` (the game's RoQ files), `renderer/CinematicHD.cpp` (remastered ones, [HDVideos.md](HDVideos.md)) |
 | Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
 | Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp`; sparks and their light: `renderer/Vulkan/vk_sparks.cpp`, `renderer/Vulkan/vk_spark_lights.cpp` |
