@@ -59,6 +59,7 @@ void idRenderWorldLocal::FreeWorld() {
 	levelDecals.Clear();	// Code Modification - Decal Volumes
 	ClearMeshesAhead();		// Code Modification - Meshes Ahead
 	marsSky.Clear();		// Code Modification - Mars Sky
+	roomTemperature.Clear();	// Code Modification - Room Temperature
 	int i;
 
 	// this will free all the lightDefs and entityDefs
@@ -607,6 +608,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 			AddWorldModelEntities();
 			ClearPortalStates();
 			VK_Relief_LoadWorld( localModels );	// Code Modification - Texture Relief
+			roomTemperature.LoadMap( *this );	// Code Modification - Room Temperature: the game names the rooms again
 			return true;
 		}
 		common->Printf( "idRenderWorldLocal::InitFromMap: timestamp has changed, reloading.\n" );
@@ -716,6 +718,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	ClearPortalStates();
 
 	VK_Relief_LoadWorld( localModels );	// Code Modification - Texture Relief: heights of the map's materials
+	roomTemperature.LoadMap( *this );	// Code Modification - Room Temperature
 
 	// done!
 	return true;

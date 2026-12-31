@@ -101,6 +101,7 @@ typedef struct {
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/UsercmdGen.h"	// Code Modification - Late Look
 #include "renderer/MarsSky.h"	// Code Modification - Mars Sky
+#include "renderer/RoomTemperature.h"	// Code Modification - Room Temperature
 
 // Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
 typedef struct {
@@ -145,6 +146,10 @@ public:
 	virtual idRenderModel *	OwnModel( idRenderModel *model );		// Code Modification - Wall Holes
 	virtual void			SetCharred( qhandle_t entityHandle, const float charred );	// Code Modification - Spreading Fire
 	virtual void			AddArcBurst( const arcBurst_t &burst );	// Code Modification - Electric Arcs
+	// Code Modification - Room Temperature
+	virtual float			Temperature( const idVec3 &point );
+	virtual void			SetAreaTemperature( int areaNum, const float celsius, const char *roomName );
+	// End of Code Modification - Room Temperature
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
@@ -206,6 +211,7 @@ public:
 
 	idWallHoles				wallHoles;			// Code Modification - Wall Holes
 	idMarsSky				marsSky;			// Code Modification - Mars Sky
+	idRoomTemperature		roomTemperature;	// Code Modification - Room Temperature
 
 	idList<idRenderModel *>	localModels;
 	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls

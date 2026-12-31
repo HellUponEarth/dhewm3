@@ -1045,6 +1045,26 @@ void idRenderWorldLocal::AddArcBurst( const arcBurst_t &burst ) {
 }
 // End of Code Modification - Electric Arcs
 
+// Code Modification - Room Temperature
+/*
+====================
+idRenderWorldLocal::Temperature
+====================
+*/
+float idRenderWorldLocal::Temperature( const idVec3 &point ) {
+	return roomTemperature.At( *this, point );
+}
+
+/*
+====================
+idRenderWorldLocal::SetAreaTemperature
+====================
+*/
+void idRenderWorldLocal::SetAreaTemperature( int areaNum, const float celsius, const char *roomName ) {
+	roomTemperature.SetArea( areaNum, celsius, roomName );
+}
+// End of Code Modification - Room Temperature
+
 /*
 ====================
 idRenderWorldLocal::ProjectDryingOverlay

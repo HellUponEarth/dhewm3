@@ -88,6 +88,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "PropBreak.h"	// Code Modification - Breaking Props
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
 #include "VisorDrops.h"	// Code Modification - Visor
+#include "Breath.h"	// Code Modification - Room Temperature
 #include "FireSpread.h"	// Code Modification - Spreading Fire
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
@@ -1167,6 +1168,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
 	idSteamLeaks::Precache();		// Code Modification - Steam Leaks
+	idBreath::Precache();		// Code Modification - Room Temperature
 	idFireSpread::Precache();		// Code Modification - Spreading Fire
 
 	if ( !sameMap ) {
@@ -1406,6 +1408,7 @@ void idGameLocal::MapPopulate( void ) {
 
 	// mark location entities in all connected areas
 	SpreadLocations();
+	idBreath::NameRooms( locationEntities, gameRenderWorld->NumAreas() );	// Code Modification - Room Temperature
 
 	// prepare the list of randomized initial spawn spots
 	RandomizeInitialSpawns();
@@ -1778,6 +1781,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// End of Code Modification - Save Blocks
 
 	savegame.RestoreObjects();
+	// Code Modification - Room Temperature: the info_locations have their names again
+	idBreath::NameRooms( locationEntities, locationEntities ? gameRenderWorld->NumAreas() : 0 );
 	wallDamage.RestoreEntities();	// Code Modification - Wall Holes
 
 	mpGame.Reset();
@@ -1810,6 +1815,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	propBreaker.Clear();	// Code Modification - Breaking Props
 	steamLeaks.Clear();	// Code Modification - Steam Leaks
 	visorDrops.Clear();	// Code Modification - Visor
+	breath.Clear();	// Code Modification - Room Temperature
 	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
@@ -2848,6 +2854,7 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		deathThroes.Think();	// Code Modification - Slow Deaths
 		steamLeaks.Think();	// Code Modification - Steam Leaks
 		visorDrops.Think();	// Code Modification - Visor
+		breath.Think();	// Code Modification - Room Temperature: breath in cold rooms
 		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 

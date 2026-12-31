@@ -23,11 +23,6 @@ layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;
 layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform image2D gEmissive;
 layout( set = 2, binding = 424, r8 ) uniform readonly image2D cornerImage;	// weather_corners.comp
 
-// shading models of "Make metal, lacquer and cloth shine": PBR surfaces whose specular color holds parameters instead
-const uint SHADING_BRUSHED	= 5u;	// rg direction of the brushing, b how stretched the highlight is
-const uint SHADING_LACQUER	= 6u;	// r strength of the clear coat, g its roughness
-const uint SHADING_CLOTH	= 7u;	// r how much cloth, g tint, b strength of the sheen
-
 /*
 ====================
 LatticeValue

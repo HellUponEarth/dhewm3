@@ -1992,6 +1992,7 @@ void idRenderSystemLocal::Init( void ) {
 	// Code Modification - Visor: the visorSplash and visorClear commands
 	R_Visor_Init();
 	// End of Code Modification - Visor
+	R_RoomTemperature_Init();	// Code Modification - Room Temperature
 }
 
 /*
@@ -2008,6 +2009,7 @@ void idRenderSystemLocal::Shutdown( void ) {
 	// Code Modification - Texture Streaming: cancels the reads in flight while the file system is still up
 	R_ImageStreaming_Shutdown();
 	// End of Code Modification - Texture Streaming
+	R_RoomTemperature_Shutdown();	// Code Modification - Room Temperature
 
 	common->SetRefreshOnPrint( false ); // without a renderer there's nothing to refresh
 

@@ -1445,6 +1445,14 @@ void					VK_Sparks_AddOneShot( const idVec3 &origin, const idVec3 &dir, const id
 ================================================================================================
 */
 
+// room temperature (vk_temperature.cpp): frost on the surfaces of freezing rooms, shimmer in the air of hot ones
+void					VK_Temperature_Init( void );
+void					VK_Temperature_Shutdown( void );
+nvrhi::ITexture *		VK_Temperature_Volume( void );
+nvrhi::IBuffer *		VK_Temperature_Constants( void );
+bool					VK_Temperature_BeginView( const viewDef_t *view );	// true: frost in this view (MATERIAL_FROST)
+void					VK_Temperature_Shimmer( nvrhi::ICommandList *cmd );
+
 void					VK_Gas_Init( void );
 void					VK_Gas_InitCommands( void );
 void					VK_Gas_Shutdown( void );

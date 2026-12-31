@@ -714,6 +714,7 @@ set(src_renderer
 	renderer/MarsSky.cpp # Code Modification - Mars Sky
 	renderer/LevelMood.cpp # Code Modification - Level Mood
 	renderer/SurfaceShine.cpp # Code Modification - Surface Shine
+	renderer/RoomTemperature.cpp # Code Modification - Room Temperature
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
 	renderer/Visor.cpp # Code Modification - Visor
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
@@ -765,6 +766,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_fluid.cpp	# Code Modification - GPU Blood Fluid
 	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas
+	renderer/Vulkan/vk_temperature.cpp	# Code Modification - Room Temperature
 	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
 	renderer/Vulkan/vk_sky.cpp	# Code Modification - Mars Sky
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
@@ -1133,6 +1135,7 @@ set(src_game_shared
 	game_shared/BloodFluid.cpp
 	game_shared/BloodTracks.cpp
 	game_shared/VisorDrops.cpp
+	game_shared/Breath.cpp
 	game_shared/Cloth.cpp
 	game_shared/Coop.cpp
 	game_shared/DeathThroes.cpp
