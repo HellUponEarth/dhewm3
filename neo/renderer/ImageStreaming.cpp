@@ -402,12 +402,19 @@ static int TargetLevel( const imageStream_t &s ) {
 ====================
 ReadLevels
 
-	I/O thread
+	I/O thread. It opens the file itself: a new area can queue hundreds of reads at once, and Windows' C library
+	allows 512 open files, with one in use for every pack
 ====================
 */
-static bool ReadLevels( idFile *f, void *dest, void *data ) {
+static bool ReadLevels( idFile *, void *dest, void *data ) {
 	const imageStream_t *s = (const imageStream_t *)data;
-	return R_ImageCacheFile_ReadLevels( f, s->file, s->requestLevel, (byte *)dest );
+	idFile *f = fileSystem->OpenFileRead( s->cacheFile.c_str() );
+	if ( !f ) {
+		return false;		// the cache file went away: what is resident stays
+	}
+	const bool ok = R_ImageCacheFile_ReadLevels( f, s->file, s->requestLevel, (byte *)dest );
+	fileSystem->CloseFile( f );
+	return ok;
 }
 
 /*
@@ -423,16 +430,9 @@ static bool StartRead( imageStream_t &s, int level, int priority ) {
 	if ( !buffer ) {
 		return false;
 	}
-	idFile *f = fileSystem->OpenFileRead( s.cacheFile.c_str() );
-	if ( !f ) {
-		Mem_FreeTagged( buffer );
-		s.failed = true;	// the cache file went away: keep what is resident
-		return false;
-	}
 	s.requestLevel = level;		// ReadLevels() needs it
-	const int handle = StreamIO_ReadWith( f, bytes, buffer, priority, ReadLevels, &s );
+	const int handle = StreamIO_ReadWith( NULL, bytes, buffer, priority, ReadLevels, &s );
 	if ( !handle ) {
-		fileSystem->CloseFile( f );
 		Mem_FreeTagged( buffer );
 		return false;
 	}
