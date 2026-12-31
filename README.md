@@ -339,6 +339,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+## ReSTIR PT Enhanced (method)
+
+The paired path sharing of the path tracer (neo/renderer/Vulkan/shaders/pt_pair_*, pt_repeats.comp, the pairing tables in
+vk_pathtracer.cpp) follows the method of Daqi Lin, Markus Kettunen and Chris Wyman, "ReSTIR PT Enhanced: Algorithmic Advances
+for Faster and More Robust ReSTIR Path Tracing", Proc. ACM Comput. Graph. Interact. Tech. 9, 1 (2026). The code is our own,
+written from the paper; none of NVIDIA's code is used.
+
 ## Lumen (yuphin)
 
 neo/renderer/Vulkan/shaders/pt_reuse_common.glsl, pt_reuse_trace.comp and pt_reuse_spatial.comp, adapted from the ReSTIR

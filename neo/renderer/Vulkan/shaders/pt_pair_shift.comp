@@ -1,0 +1,136 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Paired path reuse, first half (pt_pair_common.glsl): every cell moves its path to the surfaces of its partners and keeps
+// what each of them would see of it, with a ray that asks whether the path's hit is in sight from there. A partner that
+// can't see it gets nothing, so nobody chooses a path that is hidden from him.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+#include "wet_surface.glsl"
+#include "hair_surface.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+#include "ggx_vndf.glsl"
+#include "pt_path.glsl"
+#include "pt_reuse_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral normal, view distance, roughness
+layout( std430, set = 0, binding = 34 ) readonly buffer Paths { PackedPath paths[]; };
+layout( std430, set = 0, binding = 405 ) writeonly buffer OutPairData { uint outPairData[]; };
+
+#include "pt_pair_common.glsl"
+
+/*
+====================
+MovePath
+
+	The cell's path at a partner's surface. A move is only one if the way back gives the same path again: so a hit has to be
+	reconnectable from both ends, and the density of the paths may not change beyond measure.
+====================
+*/
+Moved MovePath( PTSurface s, vec3 origin, PTSurface there, vec3 thereOrigin, Path path ) {
+	Moved moved;
+	moved.light = vec3( 0.0 );
+	moved.jacobian = 0.0;
+	moved.dist = 0.0;
+	moved.target = 0.0;
+	moved.specular = false;
+	Shifted shifted;
+	if ( ( path.flags & PATH_REPLAY ) != 0u ) {
+		Path here;
+		// a seed whose path could be reconnected there belongs to the other kind
+		if ( ( pt.reuse.x & REUSE_REPLAY ) == 0u || !TracePath( there, thereOrigin, path.seed, here, shifted ) || ( here.flags & PATH_REPLAY ) == 0u ) {
+			return moved;
+		}
+		moved.dist = length( here.hit - thereOrigin );
+	} else {
+		vec3 from = path.hit - origin;
+		float dist = length( from );
+		if ( dist <= 0.0 || !Reconnectable( s, ( path.flags & PATH_SPECULAR ) != 0u, from / dist, dist, path.normal )
+			|| !ReconnectPath( there, thereOrigin, path, origin, shifted )
+			|| shifted.jacobian > PAIR_MAX_STRETCH || shifted.jacobian < 1.0 / PAIR_MAX_STRETCH
+			|| !PathArrives( thereOrigin, path.hit ) ) {
+			return moved;
+		}
+		moved.dist = length( path.hit - thereOrigin );
+	}
+	if ( Broken( shifted.light ) || shifted.target <= 0.0 ) {
+		return moved;
+	}
+	moved.light = shifted.light;
+	moved.jacobian = shifted.jacobian;
+	moved.target = shifted.target;
+	moved.specular = shifted.specular;
+	return moved;
+}
+
+void main() {
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
+	// pixels have fetched gc before: this makes all of them fetch it.
+	if ( gc.probeParams.x > 1024u ) {
+		return;
+	}
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
+		return;
+	}
+	uint index = GridIndex( cell );
+	int partners = min( int( pt.pair.y ), PT_MAX_LINKS );
+	ivec2 pixel = GridPixel( cell );
+	PTSurface s;
+	Path own;
+	bool lit = HasSurface( pixel );
+	if ( lit ) {
+		s = LoadSurface( pixel );
+		own = UnpackPath( paths[index] );
+		lit = !s.unlit && ( own.flags & PATH_LIGHT ) != 0u;
+	}
+	if ( !lit ) {
+		for ( int k = 0; k < partners; k++ ) {
+			outPairData[PairSlot( index, k ) + 1u] = 0u;
+		}
+		outPairData[PairSlot( index, partners )] = 0u;
+		return;
+	}
+	vec3 origin = PathOrigin( s );
+	vec4 guide = texelFetch( curGuide, pixel, 0 );
+	outPairData[PairSlot( index, partners )] = floatBitsToUint( OwnPath( s, origin, own ).target );
+	for ( int k = 0; k < partners; k++ ) {
+		uint slot = PairSlot( index, k );
+		ivec2 q;
+		Moved moved;
+		moved.jacobian = 0.0;
+		if ( Partner( cell, k, guide, q ) ) {
+			PTSurface there = LoadSurface( GridPixel( q ) );
+			if ( !there.unlit ) {
+				moved = MovePath( s, origin, there, PathOrigin( there ), own );
+			}
+		}
+		if ( moved.jacobian <= 0.0 ) {
+			outPairData[slot + 1u] = 0u;
+			continue;
+		}
+		outPairData[slot] = PackRGB9E5( moved.light );
+		outPairData[slot + 1u] = packHalf2x16( vec2( moved.jacobian, max( moved.dist, 0.01 ) * ( moved.specular ? -1.0 : 1.0 ) ) );
+		outPairData[slot + 2u] = floatBitsToUint( moved.target );
+	}
+}

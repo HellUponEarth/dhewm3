@@ -156,13 +156,13 @@ vec3 ClampRadiance( vec3 c ) {
 ====================
 ReservoirLight
 
-	The direct light of the pixel's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
+	The direct light of the cell's reservoir, with its shadow ray: diffuse divided by the diffuse albedo, and specular
 ====================
 */
-void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout uint state, out vec3 diffuse, out vec3 specular ) {
+void ReservoirLight( uint cellIndex, PTSurface s, vec3 origin, vec3 albedoD, inout uint state, out vec3 diffuse, out vec3 specular ) {
 	diffuse = vec3( 0.0 );
 	specular = vec3( 0.0 );
-	Reservoir r = reservoirs[uint( pixel.y ) * uint( lc.renderSize.x ) + uint( pixel.x )];
+	Reservoir r = reservoirs[cellIndex];
 	if ( r.light != PT_NO_LIGHT ) {
 		Light l = lights[r.light];
 		vec3 total, diff;

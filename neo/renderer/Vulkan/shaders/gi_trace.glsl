@@ -188,7 +188,13 @@ TraceScene
 */
 bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	SceneHitSource source;
-	if ( !TraceSceneSurface( origin, dir, tMax, hit, source ) ) {
+	bool found = TraceSceneSurface( origin, dir, tMax, hit, source );
+#ifdef PT_SORT
+	// Shader execution reordering: the card runs rays together that go on alike from here. Rays that hit nothing are done;
+	// those that hit the same instance read the same textures next, the rest of the path is likely alike as well.
+	reorderThreadNV( found ? ( ( source.instance & 0x7fu ) << 1u ) | 1u : 0u, 8u );
+#endif
+	if ( !found ) {
 		return false;
 	}
 	SceneHitTextures( source, dir, hit );

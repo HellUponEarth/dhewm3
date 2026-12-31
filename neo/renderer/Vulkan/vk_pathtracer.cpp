@@ -29,10 +29,21 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //             diffuse and specular signals. AMD's denoiser takes its place with r_vkDenoiser (vk_denoiser.cpp)
 //   compose   into the lit image the deferred lighting pass would have written
 //
+// Faster, each on its own switch:
+//   r_vkPTHalfRes       the passes before the denoiser trace one pixel of every 2 x 2 block, a different one each frame (the
+//                       "grid" of pt_common.glsl), and pt_upsample.comp fills the picture for the denoiser
+//   r_vkPTReusePaired   the neighbors that share paths are partners by a table, with one ray a partner and the light of all
+//                       their paths (pt_pair_common.glsl, after "ReSTIR PT Enhanced", Lin, Kettunen and Wyman 2026), with the
+//                       paper's reconnection test (r_vkPTReuseFootprint) and its map of repeated paths (r_vkPTReuseRepeats)
+//   r_vkPTSort          the trace pass runs as a ray generation shader that sorts its rays by what they hit before shading
+//                       them (shader execution reordering, RTX 40 and newer)
+// r_vkPassTimes lists the steps (PT lights, PT trace, PT share, PT rebuild, PT denoise).
+//
 // It needs the GI world (light grid, volumes, cache: r_vkGI) and the ray tracing world. Only the history
 // view path traces; subviews and GUI 3D views keep the deferred lighting.
 
 #include <nvrhi/nvrhi.h>
+#include <vector>
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -76,6 +87,26 @@ idCVar r_vkPTReuseRoughness( "r_vkPTReuseRoughness", "0.25", CVAR_RENDERER | CVA
 	"path reuse: reflections of smoother surfaces are traced again instead of sharing a hit", 0.0f, 1.0f );
 idCVar r_vkPTReuseDistance( "r_vkPTReuseDistance", "8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"path reuse: hits nearer than this are traced again instead of shared (world units)", 0.0f, 256.0f );
+
+idCVar r_vkPTReusePaired( "r_vkPTReusePaired", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"path reuse: neighbors are partners by a table and every pixel shows the light of all their paths, with one ray a partner; "
+	"0 = each pixel picks its own neighbors and shows one of their paths, with one ray more (as before)" );
+idCVar r_vkPTReuseKeep( "r_vkPTReuseKeep", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"paired path reuse: a pixel starts the next frame from a path it took from its partners instead of from its own (experimental)" );
+idCVar r_vkPTReuseFootprint( "r_vkPTReuseFootprint", "0.02", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"paired path reuse: a hit is shared when one ray stands for this many hundredths of a pixel's area at it; 0 = by r_vkPTReuseDistance", 0.0f, 10.0f );
+idCVar r_vkPTReuseRepeats( "r_vkPTReuseRepeats", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"paired path reuse: where many pixels hold a copy of the same path it is kept for a shorter time, against blotches" );
+idCVar r_vkPTReuseRepeatsHistory( "r_vkPTReuseRepeatsHistory", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"paired path reuse: what a kept path counts for where all pixels around hold a copy (r_vkPTReuseHistory where none does)", 1.0f, 100.0f );
+idCVar r_vkPTReuseRepeatsPower( "r_vkPTReuseRepeatsPower", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"paired path reuse: how soon copies shorten the time a path is kept; 1 = in step with their number, less = at the first few", 0.01f, 1.0f );
+idCVar r_vkPTHalfRes( "r_vkPTHalfRes", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"path tracing traces one pixel of four and fills in the rest: 0 = never, 1 = always, 2 = while the GPU needs more than 90% of r_vkPTAutoMs (needs r_vkPTAuto)", 0, 2 );
+
+idCVar r_vkPTSort( "r_vkPTSort", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"path tracing lets the card sort its rays by what they hit before it shades them (shader execution reordering): 0 = no, "
+	"1 = where the card sorts (RTX 40 and newer), 2 = the same shaders without sorting (to compare, any card with ray generation shaders)", 0, 2 );
 
 idCVar r_vkPTAuto( "r_vkPTAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough" );
@@ -130,6 +161,7 @@ static int VK_PT_UpdateLoad( void ) {
 }
 
 static const int VK_PT_MAX_ITERATIONS = 5;
+static const int VK_PT_MAX_LINKS = 4;	// PT_MAX_LINKS in pt_common.glsl
 
 // std140, mirrors PTConstants in pt_common.glsl
 typedef struct {
@@ -142,6 +174,11 @@ typedef struct {
 	float		prevInvRows[3][4];
 	float		prevW0[4];
 	float		prevViewOrigin[4];
+	uint32_t	grid[4];
+	uint32_t	gridSize[4];
+	uint32_t	pair[4];
+	float		pair2[4];
+	uint32_t	links[VK_PT_MAX_LINKS][4];
 } vkPTConstants_t;
 
 const uint32_t VK_PT_HISTORY	= 1;
@@ -158,19 +195,40 @@ const uint32_t VK_PT_REUSE_SPATIAL	= 4;
 const uint32_t VK_PT_REUSE_TEMPORAL	= 8;
 const int VK_PT_PATH_BYTES			= 32;
 
+// PAIR_* in pt_common.glsl
+const uint32_t VK_PT_PAIR_FOOTPRINT	= 1;
+const uint32_t VK_PT_PAIR_KEEP		= 2;
+const uint32_t VK_PT_PAIR_REPEATS	= 4;
+
 enum {
 	PTP_RESTIR,
 	PTP_SPATIAL,
 	PTP_TRACE,
 	PTP_REUSE_TRACE,	// these two instead of PTP_TRACE
 	PTP_REUSE_SPATIAL,
+	PTP_PAIR_SHIFT,		// these two instead of PTP_REUSE_SPATIAL
+	PTP_PAIR_RESOLVE,
+	PTP_REPEATS,
+	PTP_UPSAMPLE,
 	PTP_TEMPORAL,
 	PTP_ATROUS,		// variant: iteration * 2 + parity
 	PTP_COMPOSE,	// variant: final source * 2 + parity
 	PTP_COUNT
 };
 
+// PTP_ATROUS and PTP_COMPOSE as above; the passes on the grid: parity | buffer the paths are written to << 1 | half resolution << 2
 static const int VK_PT_VARIANTS = VK_PT_MAX_ITERATIONS * 2 + 2;
+
+// the steps r_vkPassTimes shows inside the pass
+enum {
+	PTS_LIGHTS,
+	PTS_TRACE,
+	PTS_SHARE,
+	PTS_REBUILD,
+	PTS_DENOISE,
+	PTS_COUNT
+};
+static const char *const vkptStepNames[PTS_COUNT] = { "  PT lights", "  PT trace", "  PT share", "  PT rebuild", "  PT denoise" };
 
 typedef struct {
 	const char *					shader;
@@ -178,6 +236,10 @@ typedef struct {
 	int								pushBytes;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::ComputePipelineHandle	pipeline;
+	// the pass as a ray generation shader, plain and with sorted rays (r_vkPTSort); the trace passes have them
+	nvrhi::rt::PipelineHandle		rayPipelines[2];
+	nvrhi::rt::ShaderTableHandle	rayTables[2];
+	bool							rayFailed[2];
 	nvrhi::BindingSetHandle			sets[VK_PT_VARIANTS];
 	nvrhi::BindingSetDesc			setDescs[VK_PT_VARIANTS];
 } vkPTPass_t;
@@ -190,6 +252,14 @@ static struct {
 	// render resolution targets (window size)
 	nvrhi::BufferHandle				resInitial, resFinal[2];
 	nvrhi::BufferHandle				paths[2];		// while r_vkPTReuse is on
+	nvrhi::BufferHandle				pairLinks, pairData;	// while r_vkPTReusePaired is too
+	nvrhi::TextureHandle			seeds, repeats;
+	nvrhi::TextureHandle			tracedD, tracedS;	// half resolution: what pt_upsample.comp fills noisyD and noisyS from
+	std::vector<uint32_t>			linkEntries;	// the pairing tables, one after the other
+	int								linkStart[VK_PT_MAX_LINKS];
+	float							linkSigma;
+	bool							linksChanged;
+	uint64_t						pairWords;		// what pairData holds
 	nvrhi::TextureHandle			guide[2], noisyD, noisyS, accD, accS, pingD[2], pingS[2], histD[2], histS[2], moments[2], length[2];
 	int								targetWidth, targetHeight;
 
@@ -197,6 +267,13 @@ static struct {
 	vkPathTracerInputs_t			in;
 	vkPTConstants_t					frameConstants;
 	int								cur;
+	int								pathOut;		// the paths buffer this frame's trace pass writes
+	int								gridWidth, gridHeight;
+	bool							half;
+	bool							paired, keep, countRepeats;
+	bool							uploadLinks;
+	int								rays;			// the trace pass: -1 = compute shader, 0 = ray generation shader, 1 = with sorted rays
+	int								spans[PTS_COUNT];
 	int								iterations;
 	bool							denoise;
 	nvrhi::ITexture *				ffxD, *ffxS;	// where AMD's denoiser leaves its result, NULL: our own does it
@@ -209,6 +286,10 @@ static struct {
 
 	bool							reuse;
 	bool							historyReused;
+	bool							historyHalf;
+	bool							historyRepeats;
+	int								pathLatest;		// the paths buffer the next frame starts from
+	uint32_t						gridStep, gridBlock;	// the block's pixel changes every frame
 	float							prevInvRows[3][4], prevW0[4], prevViewOrigin[4];	// of the last path traced frame
 } vkpt;
 
@@ -245,6 +326,11 @@ VK_PT_Fill
 */
 static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 	const int cur = variant & 1, prev = cur ^ 1;
+	const int pathOut = ( variant >> 1 ) & 1, pathIn = pathOut ^ 1;
+	// what the passes on the grid write: at half resolution images of their own, which PTP_UPSAMPLE reads
+	const bool half = pass < PTP_UPSAMPLE && ( variant & 4 ) != 0;
+	nvrhi::ITexture *outD = half ? vkpt.tracedD.Get() : vkpt.noisyD.Get();
+	nvrhi::ITexture *outS = half ? vkpt.tracedS.Get() : vkpt.noisyS.Get();
 	const vkPTPass_t &p = vkpt.passes[pass];
 	VK_PT_Common( d, p.bindless );
 	if ( p.pushBytes > 0 ) {
@@ -265,22 +351,52 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			break;
 		case PTP_TRACE:
 			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
-			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
-			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, outS ) );
 			break;
 		case PTP_REUSE_TRACE:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkpt.guide[prev] ) );
 			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[prev] ) );
-			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
-			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 20, vkpt.paths[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[pathIn] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 37, vkpt.repeats ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, outS ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 20, vkpt.paths[pathOut] ) );
 			break;
 		case PTP_REUSE_SPATIAL:
 			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[pathOut] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, outS ) );
+			break;
+		case PTP_PAIR_SHIFT:
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[pathOut] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 35, vkpt.pairLinks ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 21, vkpt.pairData ) );
+			break;
+		case PTP_PAIR_RESOLVE:
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[pathOut] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 35, vkpt.pairLinks ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 36, vkpt.pairData ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, outS ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 20, vkpt.paths[pathIn] ) );	// written with r_vkPTReuseKeep
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 22, vkpt.seeds ) );
+			break;
+		case PTP_REPEATS:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 38, vkpt.seeds ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 23, vkpt.repeats ) );
+			break;
+		case PTP_UPSAMPLE:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 39, vkpt.tracedD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 40, vkpt.tracedS ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkpt.noisyD ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkpt.noisyS ) );
 			break;
@@ -380,8 +496,51 @@ static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int p
 	nvrhi::BindingSetDesc probe;
 	VK_PT_Fill( index, 2, probe );
 	vkpt.in = saved;
-	pass.layout = VK_LayoutFromSet( probe );
+	// a trace pass can run as a ray generation shader with the same sets
+	const bool rays = vkr.rayPipelines && ( index == PTP_TRACE || index == PTP_REUSE_TRACE );
+	pass.layout = VK_LayoutFromSet( probe, rays ? nvrhi::ShaderType::Compute | nvrhi::ShaderType::RayGeneration : nvrhi::ShaderType::Compute );
 	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
+}
+
+/*
+====================
+VK_PT_EnsureRays
+
+	The trace pass as a ray generation shader (r_vkPTSort). Made when first asked for: the game starts no slower without it,
+	and a driver that has trouble with it is left alone. False: the compute shader has to do it.
+====================
+*/
+static bool VK_PT_EnsureRays( int index, int sorted ) {
+	vkPTPass_t &pass = vkpt.passes[index];
+	if ( pass.rayTables[sorted] ) {
+		return true;
+	}
+	if ( pass.rayFailed[sorted] || !vkr.rayPipelines || ( sorted && !vkr.raySorting ) || !pass.layout ) {
+		return false;
+	}
+	idStr name = pass.shader;
+	name.StripFileExtension();
+	name += sorted ? ".sort.rgen" : ".rgen";
+	nvrhi::ShaderHandle shader = VK_LoadShader( name.c_str(), nvrhi::ShaderType::RayGeneration );
+	if ( shader ) {
+		nvrhi::rt::PipelineDesc desc;
+		desc.addShader( nvrhi::rt::PipelineShaderDesc().setExportName( "main" ).setShader( shader ) );
+		desc.addBindingLayout( pass.layout ).addBindingLayout( VK_BindlessLayout() );
+		desc.setMaxPayloadSize( 0 ).setMaxAttributeSize( 0 ).setMaxRecursionDepth( 1 );	// it asks with ray queries: no hit shaders
+		pass.rayPipelines[sorted] = vkr.device->createRayTracingPipeline( desc );
+		if ( pass.rayPipelines[sorted] ) {
+			pass.rayTables[sorted] = pass.rayPipelines[sorted]->createShaderTable();
+		}
+	}
+	if ( !pass.rayTables[sorted] ) {
+		common->Warning( "Vulkan: no ray generation pipeline for %s, r_vkPTSort stays off", name.c_str() );
+		pass.rayPipelines[sorted] = nullptr;
+		pass.rayFailed[sorted] = true;
+		return false;
+	}
+	pass.rayTables[sorted]->setRayGenerationShader( "main" );
+	common->Printf( "Vulkan: path tracing traces with %s (%s)\n", name.c_str(), sorted ? "the card sorts the rays" : "rays not sorted" );
+	return true;
 }
 
 /*
@@ -396,6 +555,12 @@ void VK_PT_Init( void ) {
 	vkpt.historyWidth = vkpt.historyHeight = 0;
 	vkpt.historyDenoised = false;
 	vkpt.historyReused = false;
+	vkpt.historyHalf = false;
+	vkpt.historyRepeats = false;
+	vkpt.pathLatest = 0;
+	vkpt.gridStep = vkpt.gridBlock = 0;
+	vkpt.linkSigma = 0.0f;
+	vkpt.pairWords = 0;
 	vkpt.cur = 0;
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
 	if ( !vkr.rayQuery ) {
@@ -406,6 +571,10 @@ void VK_PT_Init( void ) {
 	VK_PT_SetupPass( PTP_TRACE, "pt_trace.comp", true, 0 );
 	VK_PT_SetupPass( PTP_REUSE_TRACE, "pt_reuse_trace.comp", true, 0 );
 	VK_PT_SetupPass( PTP_REUSE_SPATIAL, "pt_reuse_spatial.comp", true, 0 );
+	VK_PT_SetupPass( PTP_PAIR_SHIFT, "pt_pair_shift.comp", true, 0 );
+	VK_PT_SetupPass( PTP_PAIR_RESOLVE, "pt_pair_resolve.comp", true, 0 );
+	VK_PT_SetupPass( PTP_REPEATS, "pt_repeats.comp", false, 0 );
+	VK_PT_SetupPass( PTP_UPSAMPLE, "pt_upsample.comp", false, 0 );
 	VK_PT_SetupPass( PTP_TEMPORAL, "pt_temporal.comp", false, 0 );
 	VK_PT_SetupPass( PTP_ATROUS, "pt_atrous.comp", false, 16 );
 	VK_PT_SetupPass( PTP_COMPOSE, "pt_compose.comp", false, 0 );
@@ -434,11 +603,19 @@ void VK_PT_Shutdown( void ) {
 	for ( int p = 0; p < PTP_COUNT; p++ ) {
 		vkpt.passes[p].pipeline = nullptr;
 		vkpt.passes[p].layout = nullptr;
+		for ( int i = 0; i < 2; i++ ) {
+			vkpt.passes[p].rayTables[i] = nullptr;
+			vkpt.passes[p].rayPipelines[i] = nullptr;
+			vkpt.passes[p].rayFailed[i] = false;
+		}
 	}
 	vkpt.constants = nullptr;
 	vkpt.ffxD = vkpt.ffxS = NULL;
 	vkpt.resInitial = vkpt.resFinal[0] = vkpt.resFinal[1] = nullptr;
 	vkpt.paths[0] = vkpt.paths[1] = nullptr;
+	vkpt.pairLinks = vkpt.pairData = nullptr;
+	vkpt.seeds = vkpt.repeats = vkpt.tracedD = vkpt.tracedS = nullptr;
+	vkpt.pairWords = 0;
 	vkpt.noisyD = vkpt.noisyS = vkpt.accD = vkpt.accS = nullptr;
 	for ( int i = 0; i < 2; i++ ) {
 		vkpt.guide[i] = vkpt.pingD[i] = vkpt.pingS[i] = vkpt.histD[i] = vkpt.histS[i] = vkpt.moments[i] = vkpt.length[i] = nullptr;
@@ -492,6 +669,9 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.targetHeight = vkr.height;
 	vkpt.historySerial = 0;
 	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// the window has a new size
+	vkpt.pairData = nullptr;
+	vkpt.seeds = vkpt.repeats = vkpt.tracedD = vkpt.tracedS = nullptr;
+	vkpt.pairWords = 0;
 	vkpt.accD = nullptr;
 }
 
@@ -573,7 +753,8 @@ static bool VK_PT_PrepareFfx( bool history ) {
 ====================
 VK_PT_EnsurePaths
 
-	64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+	64 bytes per pixel, 127 MB at 1080p, that only its users pay for. The map of repeated paths comes with them (5 bytes per
+	pixel), because the trace pass has a slot for it.
 ====================
 */
 static void VK_PT_EnsurePaths( void ) {
@@ -583,11 +764,39 @@ static void VK_PT_EnsurePaths( void ) {
 	for ( int i = 0; i < 2; i++ ) {
 		vkpt.paths[i] = vkpt.reuse ? VK_PT_Reservoirs( "shared paths", VK_PT_PATH_BYTES ) : nullptr;
 	}
+	vkpt.seeds = vkpt.reuse ? VK_CreateImage( "kept path seeds", vkr.width, vkr.height, nvrhi::Format::R32_UINT ) : nullptr;
+	vkpt.repeats = vkpt.reuse ? VK_CreateImage( "repeated paths", vkr.width, vkr.height, nvrhi::Format::R8_UNORM ) : nullptr;
 	vkpt.historyReused = false;
 	if ( !vkpt.reuse ) {
+		vkpt.pairData = vkpt.pairLinks = nullptr;
+		vkpt.pairWords = 0;
 		// the binding sets would keep the memory
 		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
-			for ( int p = PTP_REUSE_TRACE; p <= PTP_REUSE_SPATIAL; p++ ) {
+			for ( int p = PTP_REUSE_TRACE; p <= PTP_REPEATS; p++ ) {
+				vkpt.passes[p].sets[i] = nullptr;
+				vkpt.passes[p].setDescs[i] = nvrhi::BindingSetDesc();
+			}
+		}
+	}
+}
+
+/*
+====================
+VK_PT_EnsureHalf
+
+	The images the grid's passes write at half resolution, 4 bytes per pixel of the picture
+====================
+*/
+static void VK_PT_EnsureHalf( void ) {
+	if ( vkpt.half == ( vkpt.tracedD != nullptr ) ) {
+		return;
+	}
+	const int w = ( vkr.width + 1 ) / 2, h = ( vkr.height + 1 ) / 2;
+	vkpt.tracedD = vkpt.half ? VK_CreateImage( "half res diffuse", w, h, nvrhi::Format::RGBA16_FLOAT ) : nullptr;
+	vkpt.tracedS = vkpt.half ? VK_CreateImage( "half res specular", w, h, nvrhi::Format::RGBA16_FLOAT ) : nullptr;
+	if ( !vkpt.half ) {
+		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
+			for ( int p = PTP_RESTIR; p <= PTP_UPSAMPLE; p++ ) {
 				vkpt.passes[p].sets[i] = nullptr;
 				vkpt.passes[p].setDescs[i] = nvrhi::BindingSetDesc();
 			}
@@ -598,17 +807,161 @@ static void VK_PT_EnsurePaths( void ) {
 /*
 ================================================================================================
 
-	Pass (recorded on a worker thread)
+	Pairing tables
+
+	"ReSTIR PT Enhanced" (Lin, Kettunen and Wyman 2026), section 3.2, written from the paper's description: a table gives
+	every cell one partner, and the partner's entry leads back. It starts with neighbors as partners. Then the table is cut
+	into blocks of 2 x 2 cells, over and over, and the four ends of pairs that lie in a block change places at random; every
+	other time the blocks are set off by one cell, so that the ends wander. After n rounds the partners are spread like a bell
+	curve around each cell, which is what choosing neighbors at random gave, too.
 
 ================================================================================================
 */
 
+static const int vkptLinkSizes[VK_PT_MAX_LINKS] = { 254, 230, 210, 190 };	// the paper's three and one more; none divides another
+static const uint32_t VK_PT_NO_PARTNER = 0x8080;	// PAIR_NO_PARTNER in pt_pair_common.glsl
+
+/*
+====================
+VK_PT_LinkRandom
+
+	Tables have to be the same on every run, so not the game's random numbers
+====================
+*/
+static ID_INLINE uint32_t VK_PT_LinkRandom( uint32_t &state ) {
+	state = state * 747796405u + 2891336453u;
+	const uint32_t word = ( ( state >> ( ( state >> 28 ) + 4 ) ) ^ state ) * 277803737u;
+	return ( word >> 22 ) ^ word;
+}
+
+/*
+====================
+VK_PT_MakeLinkTable
+
+	Appends one table to linkEntries: ( x step + 128 ) | ( y step + 128 ) << 8 for every cell
+====================
+*/
+static void VK_PT_MakeLinkTable( int size, int rounds, uint32_t seed ) {
+	const int cells = size * size;
+	std::vector<int> mate( cells );
+	// neighbors in a row
+	for ( int i = 0; i < cells; i++ ) {
+		mate[i] = i ^ 1;
+	}
+	uint32_t state = seed;
+	for ( int round = 0; round < rounds; round++ ) {
+		const int shift = round & 1;
+		for ( int by = 0; by < size; by += 2 ) {
+			for ( int bx = 0; bx < size; bx += 2 ) {
+				int at[4], to[4], old[4];
+				for ( int i = 0; i < 4; i++ ) {
+					const int x = ( bx + shift + ( i & 1 ) ) % size;
+					const int y = ( by + shift + ( i >> 1 ) ) % size;
+					at[i] = y * size + x;
+					to[i] = at[i];
+					old[i] = mate[at[i]];
+				}
+				// the end of a pair that lay at at[i] moves to to[i]
+				for ( int i = 3; i > 0; i-- ) {
+					const int j = (int)( VK_PT_LinkRandom( state ) % (uint32_t)( i + 1 ) );
+					const int t = to[i];
+					to[i] = to[j];
+					to[j] = t;
+				}
+				for ( int i = 0; i < 4; i++ ) {
+					int other = old[i];
+					bool inside = false;
+					for ( int j = 0; j < 4; j++ ) {
+						if ( old[i] == at[j] ) {
+							other = to[j];
+							inside = true;
+							break;
+						}
+					}
+					mate[to[i]] = other;
+					if ( !inside ) {
+						mate[other] = to[i];
+					}
+				}
+			}
+		}
+	}
+	const int half = size / 2;
+	for ( int i = 0; i < cells; i++ ) {
+		// the nearest way around the table; straight across it there are two, and the ends wouldn't agree on one
+		int dx = ( mate[i] % size - i % size + size + half ) % size - half;
+		int dy = ( mate[i] / size - i / size + size + half ) % size - half;
+		vkpt.linkEntries.push_back( dx == -half || dy == -half ? VK_PT_NO_PARTNER : (uint32_t)( dx + 128 ) | ( (uint32_t)( dy + 128 ) << 8 ) );
+	}
+}
+
+/*
+====================
+VK_PT_MakeLinks
+
+	Tables for partners about radius cells away. They are made again when the radius changes (some milliseconds).
+====================
+*/
+static void VK_PT_MakeLinks( float radius ) {
+	// a bell curve with this deviation has the mean distance of a disk of the radius (the paper's choice)
+	const float sigma = Max( 0.5f, idMath::Sqrt( 8.0f / ( 9.0f * idMath::PI ) ) * radius );
+	if ( !vkpt.linkEntries.empty() && idMath::Fabs( sigma - vkpt.linkSigma ) < 0.01f ) {
+		return;
+	}
+	// rounds for the deviation (the paper's fit, equation 4)
+	const float inv = 1.0f / sigma;
+	const int rounds = (int)( sigma * sigma * 0.5f + 1.46f * inv + 1.76f * inv * inv + 0.656f * inv * inv * inv + 0.5f );
+	vkpt.linkEntries.clear();
+	for ( int k = 0; k < VK_PT_MAX_LINKS; k++ ) {
+		vkpt.linkStart[k] = (int)vkpt.linkEntries.size();
+		VK_PT_MakeLinkTable( vkptLinkSizes[k], rounds, 0x9e3779b9u * ( k + 1 ) );
+	}
+	vkpt.linkSigma = sigma;
+	vkpt.uploadLinks = true;
+}
+
+/*
+====================
+VK_PT_EnsurePairs
+
+	The tables on the GPU (0.8 MB) and what the cells leave for their partners: 4 + 12 bytes a partner for every cell,
+	83 MB at 1080p with three partners, a quarter of that at half resolution
+====================
+*/
+static void VK_PT_EnsurePairs( int partners, float radius ) {
+	VK_PT_MakeLinks( radius );
+	if ( !vkpt.pairLinks ) {
+		nvrhi::BufferDesc desc;
+		desc.byteSize = vkpt.linkEntries.size() * sizeof( uint32_t );
+		desc.structStride = sizeof( uint32_t );
+		desc.debugName = "pairing tables";
+		desc.initialState = nvrhi::ResourceStates::ShaderResource;
+		desc.keepInitialState = true;
+		vkpt.pairLinks = vkr.device->createBuffer( desc );
+		vkpt.uploadLinks = true;
+	}
+	const uint64_t words = (uint64_t)vkpt.gridWidth * vkpt.gridHeight * ( partners * 3 + 1 );
+	if ( !vkpt.pairData || words > vkpt.pairWords ) {
+		nvrhi::BufferDesc desc;
+		desc.byteSize = words * sizeof( uint32_t );
+		desc.structStride = sizeof( uint32_t );
+		desc.canHaveUAVs = true;
+		desc.debugName = "paired paths";
+		desc.initialState = nvrhi::ResourceStates::ShaderResource;
+		desc.keepInitialState = true;
+		vkpt.pairData = vkr.device->createBuffer( desc );
+		vkpt.pairWords = words;
+	}
+}
+
 /*
 ====================
 VK_PT_Dispatch
+
+	grid: over the traced cells, not over the picture
 ====================
 */
-static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool bindless, const void *push = NULL, int pushBytes = 0 ) {
+static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool grid, const void *push = NULL, int pushBytes = 0 ) {
 	nvrhi::IBindingSet *set = VK_PT_Set( pass, variant );
 	if ( !set ) {
 		return;
@@ -616,14 +969,16 @@ static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, boo
 	nvrhi::ComputeState state;
 	state.pipeline = vkpt.passes[pass].pipeline;
 	state.bindings = { set };
-	if ( bindless ) {
+	if ( vkpt.passes[pass].bindless ) {
 		state.bindings.push_back( VK_BindlessTable() );
 	}
 	cmd->setComputeState( state );
 	if ( push ) {
 		cmd->setPushConstants( push, pushBytes );
 	}
-	cmd->dispatch( ( vkpt.width + 7 ) / 8, ( vkpt.height + 7 ) / 8 );
+	const int width = grid ? vkpt.gridWidth : vkpt.width;
+	const int height = grid ? vkpt.gridHeight : vkpt.height;
+	cmd->dispatch( ( width + 7 ) / 8, ( height + 7 ) / 8 );
 }
 
 /*
@@ -633,15 +988,48 @@ VK_PT_Pass
 */
 static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkpt.constants, &vkpt.frameConstants, sizeof( vkpt.frameConstants ) );
-	const int cur = vkpt.cur;
-	VK_PT_Dispatch( cmd, PTP_RESTIR, cur, true );
-	VK_PT_Dispatch( cmd, PTP_SPATIAL, cur, true );
-	if ( vkpt.reuse ) {
-		VK_PT_Dispatch( cmd, PTP_REUSE_TRACE, cur, true );
-		VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, cur, true );
-	} else {
-		VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
+	if ( vkpt.uploadLinks && vkpt.pairLinks ) {
+		cmd->writeBuffer( vkpt.pairLinks, vkpt.linkEntries.data(), vkpt.linkEntries.size() * sizeof( uint32_t ) );
+		vkpt.uploadLinks = false;
 	}
+	const int cur = vkpt.cur;
+	const int grid = cur | ( vkpt.pathOut << 1 ) | ( vkpt.half ? 4 : 0 );
+	{
+		const idVkSpanTimer timer( cmd, vkpt.spans[PTS_LIGHTS] );
+		VK_PT_Dispatch( cmd, PTP_RESTIR, grid, true );
+		VK_PT_Dispatch( cmd, PTP_SPATIAL, grid, true );
+	}
+	{
+		const idVkSpanTimer timer( cmd, vkpt.spans[PTS_TRACE] );
+		const int trace = vkpt.reuse ? PTP_REUSE_TRACE : PTP_TRACE;
+		nvrhi::IBindingSet *set = vkpt.rays >= 0 ? VK_PT_Set( trace, grid ) : NULL;
+		if ( set ) {
+			nvrhi::rt::State state;
+			state.shaderTable = vkpt.passes[trace].rayTables[vkpt.rays];
+			state.bindings = { set, VK_BindlessTable() };
+			cmd->setRayTracingState( state );
+			cmd->dispatchRays( nvrhi::rt::DispatchRaysArguments().setWidth( vkpt.gridWidth ).setHeight( vkpt.gridHeight ) );
+		} else {
+			VK_PT_Dispatch( cmd, trace, grid, true );
+		}
+	}
+	if ( vkpt.reuse ) {
+		const idVkSpanTimer timer( cmd, vkpt.spans[PTS_SHARE] );
+		if ( vkpt.paired ) {
+			VK_PT_Dispatch( cmd, PTP_PAIR_SHIFT, grid, true );
+			VK_PT_Dispatch( cmd, PTP_PAIR_RESOLVE, grid, true );
+			if ( vkpt.countRepeats ) {
+				VK_PT_Dispatch( cmd, PTP_REPEATS, grid, true );
+			}
+		} else {
+			VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, grid, true );
+		}
+	}
+	if ( vkpt.half ) {
+		const idVkSpanTimer timer( cmd, vkpt.spans[PTS_REBUILD] );
+		VK_PT_Dispatch( cmd, PTP_UPSAMPLE, cur, false );
+	}
+	const idVkSpanTimer timer( cmd, vkpt.spans[PTS_DENOISE] );
 	int source = 0;
 	if ( vkpt.ffxD ) {
 		VK_Denoiser_Dispatch( cmd, DENOISE_PT_DIFFUSE );
@@ -692,9 +1080,14 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	VK_PT_EnsureTargets();
 	vkpt.reuse = r_vkPTReuse.GetInteger() > 0;
 	VK_PT_EnsurePaths();
+	vkpt.half = r_vkPTHalfRes.GetInteger() == 1 || ( r_vkPTHalfRes.GetInteger() == 2 && load > 0 );
+	VK_PT_EnsureHalf();
 	vkpt.in = in;
 	vkpt.width = Min( in.renderWidth, vkpt.targetWidth );
 	vkpt.height = Min( in.renderHeight, vkpt.targetHeight );
+	const int scale = vkpt.half ? 2 : 1;
+	vkpt.gridWidth = ( vkpt.width + scale - 1 ) / scale;
+	vkpt.gridHeight = ( vkpt.height + scale - 1 ) / scale;
 	vkpt.cur ^= 1;
 	vkpt.denoise = r_vkPTDenoise.GetBool();
 	vkpt.iterations = vkpt.denoise ? idMath::ClampInt( 0, VK_PT_MAX_ITERATIONS, r_vkPTFilterIterations.GetInteger() ) : 0;
@@ -705,12 +1098,14 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		&& vkpt.historyWidth == vkpt.width && vkpt.historyHeight == vkpt.height;
 	const bool ffx = VK_PT_PrepareFfx( history );
 	VK_PT_EnsureDenoiser( vkpt.denoise && !ffx );
+	// what is kept by cell is of no use after the grid changed; the denoiser's history is by pixel and stays
+	const bool gridHistory = history && vkpt.historyHalf == vkpt.half;
 
 	vkPTConstants_t &c = vkpt.frameConstants;
 	memset( &c, 0, sizeof( c ) );
 	c.params[0] = (uint32_t)vkr.frameSerial;
 	c.params[1] = (uint32_t)idMath::ClampInt( 1, load ? 1 : 2, r_vkPTBounces.GetInteger() );
-	c.params[2] = ( history ? VK_PT_HISTORY : 0 )
+	c.params[2] = ( gridHistory ? VK_PT_HISTORY : 0 )
 		| ( r_vkPTCache.GetBool() ? VK_PT_CACHE : 0 )
 		| ( r_vkPTSpatial.GetBool() ? VK_PT_SPATIAL : 0 )
 		| ( r_vkPTTemporal.GetBool() ? VK_PT_TEMPORAL : 0 )
@@ -718,7 +1113,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	c.params[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTCandidates.GetInteger() >> load );
 	c.params2[0] = r_vkPTRayLength.GetFloat();
 	c.params2[1] = r_vkPTHistory.GetFloat();
-	c.params2[2] = r_vkPTSpatialRadius.GetFloat();
+	c.params2[2] = r_vkPTSpatialRadius.GetFloat() / scale;
 	c.params2[3] = (float)idMath::ClampInt( 1, 16, r_vkPTSpatialSamples.GetInteger() >> load );
 	c.denoise[0] = r_vkPTDiffuseAlpha.GetFloat();
 	c.denoise[1] = r_vkPTSpecularAlpha.GetFloat();
@@ -731,6 +1126,28 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		c.params[2] |= VK_PT_DENOISE_HISTORY;
 	}
 
+	// the block's pixel that is traced: all four in four frames, opposite corners one after the other
+	static const uint32_t blockPixels[4] = { 0, 3, 1, 2 };
+	const uint32_t block = vkpt.half ? blockPixels[vkpt.gridStep & 3] : 0;
+	vkpt.gridStep++;
+	c.grid[0] = (uint32_t)scale;
+	c.grid[1] = block;
+	c.grid[2] = vkpt.gridBlock;
+	c.gridSize[0] = (uint32_t)vkpt.gridWidth;
+	c.gridSize[1] = (uint32_t)vkpt.gridHeight;
+	vkpt.gridBlock = block;
+
+	// sorted rays: asked for, and the card sorts; 2 runs the ray generation shader without, to tell the two costs apart
+	vkpt.rays = -1;
+	if ( r_vkPTSort.GetInteger() > 0 ) {
+		const int sorted = r_vkPTSort.GetInteger() == 1 ? 1 : 0;
+		if ( ( !sorted || vkr.raySorting == 2 ) && VK_PT_EnsureRays( vkpt.reuse ? PTP_REUSE_TRACE : PTP_TRACE, sorted ) ) {
+			vkpt.rays = sorted;
+		}
+	}
+
+	vkpt.paired = vkpt.keep = vkpt.countRepeats = false;
+	vkpt.pathOut = vkpt.pathLatest ^ 1;
 	if ( vkpt.reuse ) {
 		const int neighbors = r_vkPTReuseNeighbors.GetInteger() >> load;
 		c.reuse[0] = ( r_vkPTReuse.GetInteger() > 1 ? VK_PT_REUSE_REPLAY : 0 )
@@ -742,7 +1159,32 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		c.reuse[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTReuseCheck.GetInteger() );
 		c.reuse2[0] = r_vkPTReuseRoughness.GetFloat();
 		c.reuse2[1] = r_vkPTReuseDistance.GetFloat();
-		c.reuse2[2] = r_vkPTReuseRadius.GetFloat();
+		c.reuse2[2] = r_vkPTReuseRadius.GetFloat() / scale;
+		if ( r_vkPTReusePaired.GetBool() && neighbors > 0 ) {
+			const int partners = Min( neighbors, VK_PT_MAX_LINKS );
+			VK_PT_EnsurePairs( partners, c.reuse2[2] );
+			vkpt.paired = true;
+			vkpt.keep = r_vkPTReuseKeep.GetBool();
+			// copies only spread where cells keep what they took from their partners
+			vkpt.countRepeats = vkpt.keep && r_vkPTReuseRepeats.GetBool();
+			const float footprint = r_vkPTReuseFootprint.GetFloat();
+			c.pair[0] = ( footprint > 0.0f ? VK_PT_PAIR_FOOTPRINT : 0 )
+				| ( vkpt.keep ? VK_PT_PAIR_KEEP : 0 )
+				| ( vkpt.countRepeats && vkpt.historyRepeats && gridHistory ? VK_PT_PAIR_REPEATS : 0 );
+			c.pair[1] = (uint32_t)partners;
+			c.pair2[0] = footprint * 0.01f;
+			c.pair2[1] = r_vkPTReuseRepeatsHistory.GetFloat();
+			c.pair2[2] = r_vkPTReuseRepeatsPower.GetFloat();
+			// every table lies somewhere else and another way around each frame
+			uint32_t state = (uint32_t)vkr.frameSerial * 0x9e3779b9u;
+			for ( int k = 0; k < partners; k++ ) {
+				const uint32_t size = (uint32_t)vkptLinkSizes[k];
+				c.links[k][0] = (uint32_t)vkpt.linkStart[k];
+				c.links[k][1] = size;
+				c.links[k][2] = ( VK_PT_LinkRandom( state ) % size ) | ( ( VK_PT_LinkRandom( state ) % size ) << 16 );
+				c.links[k][3] = VK_PT_LinkRandom( state ) & 7;
+			}
+		}
 		memcpy( c.prevInvRows, vkpt.prevInvRows, sizeof( c.prevInvRows ) );
 		memcpy( c.prevW0, vkpt.prevW0, sizeof( c.prevW0 ) );
 		memcpy( c.prevViewOrigin, vkpt.prevViewOrigin, sizeof( c.prevViewOrigin ) );
@@ -751,7 +1193,17 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	memcpy( vkpt.prevW0, in.w0, sizeof( vkpt.prevW0 ) );
 	memcpy( vkpt.prevViewOrigin, in.viewOrigin, sizeof( vkpt.prevViewOrigin ) );
 	vkpt.historyReused = vkpt.reuse;
+	vkpt.historyRepeats = vkpt.paired && vkpt.countRepeats;
+	vkpt.historyHalf = vkpt.half;
+	// next frame starts from what the trace pass wrote, unless the pairs wrote what they kept into the other buffer
+	if ( !( vkpt.paired && vkpt.keep ) ) {
+		vkpt.pathLatest = vkpt.pathOut;
+	}
 
+	for ( int i = 0; i < PTS_COUNT; i++ ) {
+		const bool runs = i == PTS_SHARE ? vkpt.reuse : i == PTS_REBUILD ? vkpt.half : true;
+		vkpt.spans[i] = runs ? VK_Graph_TakeDetailSpan( vkptStepNames[i] ) : -1;
+	}
 	const int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );
 	if ( in.tlasPass >= 0 ) {
 		VK_Graph_DependsOn( pass, in.tlasPass );

@@ -270,6 +270,8 @@ typedef struct {
 	bool						asyncCompute;	// a compute-only queue exists (r_vkAsyncCompute)
 	bool						copyQueue;		// a copy-only queue exists (r_vkCopyQueue)
 	bool						rayQuery;
+	bool						rayPipelines;	// ray generation shaders can be used (VK_KHR_ray_tracing_pipeline, optional)
+	int							raySorting;		// shader execution reordering: 0 = not there, 1 = accepted but the card doesn't sort, 2 = sorts
 	bool						meshShader;
 	float						maxAnisotropy;
 	// size of the bindless texture array, below the device's sampled image limits
@@ -585,6 +587,30 @@ public:
 	}
 private:
 	int			span;
+};
+
+/*
+===============================================================================
+
+	idVkSpanTimer
+
+	Times a step inside a pass of the frame graph with a span the main thread took for it (VK_Graph_TakeDetailSpan,
+	-1 = nobody measures)
+
+===============================================================================
+*/
+
+class idVkSpanTimer {
+public:
+							idVkSpanTimer( nvrhi::ICommandList *cmd, int span ) : list( cmd ), span( span ) {
+		VK_Graph_BeginSpan( list, span );
+	}
+							~idVkSpanTimer() {
+		VK_Graph_EndSpan( list, span );
+	}
+private:
+	nvrhi::ICommandList *	list;
+	int						span;
 };
 // resolution of a view of the given output size this frame (dynamic resolution applied)
 void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );

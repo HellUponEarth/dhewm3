@@ -45,3 +45,17 @@ PTSurface LoadSurface( ivec2 pixel ) {
 	s.hair = model == SHADING_HAIR;
 	return s;
 }
+
+/*
+====================
+SurfaceGuide
+
+	What the reuse passes and the denoisers compare surfaces by: octahedral normal, view distance (0: no surface), roughness
+====================
+*/
+vec4 SurfaceGuide( ivec2 pixel ) {
+	if ( !HasSurface( pixel ) ) {
+		return vec4( 0.0 );
+	}
+	return vec4( OctEncode( DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg ) ), texelFetch( viewDepth, pixel, 0 ).r, texelFetch( gSpecular, pixel, 0 ).a );
+}

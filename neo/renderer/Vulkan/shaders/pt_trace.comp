@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// the path tracer's shading pass, one path per pixel.
+// the path tracer's shading pass, one path per traced pixel (a cell of the grid in pt_common.glsl, whose images it writes).
 //   direct light: the pixel's ReSTIR reservoir (one light, its contribution weight) with one shadow ray
 //   indirect: one ray from the G-buffer surface, diffuse (cosine) or specular (GGX visible normals, Heitz
 //     2018) chosen by the lobes' reflectance; at each hit its emissive plus one light of the hit's grid
@@ -14,6 +14,14 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
+// compile_shaders.py builds this file three times: as the compute shader, as a ray generation shader (PT_RAYGEN) and as one
+// that sorts its rays (PT_SORT, r_vkPTSort)
+#ifdef PT_RAYGEN
+#extension GL_EXT_ray_tracing : require
+#ifdef PT_SORT
+#extension GL_NV_shader_invocation_reorder : require
+#endif
+#endif
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
 #include "wet_surface.glsl"
@@ -36,26 +44,32 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "ggx_vndf.glsl"
 #include "pt_path.glsl"
 
+#ifndef PT_RAYGEN
 layout( local_size_x = 8, local_size_y = 8 ) in;
+#endif
 
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;	// rgb: illumination / diffuse albedo
 layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;	// rgb: radiance, a: hit distance
 
 void main() {
-	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
-	ivec2 size = ivec2( lc.renderSize.xy );
-	if ( any( greaterThanEqual( pixel, size ) ) ) {
+#ifdef PT_RAYGEN
+	ivec2 cell = ivec2( gl_LaunchIDEXT.xy );
+#else
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+#endif
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
 		return;
 	}
+	ivec2 pixel = GridPixel( cell );
 	if ( !HasSurface( pixel ) ) {
-		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
-		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		imageStore( outDiffuse, cell, vec4( 0.0 ) );
+		imageStore( outSpecular, cell, vec4( 0.0 ) );
 		return;
 	}
 	PTSurface s = LoadSurface( pixel );
 	if ( s.unlit ) {
-		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
-		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		imageStore( outDiffuse, cell, vec4( 0.0 ) );
+		imageStore( outSpecular, cell, vec4( 0.0 ) );
 		return;
 	}
 	uint state = RngSeed( pixel, pt.params.x, 2u );
@@ -64,7 +78,7 @@ void main() {
 	vec3 origin = s.p + s.n * bias + s.v * bias;
 
 	vec3 diffuse, specular;
-	ReservoirLight( pixel, s, origin, albedoD, state, diffuse, specular );
+	ReservoirLight( GridIndex( cell ), s, origin, albedoD, state, diffuse, specular );
 
 	// one indirect path
 	vec3 f0 = SpecularF0( s );
@@ -109,6 +123,6 @@ void main() {
 			}
 		}
 	}
-	imageStore( outDiffuse, pixel, vec4( diffuse, 0.0 ) );
-	imageStore( outSpecular, pixel, vec4( specular, specLobe ? hitDistance : 0.0 ) );
+	imageStore( outDiffuse, cell, vec4( diffuse, 0.0 ) );
+	imageStore( outSpecular, cell, vec4( specular, specLobe ? hitDistance : 0.0 ) );
 }

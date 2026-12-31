@@ -9,6 +9,8 @@
 // gi_common.glsl, rt_shadow.glsl and light_eval.glsl (lights[], lightGrid[]) first; the denoiser passes
 // define PT_NO_LIGHTS and need only lighting_common.glsl and gi_common.glsl.
 
+const int PT_MAX_LINKS = 4;
+
 struct PTConstants {
 	uvec4	params;		// x: frame, y: bounces (1 or 2), z: PT_* flags, w: light candidates per pixel
 	vec4	params2;	// x: ray length, y: temporal reservoir history (in candidate counts), z: spatial radius (pixels), w: spatial samples
@@ -20,7 +22,19 @@ struct PTConstants {
 	vec4	prevInvRows[3];		// last frame's lc.invRows, lc.w0 and lc.viewOrigin
 	vec4	prevW0;
 	vec4	prevViewOrigin;
+	// the traced grid: a cell is the one pixel of a block of grid.x * grid.x pixels that is traced this frame
+	uvec4	grid;		// x: pixels per cell along an axis (1 or 2), y: the block's pixel this frame (x | y << 1), z: last frame's, w: unused
+	uvec4	gridSize;	// xy: cells, zw: unused
+	// paired path reuse (pt_pair_*.comp)
+	uvec4	pair;		// x: PAIR_* flags, y: partners of a cell, z: unused, w: unused
+	vec4	pair2;		// x: footprint of a ray in pixel footprints that allows a reconnection, y: least history where paths repeat,
+						// z: how fast repeats lower the history (exponent), w: unused
+	uvec4	links[PT_MAX_LINKS];	// a pairing table: x: first entry in pairLinks, y: its width, z: offset x | y << 16, w: turn (0 - 7)
 };
+
+const uint PAIR_FOOTPRINT	= 1u;	// reconnections go by the footprint of the rays, not by fixed roughness and distance
+const uint PAIR_KEEP		= 2u;	// what a cell takes from its partners is next frame's history
+const uint PAIR_REPEATS		= 4u;	// last frame's map of repeated paths is valid
 
 const uint PT_HISTORY	= 1u;	// last frame's reservoirs, guide and denoiser history are valid
 const uint PT_CACHE		= 2u;	// the last path vertex reads the world radiance cache when it has radiance
@@ -30,6 +44,57 @@ const uint PT_VOLUMES	= 16u;	// the irradiance volumes have data (the last verte
 const uint PT_DENOISE_HISTORY	= 32u;	// last frame's denoiser history is valid
 
 layout( set = 0, binding = 258, std140 ) uniform PTBlock { PTConstants pt; };
+
+/*
+====================
+GridSize
+====================
+*/
+ivec2 GridSize() {
+	return ivec2( pt.gridSize.xy );
+}
+
+/*
+====================
+GridPixel
+
+	The pixel a cell traces this frame
+====================
+*/
+ivec2 GridPixel( ivec2 cell ) {
+	return min( cell * int( pt.grid.x ) + ivec2( pt.grid.y & 1u, pt.grid.y >> 1u ), ivec2( lc.renderSize.xy ) - 1 );
+}
+
+/*
+====================
+PrevGridCell
+
+	Last frame's cell that traced nearest to a pixel
+====================
+*/
+ivec2 PrevGridCell( ivec2 pixel ) {
+	int scale = int( pt.grid.x );
+	ivec2 cell = ( pixel - ivec2( pt.grid.z & 1u, pt.grid.z >> 1u ) + ( scale >> 1 ) ) / scale;
+	return clamp( cell, ivec2( 0 ), GridSize() - 1 );
+}
+
+/*
+====================
+PrevGridPixel
+====================
+*/
+ivec2 PrevGridPixel( ivec2 cell ) {
+	return min( cell * int( pt.grid.x ) + ivec2( pt.grid.z & 1u, pt.grid.z >> 1u ), ivec2( lc.renderSize.xy ) - 1 );
+}
+
+/*
+====================
+GridIndex
+====================
+*/
+uint GridIndex( ivec2 cell ) {
+	return uint( cell.y ) * pt.gridSize.x + uint( cell.x );
+}
 
 // a pixel's chosen light: index into this frame's light list, the light's origin key to recognise it next
 // frame (the list is rebuilt every frame), the reservoir's sample count and its unbiased contribution weight
