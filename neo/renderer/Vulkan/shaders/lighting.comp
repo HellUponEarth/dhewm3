@@ -382,6 +382,7 @@ void WriteShares( uint word ) {
 // the shadow rays and the specular table are shared with the
 // forward interaction pass (rt_shadow.glsl)
 #include "rt_shadow.glsl"
+#include "skin_transmit.glsl"
 
 /*
 ====================
@@ -529,6 +530,14 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		rayOrigin += n * HAIR_THICKNESS;	// the strands right around this one let light through
 	}
 	float noise = InterleavedGradientNoise( vec2( pixel ), lc.options.y );
+	// the lamp behind an ear, a hand or a wing shines through it (skin_transmit.glsl). The brightest one only:
+	// its rays are the cost, and a pixel of skin seldom has two lamps behind it that the eye could tell apart.
+	vec2 skin = vec2( 0.0 );		// strength, width
+	if ( skinThrough.parms.x > 0.0 && model != SHADING_HAIR && model != SHADING_WET && w < skinThrough.parms.w ) {
+		skin = texelFetch( gParams, pixel, 0 ).ba * vec2( skinThrough.parms.x * SKIN_Fade( w ), 4.0 );
+	}
+	vec4 throughColor = vec4( 0.0 );	// a: brightness
+	uint throughLight = 0u;
 
 	uint tile = uint( pixel.x ) / LIGHT_TILE + ( uint( pixel.y ) / LIGHT_TILE ) * lc.counts.y;
 	uint base = tile * ( lc.counts.w + 1u );
@@ -582,6 +591,14 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		vec3 lv = l.origin.xyz - p;
 		vec3 ld = normalize( lv );
 		float nl = dot( n, ld );
+		if ( skin.x > 0.0 && nl < SKIN_WRAP && SKIN_LampCounts( l, p ) ) {
+			vec3 through = albedoOcc.rgb * light * ( SKIN_Facing( nl ) * skin.x );
+			float brightness = max( through.r, max( through.g, through.b ) );
+			if ( brightness > throughColor.a ) {
+				throughColor = vec4( through, brightness );
+				throughLight = entry;
+			}
+		}
 		if ( nl <= ( model == SHADING_HAIR ? HAIR_BEHIND : 0.0 ) ) {	// light comes through hair
 			continue;
 		}
@@ -719,6 +736,11 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		for ( uint k = 0u; k < numKept; k++ ) {
 			passed += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise, penumbra );
 		}
+	}
+	if ( throughColor.a > negligible ) {
+		vec3 through = throughColor.rgb * SKIN_Transmit( lights[throughLight], p, n, 0.2 * bias, skin.y );
+		total += through;
+		shown += sqrt( Luminance( through ) );
 	}
 	// indirect diffuse. The gather's SH holds the irradiance E
 	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the

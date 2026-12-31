@@ -315,6 +315,7 @@ void VK_Lighting_Init( void ) {
 	// lighting: G-buffer, light tiles, SSDO, the scene (alpha tested shadow casters), the TLAS
 	nvrhi::BindingLayoutDesc light = VK_LayoutDesc();
 	light.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	light.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 1 ) );	// light through thin skin (vk_sss.cpp)
 	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	for ( int i = 1; i <= 8; i++ ) {
 		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
@@ -622,6 +623,7 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 		VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) };
 	nvrhi::BindingSetDesc light;
 	light.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	light.addItem( nvrhi::BindingSetItem::ConstantBuffer( 1, VK_SSS_TransmissionConstants() ) );
 	light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkl.lightBuffer ) );
 	for ( int i = 0; i < 8; i++ ) {
 		light.addItem( nvrhi::BindingSetItem::Texture_SRV( i + 1, static_cast<nvrhi::ITexture *>( srvTextures[i] ) ) );
@@ -1264,6 +1266,7 @@ static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
 		vkl.buildEmptyTlas = false;
 	}
 	cmd->writeBuffer( vkl.constants, &vkl.frameConstants, sizeof( vkl.frameConstants ) );
+	VK_SSS_WriteTransmission( cmd );
 	if ( !vkl.lights.empty() ) {
 		cmd->writeBuffer( vkl.lightBuffer, vkl.lights.data(), vkl.lights.size() * sizeof( vkGpuLight_t ) );
 	}
@@ -1405,6 +1408,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( shadowFilter ) {
 		c.options[0] |= VK_LIGHTING_FILTER;
 	}
+	VK_SSS_PrepareTransmission( ( c.options[0] & VK_LIGHTING_SHADOWS ) != 0 );
 	// the lit image is written by the row: pixels per unit from the vertical field of view
 	c.penumbra[0] = 0.5f * vkl.renderHeight * view->projectionMatrix[5];
 	c.penumbra[2] = cvarSystem->GetCVarBool( "g_ownShadow" ) ? 26.0f : 0.0f;
