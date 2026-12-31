@@ -6,6 +6,8 @@
 
 layout( std430, set = 0, binding = 24 ) readonly buffer Reservoirs { Reservoir reservoirs[]; };
 
+#include "caustics.glsl"	// light ripples from water and glass
+
 const float PT_HIT_BIAS = 0.5;		// world units off a hit surface for the next rays
 const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
 
@@ -165,6 +167,10 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 		Light l = lights[r.light];
 		vec3 total, diff;
 		if ( EvalLight( l, s, total, diff ) ) {
+			// light ripples: the lamp's light crossed water or glass
+			float ripple = ( l.flags & LIGHT_AMBIENT ) == 0u ? CausticThrough( l, s.p, CausticsNear( s.p ), distance( s.p, lc.viewOrigin.xyz ) / max( lc.penumbra.x, 1.0 ) ) : 1.0;
+			total *= ripple;
+			diff *= ripple;
 			float visibility = 1.0;
 			if ( ( l.flags & LIGHT_AMBIENT ) == 0u && CastsShadows( l ) && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
 				vec3 target = l.origin.xyz;
@@ -181,5 +187,10 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 			diffuse += diff * ( r.W * visibility ) / albedoD;
 			specular += ( total - diff ) * ( r.W * visibility );
 		}
+	}
+	// and what water and glass mirror onto the pixel from their lamps (caustics.glsl)
+	uint ripples = CausticsNear( s.p );
+	if ( ripples != 0u ) {
+		diffuse += CausticMirrored( s.p, s.n, origin, ripples, distance( s.p, lc.viewOrigin.xyz ) / max( lc.penumbra.x, 1.0 ) );
 	}
 }

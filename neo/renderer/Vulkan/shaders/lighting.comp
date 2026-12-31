@@ -382,6 +382,7 @@ void WriteShares( uint word ) {
 // the shadow rays and the specular table are shared with the
 // forward interaction pass (rt_shadow.glsl)
 #include "rt_shadow.glsl"
+#include "caustics.glsl"	// light ripples from water and glass
 
 /*
 ====================
@@ -529,6 +530,9 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		rayOrigin += n * HAIR_THICKNESS;	// the strands right around this one let light through
 	}
 	float noise = InterleavedGradientNoise( vec2( pixel ), lc.options.y );
+	// the water and the panes whose ripples of light can show here, mostly none
+	uint ripples = CausticsNear( p );
+	float footprint = w / max( lc.penumbra.x, 1.0 );
 
 	uint tile = uint( pixel.x ) / LIGHT_TILE + ( uint( pixel.y ) / LIGHT_TILE ) * lc.counts.y;
 	uint base = tile * ( lc.counts.w + 1u );
@@ -578,6 +582,9 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			total += albedoOcc.rgb * light * ambientOcclusion;
 			shown += sqrt( Luminance( albedoOcc.rgb * light * ambientOcclusion ) );
 			continue;
+		}
+		if ( ripples != 0u ) {
+			light *= CausticThrough( l, p, ripples, footprint );	// the lamp's light crossed water or glass
 		}
 		vec3 lv = l.origin.xyz - p;
 		vec3 ld = normalize( lv );
@@ -719,6 +726,13 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		for ( uint k = 0u; k < numKept; k++ ) {
 			passed += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise, penumbra );
 		}
+	}
+	// what water and glass mirror onto this pixel from their lamps, with its own shadow rays. Matt light only, and
+	// not on the blood, whose sums aren't linear.
+	if ( ripples != 0u && linear && model != SHADING_HAIR ) {
+		vec3 mirrored = albedoOcc.rgb * CausticMirrored( p, n, rayOrigin, ripples, footprint );
+		total += mirrored;
+		shown += sqrt( Luminance( mirrored ) );
 	}
 	// indirect diffuse. The gather's SH holds the irradiance E
 	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the

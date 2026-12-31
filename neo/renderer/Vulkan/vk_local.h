@@ -1095,6 +1095,44 @@ typedef struct {
 void					VK_RTAO_Init( void );
 void					VK_RTAO_Shutdown( void );
 bool					VK_RTAO_AddPass( const viewDef_t *view, const vkRTAOInputs_t &in );
+/*
+================================================================================================
+
+	Light ripples from water and glass (vk_caustics.cpp, renderer/Caustics.h)
+
+	The liquid surfaces and window panes near the viewer, as the lighting shaders read them at the end of
+	the lighting constants (shaders/caustics.glsl). No pass and no buffer of their own.
+
+================================================================================================
+*/
+const int VK_CAUSTIC_SURFACES = 12;		// CAUSTICS_MAX_SURFACES
+const int VK_CAUSTIC_LIGHTS = 4;		// lamps whose light a surface mirrors
+const uint32_t VK_CAUSTIC_NO_LIGHT = 0xffffffff;
+
+// mirrors CausticSurface in shaders/caustics_common.glsl (std140)
+typedef struct {
+	float		center[4];		// w: share of the light it mirrors when seen straight on, 0 = it mirrors none
+	float		axisU[4];		// w: half size
+	float		axisV[4];		// w: half size
+	float		normal[4];		// w: how far light that went through moves sideways, per unit of slope and of way behind it
+	float		boundsMin[4];	// the box that its ripples reach; w: slope of its waves
+	float		boundsMax[4];	// w: wave number of its longest waves
+	float		wave[4];		// x: 1 = the waves move, y: weight of the ripple field (LiquidRipples.cpp), z: the same sideways move for mirrored light, w: strength of the ripples in light that went through
+	uint32_t	lights[4];		// in the light list, VK_CAUSTIC_NO_LIGHT = none
+} vkCausticSurface_t;
+
+// mirrors CausticConstants (std140)
+typedef struct {
+	uint32_t	counts[4];		// surfaces, ripple field texture code, shadow rays (r_vkCausticsShadows)
+	float		ripple[4];		// world xy to ripple field uv: scale x, y, offset x, y; scale 0 = the field is flat
+	float		params[4];		// brightest a ripple gets (times the light without it), size of a ripple field cell in world units
+	float		phases[2][4];	// of the moving waves
+	vkCausticSurface_t	surfaces[VK_CAUSTIC_SURFACES];
+} vkCausticConstants_t;
+
+// fills out for the view; lights is the light list the lighting passes of this view use
+void					VK_Caustics_Fill( const viewDef_t *view, const vkGpuLight_t *lights, int numLights, vkCausticConstants_t &out );
+
 // draws the lit image into the view's area of the window framebuffer; false when there was none
 bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
 // the TLAS of this view's shadow rays (an empty one when the

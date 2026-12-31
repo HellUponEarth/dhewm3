@@ -162,6 +162,7 @@ typedef struct {
 	float		prevViewProj[16];
 	uint32_t	shadowMemory[4];	// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
 	float		prevRenderSize[4];	// width, height, 1 = last frame's half holds something, r_vkLightChoiceNoise
+	vkCausticConstants_t	caustics;	// light ripples from water and glass (vk_caustics.cpp)
 } vkLightingConstants_t;
 
 const uint32_t VK_LIGHTING_SHADOWS		= 1;
@@ -1425,6 +1426,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssao[1] = r_vkSSAOStrength.GetFloat();
 	c.ssao[2] = r_vkSSAOMultiBounce.GetBool() ? 1.0f : 0.0f;
 	c.ssao[3] = (float)r_vkSSAOMaxPixels.GetInteger();
+	VK_Caustics_Fill( view, vkl.lights.data(), (int)vkl.lights.size(), c.caustics );
 
 	// only the main view, and only while it writes a half every frame
 	if ( r_vkShadowMemory.GetBool() && ( c.options[0] & VK_LIGHTING_SHADOWS ) && VK_Backend_IsHistoryView() ) {
