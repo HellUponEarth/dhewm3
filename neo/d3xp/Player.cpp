@@ -210,7 +210,6 @@ const int MAX_RESPAWN_TIME = 10000;
 const int RAGDOLL_DEATH_TIME = 3000;
 const int MAX_PDAS = 64;
 const int MAX_PDA_ITEMS = 128;
-const int STEPUP_TIME = 200;
 const int MAX_INVENTORY_ITEMS = 20;
 
 
@@ -1305,6 +1304,13 @@ idPlayer::idPlayer
 idPlayer::idPlayer() {
 	memset( &usercmd, 0, sizeof( usercmd ) );
 
+	// Code Modification - Own Body
+	ownBodyHandle			= -1;
+	ownBodyJoints			= NULL;
+	ownBodyModel			= NULL;
+	ownBodyShown			= false;
+	// End of Code Modification - Own Body
+
 	noclip					= false;
 	godmode					= false;
 
@@ -2087,6 +2093,7 @@ Release any resources used by the player.
 ==============
 */
 idPlayer::~idPlayer() {
+	FreeOwnBody();	// Code Modification - Own Body
 	delete weapon.GetEntity();
 	weapon = NULL;
 #ifdef CTF
@@ -7815,6 +7822,8 @@ void idPlayer::Think( void ) {
 
 		Present();
 
+		UpdateOwnBody();	// Code Modification - Own Body
+
 		UpdateDamageEffects();
 
 		LinkCombat();
@@ -9748,6 +9757,8 @@ void idPlayer::ClientPredictionThink( void ) {
 
 	Present();
 
+	UpdateOwnBody();	// Code Modification - Own Body
+
 	UpdateDamageEffects();
 
 	LinkCombat();
@@ -9829,6 +9840,9 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 		axis = viewAxis;
 		origin = modelOffset;
 	}
+
+	// Code Modification - Own Body: the body stands behind the eyes that look down at it
+	OwnBodyOffset( origin );
 	return true;
 }
 

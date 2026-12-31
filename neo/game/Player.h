@@ -68,6 +68,7 @@ const int	FOCUS_TIME = 300;
 const int	FOCUS_GUI_TIME = 500;
 
 const int MAX_WEAPONS = 16;
+const int STEPUP_TIME = 200;		// Code Modification - Own Body: was in Player.cpp
 
 const int DEAD_HEARTRATE = 0;			// fall to as you die
 const int LOWHEALTH_HEARTRATE_ADJ = 20; //
@@ -554,6 +555,13 @@ private:
 	float					xyspeed;
 	int						stepUpTime;
 	float					stepUpDelta;
+	// Code Modification - Own Body: not saved, UpdateOwnBody makes it again
+	qhandle_t				ownBodyHandle;		// render entity that only the view from the eyes shows, -1 = none
+	idJointMat *			ownBodyJoints;		// the pose of the model without the head and the arms
+	const idRenderModel *	ownBodyModel;		// what ownBodyShrink was made for
+	idList<int>				ownBodyShrink;		// for every joint the joint it shrinks into, -1 = it is shown
+	bool					ownBodyShown;
+	// End of Code Modification - Own Body
 	float					idealLegsYaw;
 	float					legsYaw;
 	bool					legsForward;
@@ -685,6 +693,14 @@ private:
 	void					UpdatePowerUps( void );
 	void					UpdateDeathSkin( bool state_hitch );
 	void					UpdateHeadAndShadows( void );
+	// Code Modification - Own Body: the body below the player's own eyes, see game_shared/OwnBody.cpp
+	bool					OwnBodyInView( void ) const;
+	void					OwnBodyOffset( idVec3 &origin ) const;
+	void					SetupOwnBody( void );
+	void					PoseOwnBody( void );
+	void					UpdateOwnBody( void );
+	void					FreeOwnBody( void );
+	// End of Code Modification - Own Body
 	void					ClearPowerup( int i );
 	void					SetSpectateOrigin( void );
 

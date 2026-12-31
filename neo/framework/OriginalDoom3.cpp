@@ -111,6 +111,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_ragdollTension", "0" },
 	{ "g_aiThinkRate", "0" },	// monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },
+	{ "g_ownBody", "0" },	// nothing below the eyes but the view weapon
 };
 
 /*

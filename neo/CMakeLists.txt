@@ -1130,6 +1130,7 @@ set(src_game_shared
 	game_shared/GlassPane.cpp
 	game_shared/MapGlass.cpp
 	game_shared/NetSmooth.cpp
+	game_shared/OwnBody.cpp
 	game_shared/GlassSheet.cpp
 	game_shared/Gore.cpp
 	game_shared/GoreLevel.cpp
