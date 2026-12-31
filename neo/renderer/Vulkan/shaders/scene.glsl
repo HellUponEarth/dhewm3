@@ -18,6 +18,11 @@ struct Geometry {
 	uint	numFullMeshlets;	// the first ones are the full mesh, the rest coarser versions of its pieces
 	uint	firstBounds;	// GEOMETRY_POSED_CLUSTERS
 	uint	restVertex;		// decal volumes: the first vertex in the rest pose + 1, 0 = no blood on this body
+	uint	prevVertex;		// motion vectors: its first position of the last frame in the history + 1, 0 = the
+							// vertexes are where they were in the model (vk_motion.cpp)
+	uint	geometryPad0;	// a multiple of 16 bytes, as std430 rounds it
+	uint	geometryPad1;
+	uint	geometryPad2;
 };
 
 const uint GEOMETRY_DYNAMIC			= 1u;

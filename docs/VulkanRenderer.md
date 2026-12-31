@@ -202,6 +202,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
 | `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
+| `r_vkVertexMotion` | `1` | Motion vectors follow vertexes that move inside their model: animated monsters and characters, the weapon, hair, cloth, plants and banners in the wind. `0` = only the camera's and the entity's motion, as before. |
+| `r_vkVertexMotionMB` | `64` | Most video memory for last frame's vertex positions. |
+| `r_vkShowVertexMotion` | `0` | Print how many meshes and vertexes have motion vectors of their own. |
 | `r_vkRelief` | `1` | Texture relief: real 3D meshes from the height or normal maps of map brushes and patches, seen by path tracing and ray tracing too (turning it on needs `vid_restart` and a map load). |
 | `r_vkReliefProps` | `1` | Static models of the level (crates, pipes, machinery) get real geometry too (turning it on needs `reloadRelief` or a map load). |
 | `r_vkReliefAuto` / `r_vkReliefAutoScale` | `1` / `1` | Materials without a `displacementMap` get their heights from the normal map; scale of that depth (1 = as deep as its slopes say). |
@@ -290,6 +293,14 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
   (compute shaders have no hardware derivatives). Each surface's first diffuse / bump / specular group,
   its PBR maps (`r_pbr` materials) and its first emissive stage are evaluated into the G-buffer: albedo
   and occlusion, octahedral normal, specular and roughness, metalness and shading model, emissive, motion.
+* **Motion vectors** (`MotionVector()` in `material_eval.glsl`, the only place that makes them): where the
+  pixel's point was on screen in the last frame, from last frame's camera and the entity's last transform.
+  Meshes whose vertexes move inside the model (animated models, `sway` / `flutter`, cloth and other meshes
+  the game makes anew) also keep last frame's object space positions on the card (`vk_motion.cpp`,
+  `r_vkVertexMotion`), and the point is interpolated between those. Without them TAA, FSR, the ray tracing
+  filters and motion blur took a swinging arm or a banner for a still surface and smeared it. To give a
+  new kind of moving mesh its vectors, call `VK_Motion_Track()` where the scene makes its geometry
+  (`VK_FindSceneGeometry()` in `vk_scene.cpp`). See-through surfaces and the blood's surface write none.
 * **Material tiles**: an 8x8 classification pass puts each tile into the list of every material type it
   contains (lit, unlit), and one indirect dispatch per type shades only its own tiles.
 * **VRCS** (variable rate compute shading, the software VRS of DOOM: The Dark Ages): the same pass picks

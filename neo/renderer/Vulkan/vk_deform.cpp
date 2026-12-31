@@ -24,8 +24,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // surfaces are drawn as linear clusters (no meshlet cone culling) and their BLAS is rebuilt per frame like
 // other dynamic geometry. With r_vkDeform 0 or no deformed materials, nothing runs.
 //
-// Not yet: motion vectors of the moving vertexes (TAA and motion blur see the surface as still, so a
-// fast flutter can ghost a little), normals of fluttering cloth stay unrotated.
+// The moved vertexes have motion vectors of their own (vk_motion.cpp).
+// Not yet: normals of fluttering cloth stay unrotated.
 
 #include <nvrhi/nvrhi.h>
 #include <vector>

@@ -508,6 +508,9 @@ typedef struct viewEntity_s {
 	int					xrayIndex;
 	int					worldArea;				// Code Modification - Light Reach
 	float				charred;				// Code Modification - Spreading Fire
+	// Code Modification - Vertex Motion Vectors: the game makes this entity's mesh anew in a callback (cloth,
+	// breaking glass), so it changes shape without being a dynamic model. See VK_IsFreshAnimatedBlock().
+	bool				callbackMesh;
 	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
 	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
 	bool				q4SuppressLOD;			// keep full detail

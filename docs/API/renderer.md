@@ -7217,6 +7217,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `struct viewLight_s *viewDef_s::viewLights` chain of all viewLights effecting view
 - member `viewEntity_t viewDef_s::worldSpace`
 - struct `struct viewEntity_s` a viewEntity is created whenever a idRenderEntityLocal is considered for inclusion in the current view, but it may still turn out to be culled. viewEntity are allocated on the frame temporary stack memory a viewEntity contains everything that the back end needs out of a idRenderEntityLocal, which the front end may be modifying simultaniously if running in SMP mode. A single entityDef can ...
+- member `bool viewEntity_s::callbackMesh` the game makes this entity's mesh anew in a callback (cloth, breaking glass), so it changes shape without being a dynamic model. See VK_IsFreshAnimatedBlock().
 - member `bool viewEntity_s::keptPose` the game still updates the entity, but its pose did not change (keptPoseFrame)
 - member `bool viewEntity_s::noShadow`
 - member `bool viewEntity_s::notMirrored` glass leaves it out
