@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Drums of the expansion that things can be thrown with: a steel drum in a riveted boot (three paints) and a round-bellied plastic one."""
 from cpuhall import *
+from depot import solid_sheet
 import numpy as np
 from skin import lin
 import kit
@@ -47,3 +48,13 @@ def foot(v, P, pc):
     """red and white diagonals round the foot of the plastic drum"""
     z = P[:, 2]; a = np.arctan2(P[:, 1], P[:, 0])/(2*np.pi); on = (z > 3.0) & (z < 6.2) & (np.hypot(P[:, 0], P[:, 1]) > 14.2); t = np.modf(a*32+z/4+20)[0] < .5
     out = np.broadcast_to(np.asarray(pc, 'f4'), P.shape).copy(); out[on & t] = lin((138, 40, 28)); out[on & ~t] = lin((160, 156, 146)); return out
+
+def shard(top, low, bow, seed, t=.35):
+    """a torn piece of plate: two ragged edges (x, y, z), bowed between them and dented"""
+    n = 40; g = lambda q: np.stack([np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(q)), np.array(q, float)[:, i]) for i in range(3)], 1); G = np.random.default_rng(seed); A, B = g(top), g(low); k = np.ptp(A[:, 0])*.022
+    for E in (A, B): E[1:-1, 2] += G.uniform(-k, k, n-2); E[1:-1, 0] += G.uniform(-k*.5, k*.5, n-2)
+    dent = lambda u, v: .35*bow*np.exp(-((u-.32)**2+(v-.6)**2)/.012)-.3*bow*np.exp(-((u-.7)**2+(v-.35)**2)/.02); u = np.linspace(0, 1, n)
+    at_ = lambda E, w: np.array([np.interp(w, u, E[:, i]) for i in range(3)])
+    def f(w, v): w = (w+1)/2; return tuple(at_(A, w)*(1-v)+at_(B, w)*v+np.array([0, bow*math.sin(math.pi*v)*math.sin(math.pi*(w*.8+.1))+dent(w, v), 0]))
+    return solid_sheet(f, n-1, 16, t/2, 'paint')
+def shard_large(): return join('shard', flat([shard([(-8.0, .4, 7.4), (-5.6, -.5, 4.6), (-3.2, -1.0, 6.6), (-.4, -1.2, 5.2), (2.2, -1.1, 7.5), (5.0, -2.0, 6.2), (7.6, -2.8, 7.3)], [(-6.4, -5.8, -5.2), (-4.8, -4.6, -2.6), (-2.4, -3.0, -4.4), (.4, -1.3, -6.4), (3.2, -.6, -4.0), (5.6, -.1, -6.0), (7.8, .3, -6.5)], 1.3, 5)]))
