@@ -208,6 +208,8 @@ struct GBufferTexel {
 // armor that share the texture with the face don't scatter.
 // virtual texturing (reads parms.vt*)
 #include "vt_sample.glsl"
+// skin that folds where it is pressed together (r_vkSkinWrinkles)
+#include "skin_wrinkles.glsl"
 
 /*
 ====================
@@ -325,6 +327,36 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	// a thin wet film: skin and gums glisten where a lamp hits them
 	float sheen = unpackUnorm2x16( surf.sheen ).x;
 	specular.rgb += sheen * ( 0.25 + 0.75 * dot( diffuse.rgb, vec3( 0.333 ) ) ) * 0.35;
+	// skin folds where the pose presses it together and gets smooth where it is pulled tight
+	float folded = 0.0, tight = 0.0;
+	if ( surf.wrinkle != 0u && ( geo.flags & GEOMETRY_WRINKLES ) != 0u ) {
+		Wrinkle w = MixWrinkles( UnpackWrinkle( packUnorm4x8( v0.color ) ), UnpackWrinkle( packUnorm4x8( v1.color ) ),
+			UnpackWrinkle( packUnorm4x8( v2.color ) ), b.lambda );
+		if ( length( w.fold ) + w.crumple > WRINKLE_START || w.stretch > 0.02 ) {
+			// Armor, buckles and bare metal on the same texture as the skin stay as they are. The original materials only say
+			// it with a bright specular map; this one is read before the wet film is added
+			float hard = smoothstep( 0.5, 0.85, max( specular.r, max( specular.g, specular.b ) ) - sheen * 0.35 );
+			if ( ( surf.flags & SURFACE_PBR ) != 0u ) {
+				hard = surf.metalness >= 0.0 ? surf.metalness : ( haveVtOrm ? vtOrm.b : SampleTexture( surf.pbrTexture, TransformST( surf.diffuseMatrix, st ),
+					TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) ).b );
+				hard = smoothstep( 0.3, 0.7, hard );
+			}
+			vec2 amount = unpackUnorm2x16( surf.wrinkle & 0xffff7fffu ) * vec2( 8.0, 4.0 );	// depth in 15 bits, distance
+			vec3 relief = WrinkleRelief( w, st, stdx, stdy, amount.x * ( 1.0 - hard ), amount.y );
+			tight = w.stretch * ( 1.0 - hard );
+			folded = relief.z * ( 1.0 - hard ) * min( amount.x, 1.0 );
+			// pulled tight, the fine relief of the normal map flattens
+			local = mix( local, vec3( 0.0, 0.0, 1.0 ), 0.5 * tight );
+			local = normalize( vec3( local.xy - relief.xy, max( local.z, 0.05 ) ) );
+			// less light reaches the bottom of a fold
+			diffuse.rgb *= 1.0 - 0.2 * folded;
+			specular.rgb *= 1.0 - 0.4 * folded;
+			// r_vkShowSkinWrinkles
+			if ( ( surf.wrinkle & 32768u ) != 0u ) {
+				g.emissive += 0.5 * vec3( length( w.fold ) + w.crumple, w.crumple, w.stretch );
+			}
+		}
+	}
 	// unit tangents: a scaled model matrix must not tilt the normal map
 	vec3 t = SafeNormalize( TransformVector( inst.model, v0.tangent0 * b.lambda.x + v1.tangent0 * b.lambda.y + v2.tangent0 * b.lambda.z ) );
 	vec3 bt = SafeNormalize( TransformVector( inst.model, v0.tangent1 * b.lambda.x + v1.tangent1 * b.lambda.y + v2.tangent1 * b.lambda.z ) );
@@ -351,6 +383,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		roughness = mix( roughness, 0.3, sheen );
 	}
 	roughness = mix( mix( roughness, min( roughness, 0.3 ), wet.y ), 0.04, wet.x );
+	// tight skin shines, and a fold is shaded by its own walls
+	roughness *= 1.0 - 0.25 * tight;
+	occlusion *= 1.0 - 0.4 * folded;
 	// the 3D blood; its reflectance is in the specular color
 	if ( ( surf.flags & SURFACE_WET ) != 0u ) {
 		model = SHADING_WET;

@@ -1893,6 +1893,9 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 		p.tri = tri;
 		VK_KeepPose( surf, p );
 		vks.posedGeometry.push_back( p );
+		if ( VK_Skin_Wrinkles( tri ) ) {
+			g.flags |= VK_GEOMETRY_WRINKLES;
+		}
 	} else {
 	R_MD5_PoseOnCpu( tri );
 	const idDrawVert *v = (const idDrawVert *)verts;
@@ -2398,12 +2401,21 @@ idCVar r_vkWetness( "r_vkWetness", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIV
 	"puddles and dripping walls where a level would have them (sewers, caves, machine rooms): 0 = dry, 2 = twice as much. "
 	"The material keyword \"wetness <0-1>\" sets the amount for one material", 0.0f, 2.0f );
 // no cost for the film; the scattering is r_sss
+// the switch is r_vkSkinWrinkles (GpuSkinning.cpp), which also says what it costs
+idCVar r_vkSkinWrinkleStrength( "r_vkSkinWrinkleStrength", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how deep the folds of pressed skin get: 0.5 = half as deep, 2 = twice. The material keyword \"wrinkles <depth> [<distance>]\" "
+	"scales it for one material, \"noWrinkles\" keeps a material smooth", 0.0f, 4.0f );
+idCVar r_vkSkinWrinkleSize( "r_vkSkinWrinkleSize", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"distance between two folds in units (an inch each); the folds of a place are between this and twice this apart", 0.05f, 4.0f );
+idCVar r_vkShowSkinWrinkles( "r_vkShowSkinWrinkles", "0", CVAR_RENDERER | CVAR_BOOL,
+	"tint animated models by what their skin is doing: red = pressed together in one direction, yellow = from all sides, blue = stretched" );
 idCVar r_vkFlesh( "r_vkFlesh", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off", 0.0f, 2.0f );
 
 struct vkMaterialLook_t {
 	bool	known;
 	bool	flesh;
+	bool	stiff;		// nothing on it that folds
 	float	floorWater, wallWater;
 	float	sheen;
 };
@@ -2488,6 +2500,10 @@ static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
 	static const char * const machinery[] = { "sentry", "turret", "commando", "security", "zsec", "armor", "metal", "weapon", "gun", "chain",
 		"mech", "sawyer", "hammer", "visor", "helmet", "cloth", "glass", NULL };
 	static const char * const eyes[] = { "eye", NULL };
+	// what an animated model can be made of that never folds, however its joints bend it
+	static const char * const stiff[] = { "sentry", "turret", "mech", "metal", "weapon", "gun", "chain", "hammer", "visor", "helmet", "glass",
+		"eye", "teeth", "tooth", "bone", "skull", "skeleton", "horn", "claw", "hair", NULL };
+	look.stiff = VK_NameHas( name, stiff );
 	if ( !material->HasDecalTransmittance() && name.Icmpn( "models/", 7 ) == 0 ) {
 		if ( VK_NameHas( name, eyes ) ) {
 			look.sheen = 1.0f;
@@ -2689,6 +2705,19 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	}
 	if ( look.sheen > 0.0f && !material->HasPBR() ) {
 		out.sheen = (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, look.sheen * r_vkFlesh.GetFloat() ) * 65535.0f );
+	}
+	// Whether the vertexes say anything is the geometry's business (VK_GEOMETRY_WRINKLES): a monster and the gibs
+	// lying beside it share the material. Materials that use the vertex color keep it.
+	if ( r_vkSkinWrinkles.GetBool() && ( out.flags & VK_SURFACE_LIT ) && !material->IsHair()
+			&& !( out.flags & ( VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR | VK_SURFACE_EMISSIVE_VERTEX_COLOR ) ) ) {
+		const float depth = ( material->GetWrinkleDepth() >= 0.0f ? material->GetWrinkleDepth() : ( look.stiff ? 0.0f : 1.0f ) )
+			* r_vkSkinWrinkleStrength.GetFloat();
+		const float distance = material->GetWrinkleDistance() * r_vkSkinWrinkleSize.GetFloat();
+		const uint32_t packedDepth = (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, depth * 0.25f ) * 32767.0f );
+		if ( packedDepth != 0 ) {
+			out.wrinkle = packedDepth | ( r_vkShowSkinWrinkles.GetBool() ? 32768u : 0u )
+				| ( (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, distance * 0.25f ) * 65535.0f ) << 16 );
+		}
 	}
 	VK_BuildSubsurface( surf, diffuse != NULL, out );
 	VK_BuildVirtualTexture( surf, out );

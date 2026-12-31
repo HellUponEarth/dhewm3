@@ -42,6 +42,7 @@ struct md5GpuMesh_t {
 	std::vector<uint32_t>		vertexWeights;	// first weight << 8 | count, per output vertex; kept for single vertexes
 	std::vector<uint32_t>		words;			// see skin.comp; kept, the pool may drop a mesh nobody sees
 	uint32_t					vertexOffset, weightOffset, triangleOffset, indexOffset;	// in words
+	uint32_t					wrinkleOffset;	// of the rest lengths (deformInfo_t::restMetric), 0 = packed without: r_vkSkinWrinkles was 0
 
 	// box of the weights' offsets in the space of each joint, for bounds without posing
 	struct jointBox_t {
@@ -105,6 +106,8 @@ struct md5Pose_t {
 	int									numSourceVerts;
 	std::unique_ptr<md5TraceCache_t>	trace;	// NULL = traces keep nothing
 };
+
+extern idCVar r_vkSkinWrinkles;
 
 // for Model_md5.cpp. The packed mesh, NULL = pose this one on the CPU
 std::shared_ptr<md5GpuMesh_t>	R_MD5_GpuMesh( const deformInfo_t *deform, const idMaterial *shader, const idVec4 *weights,

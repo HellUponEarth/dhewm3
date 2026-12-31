@@ -46,6 +46,13 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 idCVar r_vkGpuSkinning( "r_vkGpuSkinning", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"pose animated models in a compute shader (Vulkan). 0 = the original skinning on the CPU" );
 
+// Cost: three more numbers per vertex in the mesh pool (a tenth more), one more loop over the triangles around each vertex
+// in skin.comp, and a few folds worked out per pixel of skin that is pressed together (shaders/skin_wrinkles.glsl).
+// With 0 the meshes are packed without the numbers and neither shader does any of it.
+idCVar r_vkSkinWrinkles( "r_vkSkinWrinkles", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"skin folds where an animation presses it together and tightens where it is stretched: faces, necks, elbows, knees, of people and "
+	"monsters. Needs r_vkGpuSkinning 1. 0 = off, the former picture" );
+
 // a mesh is packed once it was drawn this often: carved bodies get new meshes with every hit
 const int GPUSKIN_MIN_USES = 3;
 // packing 50,000 triangles takes about a millisecond, so a new room full of monsters is spread over frames
@@ -77,6 +84,7 @@ md5GpuMesh_t::md5GpuMesh_t() {
 	dominant = false;
 	usable = false;
 	vertexOffset = weightOffset = triangleOffset = indexOffset = 0;
+	wrinkleOffset = 0;
 	weightError = 0.0f;
 	traceReady = false;
 	poolFirst = poolCount = 0;
@@ -197,6 +205,17 @@ static inline float R_BoxReach( const md5GpuMesh_t::jointBox_t &box, const md5Sk
 
 /*
 ====================
+R_MD5_WantsWrinkles
+
+	The mesh is to be packed with the rest lengths of its skin
+====================
+*/
+static bool R_MD5_WantsWrinkles( const deformInfo_t *deform ) {
+	return r_vkSkinWrinkles.GetBool() && deform->restMetric != NULL && deform->dominantTris == NULL;
+}
+
+/*
+====================
 R_PackGpuMesh
 
 	Everything skin.comp needs, so that it can do what TransformVerts() and R_DeriveTangents() do: the normals still
@@ -279,8 +298,16 @@ static void R_PackGpuMesh( md5GpuMesh_t &mesh, const deformInfo_t *deform, const
 	mesh.weightOffset = (uint32_t)( numVerts * stride );
 	mesh.triangleOffset = mesh.weightOffset + (uint32_t)numWeights * 5;
 	mesh.indexOffset = mesh.triangleOffset + ( mesh.dominant ? 0 : (uint32_t)numIndexes );
-	mesh.words.assign( mesh.indexOffset + ( mesh.dominant ? 0 : (uint32_t)numIndexes ), 0 );
+	uint32_t numWords = mesh.indexOffset + ( mesh.dominant ? 0 : (uint32_t)numIndexes );
+	if ( R_MD5_WantsWrinkles( deform ) ) {
+		mesh.wrinkleOffset = numWords;
+		numWords += (uint32_t)numVerts * 3;
+	}
+	mesh.words.assign( numWords, 0 );
 	uint32_t *out = mesh.words.data();
+	if ( mesh.wrinkleOffset != 0 ) {
+		memcpy( out + mesh.wrinkleOffset, deform->restMetric, (size_t)numVerts * 3 * sizeof( float ) );
+	}
 
 	for ( int v = 0; v < numVerts; v++ ) {
 		uint32_t *o = out + v * stride;
@@ -364,6 +391,10 @@ static std::shared_ptr<md5GpuMesh_t> R_FindGpuMesh( const deformInfo_t *deform, 
 	}
 	// packed for a renderer that was restarted since: the words are gone
 	if ( entry.mesh && entry.mesh->usable && entry.mesh->generation != 0 && entry.mesh->generation != generation ) {
+		entry.mesh.reset();
+	}
+	// r_vkSkinWrinkles was switched on since: packed again, with the rest lengths. The poses in use keep the old one alive
+	if ( entry.mesh && entry.mesh->usable && entry.mesh->wrinkleOffset == 0 && R_MD5_WantsWrinkles( deform ) ) {
 		entry.mesh.reset();
 	}
 	if ( !entry.mesh ) {

@@ -1821,6 +1821,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
 	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	// End of Code Modification - Scarier Visuals
+	// Code Modification - Skin Wrinkles
+	CVarOption( "r_vkSkinWrinkles", "Skin Folds Where It Is Pressed Together", OT_BOOL ),
+	CVarOption( "r_vkSkinWrinkleStrength", "Depth of Skin Folds", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Skin Wrinkles
 	CVarOption( "r_sss", "Skin Subsurface Scattering", OT_BOOL ),
 	CVarOption( "r_sssStrength", "Subsurface Scattering Strength", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "r_sssTransmit", "Light Through Thin Skin (0 = off)", OT_FLOAT, 0.0f, 4.0f ),	// Code Modification - Skin Transmission

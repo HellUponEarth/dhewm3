@@ -1921,6 +1921,58 @@ DEFORMED SURFACES
 ===================================================================================
 */
 
+// Code Modification - Skin Wrinkles
+/*
+===================
+R_BuildRestMetric
+
+Skin that gets shorter has to go somewhere: it folds. To see how much shorter it is in a pose, the graphics card needs
+its length in the pose the mesh was made in. A length on a surface has a direction, so each vertex gets the three numbers
+E, F and G of the surface's first fundamental form in texture space: with P the position and (s, t) the texture
+coordinates, E = |dP/ds|^2, F = dP/ds . dP/dt, G = |dP/dt|^2, averaged over the triangles around the vertex by their
+size in the texture. skin.comp works out the same three numbers for the posed triangles and compares.
+
+All zero = the vertex has no triangle with a usable texture mapping and never wrinkles.
+===================
+*/
+static float *R_BuildRestMetric( const srfTriangles_t *tri ) {
+	float *metric = (float *)R_ClearedStaticAlloc( tri->numVerts * 3 * sizeof( float ) );
+	float *size = (float *)R_ClearedStaticAlloc( tri->numVerts * sizeof( float ) );
+
+	for ( int i = 0; i + 2 < tri->numIndexes; i += 3 ) {
+		const idDrawVert &a = tri->verts[tri->indexes[i]];
+		const idDrawVert &b = tri->verts[tri->indexes[i + 1]];
+		const idDrawVert &c = tri->verts[tri->indexes[i + 2]];
+		const idVec3 d0 = b.xyz - a.xyz, d1 = c.xyz - a.xyz;
+		const idVec2 s0 = b.st - a.st, s1 = c.st - a.st;
+		const float det = s0.x * s1.y - s0.y * s1.x;
+		const float area = idMath::Fabs( det );
+		if ( area < SKIN_WRINKLE_MIN_ST_AREA ) {
+			continue;
+		}
+		// dP/ds and dP/dt, both times det
+		const idVec3 ps = d0 * s1.y - d1 * s0.y;
+		const idVec3 pt = d1 * s0.x - d0 * s1.x;
+		const float e = ( ps * ps ) / area, f = ( ps * pt ) / area, g = ( pt * pt ) / area;
+		for ( int j = 0; j < 3; j++ ) {
+			const int v = tri->indexes[i + j];
+			metric[v * 3 + 0] += e;
+			metric[v * 3 + 1] += f;
+			metric[v * 3 + 2] += g;
+			size[v] += area;
+		}
+	}
+	for ( int v = 0; v < tri->numVerts; v++ ) {
+		const float scale = size[v] > 0.0f ? 1.0f / size[v] : 0.0f;
+		metric[v * 3 + 0] *= scale;
+		metric[v * 3 + 1] *= scale;
+		metric[v * 3 + 2] *= scale;
+	}
+	R_StaticFree( size );
+	return metric;
+}
+// End of Code Modification - Skin Wrinkles
+
 /*
 ===================
 R_BuildDeformInfo
@@ -1979,6 +2031,13 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 
 	deform->numDupVerts = tri.numDupVerts;
 	deform->dupVerts = tri.dupVerts;
+
+	// Code Modification - Skin Wrinkles: needs the vertexes, which are freed below. Meshes with unsmoothed tangents
+	// (hard edged machines, the water surface) are posed another way and have no skin
+	if ( !useUnsmoothedTangents ) {
+		deform->restMetric = R_BuildRestMetric( &tri );
+	}
+	// End of Code Modification - Skin Wrinkles
 
 	if ( tri.verts ) {
 		triVertexAllocator.Free( tri.verts );
@@ -2046,6 +2105,11 @@ void R_FreeDeformInfo( deformInfo_t *deformInfo ) {
 		R_StaticFree( deformInfo->restXyz );
 	}
 	// End of Code Modification - Decal Volumes
+	// Code Modification - Skin Wrinkles
+	if ( deformInfo->restMetric != NULL ) {
+		R_StaticFree( deformInfo->restMetric );
+	}
+	// End of Code Modification - Skin Wrinkles
 	if ( deformInfo->indexes != NULL ) {
 		triIndexAllocator.Free( deformInfo->indexes );
 	}
@@ -2093,6 +2157,12 @@ int R_DeformInfoMemoryUsed( deformInfo_t *deformInfo ) {
 	if ( deformInfo->dupVerts != NULL ) {
 		total += deformInfo->numDupVerts * sizeof( deformInfo->dupVerts[0] );
 	}
+
+	// Code Modification - Skin Wrinkles
+	if ( deformInfo->restMetric != NULL ) {
+		total += deformInfo->numOutputVerts * 3 * sizeof( deformInfo->restMetric[0] );
+	}
+	// End of Code Modification - Skin Wrinkles
 
 	total += sizeof( *deformInfo );
 	return total;

@@ -32,6 +32,7 @@ const uint GEOMETRY_CLUSTER_LOD		= 4u;	// the culling picks a level per piece
 // animated model; its meshlets say which triangles a cluster has, the bounds in the
 // meshlets are from another pose. Those of this one are in a buffer of their own (pose_clusters.comp).
 const uint GEOMETRY_POSED_CLUSTERS	= 8u;
+const uint GEOMETRY_WRINKLES		= 32u;	// the vertex color word is PackWrinkle() of skin_wrinkles.glsl
 struct PosedBounds {
 	vec4	sphere;			// object space
 	vec4	cone;			// axis of the drawn sides, cutoff (2 = never faces away)
@@ -128,6 +129,12 @@ struct Surface {
 	uint	vtInfo;
 	uint	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint	sheen;				// unorm16 wet film on flesh and eyes
+	uint	detailTexture;		// reserved: fine detail up close
+	uint	detailParms;
+	uint	weather;			// reserved: dust, grime and rust
+	uint	shine;				// reserved: brushed metal, lacquer, cloth
+	uint	wrinkle;			// skin_wrinkles.glsl, 0 = none: depth / 4 in 15 bits | 32768 debug | unorm16 fold distance / 4 << 16
+	uint	unused0, unused1, unused2;
 };
 
 const uint SURFACE_LIT					= 1u;

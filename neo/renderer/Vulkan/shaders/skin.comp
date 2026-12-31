@@ -9,12 +9,17 @@
 layout( local_size_x = 64 ) in;
 
 #include "vertex_format.glsl"
+#include "skin_wrinkles.glsl"
 const uint NONE = 0xffffffffu;
+const float SKIN_WRINKLE_MIN_ST_AREA = 1e-10;	// tr_local.h
 
 struct SkinJob {
 	uvec4	range;		// first vertex in the dynamic pool, vertex count, first row of the joints, 1 = unsmoothed tangents
 	uvec4	offsets;	// in words of the mesh pool: vertexes, weights, triangles of the vertexes, indexes
 	vec4	parms;		// scale of the weights' offsets, r_jointBlend (0 = none), bits: first row of the dual quaternions
+	// x: in words of the mesh pool, the rest lengths of the skin (3 a vertex), 0 = this one does not wrinkle
+	// y: a float, the square of the scale of the weights' offsets
+	uvec4	wrinkle;
 };
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { SkinJob jobs[]; };
@@ -169,6 +174,40 @@ void SumTriangles( SkinJob job, uint v, inout vec3 n, inout vec3 t0, inout vec3 
 	}
 }
 
+/*
+====================
+PosedMetric
+
+	R_BuildRestMetric() of tr_trisurf.cpp, for the pose
+====================
+*/
+vec3 PosedMetric( SkinJob job, uint v ) {
+	uint record = job.offsets.x + v * 6u;
+	uint first = meshes[record + 3u];
+	uint count = meshes[record + 4u];
+	vec3 metric = vec3( 0.0 );
+	float size = 0.0;
+	for ( uint i = 0u; i < count; i++ ) {
+		uint index = job.offsets.w + meshes[job.offsets.z + first + i] * 3u;
+		uint ia = meshes[index], ib = meshes[index + 1u], ic = meshes[index + 2u];
+		vec3 a = Position( job, ia );
+		vec3 d0 = Position( job, ib ) - a;
+		vec3 d1 = Position( job, ic ) - a;
+		vec2 sa = TexCoord( job, ia );
+		vec2 s0 = TexCoord( job, ib ) - sa;
+		vec2 s1 = TexCoord( job, ic ) - sa;
+		float area = abs( s0.x * s1.y - s0.y * s1.x );
+		if ( area < SKIN_WRINKLE_MIN_ST_AREA ) {
+			continue;
+		}
+		vec3 ps = d0 * s1.y - d1 * s0.y;
+		vec3 pt = d1 * s0.x - d0 * s1.x;
+		metric += vec3( dot( ps, ps ), dot( ps, pt ), dot( pt, pt ) ) / area;
+		size += area;
+	}
+	return size > 0.0 ? metric / size : vec3( 0.0 );
+}
+
 void main() {
 	uint chunkIndex = gl_WorkGroupID.y * pc.groupsPerRow + gl_WorkGroupID.x;
 	if ( chunkIndex >= pc.numChunks ) {
@@ -229,6 +268,14 @@ void main() {
 		n = SafeNormalize( n );
 		t0 = SafeNormalize( t0 - dot( t0, n ) * n );
 		t1 = SafeNormalize( t1 - dot( t1, n ) * n );
+	}
+	// how far the pose presses the skin together here, for the material pass
+	if ( job.wrinkle.x != 0u && !dominant ) {
+		uint r = job.wrinkle.x + v * 3u;
+		vec3 rest = vec3( uintBitsToFloat( meshes[r] ), uintBitsToFloat( meshes[r + 1u] ), uintBitsToFloat( meshes[r + 2u] ) );
+		// a model drawn larger or smaller is not pressed or stretched
+		rest *= uintBitsToFloat( job.wrinkle.y );
+		dynamicVertices[dst + SCENE_COLOR_WORD] = uintBitsToFloat( PackWrinkle( MeasureWrinkle( rest, PosedMetric( job, v ) ) ) );
 	}
 	if ( PACKED_SCENE ) {
 		dynamicVertices[dst + 5u] = PackDirection( n );
