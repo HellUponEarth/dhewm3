@@ -714,6 +714,7 @@ void VK_Post_Init( void ) {
 	VK_Post_SetupPass( PP_EDGE_AA, "post_edgeaa.comp", 0 );
 	VK_Post_SetupPass( PP_LOCAL_DOWN, "post_local_down.comp", 0 );
 	VK_Post_SetupPass( PP_LOCAL_BLUR, "post_local_blur.comp", 8 );
+	VK_Visor_Init();
 	for ( int p = 0; p < PP_COUNT; p++ ) {
 		if ( !vkpp.passes[p].pipeline ) {
 			common->Warning( "Vulkan: post pipeline %s failed, post-processing is off", vkpp.passes[p].shader );
@@ -741,6 +742,7 @@ VK_Post_Shutdown
 ====================
 */
 void VK_Post_Shutdown( void ) {
+	VK_Visor_Shutdown();
 	vkpp.initialized = false;
 	vkpp.active = false;
 	VK_Post_ForgetSets();
@@ -1243,6 +1245,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	// a menu's picture of a model is no place with lamps
 	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool(),
 		VK_Post_LensOn(), vkpp.level && r_vkLocalExposure.GetFloat() > 0.0f );
+	VK_Visor_BeginView( view, vkpp.outRect );
 
 	vkpp.active = true;
 	return true;
@@ -1530,11 +1533,13 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 		VK_Post_Dispatch( cmd, PP_EDGE_AA, 0, outW, outH, 8 );
 	}
 
+	// what lies on the visor, over the finished picture (the edge AA output when it ran)
+	nvrhi::ITexture *last = VK_Visor_Resolve( cmd, vkpp.useEdgeAA && vkpp.edgeOut ? vkpp.edgeOut.Get() : vkpp.toned.Get() );
+
 	// final: sharpen, grain, dither into the view's area of the window framebuffer
 	nvrhi::BindingSetDesc fdesc;
 	fdesc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
-	// the edge AA output when it ran
-	fdesc.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.useEdgeAA && vkpp.edgeOut ? vkpp.edgeOut : vkpp.toned ) );
+	fdesc.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, last ) );
 	if ( !vkpp.finalSet || vkpp.finalSetDesc != fdesc ) {
 		vkpp.finalSet = vkr.device->createBindingSet( fdesc, vkpp.finalLayout );
 		vkpp.finalSetDesc = fdesc;

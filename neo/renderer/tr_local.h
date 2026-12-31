@@ -1431,6 +1431,21 @@ void	R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount );
 struct causticsView_s *R_Caustics_AddView( viewDef_t *viewDef );
 // End of Code Modification - Light Ripples
 
+// Code Modification - Visor: water drops and blood on the glass in front of the player's eyes (Visor.cpp).
+// The picture the Vulkan renderer draws the view through: RG = lean of the liquid's surface, B = all liquid, A = blood.
+const int VISOR_WIDTH	= 512;
+const int VISOR_HEIGHT	= 288;
+typedef enum {
+	VISOR_WATER,
+	VISOR_BLOOD
+} visorKind_t;
+void	R_Visor_Init( void );
+// x, y: 0..1 across and down the view, below 0 = anywhere. spread: share of the view's height. From any thread.
+void	R_Visor_Splash( visorKind_t kind, float amount, float x, float y, float spread );
+void	R_Visor_Clear( void );
+bool	R_Visor_Frame( int time, const idMat3 &viewAxis, float aspect, const byte **texels, int *serial );
+// End of Code Modification - Visor
+
 int		R_FindARBProgram( GLenum target, const char *program );
 
 typedef enum {

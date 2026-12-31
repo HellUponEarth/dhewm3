@@ -38,6 +38,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "Gore.h"
 #include "BloodFluid.h"
 #include "BloodTracks.h"
+#include "VisorDrops.h"
 
 
 // See BloodFluid.h for the description.
@@ -603,6 +604,7 @@ void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec
 		gameLocal.Printf( "blood: burst of %.1f at %.0f units/s, %s\n", amount, blast ? speed : Min( speed, ReachSpeed() ), ent ? ent->name.c_str() : "no entity" );
 	}
 	bloodTracks.Splash( origin, amount, kind );
+	visorDrops.Blood( origin, amount, kind );
 	if ( bursts.Num() >= MAX_BURSTS ) {
 		return;
 	}

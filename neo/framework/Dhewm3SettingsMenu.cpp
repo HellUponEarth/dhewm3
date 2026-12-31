@@ -1898,6 +1898,12 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - Level Mood
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	// Code Modification - Visor
+	CVarOption( "r_vkVisor", "Drops, Blood, Frost and Fogging on Your Visor", OT_BOOL ),
+	CVarOption( "r_vkVisorAim", "Visor: Size of the Clear Spot Around the Crosshair", OT_FLOAT, 0.0f, 0.4f ),
+	CVarOption( "r_vkVisorDry", "Visor: How Long Drops and Blood Stay (1 = normal)", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_visorWater", "Visor: Water From Steam and Dripping Pipes (0 = none)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Visor
 	// Code Modification - Horror Director
 	CVarOption( "g_scares", "Scares in Quiet Moments (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
 	CVarOption( "g_scareBody", "Scare: the Body That Moved", OT_BOOL ),
@@ -2681,6 +2687,7 @@ static CVarOption gameOptions[] = {
 	// Code Modification - Blood Tracks
 	CVarOption( "g_bloodTracks", "Bloody Footprints and Smears", OT_INT, 0, 2 ),
 	CVarOption( "g_bloodOnGun", "Blood On Your Gun and Hands From Close Kills", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_visorBlood", "Blood On Your Visor From Close Kills (0 = none)", OT_FLOAT, 0.0f, 4.0f ),	// Code Modification - Visor
 	// End of Code Modification - Blood Tracks
 	// Code Modification - Flesh Tearing
 	CVarOption( "g_tear", "Soft Body Tearing (monsters are blown to pieces)", OT_BOOL ),

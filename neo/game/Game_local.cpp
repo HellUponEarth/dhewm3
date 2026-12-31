@@ -87,6 +87,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WallDamage.h"	// Code Modification - Wall Holes
 #include "PropBreak.h"	// Code Modification - Breaking Props
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
+#include "VisorDrops.h"	// Code Modification - Visor
 #include "FireSpread.h"	// Code Modification - Spreading Fire
 
 #ifndef GAME_DLL
@@ -1653,6 +1654,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	wallDamage.Clear();	// Code Modification - Wall Holes
 	propBreaker.Clear();	// Code Modification - Breaking Props
 	steamLeaks.Clear();	// Code Modification - Steam Leaks
+	visorDrops.Clear();	// Code Modification - Visor
 	fireSpread.Clear();	// Code Modification - Spreading Fire
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
@@ -2588,6 +2590,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
 		steamLeaks.Think();	// Code Modification - Steam Leaks
+		visorDrops.Think();	// Code Modification - Visor
 		fireSpread.Think();	// Code Modification - Spreading Fire
 		// End of Code Modification - Gore
 

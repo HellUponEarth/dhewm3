@@ -1989,6 +1989,9 @@ void idRenderSystemLocal::Init( void ) {
 	// Code Modification - Texture Streaming
 	R_ImageStreaming_Init();
 	// End of Code Modification - Texture Streaming
+	// Code Modification - Visor: the visorSplash and visorClear commands
+	R_Visor_Init();
+	// End of Code Modification - Visor
 }
 
 /*

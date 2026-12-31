@@ -1782,6 +1782,12 @@ nvrhi::ITexture *		VK_Post_TonedView( int rect[4] );	// this frame's tone mapped
 void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer
 // after all of the view's surfaces: temporal upscale and the post chain into the view's area
 void					VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit );
+// water, blood, frost and fogging on the glass in front of the player's eyes (vk_visor.cpp, r_vkVisor)
+void					VK_Visor_Init( void );
+void					VK_Visor_Shutdown( void );
+void					VK_Visor_BeginView( const viewDef_t *view, const int outRect[4] );
+// the image the final pass should read: the view through the visor, or source while the visor is clean
+nvrhi::ITexture *		VK_Visor_Resolve( nvrhi::ICommandList *cmd, nvrhi::ITexture *source );
 // AMD FSR 3.1's upscaler in place of our own (vk_fsr.cpp, r_vkFSR)
 void					VK_Fsr_Shutdown( void );
 float					VK_Fsr_Scale( void );		// largest render resolution per axis, 0 when off

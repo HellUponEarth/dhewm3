@@ -715,6 +715,7 @@ set(src_renderer
 	renderer/LevelMood.cpp # Code Modification - Level Mood
 	renderer/SurfaceShine.cpp # Code Modification - Surface Shine
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
+	renderer/Visor.cpp # Code Modification - Visor
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/LampShapes.cpp # Code Modification - Lamp Shapes
 	renderer/tr_subview.cpp
@@ -772,6 +773,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_fsr.cpp			# Code Modification - FSR Upscaling
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_denoiser.cpp		# Code Modification - AMD Denoiser
+	renderer/Vulkan/vk_visor.cpp		# Code Modification - Visor
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_motion.cpp		# Code Modification - Vertex Motion Vectors
@@ -1130,6 +1132,7 @@ set(src_game_shared
 	game_shared/Bleeding.cpp
 	game_shared/BloodFluid.cpp
 	game_shared/BloodTracks.cpp
+	game_shared/VisorDrops.cpp
 	game_shared/Cloth.cpp
 	game_shared/Coop.cpp
 	game_shared/DeathThroes.cpp
