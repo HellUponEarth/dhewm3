@@ -209,7 +209,9 @@ def scan( args ):
 	print( len( rows ), 'picture sets measured of', len( sets ) )
 
 def emit( args ):
-	out = [ '// Which D3R materials are brushed metal, lacquer or cloth (docs/SurfaceShine.md).',
+	out = [ '// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster',
+		'// SPDX-License-Identifier: CC-BY-NC-SA-4.0',
+		'// Which D3R materials are brushed metal, lacquer or cloth (docs/SurfaceShine.md).',
 		'// Made by tools/shine/classify.py from the materials\' own pictures and checked by eye; doubtful ones are left out.',
 		'// kind, material name, numbers' ]
 	seen = set()

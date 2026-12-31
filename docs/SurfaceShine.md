@@ -95,3 +95,10 @@ surfaces are the ones that get rays. Nothing else changes; with `r_vkShine 0` no
 
 `tools/shine` builds a room with six balls and plates, pairs of the same material without and with its kind, and
 renders it with the software Vulkan driver. See its README.
+
+## The list for D3R
+
+`mods/d3remaster/shine/d3r.txt` names the D3R materials that were sorted by their own pictures: 47 cloth, 17 brushed
+metal, 16 lacquer. It goes into the mod folder as `shine/d3r.txt` with the build. `tools/shine/classify.py` made the
+candidates (554 of 4826 picture sets) and every kept one was looked at; anything doubtful was left out, so the list is
+short on purpose. Not in it: the marines and the player, whose pictures mix armour plates and cloth.
