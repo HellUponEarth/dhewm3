@@ -1175,9 +1175,9 @@ void					VK_GI_SurfaceItems( nvrhi::BindingSetDesc &desc );	// depth, ids and no
 void					VK_Refl_GBufferItems( nvrhi::BindingSetDesc &desc );	// these and albedo, specular, parameters (slots 5 to 7)
 int						VK_GI_WorldPassHandle( void );		// the pass that shades the radiance cache, -1 for none
 bool					VK_GI_VolumesValid( void );			// the irradiance volumes hold light
-// the light table entry of a lit particle surface of the
-// current view (bindless slot of the table, entry index); false when the surface isn't lit
-bool					VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index );
+// the light table entries of a lit particle surface of the current view (bindless slot of the table, first entry,
+// vertexes per entry as a shift or -1 for one entry); false when the surface isn't lit
+bool					VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index, int &shift );
 float					VK_GI_ParticleLightMin( void );
 
 /*
@@ -1191,7 +1191,7 @@ float					VK_GI_ParticleLightMin( void );
 void					VK_Particles_Init( void );
 void					VK_Particles_Shutdown( void );
 // once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end
-// registered this frame (vk_particles.h)
+// registered this frame (vk_particles.h). Before VK_Lighting_AddPasses: the particles' light reads its vertexes
 void					VK_Particles_AddPasses( int tlasPass );
 // the collided vertexes of a registered particle surface this frame; false: draw tri's own vertexes
 bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );

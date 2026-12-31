@@ -4,6 +4,7 @@
 // one material stage, the fixed function pipeline of the old
 // renderer's shader passes (texgens, texture matrix, vertex color modes) as a shader.
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
 #include "common.glsl"
 #include "vertex_format.glsl"
 
@@ -48,6 +49,15 @@ void main() {
 	outTexCoord = vec4( dot( parms.texMatrixS, tc ), dot( parms.texMatrixT, tc ), tc.z, tc.w );
 
 	outColor = ( inColor * parms.vertexColorScale + parms.vertexColorAdd ) * parms.color;
+	// smoke, steam and dust with a light per particle or per corner (VK_SetParticleLight in vk_backend.cpp): bumpInfo.w
+	// is 1 + the vertexes that share an entry of the light table as a shift, extra[3] the table's slot, the surface's
+	// first entry and the least light. Blended over the quad, so one side of a puff can be bright and the other dark.
+	// Only the plain stage program sets bumpInfo.w; a surface's vertexes start at 0 (the buffer is bound at an offset)
+	if ( parms.bumpInfo.w != 0 ) {
+		int entry = int( parms.extra[3].z ) + ( gl_VertexIndex >> ( parms.bumpInfo.w - 1 ) );
+		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( entry & 255, entry >> 8 ), 0 ).rgb;
+		outColor.rgb *= max( light, vec3( parms.extra[3].w ) );
+	}
 	outNormal = InputDirection( inNormal );
 	outToEye = parms.localViewOrigin.xyz - inPosition;
 }

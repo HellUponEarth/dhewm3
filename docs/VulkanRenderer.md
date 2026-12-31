@@ -125,7 +125,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
 | `r_vkSoftParticles` | `1` | Particles fade where they meet the opaque scene and near the camera instead of cutting hard lines (needs `r_useSoftParticles 1`). |
-| `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per particle system, least light. |
+| `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per place, least light. |
+| `r_vkParticleLightDetail` / `r_vkParticleLightPoints` | `2` / `8192` | Where those particles take their light: `0` = one place for a whole particle system (the former way), `1` = every particle at its own place, `2` = every corner of the particles that are large on the screen, blended across the picture. From `1` on the game's own smoke (guns, impacts) is lit as well. Most places per view; above that particles share places. |
 | `r_vkEmbers` / `r_vkEmberParticles` / `r_vkEmberMax` | `1` / `4000` / `32768` | GPU embers rise from burning bodies; embers a body gives off over its burn (each born once, all alive together when the lifetime is longer than the burn; they keep rising after the body is removed); most per frame. While they are on, the game leaves out the stock burn-away particles (burn_imp.prt and similar flakes); `g_burnStockParticles 1` brings them back. |
 | `r_vkEmberBurnTime` / `r_vkEmberLifetime` / `r_vkEmberRise` / `r_vkEmberScatter` / `r_vkEmberWidth` / `r_vkEmberTrail` / `r_vkEmberIntensity` | `3` / `5` / `48` / `32` / `0.15` / `0.025` / `9` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width of the hot core (never under about one pixel: a far ember is widened and dimmed; a soft orange-red halo about three times as wide glows around it), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
 | `r_vkEmberSwirl` | `1` | How much each ember's path bends into a curling arc and swirls as it rises (0 = straight paths). |
@@ -600,11 +601,20 @@ ballistic); collisions don't change a particle's fade or size.
 * **Lit steam, smoke and dust** (`r_vkParticleLighting`): particle surfaces that are a medium rather than a
   light source get the light of their place. Blended particle stages count unless their material name says
   they glow (fire, flame, spark, flare, ember, muzzle, plasma, energy, explosion and so on); additive ones
-  count when their name says smoke, steam, dust, mist, fog, cloud, vapor or haze. One compute thread per lit
-  surface (its bounds center) in the GI world pass adds the Doom 3 lights of its light grid cell, with ray
-  traced shadows for the first `r_vkParticleShadowedLights`, and the irradiance volumes; the stage shader
-  multiplies the particle by that light (at least `r_vkParticleLightMin`). Without `r_vkGI` and without the
-  fog there is no light grid, and particles keep their full color as before. Cost: a few microseconds.
+  count when their name says smoke, steam, dust, mist, fog, cloud, vapor or haze. `particle_light.comp` adds the
+  Doom 3 lights of the place's light grid cell, with ray traced shadows for the first
+  `r_vkParticleShadowedLights`, and the irradiance volumes, and writes the sum into a table; the stage shader
+  multiplies the particle by it (at least `r_vkParticleLightMin`). Without `r_vkGI` and without the
+  fog there is no light grid, and particles keep their full color as before.
+  **Place by place** (`r_vkParticleLightDetail`): with `0` a particle system has one place, the middle of its
+  bounds, so a steam jet that leaves a lit room stays bright all the way. With `1` every particle has its own.
+  With `2` a particle wider than 6% of its distance has one per corner, halfway to its middle (the corner itself
+  is often inside the wall the smoke hangs on), and `stage.vert` blends the four across the picture: one side of
+  a cloud is bright while the other stays dark. Particles that collide take the place the collision pass moved
+  them to (`VK_GI_AddParticlePlaces`). The game's own smoke (`idSmokeParticles`: every puff of a level in one
+  surface) is lit from `1` on; before it kept its full color. Cost: one compute thread per place with up to four
+  shadow rays, `r_vkParticleLightPoints` at most; over that budget the corners go first, then two, four, eight
+  particles share a place. `r_vkPassTimes` lists it as "particle light". Not measured on a real card.
 * **Sparks** (aimed stages) bounce off the world on the GPU with the other colliding particles: the CPU
   also records the trail points (`ParticleVerts`: point j at age - j * trailTime / (trails + 1)), and after the
   first hit each trail point flies on to its own age, so the streak bends at the wall or floor instead of

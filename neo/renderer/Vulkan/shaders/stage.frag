@@ -64,9 +64,11 @@ void main() {
 		discard;
 	}
 	// see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
-	// The plain stage program leaves extra[] at 0 for everything else.
+	// The plain stage program leaves extra[] at 0 for everything else. A particle surface with one light for all of it
+	// reads it here; with a light per particle or corner stage.vert has put it into the color
 	if ( parms.extra[3].x != 0.0 ) {
-		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( int( parms.extra[3].z ), 0 ), 0 ).rgb;
+		int entry = int( parms.extra[3].z );
+		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( entry & 255, entry >> 8 ), 0 ).rgb;
 		color.rgb *= max( light, vec3( parms.extra[3].w ) );
 	}
 	if ( parms.extra[0].x != 0.0 ) {

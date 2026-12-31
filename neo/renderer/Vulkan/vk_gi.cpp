@@ -162,15 +162,30 @@ static idCVar r_vkFogInterleave( "r_vkFogInterleave", "1", CVAR_RENDERER | CVAR_
 static idCVar r_vkFogSkipHidden( "r_vkFogSkipHidden", "1", CVAR_RENDERER | CVAR_BOOL,
 	"don't light the fog behind walls (0 = light all of it, slower; for comparisons)" );
 // steam, smoke and dust take the light of their place instead of
-// glowing with their full texture color in dark rooms. Cost: one compute thread per lit particle system per
-// view (a light grid cell walk and up to r_vkParticleShadowedLights shadow rays), a few microseconds.
+// glowing with their full texture color in dark rooms. A light sample is one compute thread: a light grid cell
+// walk and up to r_vkParticleShadowedLights shadow rays.
+//
+// r_vkParticleLightDetail says how many samples a particle system gets. 0: one, at the middle of its bounds, so a
+// jet that leaves a lit room stays bright all the way. 1: one per particle. 2: one per corner of every particle
+// that is large on the screen, blended across its picture, so one side of a cloud can be bright while the other
+// stays dark. From 1 on the game's own smoke (guns, impacts) is lit too: all of a level's puffs are one surface,
+// which a single sample could not light. Cost: r_vkParticleLightPoints threads at most, about 0.1 ms of a
+// RTX 2060 by estimate (not measured); above the budget particles share samples.
 idCVar r_vkParticleLighting( "r_vkParticleLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"light smoke, steam and dust particles with the scene lights and the indirect light (needs r_vkGI or the fog)" );
+idCVar r_vkParticleLightDetail( "r_vkParticleLightDetail", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"where smoke, steam and dust particles take their light: 0 = one place per particle system (the former way), 1 = every particle at its own place, 2 = every corner of the large particles too", 0, 2 );
+idCVar r_vkParticleLightPoints( "r_vkParticleLightPoints", "8192", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most places per view where r_vkParticleLightDetail works out the light; more particles than that share places", 256, 65536 );
 idCVar r_vkParticleShadowedLights( "r_vkParticleShadowedLights", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"lights with a shadow ray per lit particle system", 0, 16 );
+	"lights with a shadow ray per place of a lit particle", 0, 16 );
 idCVar r_vkParticleLightMin( "r_vkParticleLightMin", "0.05", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"least light a lit particle gets (keeps smoke in pitch dark places faintly visible)", 0.0f, 1.0f );
-const int VK_GI_MAX_PARTICLE_LIGHTS = 256;	// lit particle surfaces per view
+const int VK_GI_PARTICLE_LIGHT_ROW = 256;		// the light table is this wide, particle_light.comp and stage.vert / stage.frag
+const int VK_GI_MAX_PARTICLE_LIGHTS = VK_GI_PARTICLE_LIGHT_ROW * 256;	// places per view
+const int VK_GI_MAX_PARTICLE_SPACES = 256;		// lit particle surfaces per view whose particles collide
+const float VK_GI_PARTICLE_POINT_UNUSED = -64.0f;	// w of a place nobody reads, see particle_light.comp
+const float VK_GI_PARTICLE_CORNER_SIZE = 0.06f;	// a particle wider than this share of its distance gets a place per corner
 
 const int VK_GI_GRID			= 16;	// light grid cells per cascade side
 const int VK_GI_MAX_GRID		= 8;
@@ -294,6 +309,12 @@ enum {
 	GIP_COUNT
 };
 
+// where the light of a lit particle surface is in the light table
+typedef struct {
+	int		first;		// its first place
+	int		shift;		// vertex v reads place first + ( v >> shift ); -1: one place for the whole surface
+} vkParticleLightEntry_t;
+
 static struct {
 	bool							initialized;
 	vkGIPass_t						passes[GIP_COUNT];
@@ -321,10 +342,17 @@ static struct {
 	// the places of this view's lit particle surfaces and
 	// their light (read by the stage shader through the bindless table)
 	nvrhi::BufferHandle				particlePoints;
+	nvrhi::BufferHandle				particleSpaces;		// model matrix rows of the surfaces whose particles collide
 	nvrhi::TextureHandle			particleLight;
 	std::vector<idVec4>				particlePlaces;
-	std::unordered_map<const drawSurf_t *, int>	particleIndex;
+	std::vector<idVec4>				particleSpaceRows;
+	std::unordered_map<const drawSurf_t *, vkParticleLightEntry_t>	particleIndex;
 	const viewDef_t *				particleView;
+	nvrhi::IBuffer *				particleVertexes;	// this frame's collided vertexes, NULL when nothing collides
+	// the particle light's sets also follow that buffer, which is replaced when it grows
+	nvrhi::BindingSetHandle			particleSets[VK_MAX_FRAMES + 2];
+	const void *					particleSetTlas[VK_MAX_FRAMES + 2];
+	const void *					particleSetVertexes[VK_MAX_FRAMES + 2];
 
 	// screen probes, made when r_vkGIMode 1 first runs
 	nvrhi::TextureHandle			spDepth;			// nearest depth, 4 mips
@@ -617,6 +645,9 @@ static void VK_GI_FillParticleLight( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccel
 	VK_GI_VolumeItems( d );
 	VK_GI_LightItems( d );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.particlePoints ) );
+	// any buffer will do while no particle collides: no place points into it then
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkgi.particleVertexes ? vkgi.particleVertexes : vkgi.particlePoints.Get() ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 25, vkgi.particleSpaces ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.particleLight ) );
 }
 
@@ -909,6 +940,9 @@ VK_GI_ForgetSets
 ====================
 */
 static void VK_GI_ForgetSets( void ) {
+	for ( int i = 0; i < VK_MAX_FRAMES + 2; i++ ) {
+		vkgi.particleSets[i] = nullptr;
+	}
 	for ( int p = 0; p < GIP_COUNT; p++ ) {
 		for ( int i = 0; i < VK_MAX_FRAMES + 2; i++ ) {
 			vkgi.passes[p].sets[i] = nullptr;
@@ -924,6 +958,19 @@ static void VK_GI_ForgetSets( void ) {
 
 ================================================================================================
 */
+
+/*
+====================
+VK_GI_ForgetParticles
+====================
+*/
+static void VK_GI_ForgetParticles( void ) {
+	vkgi.particlePlaces.clear();
+	vkgi.particleSpaceRows.clear();
+	vkgi.particleIndex.clear();
+	vkgi.particleView = NULL;
+	vkgi.particleVertexes = NULL;
+}
 
 /*
 ====================
@@ -995,10 +1042,9 @@ void VK_GI_Init( void ) {
 
 	vkgi.constants = VK_CreateConstants( "GI constants", sizeof( vkGIConstants_t ) );
 	vkgi.particlePoints = VK_CreateBuffer( "particle light places", VK_GI_MAX_PARTICLE_LIGHTS * sizeof( idVec4 ), sizeof( idVec4 ), true );
-	vkgi.particleLight = VK_CreateImage( "particle light", VK_GI_MAX_PARTICLE_LIGHTS, 1, nvrhi::Format::RGBA16_FLOAT );
-	vkgi.particlePlaces.clear();
-	vkgi.particleIndex.clear();
-	vkgi.particleView = NULL;
+	vkgi.particleSpaces = VK_CreateBuffer( "particle light spaces", VK_GI_MAX_PARTICLE_SPACES * 3 * sizeof( idVec4 ), sizeof( idVec4 ), true );
+	vkgi.particleLight = VK_CreateImage( "particle light", VK_GI_PARTICLE_LIGHT_ROW, VK_GI_MAX_PARTICLE_LIGHTS / VK_GI_PARTICLE_LIGHT_ROW, nvrhi::Format::RGBA16_FLOAT );
+	VK_GI_ForgetParticles();
 
 	vkgi.boundsCapacity = 0;
 	vkgi.gridCascades = vkgi.gridLights = 0;
@@ -1062,10 +1108,9 @@ void VK_GI_Shutdown( void ) {
 	vkgi.trackedLights.clear();
 	vkgi.froxels = vkgi.froxelHistory = vkgi.fogVolume = nullptr;
 	vkgi.particlePoints = nullptr;
+	vkgi.particleSpaces = nullptr;
 	vkgi.particleLight = nullptr;
-	vkgi.particlePlaces.clear();
-	vkgi.particleIndex.clear();
-	vkgi.particleView = NULL;
+	VK_GI_ForgetParticles();
 	vkgi.boundsCapacity = 0;
 	vkgi.gridCascades = vkgi.gridLights = vkgi.probeCascades = 0;
 	vkgi.cacheCapacity = vkgi.requestCapacity = 0;
@@ -1407,7 +1452,7 @@ static vkGIFrameSets_t vkgiSets;
 // taken on the main thread (VK_GI_AddPasses) because the passes are recorded on workers; none while nobody measures
 static const char *const vkgiStepNames[GIP_COUNT] = {
 	"  GI light grid", "  GI volume rays", NULL, "  GI cache shading", "  GI volume update",
-	"  GI gather rays", NULL, NULL, "  GI pixel history", "  fog lighting", NULL, NULL,
+	"  GI gather rays", NULL, NULL, "  GI pixel history", "  fog lighting", NULL, "  particle light",
 	"  GI depth pyramid", "  GI probe placement", "  GI extra probes", "  GI probe rays",
 	"  GI probe filter 1", "  GI probe filter 2", "  GI probes to pixels", NULL, NULL, "  GI probe rays, screen", "  GI probe rays, world", "  GI probe blend", "  GI probes to pixels", "  GI fast gather rays" };
 static int vkgiSpans[GIP_COUNT];
@@ -1505,12 +1550,53 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 			}
 		}
 	}
+}
 
-	// after the grid and this frame's volume update
-	if ( !vkgi.particlePlaces.empty() ) {
-		cmd->writeBuffer( vkgi.particlePoints, vkgi.particlePlaces.data(), vkgi.particlePlaces.size() * sizeof( idVec4 ) );
-		VK_GI_Dispatch( cmd, GIP_PARTICLE_LIGHT, ( (uint32_t)vkgi.particlePlaces.size() + 63 ) / 64, 1, 1 );
+/*
+====================
+VK_GI_ParticleSet
+
+	Like VK_GI_Set, for the particle light: its set is also made again when the collision pass has a new vertex buffer
+====================
+*/
+static nvrhi::IBindingSet *VK_GI_ParticleSet( nvrhi::rt::IAccelStruct *tlas ) {
+	int freeSlot = -1;
+	for ( int i = 0; i < VK_MAX_FRAMES + 2; i++ ) {
+		if ( vkgi.particleSets[i] && vkgi.particleSetTlas[i] == tlas && vkgi.particleSetVertexes[i] == vkgi.particleVertexes ) {
+			return vkgi.particleSets[i];
+		}
+		if ( !vkgi.particleSets[i] && freeSlot < 0 ) {
+			freeSlot = i;
+		}
 	}
+	if ( freeSlot < 0 ) {
+		for ( int i = 0; i < VK_MAX_FRAMES + 2; i++ ) {
+			vkgi.particleSets[i] = nullptr;
+		}
+		freeSlot = 0;
+	}
+	nvrhi::BindingSetDesc desc;
+	VK_GI_FillParticleLight( desc, tlas );
+	vkgi.particleSets[freeSlot] = vkr.device->createBindingSet( desc, vkgi.passes[GIP_PARTICLE_LIGHT].layout );
+	vkgi.particleSetTlas[freeSlot] = tlas;
+	vkgi.particleSetVertexes[freeSlot] = vkgi.particleVertexes;
+	return vkgi.particleSets[freeSlot];
+}
+
+/*
+====================
+VK_GI_ParticlePass
+
+	The light of the lit particles, after the grid and this frame's volume update. A pass of its own on the graphics
+	queue: it reads the vertexes of the particle collisions, which are a vertex buffer the async queue can't take
+====================
+*/
+static void VK_GI_ParticlePass( nvrhi::ICommandList *cmd, void * ) {
+	cmd->writeBuffer( vkgi.particlePoints, vkgi.particlePlaces.data(), vkgi.particlePlaces.size() * sizeof( idVec4 ) );
+	if ( !vkgi.particleSpaceRows.empty() ) {
+		cmd->writeBuffer( vkgi.particleSpaces, vkgi.particleSpaceRows.data(), vkgi.particleSpaceRows.size() * sizeof( idVec4 ) );
+	}
+	VK_GI_Dispatch( cmd, GIP_PARTICLE_LIGHT, (uint32_t)vkgi.particlePlaces.size() / 64, 1, 1 );
 }
 
 /*
@@ -1713,7 +1799,11 @@ static bool VK_GI_IsLitParticle( const drawSurf_t *surf ) {
 	}
 	// render snapshot, the entityDef may be gone (r_renderThread)
 	if ( !dynamic_cast<const idRenderModelPrt *>( surf->space->hModel ) ) {
-		return false;
+		// the game's smoke (idSmokeParticles): every puff of a level in one surface, so only lit place by place
+		if ( r_vkParticleLightDetail.GetInteger() <= 0 || !surf->space->hModel
+			|| idStr::Cmp( surf->space->hModel->Name(), "_SmokeParticle_Snapshot_" ) != 0 ) {
+			return false;
+		}
 	}
 	const char *name = material->GetName();
 	// "explosion_smoke" is smoke: a medium word wins over a glow word
@@ -1741,32 +1831,147 @@ static bool VK_GI_IsLitParticle( const drawSurf_t *surf ) {
 
 /*
 ====================
+VK_GI_ParticlePlaces
+
+	How many places a surface of numVerts vertexes takes in the light table
+====================
+*/
+static int VK_GI_ParticlePlaces( int numVerts, int shift ) {
+	return shift < 0 ? 1 : ( ( numVerts - 1 ) >> shift ) + 1;
+}
+
+/*
+====================
+VK_GI_ParticleIsLarge
+
+	Whether the particles of a surface are wide enough on the screen for light that changes across their picture. The
+	first particle stands for all: those of one stage are about the same size
+====================
+*/
+static bool VK_GI_ParticleIsLarge( const viewDef_t *view, const drawSurf_t *surf, const idDrawVert *verts ) {
+	const idVec3 &corner = verts[0].xyz;
+	const float size = Max( ( verts[1].xyz - corner ).Length(), Max( ( verts[2].xyz - corner ).Length(), ( verts[3].xyz - corner ).Length() ) );
+	const idVec3 local = surf->geo->bounds.GetCenter();
+	idVec3 center;
+	R_LocalPointToGlobal( surf->space->modelMatrix, local, center );
+	const float nearest = ( center - view->renderView.vieworg ).Length() - surf->geo->bounds.GetRadius( local );
+	return size > VK_GI_PARTICLE_CORNER_SIZE * Max( nearest, 1.0f );
+}
+
+/*
+====================
+VK_GI_AddParticlePlaces
+
+	The places of one surface. Every particle is a quad of four vertexes (idParticleStage::CreateParticle, also for each
+	link of a trail). A corner's place lies halfway to the middle of its quad: the corner itself is often inside the wall
+	or floor that the smoke hangs on, where no light reaches.
+
+	A place is ( world position, lights with a shadow ray ). Particles that collide are drawn from the collision pass's
+	vertexes, which only the graphics card knows; their places are ( first vertex of the quad in that buffer, corner or
+	4 for the middle, surface space, -1 - lights with a shadow ray ) and particle_light.comp reads the positions
+====================
+*/
+static void VK_GI_AddParticlePlaces( const drawSurf_t *surf, int shift, float shadowed ) {
+	const srfTriangles_t *tri = surf->geo;
+	const float *model = surf->space->modelMatrix;
+	idVec3 world;
+	if ( shift < 0 ) {
+		R_LocalPointToGlobal( model, tri->bounds.GetCenter(), world );
+		vkgi.particlePlaces.push_back( idVec4( world.x, world.y, world.z, shadowed ) );
+		return;
+	}
+	const int places = VK_GI_ParticlePlaces( tri->numVerts, shift );
+	nvrhi::IBuffer *collided = NULL;
+	uint64_t offset = 0;
+	if ( VK_Particles_Geometry( tri, &collided, &offset ) && (int)vkgi.particleSpaceRows.size() < VK_GI_MAX_PARTICLE_SPACES * 3 ) {
+		const float space = (float)( vkgi.particleSpaceRows.size() / 3 );
+		for ( int row = 0; row < 3; row++ ) {
+			vkgi.particleSpaceRows.push_back( idVec4( model[row], model[4 + row], model[8 + row], model[12 + row] ) );
+		}
+		vkgi.particleVertexes = collided;
+		const int base = (int)( offset / sizeof( idDrawVert ) );
+		for ( int i = 0; i < places; i++ ) {
+			const int vertex = i << shift;
+			vkgi.particlePlaces.push_back( idVec4( (float)( base + ( vertex & ~3 ) ), shift == 0 ? (float)( vertex & 3 ) : 4.0f, space, -1.0f - shadowed ) );
+		}
+		return;
+	}
+	const idDrawVert *verts = (const idDrawVert *)VK_SurfaceVertexes( tri );
+	for ( int i = 0; i < places; i++ ) {
+		const int vertex = i << shift;
+		const idDrawVert *quad = verts + ( vertex & ~3 );
+		idVec3 local = ( quad[0].xyz + quad[1].xyz + quad[2].xyz + quad[3].xyz ) * 0.25f;
+		if ( shift == 0 ) {
+			local = ( local + verts[vertex].xyz ) * 0.5f;
+		}
+		R_LocalPointToGlobal( model, local, world );
+		vkgi.particlePlaces.push_back( idVec4( world.x, world.y, world.z, shadowed ) );
+	}
+}
+
+/*
+====================
 VK_GI_CollectParticles
 
-	The lit particle surfaces of the view get a place in the light table (their bounds center in world space)
+	The lit particle surfaces of the view get their places in the light table: one for the surface (its bounds center),
+	one per particle or one per corner (r_vkParticleLightDetail). Needs this frame's VK_Particles_AddPasses before it
 ====================
 */
 static void VK_GI_CollectParticles( const viewDef_t *view ) {
-	vkgi.particlePlaces.clear();
-	vkgi.particleIndex.clear();
+	typedef struct {
+		const drawSurf_t *	surf;
+		int					shift;
+	} litSurface_t;
+	static std::vector<litSurface_t> lit;
+
+	VK_GI_ForgetParticles();
 	vkgi.particleView = view;
 	if ( !r_vkParticleLighting.GetBool() || !vkgi.particleLight ) {
 		return;
 	}
-	const float shadowed = (float)idMath::ClampInt( 0, 16, r_vkParticleShadowedLights.GetInteger() );
-	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
+	const int detail = r_vkParticleLightDetail.GetInteger();
+	const int budget = idMath::ClampInt( 256, VK_GI_MAX_PARTICLE_LIGHTS, r_vkParticleLightPoints.GetInteger() );
+	lit.clear();
+	int total = 0;
+	for ( int i = 0; i < view->numDrawSurfs && (int)lit.size() < budget; i++ ) {
 		const drawSurf_t *surf = view->drawSurfs[i];
 		if ( !surf->geo || surf->material->GetSort() < SS_DECAL || !VK_GI_IsLitParticle( surf ) ) {
 			continue;
 		}
-		if ( (int)vkgi.particlePlaces.size() >= VK_GI_MAX_PARTICLE_LIGHTS ) {
-			break;
+		litSurface_t l;
+		l.surf = surf;
+		l.shift = -1;
+		const srfTriangles_t *tri = surf->geo;
+		if ( detail > 0 && tri->numVerts >= 4 && ( tri->numVerts & 3 ) == 0 ) {
+			const idDrawVert *verts = (const idDrawVert *)VK_SurfaceVertexes( tri );
+			if ( verts ) {
+				l.shift = detail > 1 && VK_GI_ParticleIsLarge( view, surf, verts ) ? 0 : 2;
+			}
 		}
-		const idVec3 local = surf->geo->bounds.GetCenter();
-		idVec3 world;
-		R_LocalPointToGlobal( surf->space->modelMatrix, local, world );
-		vkgi.particleIndex[surf] = (int)vkgi.particlePlaces.size();
-		vkgi.particlePlaces.push_back( idVec4( world.x, world.y, world.z, shadowed ) );
+		total += VK_GI_ParticlePlaces( tri->numVerts, l.shift );
+		lit.push_back( l );
+	}
+	// over the budget: first no corners, then two, four, eight... particles share a place
+	for ( int coarser = 2; total > budget && coarser < 24; coarser++ ) {
+		total = 0;
+		for ( litSurface_t &l : lit ) {
+			if ( l.shift >= 0 ) {
+				l.shift = Max( l.shift, coarser );
+			}
+			total += VK_GI_ParticlePlaces( l.surf->geo->numVerts, l.shift );
+		}
+	}
+	const float shadowed = (float)idMath::ClampInt( 0, 16, r_vkParticleShadowedLights.GetInteger() );
+	for ( const litSurface_t &l : lit ) {
+		vkParticleLightEntry_t entry;
+		entry.first = (int)vkgi.particlePlaces.size();
+		entry.shift = l.shift;
+		vkgi.particleIndex[l.surf] = entry;
+		VK_GI_AddParticlePlaces( l.surf, l.shift, shadowed );
+	}
+	// whole groups of threads
+	while ( vkgi.particlePlaces.size() & 63 ) {
+		vkgi.particlePlaces.push_back( idVec4( 0.0f, 0.0f, 0.0f, VK_GI_PARTICLE_POINT_UNUSED ) );
 	}
 }
 
@@ -1774,10 +1979,11 @@ static void VK_GI_CollectParticles( const viewDef_t *view ) {
 ====================
 VK_GI_ParticleLight
 
-	The light table slot and the surface's entry, false when it isn't lit this view
+	The light table slot and the surface's places in it, false when it isn't lit this view. shift -1: the surface has the
+	one place index, else vertex v has place index + ( v >> shift )
 ====================
 */
-bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index ) {
+bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index, int &shift ) {
 	if ( vkgi.particleView != VK_Backend_View() || vkgi.particlePlaces.empty() || !( vkgi.giActive || vkgi.fogActive ) ) {
 		return false;
 	}
@@ -1786,7 +1992,8 @@ bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index ) {
 		return false;
 	}
 	slot = VK_GLEmu_ExternalSlot( 1, vkgi.particleLight );
-	index = it->second;
+	index = it->second.first;
+	shift = it->second.shift;
 	return slot >= 0;
 }
 
@@ -1834,9 +2041,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 	vkgi.giActive = vkgi.fogActive = false;
 	// no lit particles unless this view runs the world pass
-	vkgi.particlePlaces.clear();
-	vkgi.particleIndex.clear();
-	vkgi.particleView = NULL;
+	VK_GI_ForgetParticles();
 	vkgi.updatedCascade = -1;
 	vkgi.worldPass = -1;
 	if ( !vkgi.initialized || !in.tlas || !in.lights ) {
@@ -2076,9 +2281,15 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.fogActive = fog;
 	VK_GI_CollectParticles( view );
 	for ( int p = 0; p < GIP_COUNT; p++ ) {
-		const bool runs = VK_GI_PassNeeded( p ) && !( p == GIP_GATHER && vkgi.mode != 0 ) && !( p == GIP_FOG_INJECT && !fog );
+		const bool runs = VK_GI_PassNeeded( p ) && !( p == GIP_GATHER && vkgi.mode != 0 ) && !( p == GIP_FOG_INJECT && !fog )
+			&& !( p == GIP_PARTICLE_LIGHT && vkgi.particlePlaces.empty() );
 		vkgiSpans[p] = runs && vkgi.historyView && vkgiStepNames[p] ? VK_Graph_TakeDetailSpan( vkgiStepNames[p] ) : -1;
 		if ( !VK_GI_PassNeeded( p ) ) {
+			vkgiSets.sets[p] = NULL;
+			continue;
+		}
+		if ( p == GIP_PARTICLE_LIGHT ) {
+			// its own pass below: the set follows a buffer of the particle collisions
 			vkgiSets.sets[p] = NULL;
 			continue;
 		}
@@ -2096,6 +2307,17 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.worldPass = worldPass;
 	VK_Graph_DependsOn( worldPass, in.lightTilePass );
 	VK_Graph_DependsOn( worldPass, in.tlasPass );
+	if ( !vkgi.particlePlaces.empty() ) {
+		vkgiSets.sets[GIP_PARTICLE_LIGHT] = VK_GI_ParticleSet( in.tlas );
+		if ( vkgiSets.sets[GIP_PARTICLE_LIGHT] ) {
+			// the collision pass was added before this one and is on the same queue, so it has run by then
+			const int particlePass = VK_Graph_AddPass( "particle light", VKQ_GRAPHICS, VK_GI_ParticlePass, NULL );
+			VK_Graph_DependsOn( particlePass, worldPass );
+			VK_Graph_DependsOn( particlePass, in.tlasPass );
+		} else {
+			VK_GI_ForgetParticles();	// drawn with their full color, like without the light grid
+		}
+	}
 	int lastPass = worldPass;
 	if ( gi ) {
 		const int gatherPass = VK_Graph_AddPass( "GI gather", VKQ_GRAPHICS, VK_GI_GatherPass, NULL );
