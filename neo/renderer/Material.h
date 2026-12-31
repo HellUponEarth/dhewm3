@@ -462,6 +462,10 @@ public:
 	float				GetDetailSize( void ) const { return detailSize; }			// <= 0: the kind's own
 	idImage *			GetDetailImage( void ) const;								// NULL without "detailMap"
 	// End of Code Modification - Detail Textures
+	// Code Modification - Weathering: "weathering <dust> <grime> <rust>", 0-1 each: how much of each the engine adds to this
+	// material instead of the guess from its name (Vulkan/vk_weather.cpp). NULL = not set.
+	const float *		GetWeathering( void ) const { return weathering[0] >= 0.0f ? weathering : NULL; }
+	// End of Code Modification - Weathering
 	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
 	// their first hit with r_vkParticleCollisions instead of bouncing
 	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
@@ -837,6 +841,7 @@ private:
 	idStr				detailImageName;	// empty = no map of its own
 	mutable idImage *	detailImage;		// loaded with the material
 	// End of Code Modification - Detail Textures
+	float				weathering[3];		// Code Modification - Weathering: dust, grime, rust; [0] < 0 = not set
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
 	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials

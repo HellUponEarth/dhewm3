@@ -785,7 +785,7 @@ typedef struct {
 	// the fine texture that shows up close (DetailTextures.h, shaders/detail_surface.glsl)
 	uint32_t	detailTexture;		// bindless slot | sampler << 24
 	uint32_t	detailParms;		// VK_DETAIL_* bit fields, 0 = no detail
-	uint32_t	weather;			// reserved: dust, grime and rust
+	uint32_t	weather;			// dust | grime << 10 | rust << 20 the material takes at most, 10 bits each (vk_weather.cpp)
 	uint32_t	shine;				// brushed metal, lacquer, cloth (R_Shine_Pack), 0 = none
 	// skin wrinkles (shaders/skin_wrinkles.glsl), 0 = none: depth / 4 in 15 bits | 32768 to show the pressure |
 	// unorm16 distance between two folds / 4 units << 16
@@ -989,6 +989,13 @@ void					VK_DecalUnproject( const float viewProj[16], float rows[3][4] );	// Dec
 void					VK_LevelDecals_Init( void );
 void					VK_LevelDecals_Shutdown( void );
 void					VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked );
+
+// Weathering: dust, grime and rust the engine adds (vk_weather.cpp)
+void					VK_Weather_Init( void );
+void					VK_Weather_Shutdown( void );
+void					VK_Weather_MaterialAmounts( const idMaterial *material, const char *mapName, float amounts[3] );
+uint32_t				VK_Weather_Pack( const float amounts[3] );
+void					VK_Weather_AddPass( const viewDef_t *view );
 
 enum {
 	VK_GBUFFER_ALBEDO,

@@ -2104,6 +2104,7 @@ static void VK_Cleanup( void ) {
 	// the decals use the material passes' sets, and those the visibility buffer's targets.
 	VK_Decals_Shutdown();
 	VK_LevelDecals_Shutdown();
+	VK_Weather_Shutdown();
 	VK_Material_Shutdown();
 	// the visibility buffer uses the scene's buffers.
 	VK_VisBuffer_Shutdown();
@@ -2262,6 +2263,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Material_Init();
 	VK_Decals_Init();
 	VK_LevelDecals_Init();
+	VK_Weather_Init();
 	// acceleration structures, light tiles, SSDO, lighting.
 	VK_RT_Init();
 	VK_Sky_Init();		// the fog binds its air

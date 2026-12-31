@@ -425,6 +425,50 @@ Measured on a software renderer (lavapipe) with 4000 decals and new ones each ti
 0.1 ms, the decal pass 83 to 38 ms. The level's decals (960 x 540): 6.5 to 5.5 ms without overlaps, 8.5 to 8.0 ms when many overlap.
 Not measured on a real card yet.
 
+### Weathering: dust, grime and rust (`r_vkWeather 1`)
+
+The base is old, and no texture has to say so: two compute passes (`vk_weather.cpp`) add the dirt to the finished G-buffer,
+after the materials and before the decals, so blood lies on the dust. `weather_corners.comp` finds where surfaces meet,
+`weather.comp` changes the surfaces.
+
+* **Dust** settles on what faces up: the tops of pipes, ledges, crates, and floors, thickest along the walls. Mars dust is
+  red-brown; levels with "hell" in their name get ash.
+* **Grime** gathers where two surfaces meet (the foot of a wall, the inside of a frame, behind a pipe), in the crevices that a
+  PBR material's occlusion map knows, and in streaks down walls.
+* **Rust** eats bare metal in patches, first in corners and under streaks. Bare metal is a pixel with metalness (PBR
+  materials) or a bright specular map (the original ones), so paint on the same texture stays paint.
+
+It changes color, roughness, metalness and specular color, never the normal. Where a pixel is in the level decides what it
+gets, so the dirt stays put when the camera moves; on doors, lifts and props it is where the pixel is on the model, so it moves
+with them, and each copy of a model has its patches elsewhere. Only the search for corners reads the screen: at every second
+pixel of every second row, `r_vkWeatherTaps` points in a fixed spiral on the surface, within `r_vkWeatherCorners` world units
+(at most 256 pixels at 1080p), are tested for lying behind what the view shows there. The four texels of a 2 x 2 block turn
+the spiral differently and are read together, which hides the steps of so few points. Monsters, characters, the weapon in the
+hand, skin, hair, eyes, liquids, glass, lamps and screens stay clean, and a monster next to a wall is no corner.
+
+How much a material takes: `VK_Weather_MaterialAmounts` guesses from its name and the level's (clean in Mars City before the
+invasion, Administration and the labs; more in the old and the wet levels), or the material says it itself:
+
+    weathering <dust> <grime> <rust>      0-1 each, "weathering 0 0 0" keeps a material clean
+
+| Setting | Default | |
+|---|---|---|
+| `r_vkWeather` | 1 | 0 = no pass, every surface as its textures are |
+| `r_vkWeatherDust`, `r_vkWeatherGrime`, `r_vkWeatherRust` | 1 | amount of each, 0 to 2 |
+| `r_vkWeatherCorners` | 20 | reach of the dirt from a corner in world units, 0 = no search, the first pass is left out |
+| `r_vkWeatherTaps` | 12 | points per texel for that search (4 to 24) |
+| `r_vkShowWeather` | 0 | surfaces glow red where rust, green where dust, blue where grime is added |
+
+The path tracer starts from the same G-buffer and shows the same. What a ray hits on its way (reflections, bounce light) is the
+clean material. What hides a corner from the view also hides it from the search: the dirt at the foot of a wall ends where a
+crate stands in front of it, and it thins towards the edge of the screen.
+
+Cost: the first pass reads 4 + `r_vkWeatherTaps` view distances for a quarter of the pixels, the second about seven noise
+lookups and a dozen reads per pixel of the level; other pixels leave after two reads. Half a megabyte at 1080p. On the software
+renderer (lavapipe, 640 x 360, a test room) both together take 35 to 47 ms where SSAO takes 35 to 39 and the materials 92: about
+the cost of SSAO. Not measured on a real card yet. Tested in that room only (`r_vkShowWeather`, monsters stay clean); not with
+path tracing, not on entities that move, not in the game's levels.
+
 ## Stage 5 (ray tracing, shadows, direct lighting): what works
 
 Doom 3 is lit on Vulkan from this stage on.
@@ -1383,6 +1427,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_visbuffer.cpp`: two phase culling, visibility buffer raster, HZB, debug view.
 * `vk_material.cpp`: material classification and VRCS, compute material evaluation, decals, G-buffer update.
 * `vk_decals.cpp`, `vk_level_decals.cpp`: decal volumes and the level's decals by number.
+* `vk_weather.cpp`: dust, grime and rust added to the G-buffer.
 * `vk_raytrace.cpp`: BLAS cache and per frame builds, per frame TLAS.
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).

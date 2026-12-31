@@ -132,7 +132,7 @@ struct Surface {
 	// the fine texture that shows up close (detail_surface.glsl)
 	uint	detailTexture;		// bindless slot | sampler << 24
 	uint	detailParms;		// 6 bits each: normal, shade, roughness strength (63 = 2.0), fade bias; 8 bits: scale. 0 = none
-	uint	weather;			// reserved: dust, grime and rust
+	uint	weather;			// dust | grime << 10 | rust << 20 the material takes at most, 10 bits each (weather.comp)
 	uint	shine;				// brushed metal, lacquer, cloth: kind | 7 bits << 2 | 7 bits << 9 (shine_gbuffer.glsl), 0 = none
 	uint	wrinkle;			// skin_wrinkles.glsl, 0 = none: depth / 4 in 15 bits | 32768 debug | unorm16 fold distance / 4 << 16
 	uint	unused0, unused1, unused2;

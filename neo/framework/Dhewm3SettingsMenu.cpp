@@ -1845,6 +1845,12 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkMaterialShine", "Fitting Shine for Original Materials", OT_BOOL ),
 	CVarOption( "r_vkWetness", "Wet Floors and Damp Walls (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	// End of Code Modification - Scarier Visuals
+	// Code Modification - Weathering
+	CVarOption( "r_vkWeather", "Dust, Grime and Rust Added by the Engine", OT_BOOL ),
+	CVarOption( "r_vkWeatherDust", "Dust on Tops of Pipes, Ledges and Floors", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkWeatherGrime", "Grime in Corners and Down Walls", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkWeatherRust", "Rust on Bare Metal", OT_FLOAT, 0.0f, 2.0f ),
+	// End of Code Modification - Weathering
 	CVarOption( "r_vkParticleCollisions", "Particle Collisions", OT_BOOL ),
 	// Code Modification - Volumetric Gas
 	CVarOption( "r_vkVolumetricParticles", "Volumetric Smoke and Fire (off = the original sprites)", OT_BOOL ),

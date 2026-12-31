@@ -2435,6 +2435,7 @@ struct vkMaterialLook_t {
 	float	sheen;
 	int		detail;			// detailKind_t
 	float	detailRepeat;	// units of the world one repeat of the base texture covers, 0 = not measured yet
+	float	weather[3];		// dust, grime, rust (vk_weather.cpp)
 };
 static std::vector<vkMaterialLook_t>	vkMaterialLooks;	// by material index
 static idStr							vkMaterialLookMap;
@@ -2487,6 +2488,7 @@ static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
 	}
 	look.known = true;
 	const idStr name = material->GetName();
+	VK_Weather_MaterialAmounts( material, vkMaterialLookMap, look.weather );
 	if ( name.Icmpn( "textures/", 9 ) == 0 ) {
 		// clean, or nothing that water lies on; and there is no rain on Mars
 		static const char * const dry[] = { "carpet", "office", "tile_clean", "/glass", "/skies", "/outside", "/rock", "canyon", "marsrock",
@@ -2871,6 +2873,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 			out.wetness = (uint32_t)idMath::FtoiFast( floorWater * 65535.0f ) | ( (uint32_t)idMath::FtoiFast( wallWater * 65535.0f ) << 16 );
 		}
 	}
+	out.weather = VK_Weather_Pack( look.weather );	// only what the visibility buffer draws is ever asked for it
 	if ( look.sheen > 0.0f && !material->HasPBR() && !( out.flags & VK_SURFACE_EYE ) ) {	// an eye has a wet front of its own
 		out.sheen = (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, look.sheen * r_vkFlesh.GetFloat() ) * 65535.0f );
 	}
