@@ -73,6 +73,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "DeathThroes.h"	// Code Modification - Slow Deaths
+#include "Coop.h"	// Code Modification - Co-op
 #include "Guts.h"	// Code Modification - Guts
 #include "Organs.h"	// Code Modification - Organs
 #include "Gore.h"	// Code Modification - Gore
@@ -281,6 +282,7 @@ void idGameLocal::Clear( void ) {
 
 	localClientNum = 0;
 	isMultiplayer = false;
+	isCoop = false;	// Code Modification - Co-op
 	isServer = false;
 	isClient = false;
 	realClientTime = 0;
@@ -429,6 +431,7 @@ void idGameLocal::Shutdown( void ) {
 	Printf( "----- Game Shutdown -----\n" );
 
 	mpGame.Shutdown();
+	coop.Free();	// Code Modification - Co-op
 
 	MapShutdown();
 
@@ -1255,12 +1258,14 @@ void idGameLocal::MapPopulate( void ) {
 	// spawnCount - 1 is the number of entities spawned into the map, their indexes started at MAX_CLIENTS (included)
 	// mapSpawnCount is used as the max index of map entities, it's the first index of non-map entities
 	mapSpawnCount = MAX_CLIENTS + spawnCount - 1;
+	coop.MapSpawned();	// Code Modification - Co-op
 
 	// execute pending events before the very first game frame
 	// this makes sure the map script main() function is called
 	// before the physics are run so entities can bind correctly
 	Printf( "==== Processing events ====\n" );
 	idEvent::ServiceEvents();
+	coop.MapPopulated();	// Code Modification - Co-op
 }
 
 /*
@@ -1272,7 +1277,10 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 
 	this->isServer = isServer;
 	this->isClient = isClient;
-	this->isMultiplayer = isServer || isClient;
+	// Code Modification - Co-op: the single player game, so none of the multiplayer rules
+	this->isCoop = ( isServer || isClient ) && gameType == GAME_COOP;
+	this->isMultiplayer = ( isServer || isClient ) && !isCoop;
+	// End of Code Modification - Co-op
 
 	if ( mapFileName.Length() ) {
 		MapShutdown();
@@ -1284,6 +1292,8 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 
 	gameRenderWorld = renderWorld;
 	gameSoundWorld = soundWorld;
+
+	coop.BeginMap();	// Code Modification - Co-op
 
 	LoadMap( mapName, randseed );
 
@@ -1474,6 +1484,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	savegame.ReadBool( skipCinematic );
 
 	savegame.ReadBool( isMultiplayer );
+	isCoop = false;	// Code Modification - Co-op
 	savegame.ReadInt( (int &)gameType );
 
 	savegame.ReadInt( framenum );
@@ -1643,6 +1654,7 @@ void idGameLocal::MapShutdown( void ) {
 
 	// reset the script to the state it was before the map was started
 	program.Restart();
+	coop.Shutdown();	// Code Modification - Co-op
 
 	if ( smokeParticles ) {
 		smokeParticles->Shutdown();
@@ -1993,6 +2005,7 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
 
 	// they can connect
 	Printf( "SpawnPlayer: %i\n", clientNum );
+	coop.BeforeSpawn( clientNum );	// Code Modification - Co-op
 
 	args.SetInt( "spawn_entnum", clientNum );
 	args.Set( "name", va( "player%d", clientNum + 1 ) );
@@ -2101,7 +2114,7 @@ be correct for single player.
 */
 idPlayer *idGameLocal::GetLocalPlayer() const {
 	if ( localClientNum < 0 ) {
-		return NULL;
+		return isCoop ? coop.FirstPlayer() : NULL;	// Code Modification - Co-op: "the player" of the campaign, on a dedicated server
 	}
 
 	if ( !entities[ localClientNum ] || !entities[ localClientNum ]->IsType( idPlayer::Type ) ) {
@@ -2347,6 +2360,18 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 
 	player = GetLocalPlayer();
 
+	// Code Modification - Co-op: the campaign's code needs a player. An empty server only lets the time go by, clients take it from there.
+	if ( isCoop && !player ) {
+		framenum++;
+		previousTime = time;
+		msec = CalcMSec( framenum );
+		time += msec;
+		realClientTime = time;
+		memset( &ret, 0, sizeof( ret ) );
+		return ret;
+	}
+	// End of Code Modification - Co-op
+
 	if ( !isMultiplayer && g_stopTime.GetBool() ) {
 		// clear any debug lines from a previous frame
 		gameRenderWorld->DebugClearLines( time + 1 );
@@ -2365,7 +2390,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		// Code Modification - Modern Multiplayer: the network code and the clients count exactly 16 msec per frame. With a
 		// server clock 4% faster than that, blood, sounds and other events reached the clients later and later
 		// ( two and a half seconds after a minute )
-		if ( isMultiplayer ) {
+		if ( isMultiplayer || isCoop ) {	// Code Modification - Co-op: isCoop
 			msec = USERCMD_MSEC;
 		}
 		// End of Code Modification - Modern Multiplayer
@@ -2513,6 +2538,8 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 				time, timer_think.Milliseconds() + timer_events.Milliseconds(),
 				timer_think.Milliseconds(), timer_events.Milliseconds(), num );
 		}
+
+		coop.RunFrame();	// Code Modification - Co-op: takes the command for the next level
 
 		// build the return value
 		ret.consistencyHash = 0;
@@ -3048,7 +3075,7 @@ idGameLocal::CheatsOk
 bool idGameLocal::CheatsOk( bool requirePlayer ) {
 	idPlayer *player;
 
-	if ( isMultiplayer && !cvarSystem->GetCVarBool( "net_allowCheats" ) ) {
+	if ( ( isMultiplayer || isCoop ) && !cvarSystem->GetCVarBool( "net_allowCheats" ) ) {	// Code Modification - Co-op
 		Printf( "Not allowed in multiplayer.\n" );
 		return false;
 	}
@@ -3080,6 +3107,11 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
 	}
 
 	if ( !spawnArgs.GetInt( "spawn_entnum", "0", spawn_entnum ) ) {
+		// Code Modification - Co-op
+		spawn_entnum = coop.LocalEntityNumber();
+	}
+	if ( spawn_entnum < 0 ) {
+		// End of Code Modification - Co-op
 		while( entities[firstFreeIndex] && firstFreeIndex < ENTITYNUM_MAX_NORMAL ) {
 			firstFreeIndex++;
 		}
@@ -3096,7 +3128,7 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
 	ent->spawnArgs.TransferKeyValues( spawnArgs );
 
 	if ( spawn_entnum >= num_entities ) {
-		num_entities++;
+		num_entities = isCoop ? spawn_entnum + 1 : num_entities + 1;	// Code Modification - Co-op: clients don't fill the numbers in order
 	}
 }
 
@@ -3133,7 +3165,7 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
 	idClass *obj;
 
 #if _DEBUG
-	if ( isClient ) {
+	if ( isClient && !isCoop ) {	// Code Modification - Co-op: heads and the like
 		assert( bIsClientReadSnapshot );
 	}
 #endif
@@ -3150,6 +3182,7 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
 		}
 		obj = classdef.CreateInstance();
 		obj->CallSpawn();
+		coop.EntitySpawned( static_cast<idEntity *>( obj ) );	// Code Modification - Co-op
 	}
 
 	catch( idAllocError & ) {
@@ -3214,6 +3247,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 		}
 
 		obj->CallSpawn();
+		// Code Modification - Co-op
+		if ( obj->IsType( idEntity::Type ) ) {
+			coop.EntitySpawned( static_cast<idEntity *>( obj ) );
+		}
+		// End of Code Modification - Co-op
 
 		if ( ent && obj->IsType( idEntity::Type ) ) {
 			*ent = static_cast<idEntity *>(obj);
@@ -3230,6 +3268,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
 			Warning( "Could not spawn '%s'.  Script function '%s' not found%s.", classname, spawn, error.c_str() );
 			return false;
 		}
+		// Code Modification - Co-op: scripts run on the server
+		if ( coop.IsClient() ) {
+			return true;
+		}
+		// End of Code Modification - Co-op
 		idThread *thread = new idThread( func );
 		thread->DelayedStart( 0 );
 		return true;
@@ -3635,6 +3678,12 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
 			continue;
 		}
 
+		// Code Modification - Co-op: players appear next to each other
+		if ( isCoop && ent->IsType( idPlayer::Type ) && hit->IsType( idPlayer::Type ) ) {
+			continue;
+		}
+		// End of Code Modification - Co-op
+
 		// nail it
 		if ( hit->IsType( idPlayer::Type ) && static_cast< idPlayer * >( hit )->IsInTeleport() ) {
 			static_cast< idPlayer * >( hit )->TeleportDeath( ent->entityNumber );
@@ -4033,7 +4082,10 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 
 	// this should fix going into a cinematic when dead.. rare but happens
 	idPlayer *client = GetLocalPlayer();
-	if ( client->health <= 0 || client->AI_DEAD ) {
+	// Code Modification - Co-op: the dead come back for a cutscene, the level can't go on without it
+	coop.CinematicChanged( cam != NULL );
+	if ( !isCoop && ( client->health <= 0 || client->AI_DEAD ) ) {
+	// End of Code Modification - Co-op
 		return;
 	}
 
@@ -4125,6 +4177,12 @@ idGameLocal::SkipCinematic
 =============
 */
 bool idGameLocal::SkipCinematic( void ) {
+	// Code Modification - Co-op: skipping runs the game as fast as it can, no client could follow
+	if ( isCoop ) {
+		return false;
+	}
+	// End of Code Modification - Co-op
+
 	if ( camera ) {
 		if ( camera->spawnArgs.GetBool( "disconnect" ) ) {
 			camera->spawnArgs.SetBool( "disconnect", false );
@@ -4396,6 +4454,11 @@ void idGameLocal::UpdateServerInfoFlags() {
 	} else if ( ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "Last Man" ) == 0 ) ) {
 		gameType = GAME_LASTMAN;
 	}
+	// Code Modification - Co-op
+	if ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "Co-op" ) == 0 ) {
+		gameType = GAME_COOP;
+	}
+	// End of Code Modification - Co-op
 	if ( gameType == GAME_LASTMAN ) {
 		if ( !serverInfo.GetInt( "si_warmup" ) ) {
 			common->Warning( "Last Man Standing - forcing warmup on" );

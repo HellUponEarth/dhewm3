@@ -382,6 +382,8 @@ protected:
 	refSound_t				refSound;							// used to present sound to the audio engine
 
 private:
+	friend class			idCoop;	// Code Modification - Co-op
+
 	idPhysics_Static		defaultPhysicsObj;					// default physics object
 	idPhysics *				physics;							// physics used for this entity
 	idEntity *				bindMaster;							// entity bound to if unequal NULL
@@ -507,6 +509,7 @@ typedef struct damageEffect_s {
 } damageEffect_t;
 
 class idAnimatedEntity : public idEntity {
+	friend class			idCoop;	// Code Modification - Co-op
 	friend class			idTearManager;	// Code Modification - Flesh Tearing
 public:
 	CLASS_PROTOTYPE( idAnimatedEntity );

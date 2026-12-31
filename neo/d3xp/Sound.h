@@ -59,6 +59,8 @@ public:
 	virtual void	ShowEditingDialog( void );
 
 private:
+	friend class	idCoop;	// Code Modification - Co-op
+
 	float			lastSoundVol;
 	float			soundVol;
 	float			random;

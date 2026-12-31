@@ -133,6 +133,8 @@ public:
 	virtual void			UnlinkCombat( void );
 
 protected:
+	friend class			idCoop;	// Code Modification - Co-op
+
 	idEntity *				body;
 	idClipModel *			combatModel;	// render model for hit detection of head
 	int						idleAnim;
@@ -149,6 +151,7 @@ idAFEntity_Base
 */
 
 class idAFEntity_Base : public idAnimatedEntity {
+	friend class			idCoop;	// Code Modification - Co-op
 	friend class			idTearManager;	// Code Modification - Flesh Tearing
 public:
 	CLASS_PROTOTYPE( idAFEntity_Base );

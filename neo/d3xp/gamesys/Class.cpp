@@ -50,6 +50,9 @@ instancing of objects.
 
 */
 
+extern const idEventDef EV_Player_StopAudioLog;	// Code Modification - Co-op
+extern const idEventDef EV_Player_HideTip;	// Code Modification - Co-op
+
 /***********************************************************************
 
   idTypeInfo
@@ -623,6 +626,11 @@ bool idClass::PostEventArgs( const idEventDef *ev, int time, int numargs, ... ) 
 	// we service events on the client to avoid any bad code filling up the event pool
 	// we don't want them processed usually, unless when the map is (re)loading.
 	// we allow threads to run fine, though.
+	// Code Modification - Co-op: audio logs and tips end on the player's own computer
+	if ( gameLocal.isCoop && ( ev == &EV_Player_StopAudioLog || ev == &EV_Player_HideTip ) ) {
+		// goes on below
+	} else
+	// End of Code Modification - Co-op
 	if ( gameLocal.isClient && ( gameLocal.GameState() != GAMESTATE_STARTUP ) && !IsType( idThread::Type ) ) {
 		return true;
 	}

@@ -61,6 +61,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Gore.h"	// Code Modification - Gore
 #include "BloodFluid.h"	// Code Modification - Liquid Blood Only
+#include "Coop.h"	// Code Modification - Co-op
 #include "ai/AI.h"	// Code Modification - Wound Reactions
 
 #include "Entity.h"
@@ -631,6 +632,7 @@ idEntity::~idEntity
 ================
 */
 idEntity::~idEntity( void ) {
+	coop.EntityRemoved( this );	// Code Modification - Co-op
 
 	if ( gameLocal.GameState() != GAMESTATE_SHUTDOWN && !gameLocal.isClient && fl.networkSync && entityNumber >= MAX_CLIENTS ) {
 		idBitMsg	msg;
@@ -1701,7 +1703,7 @@ bool idEntity::StartSoundShader( const idSoundShader *shader, const s_channelTyp
 		return true;
 	}
 
-	if ( gameLocal.isServer && broadcast ) {
+	if ( gameLocal.isServer && ( broadcast || coop.BroadcastsSound( this ) ) ) {	// Code Modification - Co-op
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
 
@@ -1747,7 +1749,7 @@ void idEntity::StopSound( const s_channelType channel, bool broadcast ) {
 		return;
 	}
 
-	if ( gameLocal.isServer && broadcast ) {
+	if ( gameLocal.isServer && ( broadcast || coop.BroadcastsSound( this ) ) ) {	// Code Modification - Co-op
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
 
@@ -3228,6 +3230,12 @@ idThread *idEntity::ConstructScriptObject( void ) {
 	// init the script object's data
 	scriptObject.ClearObject();
 
+	// Code Modification - Co-op
+	if ( !coop.RunsScript( this ) ) {
+		return NULL;
+	}
+	// End of Code Modification - Co-op
+
 	// call script object's constructor
 	constructor = scriptObject.GetConstructor();
 	if ( constructor ) {
@@ -3260,7 +3268,7 @@ void idEntity::DeconstructScriptObject( void ) {
 	const function_t *destructor;
 
 	// don't bother calling the script object's destructor on map shutdown
-	if ( gameLocal.GameState() == GAMESTATE_SHUTDOWN ) {
+	if ( gameLocal.GameState() == GAMESTATE_SHUTDOWN || coop.IsClient() ) {	// Code Modification - Co-op: IsClient. The type of a player is gone here
 		return;
 	}
 
@@ -3370,7 +3378,7 @@ void idEntity::Signal( signalNum_t signalnum ) {
 
 	assert( ( signalnum >= 0 ) && ( signalnum < NUM_SIGNALS ) );
 
-	if ( !signals ) {
+	if ( !signals || coop.IsClient() ) {	// Code Modification - Co-op: IsClient
 		return;
 	}
 
@@ -3414,6 +3422,7 @@ void idEntity::TriggerGuis( void ) {
 			renderEntity.gui[ i ]->Trigger( gameLocal.time );
 		}
 	}
+	coop.GuiTrigger( this );	// Code Modification - Co-op
 }
 
 /*
@@ -3424,6 +3433,11 @@ idEntity::HandleGuiCommands
 bool idEntity::HandleGuiCommands( idEntity *entityGui, const char *cmds ) {
 	idEntity *targetEnt;
 	bool ret = false;
+	// Code Modification - Co-op: the PDA is the only screen a client works by itself
+	if ( coop.IsClient() && !( IsType( idPlayer::Type ) && static_cast<idPlayer *>( this )->objectiveSystemOpen ) ) {
+		return false;
+	}
+	// End of Code Modification - Co-op
 	if ( entityGui && cmds && *cmds ) {
 		idLexer src;
 		idToken token, token2, token3, token4;
@@ -3647,6 +3661,12 @@ void idEntity::ActivateTargets( idEntity *activator ) const {
 	idEntity	*ent;
 	int			i, j;
 
+	// Code Modification - Co-op: triggers work on the server
+	if ( coop.IsClient() ) {
+		return;
+	}
+	// End of Code Modification - Co-op
+
 	for( i = 0; i < targets.Num(); i++ ) {
 		ent = targets[ i ].GetEntity();
 		if ( !ent ) {
@@ -3661,6 +3681,7 @@ void idEntity::ActivateTargets( idEntity *activator ) const {
 				ent->renderEntity.gui[ j ]->Trigger( gameLocal.time );
 			}
 		}
+		coop.GuiTrigger( ent );	// Code Modification - Co-op
 	}
 }
 
@@ -4043,6 +4064,7 @@ idEntity::Event_SetModel
 */
 void idEntity::Event_SetModel( const char *modelname ) {
 	SetModel( modelname );
+	coop.ModelChanged( this, modelname );	// Code Modification - Co-op
 }
 
 /*
@@ -4359,6 +4381,11 @@ void idEntity::Event_SetGuiParm( const char *key, const char *val ) {
 			if ( idStr::Icmpn( key, "gui_", 4 ) == 0 ) {
 				spawnArgs.Set( key, val );
 			}
+			// Code Modification - Co-op: scripts write the same again and again
+			if ( coop.IsServer() && idStr::Cmp( renderEntity.gui[ i ]->State().GetString( key ), val ) != 0 ) {
+				coop.GuiParm( this, key, val );
+			}
+			// End of Code Modification - Co-op
 			renderEntity.gui[ i ]->SetStateString( key, val );
 			renderEntity.gui[ i ]->StateChanged( gameLocal.time );
 		}
@@ -4373,6 +4400,12 @@ idEntity::Event_SetGuiParm
 void idEntity::Event_SetGuiFloat( const char *key, float f ) {
 	for ( int i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
 		if ( renderEntity.gui[ i ] ) {
+			// Code Modification - Co-op
+			if ( coop.IsServer() && renderEntity.gui[ i ]->State().GetFloat( key ) != f ) {
+				const idStr val = va( "%f", f );
+				coop.GuiParm( this, key, val );
+			}
+			// End of Code Modification - Co-op
 			renderEntity.gui[ i ]->SetStateString( key, va( "%f", f ) );
 			renderEntity.gui[ i ]->StateChanged( gameLocal.time );
 		}
