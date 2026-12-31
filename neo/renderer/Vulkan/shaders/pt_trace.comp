@@ -18,6 +18,7 @@
 #include "pbr_brdf.glsl"
 #include "wet_surface.glsl"
 #include "hair_surface.glsl"
+#include "shine_surface.glsl"
 #define GI_SAMPLE_VOLUMES
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
 layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;

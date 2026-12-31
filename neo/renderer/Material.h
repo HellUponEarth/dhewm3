@@ -869,6 +869,17 @@ private:
 	const idMaterial *	hairOn;					// "hairOn"
 	idList<hairLook_t>	hairLooks;				// "hairWith"
 	// End of Code Modification - Real Hair
+	// Code Modification - Surface Shine: "shine <kind> [first] [second]", brushed metal, lacquer or cloth (SurfaceShine.h).
+	// Also at the end, for the same reason.
+public:
+	int					GetShineKind( void ) const { return shineKind; }	// shineKind_t, SHINE_UNSET (-1) without the keyword
+	float				GetShineFirst( void ) const { return shineFirst; }
+	float				GetShineSecond( void ) const { return shineSecond; }
+private:
+	int					shineKind;
+	float				shineFirst;
+	float				shineSecond;
+	// End of Code Modification - Surface Shine
 };
 
 typedef idList<const idMaterial *> idMatList;

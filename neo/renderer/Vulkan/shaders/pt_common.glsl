@@ -92,6 +92,7 @@ struct PTSurface {
 	bool	unlit;
 	bool	wet;		// specular is the reflectance at normal incidence
 	bool	hair;		// specular is the direction of the strands and which one it is, packed
+	uint	model;		// SHADING_*; brushed metal, lacquer and cloth: specular is their numbers (shine_gbuffer.glsl)
 };
 
 /*
@@ -164,7 +165,7 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 		diffuse = min( ToLinear( shownAlbedo * nl * shown ), total );
 	} else
 	if ( s.pbr ) {
-		total = PBR_DirectLight( s.n, ld, s.v, s.albedo, s.roughness, s.metalness, specularScale ) * light;
+		total = SHINE_DirectLight( s.model, s.specular, s.n, ld, s.v, s.albedo, s.roughness, s.metalness, specularScale ) * light;
 		diffuse = min( DiffuseAlbedo( s ) * nl * light, total );
 	} else {
 		vec3 h = normalize( ld + s.v );

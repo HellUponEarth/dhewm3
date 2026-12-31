@@ -123,6 +123,10 @@ struct Surface {
 	uint	vtInfo;
 	uint	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint	sheen;				// unorm16 wet film on flesh and eyes
+	uint	detailTexture;		// reserved: fine detail up close
+	uint	detailParms;
+	uint	weather;			// reserved: dust, grime and rust
+	uint	shine;				// brushed metal, lacquer, cloth: kind | 7 bits << 2 | 7 bits << 9 (shine_gbuffer.glsl), 0 = none
 };
 
 const uint SURFACE_LIT					= 1u;
@@ -151,6 +155,32 @@ const uint SHADING_PBR					= 1u;	// GGX metal / roughness (PBRShading.h)
 const uint SHADING_UNLIT				= 2u;	// emissive only
 const uint SHADING_WET				= 3u;	// diffuse + a smooth liquid's reflection (wet_surface.glsl)
 const uint SHADING_HAIR				= 4u;	// strands; the specular color holds their direction (hair_surface.glsl)
+// PBR with a highlight of its own kind; the specular color holds its numbers (shine_gbuffer.glsl)
+const uint SHADING_BRUSHED			= 5u;	// brushed metal: the highlight is a streak across the brushing
+const uint SHADING_LACQUER			= 6u;	// a clear, smooth coat over the paint
+const uint SHADING_CLOTH			= 7u;	// fibres that light up towards the edges
+
+/*
+====================
+ShadingIsPBR
+
+	Albedo, roughness and metalness mean what they mean for SHADING_PBR
+====================
+*/
+bool ShadingIsPBR( uint model ) {
+	return model == SHADING_PBR || ( model >= SHADING_BRUSHED && model <= SHADING_CLOTH );
+}
+
+/*
+====================
+ShadingKeepsSpecular
+
+	The specular color of the G-buffer holds numbers of the model, not a color: never blend or scale it
+====================
+*/
+bool ShadingKeepsSpecular( uint model ) {
+	return model >= SHADING_HAIR && model <= SHADING_CLOTH;
+}
 
 // what the visibility buffer draws: one entry per cluster
 struct Cluster {

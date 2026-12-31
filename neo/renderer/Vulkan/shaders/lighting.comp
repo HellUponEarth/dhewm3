@@ -14,6 +14,7 @@
 #include "pbr_brdf.glsl"
 #include "wet_surface.glsl"
 #include "hair_surface.glsl"
+#include "shine_surface.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -499,7 +500,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	float shown = 0.0;		// the sum of what each light shows on its own
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
-	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	bool pbr = ShadingIsPBR( model ) && ( lc.options.x & LIGHTING_PBR ) != 0u;
 	vec3 strand = DecodeNormal( specRough.rg );		// hair only
 
 	vec4 contact = vec4( n, 1.0 );
@@ -594,7 +595,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 			color = WET_DirectLight( n, ld, v, albedoOcc.rgb, specRough.rgb, specRough.a, specularScale );
 		} else
 		if ( pbr ) {
-			color = PBR_DirectLight( n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
+			color = SHINE_DirectLight( model, specRough.rgb, n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
 		} else {
 			vec3 h = normalize( ld + v );
 			// the specular map counts twice, as in the stock

@@ -753,8 +753,12 @@ typedef struct {
 	uint32_t	vtInfo;
 	uint32_t	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint32_t	sheen;				// unorm16 wet film on flesh and eyes
+	uint32_t	detailTexture;		// reserved: fine detail up close
+	uint32_t	detailParms;
+	uint32_t	weather;			// reserved: dust, grime and rust
+	uint32_t	shine;				// brushed metal, lacquer, cloth (R_Shine_Pack), 0 = none
 } vkGpuSurface_t;
-typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// std430 size of Surface
+typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 304 ? 1 : -1];	// std430 size of Surface
 
 const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
 const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms

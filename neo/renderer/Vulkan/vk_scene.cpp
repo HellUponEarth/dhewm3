@@ -41,6 +41,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+#include "renderer/SurfaceShine.h"
 #include "renderer/MarsSky.h"
 #include "renderer/RenderWorld_local.h"	// mapName
 #include "renderer/BlendLayers.h"
@@ -2647,6 +2648,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	if ( look.sheen > 0.0f && !material->HasPBR() ) {
 		out.sheen = (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, look.sheen * r_vkFlesh.GetFloat() ) * 65535.0f );
 	}
+	out.shine = R_Shine_Pack( material );	// brushed metal, lacquer, cloth
 	VK_BuildSubsurface( surf, diffuse != NULL, out );
 	VK_BuildVirtualTexture( surf, out );
 	// decals have no blend layers, so their scales carry the optical depth

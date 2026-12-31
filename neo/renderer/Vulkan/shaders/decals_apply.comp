@@ -389,7 +389,7 @@ void main() {
 	ApplyDecalLayer( layers[2], 2u, dc.liquidDeepen, dc.liquidBody, surface );
 	if ( any( lessThan( left, vec3( 1.0 ) ) ) ) {
 		surface.albedo.rgb *= left;
-		surface.specular.rgb *= uint( surface.params.g * 255.0 + 0.5 ) == SHADING_HAIR ? vec3( 1.0 ) : left;	// a direction
+		surface.specular.rgb *= ShadingKeepsSpecular( uint( surface.params.g * 255.0 + 0.5 ) ) ? vec3( 1.0 ) : left;	// a direction, or numbers
 		imageStore( gEmissive, pixel, vec4( imageLoad( gEmissive, pixel ).rgb * left, 0.0 ) );
 	}
 	imageStore( gAlbedo, pixel, surface.albedo );

@@ -46,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 #include "renderer/LevelDecals.h"	// Code Modification - Decal Shapes
+#include "renderer/SurfaceShine.h"	// Code Modification - Surface Shine
 
 /*
 ================
@@ -650,6 +651,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	wallPanelsWanted = cvarSystem->GetCVarBool( "r_wallPanels" );
 	R_WallPanels_BeginMap( name );
 	// End of Code Modification - Wall Panels
+	R_Shine_LoadLists();	// Code Modification - Surface Shine: a mod's lists in shine/*.txt
 
 	// parse the file
 	while ( 1 ) {
