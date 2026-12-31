@@ -87,7 +87,9 @@ static const originalValue_t originalValues[] = {
 	{ "g_aimAssist", "0" },
 	// always run is left out: it only saves holding the key, stamina still runs out
 	{ "g_unlimitedSprint", "0" },
-	{ "g_runSpeedScale", "1" },
+	{ "g_walkSpeedScale", "1" },
+	{ "g_sprintSpeedScale", "1" },
+	{ "g_moveWeight", "0" },	// time to pick up speed
 	{ "g_jumpScale", "1" },
 	{ "g_fallDamage", "1" },
 	{ "g_playerDamageScale", "1" },

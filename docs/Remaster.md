@@ -269,7 +269,10 @@ change or the map loads.
 | `g_healthRegen` | 0 | - | health points per second, from 5 seconds after the last damage |
 | `g_unlimitedAmmo` | 0 | - | firing takes no ammo from the stock, reloading stays; not for the Soul Cube and the Artifact |
 | `g_unlimitedSprint` | 0 | - | running uses no stamina |
-| `g_runSpeedScale`, `g_jumpScale` | 1 | - | running speed and jump height |
+| `g_walkSpeedScale` | 1.07 | - | normal speed, without sprinting (1 = original) |
+| `g_sprintSpeedScale` | 1.09 | - | sprinting speed (1 = original); was `g_runSpeedScale`, which old configs keep at 1 |
+| `g_moveWeight` | 1 | - | how slowly the player picks up speed (0 = original) |
+| `g_jumpScale` | 1 | - | jump height |
 | `g_fallDamage` | 1 | - | 0 = no damage from landing |
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
