@@ -900,6 +900,7 @@ const int	BEND_MAX_STEPS = 48;			// along one picture
 const float BEND_ROUND = 0.5f;				// how far the facets of the level are rounded towards their normals, a half makes circles
 const float BEND_MOST_STRETCH = 3.0f;
 const float BEND_SLIVER = 4.0f;				// square units, a triangle without width in the picture may be this large
+const float BEND_LEAST_PART = 0.25f;		// square units, smaller parts of a copy are left out
 const float BEND_SAME = 0.05f;				// units, curved copies that differ less share a model
 
 // The part of one copy of the picture that lies on one triangle of the level. The place, the normal and the pull towards the
@@ -1033,10 +1034,42 @@ bool PartsTouch( const bentPart_t &a, const bentPart_t &b ) {
 
 /*
 ====================
+PartsOverlap
+
+	true if both have the same piece of the picture, or see it from different sides
+====================
+*/
+bool PartsOverlap( const bentPart_t &a, const bentPart_t &b ) {
+	if ( ( a.xyzS.Cross( a.xyzT ) * a.normal > 0.0f ) != ( b.xyzS.Cross( b.xyzT ) * b.normal > 0.0f ) ) {
+		return true;
+	}
+	panelPiece_t common = a.shape;
+	for ( size_t e = 0; e < b.shape.size() && common.size() >= 3; e++ ) {
+		panelPiece_t kept;
+		for ( size_t i = 0; i < common.size(); i++ ) {
+			const idVec2 &from = common[i], &to = common[( i + 1 ) % common.size()];
+			const float df = b.edges[e].x * ( from.y - b.shape[e].y ) - b.edges[e].y * ( from.x - b.shape[e].x );
+			const float dt = b.edges[e].x * ( to.y - b.shape[e].y ) - b.edges[e].y * ( to.x - b.shape[e].x );
+			if ( df >= 0.0f ) {
+				kept.push_back( from );
+			}
+			if ( ( df > 0.0f && dt < 0.0f ) || ( df < 0.0f && dt > 0.0f ) ) {
+				kept.push_back( from + ( to - from ) * ( df / ( df - dt ) ) );
+			}
+		}
+		common.swap( kept );
+	}
+	// the level compiler snaps corners a little, neighbours overlap by a hair
+	return common.size() >= 3 && PieceArea( common ) > Max( 1e-5f, 0.05f * Min( PieceArea( a.shape ), PieceArea( b.shape ) ) );
+}
+
+/*
+====================
 SeparateParts
 
 	Where the picture runs around a shaft and back along another, the same copy of it lies in two places of the level. Each needs
-	a panel of its own, one of them would stay empty otherwise.
+	a panel of its own, one of them would stay empty otherwise. The places may hang together, where the picture turns back or
+	meets itself behind a pipe. A panel with parts of both would reach across the shaft.
 ====================
 */
 void SeparateParts( const std::vector<bentPart_t> &parts, std::vector<std::vector<bentPart_t>> &places ) {
@@ -1050,6 +1083,13 @@ void SeparateParts( const std::vector<bentPart_t> &parts, std::vector<std::vecto
 		for ( size_t next = 0; next < open.size(); next++ ) {
 			for ( size_t i = 0; i < parts.size(); i++ ) {
 				if ( !taken[i] && ( PartsTouch( parts[i], parts[open[next]] ) || PartsTouch( parts[open[next]], parts[i] ) ) ) {
+					bool fits = true;
+					for ( size_t k = 0; k < open.size() && fits; k++ ) {
+						fits = !PartsOverlap( parts[i], parts[open[k]] );
+					}
+					if ( !fits ) {
+						continue;
+					}
 					taken[i] = true;
 					open.push_back( i );
 				}
@@ -1681,7 +1721,9 @@ void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<w
 							part.shape.push_back( p );
 						}
 					}
-					if ( part.shape.size() < 3 ) {
+					// A hair of the picture stretched over a wide triangle: the panels beside it cover it, but a corner that falls
+					// next to it would be thrown far off.
+					if ( part.shape.size() < 3 || PieceArea( part.shape ) * part.xyzS.Cross( part.xyzT ).Length() < BEND_LEAST_PART ) {
 						continue;
 					}
 					if ( det < 0.0f ) {
