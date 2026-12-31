@@ -1,6 +1,6 @@
-#!/usr/bin/env python3
 # Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 # SPDX-License-Identifier: GPL-3.0-or-later
+#!/usr/bin/env python3
 """Builds the wall panels: python3 make_panels.py WORKDIR [scale] [panel ...]
 
 Same steps and Python packages as ../props/build.py, the files end up in WORKDIR/mod. No game data is read. The engine
@@ -523,7 +523,7 @@ PANELS = {
     'girder4': dict(make=('beams', 'girder4'), size=(128, 32), cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar4'], (84, 80, 66), (120, 117, 108))}, rusty=3),
     'support5': dict(make=('beams', 'support5'), size=(128, 64), cuts=[(1, 32), (1, 64), (1, 96)], looks={'': ([MC+'mchangar5'], (88, 82, 68), (120, 116, 106))}, rusty=3),
     'post20': dict(make=('beams', 'post20'), size=(32, 128), looks={'': ([EN+'enwall20a'], (104, 62, 36), (82, 77, 70))}, rusty=3),
-    'lfwall5': dict(make=('base9', 'lfwall5'), bare=0.6, size=(256, 256), cuts=grid(256, 256, 128), looks={'': ([BW+'lfwall5'], (94, 96, 89), (96, 96, 90)), '_red': ([BW+'lfwall5_red'], (84, 10, 9), (56, 40, 38))}, zones=z_lfwall5, rusty=1.8, decals=[('MIXOM', '+x', 128, 256-712/4, 7, (150, 150, 140))]),
+    'lfwall5': dict(make=('base9', 'lfwall5'), res=4096, bare=0.6, size=(256, 256), cuts=grid(256, 256, 128), looks={'': ([BW+'lfwall5'], (94, 96, 89), (96, 96, 90)), '_red': ([BW+'lfwall5_red'], (84, 10, 9), (56, 40, 38))}, zones=z_lfwall5, rusty=1.8, decals=[('MIXOM', '+x', 128, 256-712/4, 7, (150, 150, 140))]),
     'gotsilvercol1': dict(make=('base', 'gotsilvercol1'), bare=0.75, cuts=[(2, 64)], looks={'': (['textures/base_trim/gotsilvercol1'], (134, 135, 137), (62, 62, 64)), '_r': (['textures/base_trim/gotrustcol1'], (92, 82, 68), (64, 58, 50))}, rusty=1.8),
     'enwall19': dict(make=('base', 'enwall19'), bare=0.25, size=(128, 128), cuts=grid(128, 128, 64), rusty=3, looks={'': ([EN+'enwall19d'], (100, 87, 60), (80, 76, 66)), 'b': ([EN+'enwall19b'], (92, 85, 78), (80, 76, 66)), 'a': ([EN+'enwall19a'], (54, 60, 70), (76, 73, 66)), 'c': ([EN+'enwall19c'], (96, 50, 28), (78, 74, 66)),
         'f': ([EN+'enwall19f'], (142, 124, 98), (84, 78, 66)), '_s': ([BW+'stepanel5'], (186, 189, 182), (128, 130, 132))}),
@@ -938,9 +938,13 @@ import stone
 for n, pictures in dict(cbrick2={'': [HE+'cbrick2'], 'b': [HE+'cbrick2b']}, bricks1a={'': [HE+'bricks1a']}, sbricks1={'': [CA+'sbricks1'], 'a': [CA+'sbricks1a'], '4': [CA+'sbricks4']}, sbricks2={'': [CA+'sbricks2'], 'a': [CA+'sbricks2a']}, sbricks3={'': [CA+'sbricks3']}, sbricks5={'': [CA+'sbricks5']}, stone1={'': [HE+'stone1']}, hellblocks={'': ['textures/rock/zbtest']}, rockslabs={'': [HE+'rockfloor']}, rubblewall={'': [CA+'rubble3'], 'b': [CA+'rubble'], 'hell': [HE+'sharprock2', HE+'sharprock2noshadow']}, qfloor={'': [HE+'qfloor']}, slabfloor={'': ['textures/base_floor/textest']}, cbrick2c={'': [HE+'cbrick2c']}, tembrick1={'': [CA+'tembrick1crum'], 's': [CA+'tembrick2smoo']}, tembrick2={'': [CA+'tembrick2']}, concslab={'': [BF+'conc_panel02']}).items():
     PANELS[n] = dict(make=('stone', n), size=stone.STONE[n]['size'], rusty=0, looks={v: (m, None, None) for v, m in pictures.items()})
 props.PROPS.clear()
+# Second pass: designs painted by the calm look of skin.py, which needs the scanned detail maps (D3R_SCANS).
+# Everything but masonry gets the calm look of the second pass: mostly unbroken paint, wear at edges, rust in a few places.
+SECOND = [n for n in PANELS if n not in stone.STONE]
 for n, p in PANELS.items():
     p.setdefault('size', (64, 128)); w, h = p['size']; L = p['looks']
-    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief', 'impacts', 'floor', 'edges') if k in p}) if 'bare' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
+    if n in SECOND: p['calm'] = True
+    props.PROPS[n] = dict(path='models/mapobjects/d3r/%s.lwo' % n, make=p.get('make', ('walls', n)), size=p.get('res', 2048), rusty=p['rusty'], solid=[((-1, 1, 1), (0, 2, 2))], cuts=p.get('cuts', [(2, h*.25), (2, h*.5), (2, h*.75)]), old=None, zones=p.get('zones'), look=dict(stain=p.get('stain', .4), **{k: p[k] for k in ('bare', 'accent', 'relief', 'impacts', 'floor', 'edges', 'calm', 'film') if k in p}) if 'bare' in p or 'calm' in p else None, tile=tuple(map(int, p['size'])) if p.get('make', ' ')[0] == 'base' else None,
         skins={v: 'skins/d3r/'+n+v if v else None for v in L}, paint={v: l[1] for v, l in L.items()}, frame={v: l[2] for v, l in L.items()}, decals=p.get('decals', []), sharp=65, **{k: p[k] for k in ('lamp', 'glow', 'normals') if k in p})
 
 def decls():

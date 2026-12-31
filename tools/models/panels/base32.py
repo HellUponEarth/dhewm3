@@ -50,17 +50,26 @@ def hallplate():
 
 # ---- two boards of lit louvres between bent rails (floorpgrate)
 def louvrewall():
-    setup(8, 102, 1.0); g = lambda pts: poly(*[(x*896/998, y*816/498) for x, y in pts]); q = lambda x0, y0, x1, y1: g([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]); P = [ground(112, 102, 1.6, 'frame')]
-    for x0, x1, c0, c1 in ((155, 450, 195, 412), (547, 845, 590, 808)):
+    setup(8, 102, 1.0); g = lambda pts: poly(*[(x*896/998, y*816/498) for x, y in pts]); q = lambda x0, y0, x1, y1: g([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]); P = [ground(112, 102, 1.8, 'frame')]
+    long = lambda x0, y0, x1, y1, r, m=3: g([(cx+r*math.cos(t+k*math.pi/2/m), cy+r*.68*math.sin(t+k*math.pi/2/m)) for cx, cy, t in ((x0+r, y0+r*.68, math.pi), (x1-r, y0+r*.68, 1.5*math.pi), (x1-r, y1-r*.68, 0), (x0+r, y1-r*.68, .5*math.pi)) for k in range(m+1)])   # rounded in game units, the drawing is squeezed
+    for x0, x1, c0, c1, t in ((162, 448, 195, 410, 0), (549, 838, 590, 806, 1)):
         b = plate('b', q(x0, -20, x1, 520), -4, 0, 'paint', .4)
         for k in range(8):
-            y = 12+62.2*k; cut(b, plate('h', g([(c0+14, y), (c1-14, y), (c1, y+9), (c1, y+27), (c1-14, y+36), (c0+14, y+36), (c0, y+27), (c0, y+9)]), -1.0, 1, 'frame', -.35)); P.append(slab(q(c0+54, y+11, c1-54, y+25), -1.4, -.35, 'lamp', .12, .12))
+            y = 12+62.2*k; l0, l1 = c0+(50 if not t else 34), c1-(34 if not t else 50)
+            cut(b, plate('h', long(c0, y, c1, y+37, 17), -1.5, 1, 'frame', -.9))
+            P += [plate('lamp', long(l0, y+9, l1, y+28, 11, 2), -1.6, -.55, 'lamp', .45), slab(q(c0+5, y+12, l0-9, y+25), -1.6, -.95, 'dark', .3, .2)]
+            for i in range(8): z = l0+(l1-l0)*(i+.5)/8; P.append(slab(q(z-2.2, y+6, z+2.2, y+31), -1.6, -.38, 'frame', .12, 0))   # guard bars
         P.append(bevel(b, .3, 1, 40))
-    P += [slab(q(x0, -20, x1, 520), -3, .35, 'frame', .25, .22) for x0, x1 in ((450, 471), (526, 547))]+[slab(q(473, y0, 524, y1), -3, -.9, 'paint', .15, .15) for y0, y1 in ((-20, 156), (159, 520))]
-    rail = [(-20, -20), (56, -20), (56, 90), (101, 165), (101, 335), (56, 405), (56, 520), (-20, 520), (-20, 408), (22, 402), (58, 330), (58, 168), (22, 92), (-20, 88)]
+        P += [slab(q(x-3.5, y0, x+3.5, y1), -.3, .28, 'frame', .12, .12) for x in ((x1-12) if not t else (x0+12),) for y0, y1 in ((62, 122), (374, 436))]
+    P += [slab(q(x0, -20, x1, 520), -3, .45, 'frame', .25, .22) for x0, x1 in ((453, 468), (529, 544))]+[slab(q(472, y0, 525, y1), -3, -.7, 'paint', .2, .18) for y0, y1 in ((-20, 156), (161, 520))]
+    P += studs([(498*896/998, y*816/498) for y in (40, 262, 458)], .7, .2, -.72)
     for m in (0, 1):
-        s = (lambda pts: [(998-x, y) for x, y in pts][::-1]) if m else (lambda pts: pts); P += [slab(g(s(rail)), -3, .2, 'paint', .3, .28), slab(g(s([(124, 158), (148, 158), (148, 340), (124, 340)])), -3, -.2, 'frame', .2, .2)]
-        P += [slab(g(s([(98, y), (113, y), (113, y+14), (98, y+14)])), -2, -.1, 'frame', .12, .12) for y in (214, 268)]+[slab(g(s([(14, y), (32, y), (32, y+14), (14, y+14)])), -2, -.9, 'frame', .15, .15) for y in (178, 306)]
+        f = (lambda x: 998-x) if m else (lambda x: x); s = (lambda pts: [(998-x, y) for x, y in pts][::-1]) if m else (lambda pts: pts)
+        P += [tube([(f(x)*896/998, y*816/498) for x, y in ((d, -30), (d, 96), (d+48, 168), (d+48, 330), (d, 402), (d, 530))], r, h, 'steel' if r < 9 else 'paint', 8, 20, 3) for d, r, h in ((42, 14, -.4), (17, 7, -1.0))]
+        P += [slab(g(s([(66, -20), (112, -20), (112, 520), (108, 520), (108, 140), (66, 86)])), -3, -.9, 'paint', .25, .2), slab(g(s([(120, -20), (156, -20), (156, 520), (120, 520)])), -3, -.5, 'frame', .25, .2), slab(g(s([(126, 160), (150, 160), (150, 350), (126, 350)])), -.7, -.2, 'paint', .2, .2)]
+        P += [slab(g(s([(76, y), (106, y), (106, y+16), (76, y+16)])), -2, .75, 'frame', .3, .25) for y in (196, 288)]+[slab(g(s([(28, y), (56, y), (56, y+12), (28, y+12)])), -2, .75, 'frame', .3, .25) for y in (44, 442)]
+        P += [slab(g(s([(-20, 180), (44, 180), (44, 322), (-20, 322)])), -3, -.8, 'paint', .3, .25)]
+        P += studs([(f(x)*896/998, y*816/498) for x, y in ((138, 60), (138, 440), (24, 200), (24, 300))], .55, .18, -.5)
     return done('louvrewall', P, 112, 102)
 
 # ---- dished plate in a frame of eight bars (sflpanel3)
