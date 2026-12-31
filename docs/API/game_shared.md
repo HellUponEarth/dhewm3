@@ -2129,7 +2129,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idPlayBotLocal::jumpTime`
 - member `int idPlayBotLocal::lastFrame`
 - member `int idPlayBotLocal::lastTime`
+- member `int idPlayBotLocal::lostLast`
+- member `int idPlayBotLocal::lostTime` since when the bot is at no place it knows, see Choose
 - member `int idPlayBotLocal::mostReached`
+- member `int idPlayBotLocal::moverTime` when the player last stood on something that moved
 - member `int idPlayBotLocal::nextLogTime`
 - member `int idPlayBotLocal::nextSaveTime`
 - member `int idPlayBotLocal::numDetours` had to choose another way without getting anywhere
@@ -3519,6 +3522,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game_shared/Vehicle.cpp (ours)
 
 - function `static bool IsTimeFor( int interval )` Once per interval, however long a step of the game is
+- constant `static const float ACTOR_REACH` how far from the hull an actor that just hit it can be
 - constant `static const float CAMERA_SIZE`
 - constant `static const float DUST_SPEED`
 - constant `static const float ENGINE_SOUND_SPEED` how fast it follows the engine, share per second
@@ -3528,6 +3532,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const float ROLLING_BRAKE` share of the brakes that slows it down without any key
 - constant `static const float RUN_OVER_LEAD` seconds it looks ahead, a standing actor stops it like a wall
 - constant `static const float STEER_FAST` share of the steering angle that is left at top speed
+- constant `static const float THROWN_SPEED` a change by more than this in one step was a collision
 - constant `static const float TURN_AROUND_SPEED` faster than this the key for the other direction brakes
 - constant `static const float WHEEL_WIDTH` of its radius, unless the entityDef says it
 - constant `static const int DUST_INTERVAL` milliseconds
@@ -3546,6 +3551,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAFEntity_Vehicle::DriverKeys( const usercmd_t &cmd, int oldButtons )` Called by the driver every frame
 - method `void idAFEntity_Vehicle::GetChaseView( const idAngles &viewAngles, idVec3 &origin, idMat3 &axis ) const` Behind the vehicle, where the driver looks. They turn along with it (idEntity::UpdateFromPhysics).
 - method `void idAFEntity_Vehicle::GetIn( idPlayer *driver )`
+- method `void idAFEntity_Vehicle::HoldAgainstActors( void )` Nothing moves a living actor, so to the physics an imp that leaps at the vehicle is a wall coming at full speed, which would throw it back. An actor may stop the vehicle, but not push it away.
 - method `void idAFEntity_Vehicle::Restore( idRestoreGame *savefile )`
 - method `void idAFEntity_Vehicle::RunOver( void )` Living actors are obstacles that nothing moves, so those in the way are hurt just before the hull reaches them. The dead ones are ragdolls, which it hits by itself.
 - method `void idAFEntity_Vehicle::Save( idSaveGame *savefile ) const` game_shared/Vehicle.cpp

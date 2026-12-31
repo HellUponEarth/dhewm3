@@ -323,6 +323,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idEntityPtr<idEntity> idAFEntity_Vehicle::runOver` the last one that was hit
 - member `idPlayer *idAFEntity_Vehicle::player`
 - member `idVec3 idAFEntity_Vehicle::eyesOffset` for models without a joint for the eyes
+- member `idVec3 idAFEntity_Vehicle::lastVelocity` of the hull, one frame ago
 - member `int idAFEntity_Vehicle::runOverTime`
 - member `jointHandle_t idAFEntity_Vehicle::eyesJoint`
 - member `jointHandle_t idAFEntity_Vehicle::steeringWheelJoint`
