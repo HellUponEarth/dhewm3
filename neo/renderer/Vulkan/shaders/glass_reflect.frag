@@ -10,6 +10,9 @@
 //   3. until that cell has been lit (a frame or two): its texture times the irradiance volumes
 // A ray that hits nothing reads the reflection probes. The Fresnel term makes a pane seen at a grazing angle a mirror and
 // leaves the view through it alone from the front. Windows also get glass_window.glsl.
+// GLASS_SURFACE: the same for any see-through surface that lamps light (plastic, tinted panes, tanks). Its diffuse texture
+// gets the bounce light of the irradiance volumes, which the forward pass of its lamps has no part of, and its specular map
+// scales the mirror image.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -307,6 +310,52 @@ vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 
 /*
 ====================
+SurfaceTexture
+====================
+*/
+vec3 SurfaceTexture( uint code, vec4 rows[2] ) {
+	vec2 st = vec2( dot( rows[0].xy, inTexCoord ) + rows[0].w, dot( rows[1].xy, inTexCoord ) + rows[1].w );
+	return texture( sampler2D( textures2D[nonuniformEXT( code & 0xffffffu )], samplers[nonuniformEXT( min( code >> 24u, uint( NUM_SAMPLERS - 1 ) ) )] ), st ).rgb;
+}
+
+/*
+====================
+SurfaceBounce
+
+	The bounce light on the diffuse texture of a lit see-through surface, in display values like the light of its lamps
+	(forward_interaction.frag), and scaled like the bounce light of the solid surfaces (lighting.comp)
+====================
+*/
+vec3 SurfaceBounce( vec3 n, vec3 toEye ) {
+	if ( ( glass.surface.z & SURFACE_HAS_DIFFUSE ) == 0u || ( glass.options.y & GLASS_VOLUMES ) == 0u ) {
+		return vec3( 0.0 );
+	}
+	vec4 rows[2] = { glass.diffuseMatrix[0], glass.diffuseMatrix[1] };
+	vec3 albedo = max( SurfaceTexture( glass.surface.x, rows ) * glass.diffuseColor.rgb * inColor.rgb, vec3( 0.0 ) );
+	if ( max( albedo.r, max( albedo.g, albedo.b ) ) < 1.0 / 512.0 ) {
+		return vec3( 0.0 );
+	}
+	vec3 bounce = ToLinear( albedo ) * SampleIrradianceVolumes( inPosition, n, toEye ) * ToLinear( lc.ssdo.w );
+	return Broken( bounce ) ? vec3( 0.0 ) : min( ToDisplay( bounce ), vec3( MAX_RADIANCE ) );
+}
+
+/*
+====================
+SurfaceGloss
+
+	How much of its mirror image a lit see-through surface shows: what its specular map says
+====================
+*/
+vec3 SurfaceGloss() {
+	if ( ( glass.surface.z & SURFACE_HAS_SPECULAR ) == 0u ) {
+		return vec3( 0.0 );
+	}
+	vec4 rows[2] = { glass.specularMatrix[0], glass.specularMatrix[1] };
+	return clamp( SurfaceTexture( glass.surface.y, rows ) * glass.specularColor.rgb * inColor.rgb, vec3( 0.0 ), vec3( 1.0 ) );
+}
+
+/*
+====================
 PaneShine
 
 	The mirror image as it goes onto the picture. A window brings what is behind it along; for other panes the lit image has
@@ -349,8 +398,14 @@ void main() {
 	float reflectivity = mix( glass.params.x, 1.0, grazing * grazing * grazing * grazing * grazing ) * glass.params.y;
 	vec3 tint = max( inColor.rgb, vec3( 0.0 ) ) * reflectivity;
 	vec3 through = vec3( 0.0 );
+	float alpha = inColor.a;
 	bool share = ( glass.options.y & GLASS_SHARED ) != 0u;
-	if ( ( glass.options.y & GLASS_WINDOW ) != 0u ) {
+	// the same for all pixels of a draw, so the quad operations below still see whole blocks
+	if ( ( glass.options.y & GLASS_SURFACE ) != 0u ) {
+		through = SurfaceBounce( n, toEye );
+		tint = SurfaceGloss() * reflectivity;
+		alpha = 0.0;	// added to the picture, whose alpha stays
+	} else if ( ( glass.options.y & GLASS_WINDOW ) != 0u ) {
 		if ( gl_HelperInvocation && !share ) {
 			outColor = vec4( 0.0 );
 			return;
@@ -359,7 +414,7 @@ void main() {
 		through = WindowBody( pane, n, toEye, viewDistance, nv, share, gloss );
 		tint *= gloss;
 	}
-	outColor = vec4( through, inColor.a );
+	outColor = vec4( through, alpha );
 	bool dim = max( tint.r, max( tint.g, tint.b ) ) < 1.0 / 512.0;
 	// another pixel of the block mirrors each frame, the temporal filter evens
 	// out what is left of the blocks

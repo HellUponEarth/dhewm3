@@ -18,6 +18,11 @@ layout( set = 0, binding = 259, std140 ) uniform GlassBlock {
 	vec4	shine;				// xyz: VK_Look_Shine(), see KeepShine() in reflect_common.glsl, w: least share of the mirror image where a mask has no smudge
 	vec4	sceneOffset;		// xy: the scene's top left pixel, zw: 1 / size of the copy
 	vec4	dirtScale;			// x: tiles of the dirt map per unit
+	vec4	diffuseMatrix[2];	// GLASS_SURFACE: s, t rows of the diffuse and the specular map, and their colors
+	vec4	specularMatrix[2];
+	vec4	diffuseColor;
+	vec4	specularColor;
+	uvec4	surface;			// x: diffuse map code, y: specular map code, z: SURFACE_HAS_* bits
 } glass;
 
 const uint GLASS_BUMP		= 1u;	// the material has a normal map
@@ -28,3 +33,7 @@ const uint GLASS_WINDOW		= 16u;	// draw what is behind the pane too: refraction,
 const uint GLASS_MASKED		= 32u;	// the picture's alpha scales the reflection
 const uint GLASS_DIRTMAP	= 64u;	// dirt from a texture instead of computed dirt
 const uint GLASS_SHARED		= 128u;	// 2x2 pixels split the rays
+const uint GLASS_SURFACE		= 256u;	// not a pane: a see-through surface that lamps light gets its bounce light and mirror image
+
+const uint SURFACE_HAS_DIFFUSE	= 1u;
+const uint SURFACE_HAS_SPECULAR	= 2u;

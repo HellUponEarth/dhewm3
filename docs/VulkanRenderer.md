@@ -80,6 +80,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkShowLighting` | `0` | Instead of the lit image: `1` the SSDO visibility, `2` the ambient occlusion, `3` the bounce light alone, on white surfaces at full strength. |
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
+| `r_vkTranslucentBounce` | `1` | See-through surfaces that lamps light (plastic, tinted panes, tanks) also get the bounce light; `0` = their lamps only. Needs `r_vkGI` and `r_vkRayTracing`. |
+| `r_vkTranslucentReflections` | `1` | Those surfaces mirror the room where their material has a specular map, one ray per pixel; `0` = no mirror image. Needs `r_vkTranslucentBounce`. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
 | `r_vkGIMode` | `2` | How the bounce light is gathered: `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first; `1` finer and slower: screen probes (Lumen style); `0` one ray per gather pixel as before. Can be switched while playing. A saved `1` from before the fast one was the default becomes `2` once (`r_vkLookVersion` 8). |
@@ -91,6 +93,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGIScreenTrace` / `r_vkGIImportance` / `r_vkGIProbeFilter` / `r_vkGIProbeFrames` | `1` / `1` / `1` / `8` | Mode 1: depth buffer before the ray tracing world, more rays towards last frame's light, neighboring probes share rays, most frames a probe averages. |
 | `r_vkGIReact` / `r_vkGIRelocate` | `1` / `1` | Mode 1: update bounce light at once near lights that change; volume probes in or at a wall step aside. |
 | `r_vkGIWorld` / `r_vkGIWorldDistance` | `1` / `1024` | Mode 1: keep surroundings the camera doesn't see in the ray tracing world, so bounce light doesn't change when you turn, and how far. |
+| `r_vkGIMonsters` / `r_vkGIMonsterDistance` / `r_vkGIMonsterMax` | `1` / `512` / `12` | Monsters, people and other animated models outside the screen block and reflect the bounce light too: how far from the view, and how many at most (the nearest first). Each one is posed 15 to 30 times a second. `0` = only the ones on screen. |
 | `r_vkGIRayShare` / `r_vkGIVolumeShare` | `2` / `2` | Mode 1: a screen probe traces every 2nd direction per frame, half of a cascade's volume probes update at its turn; the rest is kept from the frames before. `1` = all, `4` = a quarter. New probes and places near changing lights always trace fully. |
 | `r_vkGICompact` | `1` | Mode 1: rays the depth buffer couldn't answer go on a list and only those are traced (16 MB at 1080p). |
 | `r_vkReflFast` | `1` | With `r_vkReflLumen`: roughness limit 0.15 / 0.25 / 0.3 / 0.4 by quality, no world rays for surfaces reflecting less than 3.8%. |
