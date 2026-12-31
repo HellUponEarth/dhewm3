@@ -5975,6 +5975,13 @@ bool idPhysics_AF::TestIfAtRest( float timeStep ) {
 
 	current.activateTime += timeStep;
 
+	// Code Modification - Ragdoll Tension: While its muscles hold the pose a body that died standing barely moves, in
+	// slow motion even less, and it came to rest upright. They let go within about a second (ApplyMuscles).
+	if ( muscles.Num() ) {
+		return false;
+	}
+	// End of Code Modification - Ragdoll Tension
+
 	// if the simulation should never be suspended before a certaint amount of time passed
 	if ( minMoveTime > 0.0f && current.activateTime < minMoveTime ) {
 		return false;
