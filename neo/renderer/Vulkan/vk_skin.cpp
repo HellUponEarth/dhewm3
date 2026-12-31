@@ -34,6 +34,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Cost: GPU two short dispatches in the scene upload pass; video memory about 3 MB for a mesh of 50,000 triangles,
 // in a pool that starts at 4 MB and doubles, and the same again in main memory. CPU a copy of the joints per surface, instead of transforming every
 // vertex, deriving its tangents and copying it three times on its way to the graphics card.
+// With r_jointBlend above 0 the joints of a surface are sent a second time as dual quaternions (32 more bytes a joint).
 // With r_vkGpuSkinning 0 no surface has a pose and nothing here runs or is allocated.
 
 // mirrored in skin.comp
@@ -386,7 +387,7 @@ void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst ) {
 	memset( &job, 0, sizeof( job ) );
 	job.range[0] = dynamicFirst;
 	job.range[1] = (uint32_t)mesh.numVerts;
-	job.range[2] = (uint32_t)( vksk.viewJoints.size() / 12 );
+	job.range[2] = (uint32_t)( vksk.viewJoints.size() / 4 );
 	job.range[3] = mesh.dominant ? 1u : 0u;
 	job.offsets[0] = mesh.poolFirst + mesh.vertexOffset;
 	job.offsets[1] = mesh.poolFirst + mesh.weightOffset;
@@ -395,6 +396,14 @@ void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst ) {
 	job.parms[0] = pose.skinScale != 0.0f ? pose.skinScale : 1.0f;
 	const float *joints = pose.joints[0].ToFloatPtr();
 	vksk.viewJoints.insert( vksk.viewJoints.end(), joints, joints + pose.joints.size() * 12 );
+	// joint blending (r_jointBlend): two more rows per joint, after the matrices
+	if ( pose.skin && pose.skin->size() == pose.joints.size() ) {
+		const uint32_t first = (uint32_t)( vksk.viewJoints.size() / 4 );
+		job.parms[1] = pose.jointBlend;
+		memcpy( &job.parms[2], &first, sizeof( first ) );
+		const float *skin = ( *pose.skin )[0].real.ToFloatPtr();
+		vksk.viewJoints.insert( vksk.viewJoints.end(), skin, skin + pose.skin->size() * 8 );
+	}
 	vkSkinChunk_t chunk;
 	chunk.job = (uint32_t)vksk.viewJobs.size();
 	for ( chunk.firstVertex = 0; chunk.firstVertex < job.range[1]; chunk.firstVertex += 64 ) {

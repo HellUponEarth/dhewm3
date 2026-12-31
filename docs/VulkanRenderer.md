@@ -1146,6 +1146,25 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 - Translucent surfaces, GUIs and materials with a deform stay on the CPU, as do models the game instantiates for itself.
 - A mesh is packed after a few uses. The pool for the meshes starts at 4 MB and needs about 3 MB for a mesh of 50,000 triangles. `r_vkShowScene 1` prints how much was posed.
 
+### Joints that keep their shape (`r_jointBlend`)
+
+id's skinning puts a vertex between two bones at the average of the two places the bones would carry it to. Those
+places lie on a circle around the joint and their average inside it, so a bent elbow or knee gets thinner (a ring of
+skin at a 90 degree elbow keeps 71% of its radius) and a wrist or shoulder twisted half way round pinches to a point.
+With `r_jointBlend 1` (default; `0` = the original, values between mix the two) the vertex goes to where the average of
+the two motions carries it, which stays on the circle (dual quaternion blending, `idJointDualQuat`).
+
+- It is an offset added to id's result (`idJointDualQuat::BlendOffset`), only for vertexes with more than one joint, and
+  zero while their joints move as one. The same offset is added everywhere a vertex is posed: `skin.comp`,
+  `idMD5Mesh::SkinSurfacesJob`, `R_MD5_PoseOnCpu`, `R_MD5_PosedVertex`. So shots, wounds, overlays, ray tracing,
+  motion vectors and the bounds see the skin where it is drawn.
+- The pose it measures from is the default pose of the model (`idRenderModelMD5::skinBind`). A model without any
+  vertex on two joints (machines, doors) does no extra work at all.
+- Left to id's blend: a body made fat or thin (`SHADERPARM_MD5_SKINSCALE`) and vertexes on a joint the game shrank.
+- Cost: on the CPU one dual quaternion per joint and pose (0.003 ms for a monster of 100 joints, measured on a cloud
+  machine), and about 75 ns for each blended vertex that is posed there; on the graphics card 32 more bytes a joint and
+  about a hundred operations per blended vertex in the first pass of `skin.comp`.
+
 ## Performance options
 
 | Cvar | Default | What it does |

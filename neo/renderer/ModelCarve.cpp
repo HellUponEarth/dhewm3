@@ -495,6 +495,7 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 		}
 		next++;
 	}
+	result->BuildSkinBind();	// joint blending, see r_jointBlend
 	return result;
 }
 

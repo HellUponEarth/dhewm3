@@ -27,6 +27,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Needs <atomic>, <memory> and <vector>, which have to come before the idlib headers.
 
 const int MD5_TRACE_GROUP = 32;		// triangles
+const int MD5_BOX_PARTNERS = 6;
+
+// Joint blending (r_jointBlend): what each joint did since the pose the weights were made in. One per pose of a
+// model, shared by its meshes.
+typedef std::vector<idJointDualQuat> md5Skin_t;
 
 // what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
 struct md5GpuMesh_t {
@@ -42,6 +47,10 @@ struct md5GpuMesh_t {
 	struct jointBox_t {
 		int						joint;
 		idBounds				bounds;
+		// joint blending carries a vertex out of the box, see R_BlendReach
+		float					reach;		// how far at most
+		int						numPartners;	// the joints that share a vertex with this one, -1 = more than fit
+		int						partners[MD5_BOX_PARTNERS];
 	};
 	std::vector<jointBox_t>		jointBoxes;
 	float						weightError;	// how far the weights of a vertex are from a sum of 1
@@ -86,6 +95,8 @@ struct md5Pose_t {
 	std::shared_ptr<md5GpuMesh_t>		mesh;
 	std::vector<idJointMat>				joints;
 	float								skinScale;	// 0 = none
+	std::shared_ptr<const md5Skin_t>	skin;		// NULL = the joints blend as matrices only
+	float								jointBlend;	// r_jointBlend of this pose, 0 without skin
 	std::atomic<bool>					onCpu;	// tri->verts has this pose too
 	// the mesh's own arrays, for posing on the CPU. They live as long as tri->indexes, which is the mesh's as well.
 	const idVec4 *						weights;
@@ -100,7 +111,8 @@ std::shared_ptr<md5GpuMesh_t>	R_MD5_GpuMesh( const deformInfo_t *deform, const i
 				const int *weightIndex, int numWeights, const idVec2 *texCoords );
 // keeps the pose with a surface that has its counts and indexes, and sets the bounds
 void		R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform,
-				const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights );
+				const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights,
+				const std::shared_ptr<const md5Skin_t> &skin, float jointBlend );
 
 // the packed mesh for a trace, whatever its material is
 std::shared_ptr<md5GpuMesh_t>	R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
