@@ -305,6 +305,9 @@ def main():
     parser.add_argument('--set', action='append', default=[], metavar='NAME=VALUE', help='another setting for the game')
     parser.add_argument('--learn', action='store_true', help='add the dead ends of this run to known.json, after checking that they are the bot\'s fault')
     options = parser.parse_args()
+    for folder in (options.game, options.mod):
+        if folder and not os.path.isdir(folder):
+            parser.error("there is no folder " + folder)
     options.game, options.out = os.path.abspath(options.game), os.path.abspath(options.out)
     options.mod = options.mod and os.path.abspath(options.mod)
     routes = {os.path.basename(p)[:-6] for p in glob.glob(os.path.join(HERE, 'routes', '*.route'))}

@@ -151,7 +151,10 @@ private:
 	// the route
 	std::vector<botStage_t>			stages;
 	std::vector<botPress_t>			presses;		// in the order they are needed, gone once done
+	std::vector<botPress_t>			pressed;		// the ones done, to repeat a part of a puzzle that failed
+	int								pressRetries;
 	const botPress_t *				NextPress( idEntity *ent ) const;
+	bool							RepeatPresses( const botPress_t &missing );
 	float							MoverDist( const botPress_t &press ) const;
 	botPress_t						pressing;		// the one that is being done
 	float							moverSide;		// where the mover came from
@@ -371,6 +374,8 @@ idPlayBotLocal::LoadRoute
 void idPlayBotLocal::LoadRoute( void ) {
 	stages.clear();
 	presses.clear();
+	pressed.clear();
+	pressRetries = 0;
 	stage = 0;
 	point = 0;
 	routeDone = true;
@@ -1277,8 +1282,10 @@ void idPlayBotLocal::Follow( void ) {
 				pathTime = gameLocal.time;
 				waited = 0;
 			}
+			// hanging on the ladder it can't always get there exactly, so it is content with less after a while
+			const float exact = waited < SEC2MS( 1.5f ) ? 0.25f : waited < SEC2MS( 3.0f ) ? 2.0f : 8.0f;
 			waited -= SEC2MS( 4.0f );
-			if ( to.z > 0.0f && aside.LengthSqr() > Square( 0.25f ) ) {
+			if ( to.z > 0.0f && aside.LengthSqr() > Square( exact ) ) {
 				MoveSlowly( aside );
 			} else {
 				MoveTo( to.z > 0.0f ? up : to, false );
@@ -1433,6 +1440,30 @@ void idPlayBotLocal::Use( void ) {
 
 /*
 ================
+idPlayBotLocal::RepeatPresses
+
+	The button that comes next isn't there, so a step before it failed: the crane missed the barrel. Does everything
+	since the last time that button was pressed again.
+================
+*/
+bool idPlayBotLocal::RepeatPresses( const botPress_t &missing ) {
+	const botPress_t	wanted = missing;		// presses may move in memory
+	size_t				first = pressed.size();
+
+	while ( first > 0 && pressed[ first - 1 ].ent == wanted.ent && pressed[ first - 1 ].button != wanted.button ) {
+		first--;
+	}
+	if ( first == pressed.size() || pressRetries >= 3 ) {
+		return false;
+	}
+	pressRetries++;
+	presses.insert( presses.begin(), pressed.begin() + first, pressed.end() );
+	pressed.resize( first );
+	return true;
+}
+
+/*
+================
 idPlayBotLocal::UseScreen
 
 	Presses the buttons one after the other. When one of them sets something in motion the bot looks at the level
@@ -1501,6 +1532,10 @@ void idPlayBotLocal::UseScreen( void ) {
 		if ( best == -1 && ( numPresses == 0 || next ) && gameLocal.time - focusTime < SEC2MS( 3.0f ) ) {
 			return;		// many screens start with a short animation
 		}
+		if ( best == -1 && next && RepeatPresses( *next ) ) {
+			focusTime = gameLocal.time;
+			return;
+		}
 		if ( best == -1 || ( numPresses >= 14 && !next ) || !ScreenPoint( ent, goal.screen, buttons[ best ].x, buttons[ best ].y, aim, normal ) ) {
 			Done( true );
 			return;
@@ -1516,6 +1551,7 @@ void idPlayBotLocal::UseScreen( void ) {
 			numNew = 0;
 			pressing = *next;
 			moverSide = MoverDist( pressing );
+			pressed.push_back( pressing );
 			presses.erase( presses.begin() + ( next - &presses[ 0 ] ) );
 			Progress( "a step of a puzzle" );
 		}
@@ -1538,6 +1574,7 @@ void idPlayBotLocal::UseScreen( void ) {
 				cmd.buttons &= ~BUTTON_ATTACK;		// there
 			} else if ( time > 150 + SEC2MS( holdTime + waitTime ) && idMath::Fabs( dist ) > 2.0f ) {
 				presses.insert( presses.begin(), pressing );		// slipped off the button
+				pressed.pop_back();
 			}
 		}
 		// a puzzle, the next button whatever this one did
