@@ -1530,6 +1530,9 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	refl.tlasPass = tlasPass;
 	refl.renderWidth = vkl.renderWidth;
 	refl.renderHeight = vkl.renderHeight;
+	refl.frame = c.options[1];
+	refl.invRows = c.invRows[0];
+	refl.viewOrigin = c.viewOrigin;
 	VK_Reflections_AddPasses( view, refl );
 	VK_Material_AddDetailPass( vkl.litImage );	// with the reflections: they are most of what a metal shows
 	VK_GI_AddDebugPass();

@@ -1491,6 +1491,9 @@ typedef struct {
 	bool						tlasReal;
 	int							tlasPass;
 	int							renderWidth, renderHeight;
+	uint32_t					frame;				// this and the next two are in the lighting constants, 3 x 4 and 4 values
+	const float *				invRows;
+	const float *				viewOrigin;
 } vkReflectionInputs_t;
 
 void					VK_Reflections_Init( void );		// after VK_GI_Init
@@ -1614,6 +1617,39 @@ void					VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd );
 void					VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd );
 bool					VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITexture *output, int outWidth, int outHeight,
 							const float jitter[2], const float previousJitter[2], float frameTime, bool reset );
+
+/*
+================================================================================================
+
+	AMD's denoiser for ray traced light (vk_denoiser.cpp, r_vkDenoiser)
+
+================================================================================================
+*/
+
+typedef enum {
+	DENOISE_PT_DIFFUSE,
+	DENOISE_PT_SPECULAR,
+	DENOISE_REFLECTIONS,
+	DENOISE_COUNT
+} denoiseSignal_t;
+
+typedef struct {
+	nvrhi::ITexture *			signal;				// rgb: light, a: how far away the mirrored thing is, 0 = as in the neighbors, less = unknown
+	nvrhi::ITexture *			guide;				// octahedral normal, view distance (0: no surface), roughness
+	nvrhi::ITexture *			prevGuide;			// last frame's
+	int							width, height;		// of the view in these images
+	int							scale, cell;		// a texel stands for pixel cell of the scale x scale pixels it covers
+	bool						history;			// last frame showed the same view
+	const float *				invRows;			// 3 x 4 and 4 values of the lighting constants
+	const float *				viewOrigin;
+} vkDenoiserInputs_t;
+
+void					VK_Denoiser_Init( void );
+void					VK_Denoiser_Shutdown( void );
+bool					VK_Denoiser_Active( denoiseSignal_t signal );
+nvrhi::ITexture *		VK_Denoiser_Prepare( denoiseSignal_t signal, const vkDenoiserInputs_t &in );
+void					VK_Denoiser_Dispatch( nvrhi::ICommandList *cmd, denoiseSignal_t signal );
+void					VK_Denoiser_Free( denoiseSignal_t signal );
 
 /*
 ================================================================================================

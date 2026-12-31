@@ -160,6 +160,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkReflRT` / `r_vkReflRTRoughness` / `r_vkReflRayLength` | `1` / `0.3` / `4096` | Ray traced reflections where the screen has nothing, on surfaces up to this roughness, and their length. |
 | `r_vkReflProbes` / `r_vkReflProbeSpacing` / `r_vkReflProbeSize` | `1` / `384` / `64` | Reflection probes on a 4x4x2 grid around the camera, their spacing and cube face size. One probe is captured per frame. |
 | `r_vkReflDenoise` / `r_vkReflTemporal` | `1` / `1` | Bilateral filter and temporal accumulation of the reflections. |
+| `r_vkDenoiser` | `1` | AMD's FidelityFX Denoiser for the ray traced light. It drops old light that no longer fits its surroundings, so the picture doesn't drag it along (ghosting). `1` = path tracing and reflections, `2` = path tracing only, `0` = the engine's own denoisers, as before. Shadows, bounce light and ambient occlusion outside path tracing keep their own: AMD's has no part for them. |
+| `r_vkDenoiserStability` / `r_vkDenoiserFrames` | `0.7` / `32` | How much old light may differ from its surroundings (lower = less ghosting, more noise); most frames it is collected over. |
+| `r_vkDenoiserLight` | `0.5` | Scale of the light while AMD's denoiser filters it. Its filter leaves out what is much brighter than its surroundings: less keeps more of the room's light, more removes more bright dots. |
 | `r_vkPost` | `1` | Temporal upscaling and post-processing of the main 3D view. `0` draws the view at output resolution, clamped, as before stage 9. |
 | `r_vkTAA` / `r_vkTAAFeedback` | `1` / `0.1` | Temporal anti-aliasing and upscaling (jittered frames); share of the new frame in the accumulation. `r_vkTAA 0` keeps a spatial upscale. |
 | `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
