@@ -37,6 +37,9 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+// Code Modification - Windows Build: standard headers come before the engine's macros, which break them in Visual C++
+#include <vector>
+// End of Code Modification - Windows Build
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/RenderWorld.h"

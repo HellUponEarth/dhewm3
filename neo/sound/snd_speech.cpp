@@ -11,6 +11,10 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===========================================================================
 */
 
+// windows.h comes in further down, and its min and max macros break std::min and std::max
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <algorithm>
 #include <math.h>
 #include <string.h>

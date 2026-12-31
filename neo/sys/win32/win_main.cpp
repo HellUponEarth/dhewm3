@@ -36,6 +36,10 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+// Code Modification - Windows Build: standard headers come before the engine's macros, which break them in Visual C++
+#include <string>
+#include <vector>
+// End of Code Modification - Windows Build
 #include "sys/platform.h"
 #include "idlib/CmdArgs.h"
 #include "framework/async/AsyncNetwork.h"
