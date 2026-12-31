@@ -77,9 +77,13 @@ class Game:
         settings = {**ALWAYS, **settings, 'fs_basepath': options.game, 'fs_savepath': folder, 'fs_configpath': folder}
         if options.mod:
             settings['fs_addons'] = options.mod
+        # the game holds only 32 commands from its command line, so whatever isn't there already goes into a file
+        extra = {}
         for pair in options.set:
             name, value = pair.split('=', 1)
-            settings[name] = value
+            (settings if name in settings or name.startswith('fs_') else extra)[name] = value
+        with open(os.path.join(folder, 'base', 'autoexec.cfg'), 'w') as f:
+            f.writelines('set %s "%s"\n' % pair for pair in extra.items())
         command = ['xvfb-run', '-a', '-s', '-screen 0 1280x720x24', os.path.join(options.game, 'dhewm3')]
         for name, value in settings.items():
             command += ['+set', name, str(value)]
