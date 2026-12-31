@@ -2596,7 +2596,11 @@ static CVarOption gameOptions[] = {
 		DrawRunOption( cvar, "Toggle Run", "in_alwaysRun", "Press the sprint key once to run and once more to walk" );
 	} ),
 	CVarOption( "g_unlimitedSprint", "Unlimited Sprint", OT_BOOL ),
-	CVarOption( "g_runSpeedScale", "Run Speed (1 = original)", OT_FLOAT, 0.5f, 2.0f ),
+	// Code Modification - Player Movement
+	CVarOption( "g_walkSpeedScale", "Normal Speed (1 = original)", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_sprintSpeedScale", "Sprint Speed (1 = original)", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_moveWeight", "Movement Weight (0 = original)", OT_FLOAT, 0.0f, 3.0f ),
+	// End of Code Modification - Player Movement
 	CVarOption( "g_jumpScale", "Jump Height (1 = original)", OT_FLOAT, 0.5f, 3.0f ),
 	CVarOption( "g_fallDamage", "Fall Damage", OT_BOOL ),
 	// End of Code Modification - Gameplay Options

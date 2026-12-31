@@ -110,8 +110,19 @@ static idCVar g_enemyDamageScale( "g_enemyDamageScale", "1", CVAR_GAME | CVAR_AR
 // Code Modification - Gameplay Options: F10 > Game Options, single player only; the defaults are the original game
 static idCVar g_unlimitedSprint( "g_unlimitedSprint", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"running never uses up stamina" );
-static idCVar g_runSpeedScale( "g_runSpeedScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"multiplier for the player's running speed (1 = original)", 0.5f, 3.0f );
+// Code Modification - Player Movement: a little faster than the original, and it takes a moment to get there.
+// g_sprintSpeedScale was g_runSpeedScale; saved configs hold that one at 1, which would keep the new speed out.
+static idCVar g_walkSpeedScale( "g_walkSpeedScale", "1.07", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the player's normal speed, without sprinting (1 = original)", 0.5f, 3.0f );
+static idCVar g_sprintSpeedScale( "g_sprintSpeedScale", "1.09", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the player's sprinting speed (1 = original)", 0.5f, 3.0f );
+static idCVar g_moveWeight( "g_moveWeight", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how slowly the player picks up speed (0 = original). Stopping, crouching and jumping stay as they were", 0.0f, 3.0f );
+
+// how much longer picking up speed takes at g_moveWeight 1, as a share of the original time
+static const float	MOVE_WEIGHT_START	= 0.5f;		// up to the normal speed
+static const float	MOVE_WEIGHT_SPRINT	= 2.0f;		// from there to the sprint: the original takes under a tenth of a second
+// End of Code Modification - Player Movement
 static idCVar g_jumpScale( "g_jumpScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"multiplier for the player's jump height (1 = original)", 0.5f, 5.0f );
 static idCVar g_fallDamage( "g_fallDamage", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
@@ -7062,6 +7073,12 @@ idPlayer::AdjustSpeed
 void idPlayer::AdjustSpeed( void ) {
 	float speed;
 	float rate;
+	float walkSpeed = pm_walkspeed.GetFloat();
+
+	// Code Modification - Player Movement: a multiplayer match keeps the original speed
+	if ( !gameLocal.isMultiplayer ) {
+		walkSpeed *= g_walkSpeedScale.GetFloat();
+	}
 
 	if ( spectating ) {
 		speed = pm_spectatespeed.GetFloat();
@@ -7079,7 +7096,7 @@ void idPlayer::AdjustSpeed( void ) {
 		// Code Modification - Gameplay Options
 		float runSpeed = pm_runspeed.GetFloat();
 		if ( !gameLocal.isMultiplayer ) {
-			runSpeed *= g_runSpeedScale.GetFloat();
+			runSpeed *= g_sprintSpeedScale.GetFloat();
 			if ( g_unlimitedSprint.GetBool() ) {
 				stamina = pm_stamina.GetFloat();	// full, so the breathing and the heart rate stay calm too
 			}
@@ -7092,7 +7109,7 @@ void idPlayer::AdjustSpeed( void ) {
 		} else {
 			bobFrac = stamina / pm_staminathreshold.GetFloat();
 		}
-		speed = pm_walkspeed.GetFloat() * ( 1.0f - bobFrac ) + runSpeed * bobFrac;	// Code Modification - Gameplay Options
+		speed = walkSpeed * ( 1.0f - bobFrac ) + runSpeed * bobFrac;	// Code Modification - Gameplay Options
 	} else {
 		rate = pm_staminarate.GetFloat();
 
@@ -7105,17 +7122,23 @@ void idPlayer::AdjustSpeed( void ) {
 		if ( stamina > pm_stamina.GetFloat() ) {
 			stamina = pm_stamina.GetFloat();
 		}
-		speed = pm_walkspeed.GetFloat();
+		speed = walkSpeed;
 		bobFrac = 0.0f;
 	}
 
 	speed *= PowerUpModifier(SPEED);
+	walkSpeed *= PowerUpModifier(SPEED);
 
 	if ( influenceActive == INFLUENCE_LEVEL3 ) {
 		speed *= 0.33f;
+		walkSpeed *= 0.33f;
 	}
 
 	physicsObj.SetSpeed( speed, pm_crouchspeed.GetFloat() );
+
+	// Code Modification - Player Movement
+	const float weight = gameLocal.isMultiplayer ? 0.0f : g_moveWeight.GetFloat();
+	physicsObj.SetSpeedGain( walkSpeed, 1.0f / ( 1.0f + MOVE_WEIGHT_START * weight ), 1.0f / ( 1.0f + MOVE_WEIGHT_SPRINT * weight ) );
 }
 
 /*

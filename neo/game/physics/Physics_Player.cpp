@@ -152,6 +152,28 @@ void idPhysics_Player::Accelerate( const idVec3 &wishdir, const float wishspeed,
 	current.velocity += accelspeed * wishdir;
 }
 
+// Code Modification - Player Movement
+/*
+==============
+idPhysics_Player::LimitSpeedGain
+
+	Gives the player weight: only a part of what one move adds to the speed is kept. A lower PM_ACCELERATE can't
+	do this: it has to win against the friction, and crouching at 80 would never get up to speed. Braking and
+	the first half of a turn lose speed, so they stay as quick as they were.
+==============
+*/
+void idPhysics_Player::LimitSpeedGain( const idVec3 &before ) {
+	if ( ( current.movementFlags & PMF_DUCKED ) || current.velocity.LengthSqr() <= before.LengthSqr() ) {
+		return;
+	}
+
+	const float gain = before.LengthSqr() < Square( sprintFrom - 1.0f ) ? startGain : sprintGain;
+	if ( gain < 1.0f ) {
+		current.velocity = before + ( current.velocity - before ) * gain;
+	}
+}
+// End of Code Modification - Player Movement
+
 /*
 ==================
 idPhysics_Player::SlideMove
@@ -666,6 +688,8 @@ void idPhysics_Player::WalkMove( void ) {
 		return;
 	}
 
+	const idVec3 before = current.velocity;	// Code Modification - Player Movement
+
 	idPhysics_Player::Friction();
 
 	scale = idPhysics_Player::CmdScale( command );
@@ -706,6 +730,11 @@ void idPhysics_Player::WalkMove( void ) {
 	}
 
 	idPhysics_Player::Accelerate( wishdir, wishspeed, accelerate );
+
+	// Code Modification - Player Movement: ice and knock back have their own, slower acceleration already
+	if ( accelerate == PM_ACCELERATE ) {
+		idPhysics_Player::LimitSpeedGain( before );
+	}
 
 	if ( ( groundMaterial && groundMaterial->GetSurfaceFlags() & SURF_SLICK ) || current.movementFlags & PMF_TIME_KNOCKBACK ) {
 		current.velocity += gravityVector * frametime;
@@ -1490,6 +1519,7 @@ idPhysics_Player::idPhysics_Player( void ) {
 	saved = current;
 	walkSpeed = 0;
 	crouchSpeed = 0;
+	SetSpeedGain( 0.0f, 1.0f, 1.0f );	// Code Modification - Player Movement
 	maxStepHeight = 0;
 	maxJumpHeight = 0;
 	memset( &command, 0, sizeof( command ) );
@@ -1648,6 +1678,21 @@ void idPhysics_Player::SetSpeed( const float newWalkSpeed, const float newCrouch
 	walkSpeed = newWalkSpeed;
 	crouchSpeed = newCrouchSpeed;
 }
+
+// Code Modification - Player Movement
+/*
+================
+idPhysics_Player::SetSpeedGain
+
+	How fast the player picks up speed on the ground, up to normalSpeed and beyond it. 1 = original.
+================
+*/
+void idPhysics_Player::SetSpeedGain( const float normalSpeed, const float start, const float sprint ) {
+	sprintFrom = normalSpeed;
+	startGain = start;
+	sprintGain = sprint;
+}
+// End of Code Modification - Player Movement
 
 /*
 ================
