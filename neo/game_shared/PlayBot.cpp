@@ -146,6 +146,9 @@ private:
 	idVec3							airOrigin;
 	int								rideTime;		// when the lift below the player last made way
 	int								moverTime;		// when the player last stood on something that moved
+	int								helpTime;		// when the bot helps itself after a finding, 0 = no need. The savegame has to be written first
+	bool							helpWay;		// open the way, or only put the player at helpPlace
+	idVec3							helpPlace;
 	idVec3							rideOrigin;
 	int								safeTime;
 	idVec3							safeOrigin;		// the last place the bot stood at, see Think
@@ -329,6 +332,9 @@ void idPlayBotLocal::Reset( void ) {
 	airOrigin.Zero();
 	rideTime = 0;
 	moverTime = -SEC2MS( 60.0f );
+	helpTime = 0;
+	helpWay = false;
+	helpPlace.Zero();
 	rideOrigin.Zero();
 	safeTime = 0;
 	safeOrigin = lastOrigin = player->GetPhysics()->GetOrigin();
@@ -1200,7 +1206,9 @@ void idPlayBotLocal::GiveUpWay( const char *why ) {
 		// a place nearby that is free
 		int free_ = grid.Nearest( origin + idVec3( gameLocal.random.CRandomFloat() * 48.0f, gameLocal.random.CRandomFloat() * 48.0f, 0.0f ), 96.0f, 40.0f );
 		if ( free_ != -1 ) {
-			PutPlayer( grid.Node( free_ ).pos );
+			helpTime = gameLocal.time + SEC2MS( 0.5f );
+			helpWay = false;
+			helpPlace = grid.Node( free_ ).pos;
 		}
 	}
 	// standing on a chair or a corpse, whose place on the floor it can't get to: jump off
@@ -1858,8 +1866,8 @@ void idPlayBotLocal::DeadEnd( void ) {
 		grid.Write( va( "playbot/finding%d.txt", numFindings ) );
 	}
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "listThreads\n" );
-	OpenWay();
-	progressTime = gameLocal.time;
+	helpTime = gameLocal.time + SEC2MS( 0.5f );
+	helpWay = true;
 }
 
 /*
@@ -1996,7 +2004,17 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 		Log( "at", "\"state\":%d,\"goal\":\"%s\",\"places\":%d", state, goal.type != BOTGOAL_NONE && goal.ent.GetEntity() ? goal.ent.GetEntity()->GetName() : "", grid.Num() );
 	}
 
-	bool waiting = Waiting();
+	if ( helpTime != 0 && gameLocal.time >= helpTime ) {
+		helpTime = 0;
+		if ( helpWay ) {
+			OpenWay();
+			progressTime = gameLocal.time;
+		} else {
+			PutPlayer( helpPlace );
+		}
+	}
+
+	bool waiting = helpTime != 0 || Waiting();
 	if ( !waiting ) {
 		if ( g_playBotSave.GetFloat() > 0.0f && gameLocal.time >= nextSaveTime ) {
 			nextSaveTime = gameLocal.time + SEC2MS( g_playBotSave.GetFloat() );
@@ -2063,7 +2081,9 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 			Finding( "fall", "The player falls out of the level." );
 			airTime = gameLocal.time;
 			if ( !path.empty() ) {
-				PutPlayer( grid.Node( path[ Max( 0, Min( pathIndex, (int)path.size() - 1 ) - 2 ) ] ).pos );
+				helpTime = gameLocal.time + SEC2MS( 0.5f );
+				helpWay = false;
+				helpPlace = grid.Node( path[ Max( 0, Min( pathIndex, (int)path.size() - 1 ) - 2 ) ] ).pos;
 			}
 		}
 
@@ -2108,7 +2128,7 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 	}
 
 	// some scenes wait for the player to press a button
-	if ( ( waiting || state == BOTSTATE_REST ) && gameLocal.time % 1000 < 100 ) {
+	if ( helpTime == 0 && ( waiting || state == BOTSTATE_REST ) && gameLocal.time % 1000 < 100 ) {
 		cmd.buttons |= BUTTON_ATTACK;
 	}
 
