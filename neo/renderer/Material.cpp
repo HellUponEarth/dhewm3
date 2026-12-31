@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Material.h"
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
+#include "renderer/Eyes.h"	// Code Modification - Realistic Eyes
 
 // Code Modification - PBR Materials
 idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
@@ -357,6 +358,10 @@ void idMaterial::CommonInit() {
 	hairOn = NULL;
 	hairLooks.Clear();
 	// End of Code Modification - Real Hair
+	// Code Modification - Realistic Eyes
+	eyeStage = -1;
+	eyeIrisRadius = EYE_IRIS_RADIUS;
+	// End of Code Modification - Realistic Eyes
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -2518,6 +2523,12 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Real Hair
+		// Code Modification - Realistic Eyes: eyeIris <radius>, for a picture whose iris is not as large as in the game's own
+		else if ( !token.Icmp( "eyeIris" ) ) {
+			eyeIrisRadius = idMath::ClampFloat( 0.01f, 0.5f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - Realistic Eyes
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
@@ -2769,6 +2780,21 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 			}
 		}
 	}
+
+	// Code Modification - Realistic Eyes: the game's eyes are a picture of the iris that darkens the white painted on the
+	// head ( "blend filter" ). Eyes that glow ( "blend add" ) are not made of flesh and stay as they are.
+	if ( deform == DFRM_EYEBALL ) {
+		for ( i = 0 ; i < numStages ; i++ ) {
+			const shaderStage_t &stage = pd->parseStages[i];
+			if ( stage.lighting == SL_AMBIENT && stage.texture.image != NULL && stage.texture.cinematic == NULL && !stage.newStage
+				&& stage.texture.texgen == TG_EXPLICIT
+				&& ( stage.drawStateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) ) == ( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO ) ) {
+				eyeStage = i;
+				break;
+			}
+		}
+	}
+	// End of Code Modification - Realistic Eyes
 
 	// automatically determine coverage if not explicitly set
 	if ( coverage == MC_BAD ) {

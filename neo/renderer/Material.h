@@ -869,6 +869,16 @@ private:
 	const idMaterial *	hairOn;					// "hairOn"
 	idList<hairLook_t>	hairLooks;				// "hairWith"
 	// End of Code Modification - Real Hair
+	// Code Modification - Realistic Eyes: also at the end, for the same reason (Eyes.h)
+public:
+						// the stage with the picture of the iris that a lit eye takes the place of, -1 = not an eye
+	int					EyeStage( void ) const { return eyeStage; }
+						// radius of the iris in that picture, in widths of the picture
+	float				EyeIrisRadius( void ) const { return eyeIrisRadius; }
+private:
+	int					eyeStage;
+	float				eyeIrisRadius;			// "eyeIris"
+	// End of Code Modification - Realistic Eyes
 };
 
 typedef idList<const idMaterial *> idMatList;

@@ -43,7 +43,7 @@ void main() {
 	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
 	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
 	float roughness = clamp( specRough.a, 0.0, 1.0 );
-	vec3 f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), albedoOcc.rgb, params.r ) : specRough.rgb;
+	vec3 f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), albedoOcc.rgb, params.r ) : model == SHADING_EYE ? vec3( EYE_F0 ) : specRough.rgb;
 	if ( max( f0.r, max( f0.g, f0.b ) ) < 0.02 ) {
 		return;
 	}
@@ -51,6 +51,9 @@ void main() {
 	bool linear = ( lc.options.x & LIGHTING_LINEAR ) != 0u && model != SHADING_WET;
 	if ( linear ) {
 		f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), ToLinear( albedoOcc.rgb ), params.r ) : ToLinear( specRough.rgb );
+	}
+	if ( model == SHADING_EYE ) {
+		f0 = vec3( EYE_F0 );	// the tear film; the specular color holds a normal
 	}
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );

@@ -190,6 +190,9 @@ void main() {
 	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
 	float roughness = clamp( specRough.a, 0.0, 1.0 );
 	vec3 f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), texelFetch( gAlbedo, pixel, 0 ).rgb, params.r ) : specRough.rgb;
+	if ( model == SHADING_EYE ) {
+		f0 = vec3( EYE_F0 );	// the tear film; the specular color holds a normal
+	}
 	imageStore( guide, g, vec4( OctEncode( n ), w, roughness ) );
 	if ( max( f0.r, max( f0.g, f0.b ) ) < F0_MIN ) {
 		imageStore( reflection, g, vec4( 0.0 ) );

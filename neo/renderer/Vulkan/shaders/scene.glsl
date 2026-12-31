@@ -144,6 +144,7 @@ const uint SURFACE_ADDS_LINEAR			= 16384u;	// ... in amounts of light (r_vkLinea
 const uint SURFACE_SKY					= 32768u;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint SURFACE_WET					= 1024u;	// a clear liquid (decalTransmittance)
 const uint SURFACE_HAIR					= 32768u;	// strands (idMaterial::IsHair)
+const uint SURFACE_EYE					= 65536u;	// an eyeball worked out from the vertexes of its patch (eye_surface.glsl)
 
 // G-buffer shading models (params.g * 255)
 const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model
@@ -151,6 +152,8 @@ const uint SHADING_PBR					= 1u;	// GGX metal / roughness (PBRShading.h)
 const uint SHADING_UNLIT				= 2u;	// emissive only
 const uint SHADING_WET				= 3u;	// diffuse + a smooth liquid's reflection (wet_surface.glsl)
 const uint SHADING_HAIR				= 4u;	// strands; the specular color holds their direction (hair_surface.glsl)
+const uint SHADING_EYE				= 8u;	// an eye; the specular color holds the normal below its clear front (eye_surface.glsl)
+const float EYE_F0					= 0.025;	// what the tear film of an eye mirrors head on
 
 // what the visibility buffer draws: one entry per cluster
 struct Cluster {

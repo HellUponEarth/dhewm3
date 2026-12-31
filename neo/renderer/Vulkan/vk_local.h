@@ -775,6 +775,7 @@ const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vk
 const uint32_t VK_SURFACE_SKY				= 32768;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
 const uint32_t VK_SURFACE_HAIR				= 32768;	// strands (idMaterial::IsHair)
+const uint32_t VK_SURFACE_EYE				= 65536;	// an eyeball worked out from the vertexes of its patch (Eyes.h)
 
 typedef struct {
 	int			numInstances;

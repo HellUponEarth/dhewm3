@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Eyes.h"	// Code Modification - Realistic Eyes
 
 
 // Code Modification - Deform Safety
@@ -998,6 +999,10 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 
 		// emit these triangles, generating the projected texcoords
 
+		// Code Modification - Realistic Eyes
+		int	eyeVerts[MAX_EYEBALL_TRIS*3];
+		int	numEyeVerts = 0;
+		// End of Code Modification - Realistic Eyes
 		for ( j = 0 ; j < islands[i].numTris ; j++ ) {
 			for ( k = 0 ; k < 3 ; k++ ) {
 				int	index = islands[i].tris[j] * 3;
@@ -1011,9 +1016,23 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 
 				ac[index].st[0] = 0.5 + local * texVec[0];
 				ac[index].st[1] = 0.5 + local * texVec[1];
+				eyeVerts[numEyeVerts++] = index;	// Code Modification - Realistic Eyes
 			}
 		}
+		// Code Modification - Realistic Eyes: the lit eye is worked out from where it looks, which is only known here (Eyes.h)
+		if ( surf->material->EyeStage() >= 0 ) {
+			R_Eye_SetVertexes( surf->material, ac, eyeVerts, numEyeVerts, origin, dir, texVec[0], texVec[1] );
+		}
+		// End of Code Modification - Realistic Eyes
 	}
+	// Code Modification - Realistic Eyes: a solid surface is culled by its bounds, which a see-through one never needed
+	if ( surf->material->EyeStage() >= 0 ) {
+		newTri->bounds.Clear();
+		for ( i = 0 ; i < newTri->numIndexes ; i++ ) {
+			newTri->bounds.AddPoint( ac[newTri->indexes[i]].xyz );
+		}
+	}
+	// End of Code Modification - Realistic Eyes
 
 	R_FinishDeform( surf, newTri, ac );
 }

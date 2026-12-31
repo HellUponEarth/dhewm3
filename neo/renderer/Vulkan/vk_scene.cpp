@@ -45,6 +45,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/RenderWorld_local.h"	// mapName
 #include "renderer/BlendLayers.h"
 #include "renderer/GpuSkinning.h"
+#include "renderer/Eyes.h"
 #include "renderer/RenderStats.h"	// R_Stats_VideoMemory
 #include "renderer/VirtualTexture.h"
 
@@ -2294,6 +2295,10 @@ static int VK_FindEmissiveStage( const idMaterial *material, const float *regs )
 	if ( !regs ) {
 		return -1;
 	}
+	// the picture of the iris is the color of a lit eye, and the forward passes must not multiply it over the eye again
+	if ( R_Eye_IsLit( material ) ) {
+		return material->EyeStage();
+	}
 	const bool unlit = !material->ReceivesLighting();
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
 		const shaderStage_t *stage = material->GetStage( i );
@@ -2590,6 +2595,11 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 				}
 				break;
 			default:
+				if ( i == emissiveStage && R_Eye_IsLit( material ) ) {
+					R_SetDrawInteraction( stage, regs, &diffuse, matrix, out.diffuseColor );
+					VK_SetMatrix( out.diffuseMatrix, matrix );
+					out.flags |= VK_SURFACE_EYE;
+				} else
 				// the same stage the forward passes skip
 				if ( i == emissiveStage ) {
 					R_SetDrawInteraction( stage, regs, &emissive, matrix, out.emissiveColor );
@@ -2601,7 +2611,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 				break;
 		}
 	}
-	if ( material->ReceivesLighting() ) {
+	if ( material->ReceivesLighting() || ( out.flags & VK_SURFACE_EYE ) ) {
 		out.flags |= VK_SURFACE_LIT;
 	}
 	if ( emissive ) {
@@ -2644,7 +2654,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 			out.wetness = (uint32_t)idMath::FtoiFast( floorWater * 65535.0f ) | ( (uint32_t)idMath::FtoiFast( wallWater * 65535.0f ) << 16 );
 		}
 	}
-	if ( look.sheen > 0.0f && !material->HasPBR() ) {
+	if ( look.sheen > 0.0f && !material->HasPBR() && !( out.flags & VK_SURFACE_EYE ) ) {	// an eye has a wet front of its own
 		out.sheen = (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, look.sheen * r_vkFlesh.GetFloat() ) * 65535.0f );
 	}
 	VK_BuildSubsurface( surf, diffuse != NULL, out );
@@ -2812,6 +2822,10 @@ static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 		if ( stage == material->GetNumStages() ) {
 			return false;
 		}
+	}
+	// a lit eye is solid, whatever its material says: it covers the white painted on the head
+	if ( R_Eye_IsLit( material ) && regs && regs[ material->GetStage( material->EyeStage() )->conditionRegister ] != 0 ) {
+		return true;
 	}
 	return material->Coverage() == MC_OPAQUE || material->Coverage() == MC_PERFORATED;
 }
@@ -3060,7 +3074,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		switch ( material->Coverage() ) {
 			case MC_OPAQUE:			inst.flags |= VK_INSTANCE_OPAQUE; break;
 			case MC_PERFORATED:		inst.flags |= VK_INSTANCE_PERFORATED; break;
-			default:				inst.flags |= VK_INSTANCE_TRANSLUCENT; break;
+			default:				inst.flags |= isVisBuffer ? VK_INSTANCE_OPAQUE : VK_INSTANCE_TRANSLUCENT; break;	// a lit eye
 		}
 		if ( material->GetCullType() == CT_TWO_SIDED ) {
 			inst.flags |= VK_INSTANCE_TWO_SIDED;
