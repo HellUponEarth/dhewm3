@@ -1,0 +1,33 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// local exposure, first step: the log2 brightness of the image at an eighth of the output resolution.
+// Each pixel is the mean over its 8x8 output pixels (16 taps between four pixels each). The logarithm keeps one
+// lamp from deciding for the whole wall around it.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, output resolution, before the exposure
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, r16f ) uniform writeonly image2D dest;
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( pc.localExposure2.xy );
+	if ( any( greaterThanEqual( p, size ) ) ) {
+		return;
+	}
+	vec2 texel = 1.0 / pc.sizes.xy;
+	vec2 hi = vec2( pc.outRect.zw ) * texel - texel * 0.5;
+	float sum = 0.0;
+	for ( int y = 0; y < 4; y++ ) {
+		for ( int x = 0; x < 4; x++ ) {
+			vec2 uv = ( vec2( p * 8 + ivec2( x, y ) * 2 ) + 1.0 ) * texel;
+			sum += log2( max( Luminance( textureLod( sampler2D( image, linearClamp ), min( uv, hi ), 0.0 ).rgb ), 1e-4 ) );
+		}
+	}
+	imageStore( dest, p, vec4( sum * 0.0625 ) );
+}

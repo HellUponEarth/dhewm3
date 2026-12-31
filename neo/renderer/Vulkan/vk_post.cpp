@@ -40,6 +40,13 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //   god rays        before the tone map: the glow mask (emissive G-buffer, the void) blurred toward the
 //                   brightest lights on screen, added before the exposure (r_vkGodRays)
 //   edge AA         after the tone map: luma edge search and blend, before the final pass (r_vkEdgeAA)
+//
+// and two that shape the finished picture:
+//   local exposure  before the tone map: a small blurred image of the brightness tells it where the picture is
+//                   bright as a whole; those places come down below white, the dark is not touched
+//                   (r_vkLocalExposure)
+//   colour mood     in the tone map: a tint for the shadows, middle tones and highlights of each level
+//                   (r_vkLevelTint, renderer/LevelMood.h)
 
 #include <nvrhi/nvrhi.h>
 
@@ -48,6 +55,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"
 #include "renderer/RenderWorld_local.h"	// mapName
+#include "renderer/LevelMood.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -97,7 +105,18 @@ idCVar r_vkToneMapKnee( "r_vkToneMapKnee", "0.8", CVAR_RENDERER | CVAR_FLOAT | C
 // the look cvars of older configs to the new defaults once.
 // a few instructions in the tone map pass
 idCVar r_vkLevelTint( "r_vkLevelTint", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"colour of the shadows by level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off", 0.0f, 3.0f );
+	"colour mood of each level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off, 1 = as written "
+	"in levelmoods.txt, above = stronger", 0.0f, 3.0f );
+// Three small passes at an eighth of the resolution: far below 0.1 ms at 1080p. Off: none of them is recorded.
+idCVar r_vkLocalExposure( "r_vkLocalExposure", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"bright places of the picture (a lamp, the wall under it) are brought down so they show detail and don't burn out; "
+	"the dark is never brightened: 0 = off, 1 = full", 0.0f, 1.0f );
+idCVar r_vkLocalExposurePivot( "r_vkLocalExposurePivot", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"local exposure: places darker than this are left exactly as they are", 0.1f, 2.0f );
+idCVar r_vkLocalExposureEdge( "r_vkLocalExposureEdge", "0.3", CVAR_RENDERER | CVAR_FLOAT,
+	"local exposure: how much brighter or darker than its surroundings a pixel may be and still be treated like them (stops)", 0.0f, 3.0f );
+idCVar r_vkLocalExposureRange( "r_vkLocalExposureRange", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"local exposure: how far above the pivot the brightest places may stay (stops, 1 = twice as bright)", 0.2f, 3.0f );
 idCVar r_vkFearEffects( "r_vkFearEffects", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"colours drain and the edges close in when you are badly hurt or something is right on you: 0 = off, 1 = strong", 0.0f, 1.0f );
 // set by the game every frame, 0..1 (Horror.cpp)
@@ -189,8 +208,12 @@ typedef struct {
 	float		shaftSource[4][4];	// uv, reach, fade
 	float		shaftColor[4][4];	// tint
 	float		edgeAA[4];			// on, threshold, smallest contrast, sub pixel
-	float		mood[4];			// tint, on
+	float		mood[4];			// tint of the shadows, on
 	float		fear[4];			// fear, heart beat, time
+	float		moodMids[4];		// tint of the middle tones, saturation
+	float		moodHighs[4];		// tint of the highlights
+	float		localExposure[4];	// strength, log2 of the pivot, stops kept above it, edge (stops)
+	float		localExposure2[4];	// used area of the local brightness image, output pixel to its uv
 } vkPostConstants_t;
 
 // push constants of the half resolution passes
@@ -225,6 +248,8 @@ enum {
 	PP_SHAFT_MASK,
 	PP_SHAFTS,
 	PP_EDGE_AA,
+	PP_LOCAL_DOWN,
+	PP_LOCAL_BLUR,		// set 0 along x, set 1 along y
 	PP_COUNT
 };
 
@@ -258,11 +283,14 @@ static struct {
 	// (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays,
 	// 16 MB for edge AA)
 	nvrhi::TextureHandle			dofHalf, dofBlur, dofOut, shaftMask, shafts, edgeOut;
+	nvrhi::TextureHandle			localLum[2];		// an eighth of the window, 2 bytes per pixel: the blurred one is [0]
+	bool							useLocal;
 	nvrhi::BufferHandle				focus;
 	bool							clearFocus;
 	bool							useDof, useShafts, useEdgeAA;
 	bool							cinematicDof;
 	float							mood[4], fear[4];
+	levelMood_t						levelMood;
 	bool							level;			// the view shows a level, not a menu's model
 	int								numShaftSources;
 	float							shaftSource[VK_POST_MAX_SHAFT_SOURCES][4];
@@ -402,6 +430,8 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 			// the god rays (the TAA history stands in
 			// before they are first made: the pass doesn't read it while r_vkGodRays is off)
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkpp.shafts ? vkpp.shafts.Get() : vkpp.history[0].Get() ) );
+			// the local brightness, with the same stand in while r_vkLocalExposure is off
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, vkpp.localLum[0] ? vkpp.localLum[0].Get() : vkpp.history[0].Get() ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.toned ) );
 			break;
 		case PP_DOF_FOCUS:
@@ -439,6 +469,14 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 		case PP_EDGE_AA:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.toned ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.edgeOut ) );
+			break;
+		case PP_LOCAL_DOWN:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, VK_Post_Image() ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.localLum[0] ) );
+			break;
+		case PP_LOCAL_BLUR:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.localLum[level] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.localLum[level ^ 1] ) );
 			break;
 	}
 }
@@ -614,7 +652,7 @@ void VK_Post_Init( void ) {
 	vkpp.focus = vkr.device->createBuffer( nvrhi::BufferDesc().setByteSize( 16 ).setStructStride( 16 ).setCanHaveUAVs( true )
 		.setDebugName( "dof focus" ).setInitialState( nvrhi::ResourceStates::ShaderResource ).setKeepInitialState( true ) );
 	vkpp.clearFocus = true;
-	vkpp.useDof = vkpp.useShafts = vkpp.useEdgeAA = false;
+	vkpp.useDof = vkpp.useShafts = vkpp.useEdgeAA = vkpp.useLocal = false;
 	vkpp.numShaftSources = 0;
 	VK_Post_SetupPass( PP_DOF_FOCUS, "post_dof_focus.comp", 0 );
 	VK_Post_SetupPass( PP_DOF_COC, "post_dof_coc.comp", sizeof( vkHalfParms_t ) );
@@ -623,6 +661,8 @@ void VK_Post_Init( void ) {
 	VK_Post_SetupPass( PP_SHAFT_MASK, "post_shafts_mask.comp", sizeof( vkHalfParms_t ) );
 	VK_Post_SetupPass( PP_SHAFTS, "post_shafts.comp", sizeof( vkHalfParms_t ) );
 	VK_Post_SetupPass( PP_EDGE_AA, "post_edgeaa.comp", 0 );
+	VK_Post_SetupPass( PP_LOCAL_DOWN, "post_local_down.comp", 0 );
+	VK_Post_SetupPass( PP_LOCAL_BLUR, "post_local_blur.comp", 8 );
 	for ( int p = 0; p < PP_COUNT; p++ ) {
 		if ( !vkpp.passes[p].pipeline ) {
 			common->Warning( "Vulkan: post pipeline %s failed, post-processing is off", vkpp.passes[p].shader );
@@ -663,6 +703,7 @@ void VK_Post_Shutdown( void ) {
 	vkpp.constants = vkpp.exposure = nullptr;
 	vkpp.history[0] = vkpp.history[1] = vkpp.blurred = vkpp.toned = vkpp.bloomDown = vkpp.bloomUp = nullptr;
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
+	vkpp.localLum[0] = vkpp.localLum[1] = nullptr;
 	vkpp.focus = nullptr;
 	vkpp.targetWidth = vkpp.targetHeight = 0;
 	vkpp.haveHistory = false;
@@ -696,6 +737,7 @@ static void VK_Post_EnsureTargets( void ) {
 	vkpp.haveHistory = false;
 	// the optional targets follow the window size
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
+	vkpp.localLum[0] = vkpp.localLum[1] = nullptr;
 }
 
 /*
@@ -705,7 +747,7 @@ VK_Post_EnsureEffectTargets
 	Made when an effect is first turned on
 ====================
 */
-static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
+static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA, bool local ) {
 	const int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
 	if ( dof && !vkpp.dofOut ) {
 		vkpp.dofHalf = VK_CreateImage( "dof half", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
@@ -718,6 +760,10 @@ static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 	}
 	if ( edgeAA && !vkpp.edgeOut ) {
 		vkpp.edgeOut = VK_CreateImage( "edge aa", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	}
+	if ( local && !vkpp.localLum[0] ) {
+		vkpp.localLum[0] = VK_CreateImage( "local brightness", ( vkr.width + 7 ) / 8, ( vkr.height + 7 ) / 8, nvrhi::Format::R16_FLOAT );
+		vkpp.localLum[1] = VK_CreateImage( "local brightness blur", ( vkr.width + 7 ) / 8, ( vkr.height + 7 ) / 8, nvrhi::Format::R16_FLOAT );
 	}
 }
 
@@ -901,43 +947,6 @@ void VK_Post_SceneRect( int rect[4] ) {
 
 /*
 ====================
-VK_Post_LevelTint
-
-	Brightness neutral: it moves the hue of the shadows, not how dark they are
-====================
-*/
-static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
-	static const struct levelTint_t { const char *part; float r, g, b; } tints[] = {
-		{ "hell", 1.16f, 0.95f, 0.88f },	// also hell1 and hellhole
-		{ "alphalabs", 0.94f, 1.03f, 0.99f },
-		{ "enpro", 1.05f, 1.01f, 0.88f },
-		{ "recycling", 0.99f, 1.04f, 0.86f },
-		{ "comm", 0.92f, 1.01f, 1.10f },
-		{ "delta", 0.90f, 1.02f, 1.10f },
-		{ "monorail", 0.96f, 1.01f, 1.06f },
-		{ "site3", 1.07f, 0.99f, 0.90f },
-		{ "caverns", 1.07f, 0.99f, 0.90f },
-		{ "cpu", 0.93f, 1.02f, 1.07f },
-		{ "mars_city2", 0.97f, 1.01f, 1.02f },
-	};
-	tint[0] = tint[1] = tint[2] = 1.0f;
-	for ( int i = 0; i < (int)( sizeof( tints ) / sizeof( tints[0] ) ); i++ ) {
-		if ( map.Find( tints[i].part, false ) >= 0 ) {
-			const float amount = 0.5f * r_vkLevelTint.GetFloat();	// 1 = a hint, the table holds the full colour
-			tint[0] = Max( 0.0f, 1.0f + ( tints[i].r - 1.0f ) * amount );
-			tint[1] = Max( 0.0f, 1.0f + ( tints[i].g - 1.0f ) * amount );
-			tint[2] = Max( 0.0f, 1.0f + ( tints[i].b - 1.0f ) * amount );
-			const float lum = 0.2126f * tint[0] + 0.7152f * tint[1] + 0.0722f * tint[2];
-			for ( int c = 0; c < 3; c++ ) {
-				tint[c] /= Max( lum, 0.1f );
-			}
-			return;
-		}
-	}
-}
-
-/*
-====================
 VK_Look_Peace
 
 	0 = the dark look as set, 1 = the former look
@@ -1072,15 +1081,17 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	// While nothing is tinted and nobody is afraid the shader skips all of it.
 	vkpp.cinematicDof = !r_vkDOF.GetBool() && r_vkCinematicDOF.GetBool() && view->renderView.viewID == 0 && Com_IsDoom3Profile()
 		&& cvarSystem->GetCVarBool( "g_inCutscene" );
-	VK_Post_LevelTint( view->renderWorld->mapName, vkpp.mood );
+	vkpp.levelMood = R_LevelMood( view->renderWorld->mapName, r_vkLevelTint.GetFloat() );
 	vkpp.level = !view->renderWorld->mapName.IsEmpty();
 	vkpp.fear[0] = idMath::ClampFloat( 0.0f, 1.0f, r_vkFear.GetFloat() ) * r_vkFearEffects.GetFloat();
 	vkpp.fear[2] = view->renderView.time * 0.001f;
 	// two beats close together, then a pause; faster the worse it is
 	const float beat = fmodf( vkpp.fear[2] * ( 1.0f + 0.7f * vkpp.fear[0] ), 1.0f );
 	vkpp.fear[1] = Max( expf( -Square( ( beat - 0.15f ) / 0.07f ) ), 0.7f * expf( -Square( ( beat - 0.4f ) / 0.08f ) ) );
-	vkpp.mood[3] = r_vkLevelTint.GetFloat() > 0.0f || vkpp.fear[0] > 0.0f ? 1.0f : 0.0f;
-	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool() );
+	vkpp.mood[3] = r_vkLevelTint.GetFloat() > 0.0f || vkpp.fear[0] > 0.0f ? 1.0f : 0.0f;	// neither: the shader skips both
+	// a menu's picture of a model is no place with lamps
+	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool(),
+		vkpp.level && r_vkLocalExposure.GetFloat() > 0.0f );
 
 	vkpp.active = true;
 	return true;
@@ -1187,8 +1198,25 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.sizes[1] = (float)vkpp.targetHeight;
 	c.sizes[2] = (float)vkr.width;
 	c.sizes[3] = (float)vkr.height;
-	memcpy( c.mood, vkpp.mood, sizeof( c.mood ) );
+	c.mood[3] = vkpp.mood[3];
+	for ( int i = 0; i < 3; i++ ) {
+		c.mood[i] = vkpp.levelMood.shadows[i];
+		c.moodMids[i] = vkpp.levelMood.mids[i];
+		c.moodHighs[i] = vkpp.levelMood.highlights[i];
+	}
+	c.moodMids[3] = vkpp.levelMood.saturation;
 	memcpy( c.fear, vkpp.fear, sizeof( c.fear ) );
+	// the local brightness image covers the view an eighth as large
+	const int localW = ( outW + 7 ) / 8, localH = ( outH + 7 ) / 8;
+	vkpp.useLocal = lit && vkpp.level && r_vkLocalExposure.GetFloat() > 0.0f && vkpp.localLum[0];
+	c.localExposure[0] = vkpp.useLocal ? r_vkLocalExposure.GetFloat() : 0.0f;
+	c.localExposure[1] = log2f( r_vkLocalExposurePivot.GetFloat() );
+	c.localExposure[2] = r_vkLocalExposureRange.GetFloat();
+	c.localExposure[3] = r_vkLocalExposureEdge.GetFloat();
+	c.localExposure2[0] = (float)localW;
+	c.localExposure2[1] = (float)localH;
+	c.localExposure2[2] = 1.0f / ( 8.0f * ( ( vkpp.targetWidth + 7 ) / 8 ) );
+	c.localExposure2[3] = 1.0f / ( 8.0f * ( ( vkpp.targetHeight + 7 ) / 8 ) );
 	vkpp.useDof = lit && !headset && ( r_vkDOF.GetBool() || vkpp.cinematicDof ) && r_vkDOFStrength.GetFloat() > 0.0f;
 	vkpp.useShafts = lit && r_vkGodRays.GetFloat() > 0.0f && vkpp.numShaftSources > 0;
 	vkpp.useEdgeAA = r_vkEdgeAA.GetBool();
@@ -1287,6 +1315,14 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	if ( vkpp.useShafts ) {
 		VK_Post_Dispatch( cmd, PP_SHAFT_MASK, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
 		VK_Post_Dispatch( cmd, PP_SHAFTS, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
+	}
+
+	// local exposure: the brightness of each place of the picture, read by the tone map
+	if ( vkpp.useLocal ) {
+		static const int along[2][2] = { { 1, 0 }, { 0, 1 } };
+		VK_Post_Dispatch( cmd, PP_LOCAL_DOWN, 0, localW, localH, 8 );
+		VK_Post_Dispatch( cmd, PP_LOCAL_BLUR, 0, localW, localH, 8, along[0], sizeof( along[0] ) );
+		VK_Post_Dispatch( cmd, PP_LOCAL_BLUR, 1, localW, localH, 8, along[1], sizeof( along[1] ) );
 	}
 
 	// tone map

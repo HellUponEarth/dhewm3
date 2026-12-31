@@ -123,6 +123,7 @@ for people who want the original game.
 | Darkness in corners (ambient occlusion) | `renderer/Vulkan/vk_rtao.cpp` |
 | How dark the game is | the five values named at `r_vkExposure` in `renderer/Vulkan/vk_post.cpp` |
 | Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
+| The colour mood of a level, detail in bright lamps | `renderer/LevelMood.cpp`, `renderer/Vulkan/shaders/post_mood.glsl` |
 | Fog | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/shaders/fog_inject.comp` |
 | Sky, sun, dust and storms of Mars | `renderer/MarsSky.cpp` (weather, places), `renderer/Vulkan/shaders/sky_common.glsl` (look), `renderer/Vulkan/vk_sky.cpp` |
 | Videos on screens and in cutscenes | `renderer/Cinematic.cpp` (the game's RoQ files), `renderer/CinematicHD.cpp` (remastered ones, [HDVideos.md](HDVideos.md)) |

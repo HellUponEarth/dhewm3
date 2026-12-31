@@ -7,6 +7,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "post_common.glsl"
+#include "post_mood.glsl"
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
@@ -14,6 +15,7 @@ layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, ou
 layout( set = 0, binding = 1 ) uniform texture2D bloomTex;	// level 0 of the bloom upsample chain (half resolution)
 layout( std430, set = 0, binding = 2 ) readonly buffer Exposure { vec4 exposureState; };
 layout( set = 0, binding = 3 ) uniform texture2D shaftsTex;	// half resolution
+layout( set = 0, binding = 6 ) uniform texture2D localTex;	// blurred log2 brightness, an eighth of the resolution
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
@@ -88,6 +90,11 @@ void main() {
 		c += textureLod( sampler2D( shaftsTex, linearClamp ), suv, 0.0 ).rgb;
 	}
 	c = max( c, vec3( 0.0 ) ) * exposureState.x;
+	// local exposure: bright places come down, before the bloom so that their glow stays
+	if ( pc.localExposure.x > 0.0 ) {
+		vec2 luv = min( ( vec2( p ) + 0.5 ) * pc.localExposure2.zw, ( pc.localExposure2.xy - 0.5 ) * 8.0 * pc.localExposure2.zw );
+		c *= LocalExposure( c, textureLod( sampler2D( localTex, linearClamp ), luv, 0.0 ).r + log2( max( exposureState.x, 1e-4 ) ) );
+	}
 
 	if ( pc.bloom.x > 0.0 ) {
 		vec2 buv = clamp( uv * tp.bloomScale, tp.bloomTexel * 0.5, tp.bloomScale - tp.bloomTexel * 0.5 );
@@ -113,12 +120,10 @@ void main() {
 	c = mix( vec3( l ), c, pc.lens.z );
 	c = clamp( ( c - 0.5 ) * pc.lens.w + 0.5, 0.0, 1.0 );
 
-	// a tint per level that sits in the shadows and leaves lamps and highlights alone, and fear:
-	// colours drain, the edges close in with the heart beat. Display values, after the grade, so black stays black. The
-	// blood keeps its red: strong reds don't drain.
+	// the colour mood of the level, and fear: colours drain, the edges close in with the heart beat.
+	// Display values, after the grade, so black stays black. The blood keeps its red: strong reds don't drain.
 	if ( pc.mood.w > 0.0 ) {
-		float lum = Luminance( c );
-		c *= mix( pc.mood.rgb, vec3( 1.0 ), smoothstep( 0.25, 0.8, lum ) );
+		c = ApplyColourMood( c );
 		float fear = pc.fear.x;
 		if ( fear > 0.0 ) {
 			float red = clamp( ( c.r - max( c.g, c.b ) * 1.6 ) * 4.0, 0.0, 1.0 );
