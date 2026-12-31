@@ -158,6 +158,12 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         c = mix(c, c*.62, halo*(1-chip)*painted); c = mix(c, metalc, chip); c = mix(c, metalc*.8, scr*(.22 if real_scans else .6)*painted*ss(.4, .55, mid_n)); c = mix(c, rustc, rust*np.where(painted, .85, .35)*~is_['rubber']); c = mix(c, dirt, grime*np.where(is_['lamp'] | is_['screen'], .3, .72)); 
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
         if 'burnt' in look: c = mix(c, lin(24, 20, 18)*(.7+.6*fine[:, None]), ss(.62-look['burnt']*.4, .74-look['burnt']*.3, big*.55+mid_n*.45)*.92)   # soot of an explosion: patches with bare paint left between them
+        # the same prop in a worse state, for the skins of ruined levels: look['wear'] = {variant: dict(rust=, dirt=, soot=, blood=)}, each 0 to 1
+        wear = look.get('wear', {}).get(v, {}); solid_ = ~(is_['lamp'] | is_['screen'])
+        if 'rust' in wear: k = wear['rust']; c = mix(c, rustc*1.25, ss(.66-k*.36, .78-k*.24, blot*.5+streak*.2+mid_n*.3+.15*crev)*.9*solid_)
+        if 'dirt' in wear: k = wear['dirt']; c = mix(c, lin(46, 38, 28)*(.6+.8*fine[:, None]), np.clip(k*(.35+.5*ss(.35, .7, mid_n)+.4*low+.4*crev), 0, .92)*solid_)
+        if 'soot' in wear: k = wear['soot']; c = mix(c, lin(22, 18, 16)*(.7+.6*fine[:, None]), ss(.62-k*.4, .74-k*.3, big*.55+mid_n*.45)*.92)
+        if 'blood' in wear: k = wear['blood']; c = mix(c, lin(46, 6, 5)*(.3+.9*mid_n[:, None]), ss(.62-k*.3, .70-k*.3, streak*.55+blot*.3+mid_n*.15)*.94)
         dust = ss(.55, 1, N[:, 2])*.25+low*.10; c = mix(c, lin(72, 62, 50), dust*ss(.35, .65, mid_n))
         save(np.clip(srgb(spread(full(c, 0))), .024, .847), name+v+'_d.png')   # no real surface is blacker or whiter
         if look.get('broken'):   # the same lamp shot to pieces: a few grey splinters round a dark hole, for materials that change with a shader parameter
