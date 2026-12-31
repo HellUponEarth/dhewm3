@@ -47,6 +47,7 @@ static const int	MAX_BUTTONS = 64;
 static const int	MAX_CINEMATIC = 300;		// seconds, the longest of id's takes about three minutes
 static const float	USE_DIST = 72.0f;			// idPlayer::UpdateFocus reaches 80
 static const float	TOUCH_PUSH = 8.0f;			// how far from its place it goes on to reach a trigger
+static const int	MAX_SLIPS = 10;				// how often one step of a puzzle is tried again
 static const float	FIGHT_DIST = 1200.0f;
 
 typedef enum {
@@ -99,6 +100,7 @@ typedef struct {
 	std::string						mover;			// held down until this entity is at the place, "" = just the time
 	int								axis;
 	float							at;
+	int								slips;			// how often it was pressed without getting there
 } botPress_t;
 
 class idPlayBotLocal {
@@ -419,6 +421,7 @@ void idPlayBotLocal::LoadRoute( void ) {
 			next.wait = src.ParseFloat();
 			next.axis = 0;
 			next.at = 0.0f;
+			next.slips = 0;
 			if ( src.CheckTokenString( "until" ) ) {
 				src.ReadToken( &token );
 				next.mover = token.c_str();
@@ -1638,7 +1641,8 @@ void idPlayBotLocal::UseScreen( void ) {
 			float dist = MoverDist( pressing );
 			if ( time > 150 && dist * moverSide <= 0.0f ) {
 				cmd.buttons &= ~BUTTON_ATTACK;		// there
-			} else if ( time > 150 + SEC2MS( holdTime + waitTime ) && idMath::Fabs( dist ) > 2.0f ) {
+			} else if ( time > 150 + SEC2MS( holdTime + waitTime ) && idMath::Fabs( dist ) > 2.0f && pressing.slips < MAX_SLIPS ) {
+				pressing.slips++;
 				presses.insert( presses.begin(), pressing );		// slipped off the button
 				pressed.pop_back();
 			}
