@@ -107,7 +107,7 @@ def broken_edge(a):
     lo = np.interp(d, [-75, -67.5, -60, -52.5, -45, -37.5, -30, -22.5, -15, -7.5, 0, 7.5, 15, 22.5, 30, 37.5, 45, 52.5, 60, 67.5, 75, 82.5], [10, 1, -11, -5, -8, -14, -10, -19, -13, -22, -17, -21, -10, -14, -11, 1, -3, 2, -6, 8, 16, 27]); hi = np.interp(d, [-75, -67.5, -60, -52.5, -45, -37.5, -30, -22.5, -15, -7.5, 0, 7.5, 15, 22.5, 30, 37.5, 45, 52.5, 60, 67.5, 75, 82.5], [10, 24, 42, 34, 50, 40, 54, 46, 49, 57, 50, 44, 53, 48, 56, 38, 43, 36, 50, 44, 29, 27]); return float(lo), float(hi)
 def rod_glass(): yield from rod_shell()
 def rod_glass_broken(): yield from rod_shell(broken_edge)
-ROD = [([(39*math.cos(a), 39*math.sin(a)) for a in round_(8, math.pi/8)], -87, -50), ([(32*math.cos(a), 32*math.sin(a)) for a in round_(8, math.pi/8)], -50, 84)]
+ROD = [('column', [(39*math.cos(a), 39*math.sin(a)) for a in round_(8, math.pi/8)], -87, -50), ('column', [(32*math.cos(a), 32*math.sin(a)) for a in round_(8, math.pi/8)], -50, 84)]
 
 def rod_door():
     """turning drum round the fuel rod, open towards -y"""
@@ -121,7 +121,7 @@ def rod_door():
     for s in (-1, 1): P += moved([B(39.6, -1.8, -86.4, 50.6, 1.4, 83, 'steel', .5), B(41, -2.6, -80, 44, -1.4, 78, 'rubber', .3)], Matrix.Rotation(math.radians(A0 if s < 0 else A1), 4, 'Z')) if s < 0 else moved([B(39.6, -1.4, -86.4, 50.6, 1.8, 83, 'steel', .5), B(41, 1.4, -80, 44, 2.6, 78, 'rubber', .3)], Matrix.Rotation(math.radians(A1), 4, 'Z'))
     P += [arc([(40, z0), (42, z0), (42, z1), (40, z1)], A0+4, A1-4, 'frame', .4) for z0, z1 in ((-84, -76), (-30, -24), (24, 30), (72, 80))]+[q for a in range(20, 180, 40) for q in moved([W(rr(-7, -70, 7, -36, 2), 39.8, 42, 'dark', .4), W(rr(-7, 36, 7, 66, 2), 39.8, 42, 'dark', .4)], Matrix.Rotation(math.radians(a), 4, 'Z'))]
     return join('roddoor', flat(P))
-RODDOOR = [([(50*math.cos(a), 50*math.sin(a)) for a in round_(8, math.pi/8)], -95.7, -86.7), ([(50*math.cos(a), 50*math.sin(a)) for a in round_(8, math.pi/8)], 83.3, 95.7)]+[([(r*math.cos(math.radians(a)), r*math.sin(math.radians(a))) for r, a in ((41, a0), (50, a0), (50, a0+42.8), (41, a0+42.8))], -87, 84) for a0 in (-17, 25.8, 68.6, 111.4, 154.2)]
+RODDOOR = [('column', [(50*math.cos(a), 50*math.sin(a)) for a in round_(8, math.pi/8)], -95.7, -86.7), ('column', [(50*math.cos(a), 50*math.sin(a)) for a in round_(8, math.pi/8)], 83.3, 95.7)]+[('column', [(r*math.cos(math.radians(a)), r*math.sin(math.radians(a))) for r, a in ((41, a0), (50, a0), (50, a0+42.8), (41, a0+42.8))], -87, 84) for a0 in (-17, 25.8, 68.6, 111.4, 154.2)]
 
 def ejector():
     """housing behind the drum: walls, roof and floor with a round porch, duct to the back"""

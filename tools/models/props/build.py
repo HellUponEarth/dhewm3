@@ -877,7 +877,27 @@ def bake(name, scale):
         r = getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out)
         for path, J, surfs in [(p['path'],)+r] if isinstance(r, tuple) else r: os.makedirs(os.path.dirname('mod/'+path), exist_ok=True); rigged('mod/'+path, J, surfs)
         return
-    f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES)
+    check_solids(name, out[0][1], out[0][4], solids(p)); store(name, out)
+
+def check_solids(name, P, T, S):
+    """stops the build when a solid with an outline fits the model much better lying another way: the outline then means another view"""
+    import lwo
+    from scipy.spatial import cKDTree
+    rng = np.random.default_rng(1)
+    def scatter(P, T, n):
+        a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]; A = np.linalg.norm(np.cross(b-a, c-a), axis=1)+1e-9; i = rng.choice(len(T), n, p=A/A.sum()); u, v = np.sqrt(rng.random((n, 1))), rng.random((n, 1))
+        return a[i]*(1-u)+b[i]*u*(1-v)+c[i]*u*v
+    near = cKDTree(scatter(np.asarray(P, 'f8'), np.asarray(T), 60000))
+    for s in S:
+        kind, *q = s if isinstance(s[0], str) else ('wedge', *s)
+        if kind not in ('wedge', 'slab', 'column') or len(q) != 3: continue
+        off = {k: near.query(scatter(*lwo.solid(q if k == 'wedge' else (k, *q)), 1500))[0].mean() for k in ('wedge', 'slab', 'column')}; best = min(off, key=off.get)
+        assert off[kind] < 1.3*off[best]+.5, '%s: the solid %s lies as %s %.1f units off the model, as %s only %.1f' % (name, str(s)[:80], kind, off[kind], best, off[best])
+
+def store(name, out):
+    """writes the model files of a baked prop: out = its visible surfaces"""
+    import lwo
+    p = PROPS[name]; os.makedirs('maps', exist_ok=True); lwo.COLOURS.update(FLARES)
     save(p['path'], out+[lwo.collision(solids(p))])
     parts = lambda n: 'maps/%s_parts.pkl' % n; pickle.dump((out, solids(p)), open(parts(name), 'wb'))
     for path, other, fn in p.get('joined', ()):   # the same model under another name: with another prop's model added, or with the quads of another function

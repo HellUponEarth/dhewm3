@@ -75,7 +75,7 @@ def fence_solid(path):
     out = []
     for a, b in zip(path, path[1:]):
         a, b = np.array(a, 'f8'), np.array(b, 'f8'); d = (b-a)[:2]; L = np.hypot(*d); nx, ny = -d[1]/L, d[0]/L; k = max(1, int(abs(b[2]-a[2])/9))
-        for i in range(k): p, q = a+(b-a)*i/k, a+(b-a)*(i+1)/k; out.append((ccw([(p[0]-nx, p[1]-ny), (q[0]-nx, q[1]-ny), (q[0]+nx, q[1]+ny), (p[0]+nx, p[1]+ny)]), min(p[2], q[2])-1, max(p[3], q[3])+1))
+        for i in range(k): p, q = a+(b-a)*i/k, a+(b-a)*(i+1)/k; out.append(('column', ccw([(p[0]-nx, p[1]-ny), (q[0]-nx, q[1]-ny), (q[0]+nx, q[1]+ny), (p[0]+nx, p[1]+ny)]), min(p[2], q[2])-1, max(p[3], q[3])+1))
     return out
 RS1 = fence_solid([(638, 237, 207, 231), (574, 237, 207, 231), (574, 113, 207, 227), (590, 96, 207, 227), (590, -130, 207, 231), (573, -147, 207, 231), (446, -147, 207, 231), (430, -130, 207, 231), (424.6, -100.5, 207, 230)])
 RS2 = fence_solid([(216, 92, 271, 295), (217.6, 150.6, 271, 295), (215, 213.5, 208, 232)])

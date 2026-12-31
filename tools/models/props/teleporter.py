@@ -163,7 +163,7 @@ def mirror_z(objs):
     new = []
     for o in flat(objs): m = link(bpy.data.objects.new('m', o.data.copy())); m.data.transform(Matrix.Diagonal((1, 1, -1, 1))); m.data.flip_normals(); new.append(m)
     return new
-SPINNER = [(ccw([(r*math.cos(b), r*math.sin(b)) for r, b in ((170, math.radians(a)), (252, math.radians(a)), (252, math.radians(a+22.5)), (170, math.radians(a+22.5)))]), -60, 60) for k in range(3) for a in np.arange(170, 259, 22.5)+k*120]
+SPINNER = [('slab', ccw([(r*math.cos(b), r*math.sin(b)) for r, b in ((170, math.radians(a)), (252, math.radians(a)), (252, math.radians(a+22.5)), (170, math.radians(a+22.5)))]), -60, 60) for k in range(3) for a in np.arange(170, 259, 22.5)+k*120]
 
 def tele_console():
     """operator's stand; its screen faces +y and leans back"""

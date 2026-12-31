@@ -212,7 +212,7 @@ def hexbars(whole=True):
         m = T(C[k][0], .1, C[k][1]) @ Matrix.Rotation(math.radians(60*k), 4, 'Y'); P += moved([Fy([(-2.9, -2.6), (0, -4), (2.9, -2.6), (3.2, 0), (1.3, 2.9), (-1.3, 2.9), (-3.2, 0)], -1.5, 1.5, 'frame', .3, 3), disc((0, -1.85, -.4), OY, 1.7, 3.7, 'steel', .25, 28), disc((0, -2.0, -.4), OY, .8, 4, 'dark', .1, 6)], m)
     return join('cpuhex', flat(P))
 def hexbars_half(): return hexbars(False)
-HEXB = [((-51, -1.9, -30), (-44, 2.1, 29)), ((44, -1.9, -30), (51, 2.1, 29))]+[([(-50*s, 24*t), (-44*s, 24*t), (0, 50*t), (0, 58*t), (-50*s, 30*t)], -1.9, 2.1) for s in (1, -1) for t in (1, -1)]
+HEXB = [((-51, -1.9, -30), (-44, 2.1, 29)), ((44, -1.9, -30), (51, 2.1, 29))]+[('slab', [(-50*s, 24*t), (-44*s, 24*t), (0, 50*t), (0, 58*t), (-50*s, 30*t)], -1.9, 2.1) for s in (1, -1) for t in (1, -1)]
 HEXB2 = [HEXB[0], *HEXB[4:]]
 
 # --- reactor tube: one ring with four lamps, half of it, x > 0. Its axis is x ----------------------------------------------------------

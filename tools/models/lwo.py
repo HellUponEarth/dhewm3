@@ -148,10 +148,16 @@ def hull_size(solids):
     for e in flat: group[top(side[e][0])] = top(side[e][1])
     return len(key), len(side)-len(flat), len({top(k) for k in range(len(T))})
 
+def solid(s):
+    """points and triangles of one solid, see collision"""
+    p, t = {'column': column, 'slab': slab, 'tapered': tapered}[s[0]](*s[1:]) if isinstance(s[0], str) else {2: box, 3: wedge, 4: prism}[len(s)](*s)
+    # the game only collides with the front of a face: an outline drawn clockwise would give a solid that is open from outside
+    return p, t if np.einsum('ij,ij->', p[t[:, 0]], np.cross(p[t[:, 1]], p[t[:, 2]])) > 0 else t[:, ::-1]
+
 def collision(solids):
     """solids: boxes (lower, upper corner), prisms (w, c, z0, z1), wedges (side view, x0, x1), ('column', floor plan, z0, z1), ('slab', front view, y0, y1) or ('tapered', rings)"""
     P, T, k = [], [], 0
-    for s in solids: p, t = {'column': column, 'slab': slab, 'tapered': tapered}[s[0]](*s[1:]) if isinstance(s[0], str) else {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
+    for s in solids: p, t = solid(s); P.append(p); T.append(t+k); k += len(p)
     P, T = np.concatenate(P), np.concatenate(T); return 'textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T
 
 def quad(material, a, b, c, d, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
