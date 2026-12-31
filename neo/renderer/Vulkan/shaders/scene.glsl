@@ -124,6 +124,10 @@ struct Surface {
 	uint	vtInfo;
 	uint	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint	sheen;				// unorm16 wet film on flesh and eyes
+	uint	detailTexture;		// reserved: fine detail up close
+	uint	detailParms;
+	uint	weather;			// reserved: dust, grime and rust
+	uint	shine;				// reserved: brushed metal, lacquer, cloth
 	uint	wrinkle;			// skin_wrinkles.glsl, 0 = none: depth / 4 in 15 bits | 32768 debug | unorm16 fold distance / 4 << 16
 	uint	unused0, unused1, unused2;
 };
