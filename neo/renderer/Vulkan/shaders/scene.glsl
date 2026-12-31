@@ -156,7 +156,7 @@ const uint SURFACE_ADDS					= 8192u;	// a decal that lightens what is below and 
 const uint SURFACE_ADDS_LINEAR			= 16384u;	// ... in amounts of light (r_vkLinearLight)
 const uint SURFACE_SKY					= 32768u;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint SURFACE_WET					= 1024u;	// a clear liquid (decalTransmittance)
-const uint SURFACE_HAIR					= 32768u;	// strands (idMaterial::IsHair)
+const uint SURFACE_HAIR					= 131072u;	// strands (idMaterial::IsHair)
 const uint SURFACE_EYE					= 65536u;	// an eyeball worked out from the vertexes of its patch (eye_surface.glsl)
 
 // G-buffer shading models (params.g * 255)
