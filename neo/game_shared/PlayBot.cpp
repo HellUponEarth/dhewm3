@@ -46,6 +46,7 @@ static const int	NODES_PER_TIC = 400;
 static const int	MAX_BUTTONS = 64;
 static const int	MAX_CINEMATIC = 300;		// seconds, the longest of id's takes about three minutes
 static const float	USE_DIST = 72.0f;			// idPlayer::UpdateFocus reaches 80
+static const float	TOUCH_PUSH = 8.0f;			// how far from its place it goes on to reach a trigger
 static const float	FIGHT_DIST = 1200.0f;
 
 typedef enum {
@@ -234,6 +235,7 @@ private:
 	void							OpenWay( void );
 	void							MoveTo( const idVec3 &dir, bool run );
 	void							MoveSlowly( const idVec3 &to );
+	bool							Touching( idEntity *ent ) const;
 	void							Hold( void );
 	void							LookAt( const idVec3 &point );
 	void							PutPlayer( const idVec3 &origin );
@@ -1136,6 +1138,18 @@ void idPlayBotLocal::MoveSlowly( const idVec3 &to ) {
 
 /*
 ================
+idPlayBotLocal::Touching
+
+	The same test as in idEntity::TouchTriggers.
+================
+*/
+bool idPlayBotLocal::Touching( idEntity *ent ) const {
+	const idClipModel *clip = ent->GetPhysics()->GetClipModel();
+	return clip != NULL && player->GetPhysics()->ClipContents( clip ) != 0;
+}
+
+/*
+================
 idPlayBotLocal::Hold
 
 	Stays exactly at the goal. Some triggers are no larger than a footprint, and may only start to work later.
@@ -1147,8 +1161,16 @@ void idPlayBotLocal::Hold( void ) {
 	}
 	idVec3 to = grid.Node( goal.node ).pos - player->GetPhysics()->GetOrigin();
 	float dist = to.ToVec2().Length();
-	if ( dist > 1.0f && dist < 48.0f && idMath::Fabs( to.z ) < 24.0f ) {
-		MoveSlowly( to );
+	if ( dist < 48.0f && idMath::Fabs( to.z ) < 24.0f ) {
+		idEntity *ent = goal.type == BOTGOAL_TOUCH ? goal.ent.GetEntity() : NULL;
+		if ( ent != NULL && dist <= TOUCH_PUSH && ( ent->GetPhysics()->GetContents() & CONTENTS_TRIGGER ) ) {
+			// the place may touch the trigger by a hair only, then one unit beside it isn't enough
+			if ( !Touching( ent ) ) {
+				MoveSlowly( ent->GetPhysics()->GetAbsBounds().GetCenter() - player->GetPhysics()->GetOrigin() );
+			}
+		} else if ( dist > 1.0f ) {
+			MoveSlowly( to );
+		}
 	}
 	if ( grid.Node( goal.node ).crouch ) {
 		cmd.upmove = -127;
@@ -1438,7 +1460,7 @@ void idPlayBotLocal::Use( void ) {
 		case BOTGOAL_TOUCH: {
 			// some triggers want the player to look in their direction
 			view = idAngles( 0.0f, ent->GetPhysics()->GetAxis()[ 0 ].ToYaw(), 0.0f );
-			if ( time > SEC2MS( 1.0f ) ) {
+			if ( time > SEC2MS( Touching( ent ) ? 1.0f : 3.0f ) ) {
 				Done( true );
 			}
 			break;
