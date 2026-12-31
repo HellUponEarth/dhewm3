@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Texture maker: turns the geometry maps of bake.py into colour, normal and ORM (R occlusion, G roughness, B metal) maps
-import numpy as np, sys, os
+import numpy as np, sys, os, zlib
 from scipy.ndimage import distance_transform_edt
 from PIL import Image, ImageDraw, ImageFont
 FONT = 'DejaVuSans-Bold.ttf'
@@ -22,6 +22,18 @@ def ss(a, b, x): t = np.clip((x-a)/(b-a), 0, 1); return t*t*(3-2*t)
 def mix(a, b, m): return a+(b-a)*m[:, None] if np.ndim(a) > 1 or np.ndim(b) >= 1 and np.ndim(b) != 0 and np.size(b) == 3 else a+(b-a)*m
 def srgb(c): return np.where(c <= .0031308, c*12.92, 1.055*np.maximum(c, 1e-6)**(1/2.4)-.055)
 def lin(*c): c = np.array(c, 'f4')/255; return np.where(c <= .04045, c/12.92, ((c+.055)/1.055)**2.4).astype('f4')
+
+SCANS = {}
+def scan(name, P, N, unit):
+    """A scanned detail map (0..1, it repeats), laid on along the main direction of each point's normal, unit = how many units one copy covers.
+    The scans are the user's own files, never in the repository: D3R_SCANS names their folder. None without them."""
+    if name not in SCANS:
+        f = os.path.join(os.environ.get('D3R_SCANS') or '/nowhere', name+'.jpg'); SCANS[name] = np.asarray(Image.open(f).convert('L'), 'f4')/255 if os.path.exists(f) else None
+    a = SCANS[name]
+    if a is None: return None
+    n = a.shape[0]; k = np.abs(N).argmax(1); u = np.where(k == 0, P[:, 1], P[:, 0])/unit; v = np.where(k == 2, P[:, 1], P[:, 2])/unit
+    u, v = (u % 1)*n, (v % 1)*n; i, j = u.astype('i4'), v.astype('i4'); fu, fv = (u-i).astype('f4'), (v-j).astype('f4'); i %= n; j %= n; i1, j1 = (i+1) % n, (j+1) % n
+    return (a[j, i]*(1-fu)+a[j, i1]*fu)*(1-fv)+(a[j1, i]*(1-fu)+a[j1, i1]*fu)*fv
 
 PAINT = {'': (142, 106, 46), '_blu': (72, 90, 104), '_red': (108, 28, 22), '_grn': (58, 82, 48), '_mcu': (68, 72, 38), '_cop': (64, 66, 68), 'so': (118, 112, 100)}
 
@@ -57,6 +69,11 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     if quiet:
         near = np.clip(1.1*crev+.9*ss(.92, .55, ao)+.55*convex+.6*low+.55*ss(.60, .74, streak)*ss(.52, .66, blot), 0, 1); rust = rust*near; grime = grime*(.30+.70*near); scr = scr*(.25+.5*near)
         chip = chip*np.maximum(ss(.12, .45, convex), .8*ss(.74, .80, blot)*ss(.6, .7, fine)); halo = halo*ss(.05, .4, convex)
+    film = scan('Dirt_vdepcicc_2K_Roughness', P, N, 64) if quiet else None; real_scans = film is not None   # with the scans the roughness is that of real handled, dusty metal
+    if real_scans:
+        brushed = scan('Dirty_Metal_rmmodbdp_2K_Roughness', P, N, 32); some = ss(.50, .66, blot*.5+mid_n*.5); rub = np.clip(scan('Scratched_Metal_uh4obimc_2K_Mask', P, N, 32)*1.4, 0, 1)*(.15+.85*some); nick = np.clip(scan('Scratched_Metal_uh4obekc_2K_Mask', P, N, 32)*1.5, 0, 1)*some
+        scr = np.clip(rub*.55+nick*.5, 0, 1); where = ss(.52, .68, fbm(P, .045, 3, 77+zlib.crc32(name.encode()) % 97)*.8+mid_n*.2+near*.06)*min(1., k/1.5)*(not plastic)*painted   # a few places where the paint is gone, with rust around them
+        patch = where*ss(.50, .72, scan('Rust_tedvffec_2K_Roughness', P, N, 48)+(fine-.5)*.25); rust = np.maximum(rust, patch*.95); chip = np.maximum(chip, patch*ss(.55, .70, fine)*ss(.3, .7, where))
     if 'plain' in look: rust = rust*np.min([ss(0, look['plain'], np.abs(c)) for c in (x, y)], axis=0)   # mirrored parts: no rust along the mirror planes, it would show as an ink-blot pattern
     if plastic: chip, halo, rust = chip*0, halo*0, rust*0; scr = scr*.3; grime = grime*.8   # nothing to rust, and no metal under the paint
     F = np.zeros((len(idx), 3), 'f4')
@@ -95,13 +112,14 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         if 'blank' in look: chip, rust, scr, halo = (q*~k for q in (chip, rust, scr, halo)); base[k] = lin(12, 16, 21)   # clean dark glass behind a screen that the game draws
     metalc = mix(np.broadcast_to(lin(120, 119, 117), F.shape).copy(), lin(70, 66, 62), ss(.4, .7, mid_n)); rustc = mix(np.broadcast_to(lin(92, 48, 24), F.shape).copy(), lin(48, 28, 19), ss(.35, .65, fine)); dirt = lin(24, 21, 18)
     tone = (.92+.16*big)*(.985+.03*grain) if quiet else (.84+.34*big)*(.93+.14*grain)
+    if real_scans: tone = tone*(1+(film-.5)*.40+(brushed-.5)*.16)
     res_ = {}
     def full(a, fill):
         o = np.empty((res*res,)+a.shape[1:], 'f4'); o[:] = fill; o[idx] = a; return o.reshape(res, res, *a.shape[1:])
     pad = distance_transform_edt(~ok, return_distances=False, return_indices=True)
     spread = lambda a: a[pad[0], pad[1]]
     # grey-coated parts look a little worn where hands rub
-    r = rough + ((big-.5)*.20+(mid_n-.5)*.07+(grain-.5)*.02 if quiet else (mid_n-.5)*.22 + (grain-.5)*.07); r = r+(.40-r)*(convex*.5); r = mix(r, .36+.25*fine, chip); r = mix(r, .82, np.clip(rust*painted+rust*.5*is_['steel'], 0, 1)); r = mix(r, .78, grime*.75); r = np.where(is_['screen'], .13+.25*grime, r); r = mix(r, .33, scr*.5*painted)
+    r = rough + ((big-.5)*.20+(mid_n-.5)*.07+(grain-.5)*.02 if quiet else (mid_n-.5)*.22 + (grain-.5)*.07)+((film-.5)*.42+(brushed-.5)*.55 if real_scans else 0); r = r+(.40-r)*(convex*.5); r = mix(r, .36+.25*fine, chip); r = mix(r, .82, np.clip(rust*painted+rust*.5*is_['steel'], 0, 1)); r = mix(r, .78, grime*.75); r = np.where(is_['screen'], .13+.25*grime, r); r = mix(r, r-.14 if real_scans else .33, scr*(1 if real_scans else .5)*painted)
     for m_, _ in stain: r = mix(r, .7, m_*.8)
     if 'burnt' in look: r = mix(r, .86, ss(.62-look['burnt']*.4, .74-look['burnt']*.3, big*.55+mid_n*.45))
     m = metal*(1-rust*.7)*(1-grime*.55); m = mix(m, 1., chip*(1-rust*.8)*(1-grime*.5)); 
@@ -137,7 +155,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         c = np.where(band[:, None], mix(np.broadcast_to(pc*.42, c.shape).copy(), pc*1.05 if not v else lite, np.where(y > 9.5, stripes, arrow)), c)
         for m_, colour in prints: c = mix(c, np.broadcast_to(colour, c.shape).copy(), m_*(.96+.04*fine))
         c = c*tone[:, None]*(1-.35*is_['paint']*(1-weave) if soft else 1)[:, None] if soft else c*tone[:, None]
-        c = mix(c, c*.62, halo*(1-chip)*painted); c = mix(c, metalc, chip); c = mix(c, metalc*.8, scr*.6*painted*ss(.4, .55, mid_n)); c = mix(c, rustc, rust*np.where(painted, .85, .35)*~is_['rubber']); c = mix(c, dirt, grime*np.where(is_['lamp'] | is_['screen'], .3, .72)); 
+        c = mix(c, c*.62, halo*(1-chip)*painted); c = mix(c, metalc, chip); c = mix(c, metalc*.8, scr*(.22 if real_scans else .6)*painted*ss(.4, .55, mid_n)); c = mix(c, rustc, rust*np.where(painted, .85, .35)*~is_['rubber']); c = mix(c, dirt, grime*np.where(is_['lamp'] | is_['screen'], .3, .72)); 
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
         if 'burnt' in look: c = mix(c, lin(24, 20, 18)*(.7+.6*fine[:, None]), ss(.62-look['burnt']*.4, .74-look['burnt']*.3, big*.55+mid_n*.45)*.92)   # soot of an explosion: patches with bare paint left between them
         dust = ss(.55, 1, N[:, 2])*.25+low*.10; c = mix(c, lin(72, 62, 50), dust*ss(.35, .65, mid_n))

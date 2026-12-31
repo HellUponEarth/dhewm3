@@ -19,7 +19,7 @@ def both(objs, c):
 # ---- wide sliding door: the leaves meet along a notched line ----
 EDGE = [(4, 0), (4, 16), (-4, 32), (-4, 96), (4, 104), (4, 128)]
 def wide(s):
-    """64 x 128 leaf, 4 thick, on the side y*s > 0. Nothing may stand out further than 2, because it runs in the frame's slot"""
+    """64 x 128 leaf, large quiet fields with the small parts in a few groups, 4 thick, on the side y*s > 0. Nothing may stand out further than 2, because it runs in the frame's slot"""
     P = []; E = [(y, z) for y, z in EDGE]; far = 64*s; b = lambda n, q, x0, x1, m, t=0, e=.12, g=2: bevel(plate(n, q, x0, x1, m, t), e, g, 30)
     R = lambda y0, z0, y1, z1, r=.6: rr(min(s*y0, s*y1), z0, max(s*y0, s*y1), z1, r, 4); q = E+[(far, 128), (far, 0)]
     P.append(b('core', inset(q, .15), 0, .8, 'paint', 0, .05, 1))
@@ -28,12 +28,12 @@ def wide(s):
     P += [bolt((1.85, y+s*3.8, z), X, .45, .13, 'steel', 'socket') for y, z in ((4, 5), (4, 12), (0, 24.6), (-4, 37), (-4, 92), (2, 106), (4, 121))]+[b('wear', [(y+s*.35, z) for y, z in E[2:4]]+[(y+s*1.5, z) for y, z in E[2:4][::-1]], 1.8, 1.97, 'steel', 0, .05, 1)]
     # girders at top and bottom, rail at the outer end
     for z0, z1 in ((.2, 15.8), (112.2, 127.8)):
-        o = plate('girder', R(11.6 if s > 0 else 3.8, z0, 63.6, z1, .5), 0, 1.85, 'frame'); m = (z0+z1)/2; cut(o, *[plate('c', R(y, m-3.6, y+12.6, m+3.6, 1.4), 1.0, 3, 'dark', -.15) for y in (14.6, 30.8, 47)]); P.append(bevel(o, .22, 3, 30))
-        for y in (14.6, 30.8, 47): P += [b('rib', R(y+1.5+k*2.6, m-3.0, y+2.5+k*2.6, m+3.0, .2), .9, 1.6, 'steel', .1, .06, 1) for k in range(4)]
-        P += [bolt((1.8, s*y, z), X, .42, .15, 'steel', 'socket') for y in (12.8, 28.9, 45.2, 62) for z in (z0+1.8, z1-1.8)]
-    P += [b('rail', R(59.2, 16.6, 63.6, 111.4, .4), 0, 1.7, 'frame', 0, .2, 3)]+[b('clip', R(58.0, z-2.2, 63.7, z+2.2, .4), 1.5, 1.95, 'steel', .1) for z in (30, 64, 98)]
+        o = plate('girder', R(11.6 if s > 0 else 3.8, z0, 63.6, z1, .5), 0, 1.85, 'frame'); m = (z0+z1)/2; cut(o, *[plate('c', R(y, m-3.6, y+12.6, m+3.6, 1.4), 1.0, 3, 'dark', -.15) for y in (14.6, 47)]); P.append(bevel(o, .22, 3, 30))
+        for y in (14.6, 47): P += [b('rib', R(y+1.5+k*2.6, m-3.0, y+2.5+k*2.6, m+3.0, .2), .9, 1.6, 'steel', .1, .06, 1) for k in range(4)]
+        P += [bolt((1.8, s*y, z), X, .42, .15, 'steel', 'socket') for y in (12.8, 62) for z in (z0+1.8, z1-1.8)]
+    P += [b('rail', R(59.2, 16.6, 63.6, 111.4, .4), 0, 1.7, 'frame', 0, .2, 3)]+[b('clip', R(58.0, z-2.2, 63.7, z+2.2, .4), 1.5, 1.95, 'steel', .1) for z in (30, 98)]
     # upper field: pressed panels; band of coloured plates; lower field
-    P.append(b('press', R(12.4, 95.4, 57.6, 110.6, 1.0), .6, 1.4, 'paint', .4, .14)); P += [b('swage', R(15, 97.8+k*3.7, 55, 99.2+k*3.7, .7), 1.3, 1.62, 'paint', .2, .1) for k in range(4)]
+    P.append(b('press', R(12.4, 95.4, 57.6, 110.6, 1.0), .6, 1.4, 'paint', .4, .14)); P += [b('swage', R(15, 99.0+k*6.2, 55, 100.8+k*6.2, .9), 1.3, 1.62, 'paint', .2, .1) for k in range(2)]
     fr = plate('band', R(6.0, 68.4, 57.8, 93.6, .5), .5, 1.75, 'frame'); cut(fr, plate('c', R(7.4, 69.8, 56.4, 92.2, .4), .9, 3, 'dark', -.15)); P.append(bevel(fr, .16, 2, 30))
     P.append(b('low', R(11.6, 17.6, 57.6, 65.6, 1.2), .6, 1.4, 'paint', .4, .14))
     if s > 0:
@@ -51,7 +51,7 @@ def wide(s):
         P += [disc((1.2, -44.6, 34), X, 10.4, .55, 'frame', .2, 64), disc((1.6, -44.6, 34), X, 8.6, .25, 'dark', .1, 56), disc((1.7, -44.6, 34), X, 3.4, .27, 'steel', .1, 40)]+[b('spoke', [(-44.6+math.cos(a)*r-math.sin(a)*w, 34+math.sin(a)*r+math.cos(a)*w) for r, w in ((3, -.6), (8.2, -.6), (8.2, .6), (3, .6))], 1.7, 1.93, 'frame', 0, .05, 1) for a in round_(6, .3)]+[bolt((1.7, -44.6+9.5*math.cos(a), 34+9.5*math.sin(a)), X, .34, .22, 'steel', 'socket') for a in round_(12)]
         P += [b('arrow', [(-20, 56.8), (-20, 59.4), (-26, 59.4), (-29.4, 56.8)], 1.3, 1.56, 'accent', 0, .04, 1), b('plate', R(12.6, 44.6, 27.6, 53.6, .6), 1.2, 1.7, 'frame', .15, .12), b('plate', R(14.0, 46.0, 26.2, 52.2, .4), 1.6, 1.85, 'dark', 0, .06, 1)]
         P += [b('key', R(15+k*2.8, 47.2, 17+k*2.8, 51, .2), 1.75, 1.97, 'steel', 0, .05, 1) for k in range(4)]
-    P += [bolt((1.35, s*y, z), X, .34, .2, 'steel', 'socket') for y, z in ((13.6, 19.6), (55.6, 19.6), (55.6, 63.6), (13.6, 96.8), (56.4, 96.8), (56.4, 109.2), (13.6, 109.2))]
+    P += [bolt((1.35, s*y, z), X, .34, .2, 'steel', 'socket') for y, z in ((13.6, 19.6), (55.6, 19.6), (55.6, 63.6), (13.6, 96.8), (56.4, 109.2))]
     P = twin(P)
     if s < 0:   # latch tongue that enters the other leaf
         t = plate('tongue', [(-4.4, 40), (-4, 40), (3.9, 48), (3.9, 64), (-4, 72), (-4.4, 72)], -1, 1, 'steel'); cut(t, *[cyl('c', (-3, .2, z), X, 1.5, 6, 24, 'dark') for z in (51, 61)]); P.append(bevel(t, .2, 2, 30))
