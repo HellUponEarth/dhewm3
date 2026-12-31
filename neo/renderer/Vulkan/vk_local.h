@@ -745,6 +745,7 @@ const uint32_t VK_INSTANCE_ANIMATED		= 65536;
 const uint32_t VK_INSTANCE_NO_DECALS	= 4194304;	// noOverlays
 const uint32_t VK_INSTANCE_LEVEL		= 8388608;	// geometry of the level itself, not of an entity
 const uint32_t VK_INSTANCE_HAIR			= 16777216;	// strands: alpha test without dots (shaders/alpha_test.glsl)
+const uint32_t VK_INSTANCE_STRANDS		= 33554432;	// ribbons of single strands (vk_strands.cpp): they, not a texture, say what is hair
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
@@ -803,6 +804,7 @@ const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vk
 const uint32_t VK_SURFACE_SKY				= 32768;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
 const uint32_t VK_SURFACE_HAIR				= 32768;	// strands (idMaterial::IsHair)
+const uint32_t VK_SURFACE_STRANDS			= 65536;	// single strands: what the fields hold then is in vk_strands.cpp
 
 typedef struct {
 	int			numInstances;
@@ -1463,6 +1465,19 @@ void					VK_Skin_Record( nvrhi::ICommandList *cmd );
 int						VK_Skin_ViewSurfaces( void );
 uint64_t				VK_Skin_PoolBytes( void );
 uint64_t				VK_Skin_UsedBytes( void );
+
+// strand hair (vk_strands.cpp, renderer/StrandHair.h): the graphics card makes the ribbons of a head's strands
+void					VK_Strands_Init( void );
+void					VK_Strands_Shutdown( void );
+void					VK_Strands_BeginView( void );
+bool					VK_Strands_Accept( const srfTriangles_t *tri );
+void					VK_Strands_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst, const idVec3 &eye, float pixel );
+void					VK_Strands_PrepareView( nvrhi::IBuffer *dynamicVertices );
+void					VK_Strands_Record( nvrhi::ICommandList *cmd );
+int						VK_Strands_ViewStrands( void );
+uint64_t				VK_Strands_PoolBytes( void );
+bool					VK_Strands_InRays( void );		// r_strandHairRays
+idVec3					VK_Strands_Look( const idMaterial::strandLook_t &look );
 // vk_scene.cpp: where this view has the posed vertexes and the drawn indexes of a surface, false = it has none
 bool					VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes );
 // the vertexes of a surface for the CPU, posed now when the graphics card was going to do it

@@ -53,6 +53,38 @@ bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx,
 
 /*
 ====================
+StrandCover
+
+	st.x of a ribbon of strand hair: which strand (of 4096) and how much of the ribbon is hair
+====================
+*/
+float StrandCover( float s, out float strand ) {
+	strand = floor( s );
+	return clamp( ( s - strand - 0.01 ) / 0.98, 0.0, 1.0 );
+}
+
+/*
+====================
+StrandPasses
+
+	A hair that fills a fifth of its ribbon is drawn in a fifth of the ribbon's pixels. Which ones is fixed to the strand,
+	like the hash of the fences above is to their texture: pieces of one to two pixels along it, so the dashes move with
+	the hair and stay the same from frame to frame. They differ from strand to strand, so the hairs behind show through
+	the gaps of the ones in front. step: how far st.y goes in a pixel (fwidth).
+====================
+*/
+bool StrandPasses( vec2 st, float step ) {
+	float strand;
+	float cover = StrandCover( st.x, strand );
+	if ( cover >= 0.999 ) {
+		return true;
+	}
+	float piece = floor( st.y * exp2( floor( -log2( max( step, 1e-6 ) ) - 0.5 ) ) );
+	return AlphaHash( vec2( piece + strand * 0.37, strand * 1.61 + piece * 0.11 ) ) < cover;
+}
+
+/*
+====================
 HairPasses
 
 	Dots would make hair look like felt. Its strips lie over each other in many layers, so nothing vanishes when the strands

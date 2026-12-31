@@ -1008,6 +1008,7 @@ srfTriangles_t *idInteraction::FindLightTris( surfaceInteraction_t *sint, bool o
 		// Code Modification - GPU Skinning: cutting the list out needs the vertexes on the CPU. Fog and blend lights
 		// draw the whole surface instead, their textures leave what is outside the light alone.
 		&& ( sint->ambientTris->pose || sint->ambientTris->gpuMesh	// Code Modification - GPU Blood Fluid: + gpuMesh, there is nothing here to cut
+			|| sint->ambientTris->strands	// Code Modification - Strand Hair: the same
 			|| ( !lightShader->IsFogLight() && !lightShader->IsBlendLight() ) ) ) {
 		// End of Code Modification - GPU Skinning
 		return sint->ambientTris;

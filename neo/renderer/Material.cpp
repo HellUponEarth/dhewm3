@@ -357,6 +357,18 @@ void idMaterial::CommonInit() {
 	hairOn = NULL;
 	hairLooks.Clear();
 	// End of Code Modification - Real Hair
+	// Code Modification - Strand Hair: dark brown, slightly uneven, neither dyed nor grey
+	strandHair = false;
+	strandLook.melanin = 0.8f;
+	strandLook.redness = 0.25f;
+	strandLook.tint.Set( 1.0f, 1.0f, 1.0f );
+	strandLook.roughness = 0.3f;
+	strandLook.radialRoughness = 0.3f;
+	strandLook.variation = 0.15f;
+	strandLook.grey = 0.0f;
+	strandLook.rootMelanin = 1.0f;
+	strandLook.tipMelanin = 1.0f;
+	// End of Code Modification - Strand Hair
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -398,6 +410,29 @@ idMaterial::~idMaterial
 */
 idMaterial::~idMaterial() {
 }
+
+// Code Modification - Strand Hair
+/*
+===============
+ParseHairNumber
+
+	The next number on the line, or what the look has already when the line ends before it
+===============
+*/
+static float ParseHairNumber( idLexer &src, float otherwise ) {
+	idToken token;
+	if ( !src.ReadTokenOnLine( &token ) ) {
+		return otherwise;
+	}
+	if ( token == "," ) {
+		return ParseHairNumber( src, otherwise );
+	}
+	if ( token == "-" ) {
+		return src.ReadTokenOnLine( &token ) ? -token.GetFloatValue() : otherwise;
+	}
+	return token.GetFloatValue();
+}
+// End of Code Modification - Strand Hair
 
 // Code Modification - Real Hair
 /*
@@ -2518,6 +2553,49 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Real Hair
+		// Code Modification - Strand Hair: the hair of a .strands file (StrandHair.h). Hair in every other respect too:
+		// shots pass through it, skins take it away with its head.
+		else if ( !token.Icmp( "strandHair" ) ) {
+			hair = true;
+			strandHair = true;
+			cullType = CT_TWO_SIDED;
+			subsurfaceStrength = 0.0f;
+			continue;
+		}
+		// hairMelanin <amount> [redness]
+		else if ( !token.Icmp( "hairMelanin" ) ) {
+			strandLook.melanin = idMath::ClampFloat( 0.0f, 1.0f, ParseHairNumber( src, strandLook.melanin ) );
+			strandLook.redness = idMath::ClampFloat( 0.0f, 1.0f, ParseHairNumber( src, strandLook.redness ) );
+			continue;
+		}
+		// hairTint <red> <green> <blue>
+		else if ( !token.Icmp( "hairTint" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				strandLook.tint[i] = idMath::ClampFloat( 0.0f, 1.0f, ParseHairNumber( src, strandLook.tint[i] ) );
+			}
+			continue;
+		}
+		// hairRoughness <along> [around]
+		else if ( !token.Icmp( "hairRoughness" ) ) {
+			strandLook.roughness = idMath::ClampFloat( 0.05f, 1.0f, ParseHairNumber( src, strandLook.roughness ) );
+			strandLook.radialRoughness = idMath::ClampFloat( 0.05f, 0.95f, ParseHairNumber( src, strandLook.roughness ) );
+			continue;
+		}
+		else if ( !token.Icmp( "hairVariation" ) ) {
+			strandLook.variation = idMath::ClampFloat( 0.0f, 1.0f, ParseHairNumber( src, strandLook.variation ) );
+			continue;
+		}
+		else if ( !token.Icmp( "hairGrey" ) ) {
+			strandLook.grey = idMath::ClampFloat( 0.0f, 1.0f, ParseHairNumber( src, strandLook.grey ) );
+			continue;
+		}
+		// hairRootTip <root> <tip>: dark roots under bleached hair are 1.5 0.4
+		else if ( !token.Icmp( "hairRootTip" ) ) {
+			strandLook.rootMelanin = idMath::ClampFloat( 0.0f, 4.0f, ParseHairNumber( src, strandLook.rootMelanin ) );
+			strandLook.tipMelanin = idMath::ClampFloat( 0.0f, 4.0f, ParseHairNumber( src, strandLook.tipMelanin ) );
+			continue;
+		}
+		// End of Code Modification - Strand Hair
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
@@ -2674,6 +2752,19 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		AddVirtualTextureStages();
 	}
 	// End of Code Modification - Virtual Texturing
+
+	// Code Modification - Strand Hair: its colour comes from its pigments, so most such materials have no stage at all,
+	// and a material without one is not drawn. A white diffusemap is the same as no dye.
+	if ( strandHair && numStages == 0 ) {
+		char		stage[64];
+		idLexer		stageSrc;
+		idStr::snPrintf( stage, sizeof( stage ), "blend diffusemap\nmap _white\n}\n" );
+		stageSrc.LoadMemory( stage, strlen( stage ), "diffusemap" );
+		stageSrc.SetFlags( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES );
+		ParseStage( stageSrc, TR_REPEAT );
+		stageSrc.FreeSource();
+	}
+	// End of Code Modification - Strand Hair
 
 	// add _flat or _white stages if needed
 	AddImplicitStages();

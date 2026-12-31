@@ -78,3 +78,18 @@ vec3 HAIR_DirectLight( vec3 strand, vec3 n, vec3 l, vec3 v, vec3 albedo, float r
 
 	return ( color * soft + ( r + tt + trt ) * ( PBR_PI * HAIR_CROSSING * specularScale ) ) * open;
 }
+
+// single strands (renderer/StrandHair.h) have their colour and their light in files of their own
+#include "hair_color.glsl"
+#include "hair_strands.glsl"
+
+/*
+====================
+HAIR_IsStrands
+
+	around: the G-buffer's metalness of a SHADING_HAIR pixel, which single strands use for their roughness around the strand
+====================
+*/
+bool HAIR_IsStrands( float around ) {
+	return around > 0.0;
+}

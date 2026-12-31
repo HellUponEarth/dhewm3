@@ -234,6 +234,39 @@ vec2 PixelToNdc( ivec2 pixel ) {
 	return vec2( ( float( pixel.x ) + 0.5 ) * view.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * view.renderSize.w * 2.0 );
 }
 
+#if MATERIAL_TYPE == 0
+#include "hair_color.glsl"
+
+/*
+====================
+EvaluateStrand
+
+	A ribbon of strand hair (strand_ribbons.comp says what its vertexes hold, vk_strands.cpp what the surface's fields).
+	No texture is read along a strand: its colour comes from its pigment (hair_color.glsl), dyed by the tint and by the
+	diffuse map where its root is on the scalp. The G-buffer gets what hair_strands.glsl lights it with.
+====================
+*/
+GBufferTexel EvaluateStrand( Surface surf, Instance inst, Vertex v0, Vertex v1, Vertex v2, vec3 lambda, vec2 st, float depth, vec3 n ) {
+	// the same number for a strand in every frame, another one on the next head
+	float number = float( PcgHash( uint( st.x ) + inst.entity * 7919u ) & 0xffffu ) * ( 1.0 / 65535.0 );
+	vec2 root = OctEncode( v0.tangent0 ) * 0.5 + 0.5;
+	// from a small copy of the map: a strand is one colour at its root, not a texel's worth of noise
+	vec3 dye = SampleTexture( surf.diffuseTexture, TransformST( surf.diffuseMatrix, root ), vec2( 0.004, 0.0 ), vec2( 0.0, 0.004 ) ).rgb * surf.layerScale.xyz;
+	float around = clamp( surf.metalness, 0.05, 1.0 );
+	vec3 color = HAIRCOLOR_Strand( surf.specularColor, surf.emissiveColor.xy, dye * dye, around, st.y, number );
+	vec3 along = TransformVector( inst.model, v0.tangent1 * lambda.x + v1.tangent1 * lambda.y + v2.tangent1 * lambda.z );
+
+	GBufferTexel g;
+	g.albedo = vec4( sqrt( clamp( color, 0.0, 1.0 ) ), HAIRCOLOR_DepthToOcclusion( depth ) );
+	g.specular = vec4( EncodeNormal( dot( along, along ) > 1e-12 ? normalize( along ) : n ), number, clamp( surf.roughness, 0.0, 1.0 ) );
+	// the metalness of other surfaces: above 0 marks single strands for the light
+	g.params = vec4( around, float( SHADING_HAIR ) / 255.0, 0.0, 0.0 );
+	g.emissive = vec3( 0.0 );
+	g.normal = EncodeNormal( n );
+	return g;
+}
+#endif
+
 /*
 ====================
 EvaluateMaterial
@@ -273,6 +306,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	g.emissive = vec3( 0.0 );
 
 #if MATERIAL_TYPE == 0
+	if ( ( surf.flags & SURFACE_STRANDS ) != 0u ) {
+		return EvaluateStrand( surf, inst, v0, v1, v2, b.lambda, st, color.a, n );
+	}
 	vec4 vertexScale = vec4( 1.0 );
 	if ( ( surf.flags & SURFACE_VERTEX_COLOR ) != 0u ) {
 		vertexScale = color;

@@ -40,6 +40,10 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+#include <atomic>	// Code Modification - Strand Hair: for StrandHair.h
+#include <memory>
+#include <vector>
+
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "framework/Game.h"
@@ -57,6 +61,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Hair.h"	// Code Modification - Real Hair
 
 #include "Model_local.h"
+#include "renderer/StrandHair.h"	// Code Modification - Strand Hair
 
 
 static const float CHECK_BOUNDS_EPSILON = 1.0f;
@@ -1437,6 +1442,12 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 		R_ClearEntityDefDynamicModel( def );
 	}
 	// End of Code Modification - Real Hair
+	// Code Modification - Strand Hair: the same for single strands, which also swing on while the body itself keeps still
+	if ( R_Strands_Update( def ) && def->dynamicModel ) {
+		R_RenderThread_Sync();
+		R_ClearEntityDefDynamicModel( def );
+	}
+	// End of Code Modification - Strand Hair
 
 	// if we don't have a snapshot of the dynamic model, generate it now
 	if ( !def->dynamicModel ) {
@@ -1448,9 +1459,11 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 		R_MD5_QueueSkinning( deferSkinning );		// Code Modification - Parallel Monsters
 		R_MD5_AllowGpuPoses( true );				// Code Modification - GPU Skinning
 		R_Hair_Show( def->hairShown );				// Code Modification - Real Hair
+		R_Strands_Show( def );						// Code Modification - Strand Hair
 		def->cachedDynamicModel = model->InstantiateDynamicModel( poseParms, tr.viewDef, def->cachedDynamicModel );	// Code Modification - Uncapped Frame Rate
 		R_MD5_AllowGpuPoses( false );				// Code Modification - GPU Skinning
 		R_Hair_Show( true );						// Code Modification - Real Hair
+		R_Strands_Show( NULL );						// Code Modification - Strand Hair
 		R_MD5_QueueSkinning( false );				// Code Modification - Parallel Monsters
 
 		if ( def->cachedDynamicModel ) {

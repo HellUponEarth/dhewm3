@@ -35,9 +35,15 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+#include <atomic>	// Code Modification - Strand Hair: for StrandHair.h
+#include <memory>
+#include <vector>
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Model_local.h"
+#include "renderer/StrandHair.h"	// Code Modification - Strand Hair
 
 idRenderEntityLocal::idRenderEntityLocal() {
 	memset( &parms, 0, sizeof( parms ) );
@@ -66,6 +72,12 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	hairShown				= true;
 	hairFrame				= -1;
 	// End of Code Modification - Real Hair
+	// Code Modification - Strand Hair
+	strandsShown			= false;
+	strandLevel				= 0;
+	strandFrame				= -1;
+	strandSim				= NULL;
+	// End of Code Modification - Strand Hair
 	worldArea				= -1;	// Code Modification - Light Reach
 	wallPanelArea			= -1;	// Code Modification - Wall Panels
 	charred					= 0.0f;	// Code Modification - Spreading Fire
@@ -98,6 +110,17 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	lookListed				= false;	// Code Modification - Late Look
 	// End of Code Modification - Uncapped Frame Rate
 }
+
+// Code Modification - Strand Hair
+/*
+====================
+idRenderEntityLocal::~idRenderEntityLocal
+====================
+*/
+idRenderEntityLocal::~idRenderEntityLocal() {
+	R_Strands_FreeSim( this );
+}
+// End of Code Modification - Strand Hair
 
 void idRenderEntityLocal::FreeRenderEntity() {
 }

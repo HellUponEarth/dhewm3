@@ -559,6 +559,9 @@ int VK_RT_AddPasses( int scenePass ) {
 		if ( !( inst.flags & ( VK_INSTANCE_OPAQUE | VK_INSTANCE_PERFORATED ) ) || ( inst.flags & VK_INSTANCE_DECAL ) ) {
 			continue;	// translucent surfaces and decals don't block light
 		}
+		if ( ( inst.flags & VK_INSTANCE_STRANDS ) && !VK_Strands_InRays() ) {
+			continue;
+		}
 		if ( inst.geometry >= geometries.size() ) {
 			continue;
 		}

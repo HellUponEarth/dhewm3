@@ -45,6 +45,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "renderer/RenderWorld_local.h"	// mapName
 #include "renderer/BlendLayers.h"
 #include "renderer/GpuSkinning.h"
+#include "renderer/StrandHair.h"
 #include "renderer/RenderStats.h"	// R_Stats_VideoMemory
 #include "renderer/VirtualTexture.h"
 
@@ -203,6 +204,13 @@ const int VK_SLOT_GENERATION_SHIFT = 24;
 const int VK_SLOT_GENERATION_MASK = 0x3f;
 const int VK_SLOT_MASK = ( 1 << VK_SLOT_GENERATION_SHIFT ) - 1;
 
+// a head's strand hair in this view
+struct vkStrandGeometry_t {
+	int						geometry;
+	const srfTriangles_t *	tri;
+	idVec3					eye;		// the viewer in the space of its entity
+};
+
 struct vkPosedGeometry_t {
 	int							geometry;	// index in the view's table
 	const srfTriangles_t *		tri;
@@ -269,6 +277,12 @@ static struct {
 	std::unordered_map<uint32_t, int>	fluidGeometry;			// srfTriangles_t::gpuMesh -> index in geometries
 	uint32_t							fluidVertices, fluidIndexes;
 	uint32_t							fluidFirstVertex, fluidFirstIndex;
+	// and behind that, the ribbons of strand hair, which the graphics card makes (vk_strands.cpp)
+	std::unordered_map<const srfTriangles_t *, int>	strandGeometry;	// surface -> index in geometries, -1 none
+	std::vector<vkStrandGeometry_t>		strandSurfaces;
+	uint32_t							strandVertices, strandFirstVertex;
+	idVec3								strandEye;				// the viewer
+	float								strandPixel;			// how wide a pixel is at a distance of one unit
 	std::vector<uint32_t>				dynamicIndexes;
 	// the front of the two dynamic buffers keeps its contents from frame to frame
 	std::unordered_map<uint64_t, vkKeptPose_t>	keptPoses;		// ( entity, mesh, material ) -> posed vertexes
@@ -1673,6 +1687,140 @@ static void VK_PlaceFluidGeometry( void ) {
 
 /*
 ====================
+VK_StrandGeometry
+
+	The hair of a head as single strands (renderer/StrandHair.h). Its surface has no vertexes: strand_ribbons.comp writes
+	them behind the view's other dynamic geometry, VK_PlaceStrandGeometry() says where.
+====================
+*/
+static int VK_StrandGeometry( const drawSurf_t *surf ) {
+	const srfTriangles_t *tri = surf->geo;
+	const std::unordered_map<const srfTriangles_t *, int>::const_iterator it = vks.strandGeometry.find( tri );
+	if ( it != vks.strandGeometry.end() ) {
+		return it->second;
+	}
+	int &known = vks.strandGeometry[tri];
+	known = -1;
+	if ( !VK_Strands_Accept( tri ) ) {
+		return -1;
+	}
+	const strandPose_t &pose = *tri->strands;
+	const strandGroup_t &group = *pose.group;
+	const uint32_t points = (uint32_t)group.pointsPerStrand;
+	vkGpuGeometry_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.firstVertex = vks.strandVertices;		// in the block
+	g.numVerts = (uint32_t)pose.numStrands * points * 2;
+	g.numIndexes = (uint32_t)pose.numStrands * ( points - 1 ) * 6;
+	// Every head with this hair shares one list, and a head that shows fewer strands uses the beginning of it. The id
+	// of a group can't be that of an animated mesh, which shares the table.
+	if ( !VK_KeepIndexes( 0x80000000u | group.id, 0, group.indexes.data(), (uint32_t)group.indexes.size(), g.firstIndex ) ) {
+		g.firstIndex = vks.keptIndexRoom + (uint32_t)vks.dynamicIndexes.size();
+		vks.dynamicIndexes.insert( vks.dynamicIndexes.end(), group.indexes.begin(), group.indexes.begin() + g.numIndexes );
+	}
+	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
+	g.numMeshlets = ( g.numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	VK_SetGeometryBounds( g, tri->bounds );
+	const int index = (int)vks.geometries.size();
+	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( -1 );
+	vks.strandVertices += g.numVerts;
+
+	vkStrandGeometry_t strands;
+	strands.geometry = index;
+	strands.tri = tri;
+	R_GlobalPointToLocal( surf->space->modelMatrix, vks.strandEye, strands.eye );
+	vks.strandSurfaces.push_back( strands );
+
+	// The triangles are the same ones as long as the head shows as many strands, so the ray tracing world refits them,
+	// and only when the hair moved: ribbons that turned a little with the viewer shadow as before.
+	uint64_t key = (uint64_t)(uintptr_t)surf->space->entityDef * 0x9E3779B97F4A7C15ull;
+	key ^= ( (uint64_t)group.id << 32 | g.numIndexes ) * 0xC2B2AE3D27D4EB4Full;
+	vks.refitKeys[index] = key ? key : 1;
+	vks.refitVersions[index] = (uint64_t)(uint32_t)pose.frame + 1;
+	if ( surf->space->entityDef ) {
+		VK_Motion_Track( index, VK_MotionKey( surf, 0x80000000ull | group.id, NULL, 0 ) ^ ( (uint64_t)g.numVerts * 0x165667B19E3779F9ull ),
+			vks.refitVersions[index] | 1 );
+	}
+	known = index;
+	return index;
+}
+
+/*
+====================
+VK_PlaceStrandGeometry
+====================
+*/
+static void VK_PlaceStrandGeometry( void ) {
+	vks.strandFirstVertex = vks.fluidFirstVertex + vks.fluidVertices;
+	for ( size_t i = 0; i < vks.strandSurfaces.size(); i++ ) {
+		const vkStrandGeometry_t &strands = vks.strandSurfaces[i];
+		vkGpuGeometry_t &g = vks.geometries[strands.geometry];
+		g.firstVertex += vks.strandFirstVertex;
+		VK_Strands_AddJob( strands.tri, g.firstVertex, strands.eye, vks.strandPixel );
+	}
+}
+
+/*
+====================
+VK_StrandInstance
+
+	A strand surface's material has no say in how it is drawn: its ribbons are thin, seen from both sides, and each
+	says how much of it is hair where a texture's alpha would (shaders/alpha_test.glsl, StrandPasses).
+====================
+*/
+static void VK_StrandInstance( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
+	if ( !surf->geo || !surf->geo->strands ) {
+		return;
+	}
+	inst.flags &= ~( VK_INSTANCE_OPAQUE | VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_BACK_SIDED | VK_INSTANCE_BACK_TWIN );
+	inst.flags |= VK_INSTANCE_PERFORATED | VK_INSTANCE_TWO_SIDED | VK_INSTANCE_STRANDS | VK_INSTANCE_ANIMATED | VK_INSTANCE_NO_DECALS;
+	globalImages->whiteImage->Bind();	// makes sure it is in the bindless table
+	const vkTextureRef_t ref = VK_GetTexture( globalImages->whiteImage->texnum );
+	inst.alphaTexture = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+	inst.alphaRef = 0.5f;
+	memset( inst.alphaMatrix, 0, sizeof( inst.alphaMatrix ) );
+	inst.alphaMatrix[0][0] = inst.alphaMatrix[1][1] = 1.0f;
+}
+
+/*
+====================
+VK_StrandSurface
+
+	What the record of a strand surface holds: see vk_strands.cpp
+====================
+*/
+static void VK_StrandSurface( const idMaterial *material, const idImage *dye, vkGpuSurface_t &out ) {
+	const idMaterial::strandLook_t &look = material->StrandLook();
+	out.flags &= ~( VK_SURFACE_PBR | VK_SURFACE_EMISSIVE | VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR
+		| VK_SURFACE_EMISSIVE_VERTEX_COLOR | VK_SURFACE_BLEND | VK_SURFACE_SSS | VK_SURFACE_SSS_TONE | VK_SURFACE_VT | VK_SURFACE_WET );
+	out.flags |= VK_SURFACE_STRANDS;
+	if ( !dye ) {
+		out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+	}
+	const idVec3 whole = VK_Strands_Look( look );
+	out.diffuseColor[0] = whole.x;
+	out.diffuseColor[1] = whole.y;
+	out.diffuseColor[2] = whole.z;
+	out.diffuseColor[3] = 1.0f;
+	out.specularColor[0] = look.melanin;
+	out.specularColor[1] = look.redness;
+	out.specularColor[2] = look.variation;
+	out.specularColor[3] = look.grey;
+	out.emissiveColor[0] = look.rootMelanin;
+	out.emissiveColor[1] = look.tipMelanin;
+	out.emissiveColor[2] = out.emissiveColor[3] = 0.0f;
+	out.layerScale[0] = look.tint.x;
+	out.layerScale[1] = look.tint.y;
+	out.layerScale[2] = look.tint.z;
+	out.layerScale[3] = 0.0f;
+	out.roughness = look.roughness;
+	out.metalness = look.radialRoughness;
+	out.wetness = out.sheen = 0;
+}
+
+/*
+====================
 VK_StaticSlot
 
 	The surface's slot in the static pools. A new mesh is copied there now; -1 when they are full.
@@ -1801,6 +1949,9 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( tri && tri->gpuMesh ) {
 		return VK_FluidGeometry( tri );
+	}
+	if ( tri && tri->strands ) {
+		return VK_StrandGeometry( surf );
 	}
 	if ( !tri || !tri->ambientCache || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
 		return -1;
@@ -2027,6 +2178,18 @@ bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t
 		numIndexes = g.numIndexes;
 		return true;
 	}
+	// The ribbons of strand hair. Without this the depth pass draws the three vertexes that stand in for them.
+	if ( surf->geo->strands ) {
+		const std::unordered_map<const srfTriangles_t *, int>::const_iterator f = vks.strandGeometry.find( surf->geo );
+		if ( f == vks.strandGeometry.end() || f->second < 0 ) {
+			return false;
+		}
+		const vkGpuGeometry_t &g = vks.geometries[f->second];
+		firstVertex = g.firstVertex;
+		firstIndex = g.firstIndex;
+		numIndexes = g.numIndexes;
+		return true;
+	}
 	if ( vks.posedGeometry.empty() || !surf->geo->pose ) {
 		return false;
 	}
@@ -2130,6 +2293,7 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	if ( vks.fluidIndexes > 0 ) {
 		VK_Fluid_CopySet( cmd, vks.dynamicVertexBuffer, vks.fluidFirstVertex, vks.dynamicIndexBuffer, vks.fluidFirstIndex );
 	}
+	VK_Strands_Record( cmd );	// makes the ribbons of strand hair
 	VK_Motion_Record( cmd );	// keeps this frame's positions for the next one's motion vectors
 }
 
@@ -2739,6 +2903,9 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 			out.emissiveColor[i] *= 1.0f - charred;
 		}
 	}
+	if ( material->IsStrandHair() ) {
+		VK_StrandSurface( material, diffuse, out );		// last: none of the above is true of it
+	}
 }
 
 /*
@@ -2999,6 +3166,7 @@ static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry,
 	inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
 	// an id of its own (offset material key): the culling pass clears its visibility bit
 	inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+	VK_StrandInstance( surf, inst );
 	return inst;
 }
 
@@ -3057,6 +3225,17 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_Relief_BeginView( view, historyView );
 	vks.fluidGeometry.clear();
 	VK_Fluid_BeginView( &vks.fluidVertices, &vks.fluidIndexes );
+	vks.strandGeometry.clear();
+	vks.strandSurfaces.clear();
+	vks.strandVertices = vks.strandFirstVertex = 0;
+	vks.strandEye = view->renderView.vieworg;
+	{
+		// projectionMatrix[0] is cot( fov_x / 2 )
+		int renderWidth, renderHeight;
+		VK_Graph_RenderSize( view->viewport.x2 - view->viewport.x1 + 1, view->viewport.y2 - view->viewport.y1 + 1, &renderWidth, &renderHeight );
+		vks.strandPixel = 2.0f / Max( fabsf( view->projectionMatrix[0] ) * renderWidth, 1.0f );
+	}
+	VK_Strands_BeginView();
 	// the depth pass of a mirror's view cuts off what is behind the mirror, the visibility
 	// buffer doesn't
 	const bool depthReuse = r_vkDepthReuse.GetBool() && view->numClipPlanes == 0;
@@ -3083,7 +3262,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		const bool isDecal = VK_IsGBufferDecal( surf );
 		const bool isVisBuffer = !isDecal && VK_IsVisBufferSurface( surf );
 		const srfTriangles_t *tri = surf->geo;
-		if ( !isDecal && !isVisBuffer && tri && !tri->gpuMesh && !tri->pose && tri->ambientCache && tri->ambientCache->tag == TAG_TEMP ) {
+		if ( !isDecal && !isVisBuffer && tri && !tri->gpuMesh && !tri->pose && !tri->strands && tri->ambientCache && tri->ambientCache->tag == TAG_TEMP ) {
 			continue;
 		}
 		const int geometry = VK_SceneGeometry( surf );
@@ -3155,6 +3334,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		if ( material->IsHair() ) {
 			inst.flags |= VK_INSTANCE_HAIR;
 		}
+		VK_StrandInstance( surf, inst );
 		// pass flags and the material inputs
 		if ( isDecal ) {
 			inst.flags |= VK_INSTANCE_DECAL;
@@ -3325,6 +3505,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	RenderStep_Add( RENDERSTEP_RELIEF, Sys_MillisecondsPrecise() - reliefStart );
 	VK_PlacePosedGeometry();
 	VK_PlaceFluidGeometry();	// behind the posed vertexes
+	VK_PlaceStrandGeometry();	// and behind the blood
 	VK_Motion_EndView( vks.geometries );	// every geometry has its place now
 
 	// remember this frame's transforms; entities gone for a while are dropped
@@ -3368,6 +3549,10 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f of %.1f MB\n",
 			VK_Skin_ViewSurfaces(), posed, VK_Skin_UsedBytes() / ( 1024.0f * 1024.0f ), VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
 	}
+	if ( r_vkShowScene.GetBool() && VK_Strands_ViewStrands() > 0 ) {
+		common->Printf( "GPU scene: %d strands of hair on %d surfaces, %u vertexes, strand pool %.1f MB\n", VK_Strands_ViewStrands(),
+			(int)vks.strandSurfaces.size(), vks.strandVertices, VK_Strands_PoolBytes() / ( 1024.0f * 1024.0f ) );
+	}
 	if ( r_vkShowScene.GetBool() ) {
 		common->Printf( "GPU scene: %d instances, %d geometries, %d meshlets, %d visible, static pools %.1f MB, dynamic %.1f MB\n",
 			vks.stats.numInstances, vks.stats.numGeometries, vks.stats.numMeshlets, vks.stats.visibleInstances,
@@ -3383,11 +3568,12 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// deform.comp writes the dynamic pool (UAV)
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.fluidFirstVertex + vks.fluidVertices ) * (size_t)VK_SceneVertexBytes(), VK_SceneVertexBytes(), true, false, true );
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.strandFirstVertex + vks.strandVertices ) * (size_t)VK_SceneVertexBytes(), VK_SceneVertexBytes(), true, false, true );
 	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.fluidFirstIndex + vks.fluidIndexes ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	VK_KeptPoses_EndView();
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );
 	VK_Skin_PrepareView( vks.dynamicVertexBuffer );
+	VK_Strands_PrepareView( vks.dynamicVertexBuffer );
 	VK_PoseClusters_PrepareView( vks.dynamicVertexBuffer );
 	VK_Motion_PrepareView( vks.dynamicVertexBuffer );
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );

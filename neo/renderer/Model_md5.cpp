@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/GpuSkinning.h" // Code Modification - GPU Skinning
 #include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
 #include "renderer/Hair.h"	// Code Modification - Real Hair
+#include "renderer/StrandHair.h"	// Code Modification - Strand Hair
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -709,6 +710,7 @@ void idRenderModelMD5::LoadModel() {
 	// Code Modification - IQM Models: an .iqm of the same name replaces the file
 	if ( LoadIQM() ) {
 		LoadHair();		// Code Modification - Real Hair
+		LoadStrandHair();	// Code Modification - Strand Hair
 		return;
 	}
 	// End of Code Modification - IQM Models
@@ -738,7 +740,31 @@ void idRenderModelMD5::LoadModel() {
 	// set the timestamp for reloadmodels
 	fileSystem->ReadFile( name, NULL, &timeStamp );
 	LoadHair();		// Code Modification - Real Hair
+	LoadStrandHair();	// Code Modification - Strand Hair
 }
+
+// Code Modification - Strand Hair
+/*
+====================
+idRenderModelMD5::LoadStrandHair
+
+	The strands of <name>.strands, if the head has that file: see StrandHair.h
+====================
+*/
+void idRenderModelMD5::LoadStrandHair( void ) {
+	delete strandHair;
+	strandHair = idStrandHair::Load( name, joints );
+}
+
+/*
+====================
+idRenderModelMD5::~idRenderModelMD5
+====================
+*/
+idRenderModelMD5::~idRenderModelMD5() {
+	delete strandHair;
+}
+// End of Code Modification - Strand Hair
 
 /*
 ==============
@@ -982,7 +1008,12 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		// treated like a skin nodraw, so it is neither skinned nor drawn nor shadowed
 		const bool q4Hidden = Com_IsQuake4() && i < 32 && ( ent->q4.suppressSurfaceMask & ( 1 << i ) );
 		// End of Code Modification - Quake 4 Render Options
-		const bool noHair = mesh->shader->IsHair() && !R_Hair_IsShown();	// Code Modification - Real Hair
+		bool noHair = mesh->shader->IsHair() && !R_Hair_IsShown();	// Code Modification - Real Hair
+		// Code Modification - Strand Hair: strands stand in for these strips on a head close enough
+		if ( !noHair && strandHair && R_Strands_Replace( strandHair, mesh->shader ) ) {
+			noHair = true;
+		}
+		// End of Code Modification - Strand Hair
 		if ( !shader || q4Hidden || noHair || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
 			staticModel->DeleteSurfaceWithId( i );
 			mesh->surfaceNum = -1;
@@ -1058,6 +1089,9 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		}
 	}
 	// End of Code Modification - Job System
+
+	// Code Modification - Strand Hair: their surfaces come after those of the meshes, or go
+	R_Strands_AddSurfaces( staticModel, strandHair, ent, meshes.Num() );
 
 	return staticModel;
 }
@@ -1387,6 +1421,10 @@ void idRenderModelMD5::PurgeModel() {
 	joints.Clear();
 	defaultPose.Clear();
 	meshes.Clear();
+	// Code Modification - Strand Hair
+	delete strandHair;
+	strandHair = NULL;
+	// End of Code Modification - Strand Hair
 }
 
 /*
@@ -1415,5 +1453,10 @@ int	idRenderModelMD5::Memory() const {
 		total += sizeof( mesh->deformInfo );
 		total += R_DeformInfoMemoryUsed( mesh->deformInfo );
 	}
+	// Code Modification - Strand Hair
+	if ( strandHair ) {
+		total += strandHair->Memory();
+	}
+	// End of Code Modification - Strand Hair
 	return total;
 }
