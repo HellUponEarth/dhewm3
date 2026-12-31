@@ -56,6 +56,10 @@ idCVar r_vkHDROutput( "r_vkHDROutput", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 	"send HDR to the monitor when it is in HDR mode: lamps, fire and sparks shine brighter than white, the rest of the picture stays as dark as it is" );
 idCVar r_vkHDRPaperWhite( "r_vkHDRPaperWhite", "200", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits", 80, 500 );
 idCVar r_vkHDRPeak( "r_vkHDRPeak", "800", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: the brightest the monitor can show, in nits", 200, 4000 );
+// for the setup window (framework/HDRSetup.cpp), which can't see the swapchain
+idCVar r_vkHDRActive( "r_vkHDRActive", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_NOCHEAT, "internal: what the monitor gets right now: 0 = a normal picture, 1 = HDR10, 2 = scRGB", 0, 2 );
+idCVar r_vkHDRTest( "r_vkHDRTest", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_NOCHEAT,
+	"internal: the test picture of hdrSetup for r_vkHDRPeak: a square as bright as the signal goes with a cross of r_vkHDRPeak nits in it" );
 idCVar r_vkMemoryBlocks( "r_vkMemoryBlocks", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_INIT,
 	"Vulkan renderer: ray tracing structures share large blocks of video memory; 0 = each asks the driver for memory of its own, "
 	"which can take milliseconds in a frame with many new ones" );
@@ -1115,6 +1119,7 @@ static bool VK_CreateSwapchain( void ) {
 		common->Printf( vkr.hdrOutput ? "HDR output: %s\n" : "HDR output: the monitor isn't in HDR mode%s\n", vkr.hdrOutput == 1 ? "HDR10" : ( vkr.hdrOutput ? "scRGB" : "" ) );
 	}
 	r_vkHDROutput.ClearModified();
+	r_vkHDRActive.SetInteger( vkr.hdrOutput );
 
 	std::vector<vk::PresentModeKHR> modes = native.physicalDevice.getSurfacePresentModesKHR( native.surface );
 	vk::PresentModeKHR mode = vk::PresentModeKHR::eFifo;

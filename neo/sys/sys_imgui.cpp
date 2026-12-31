@@ -57,6 +57,7 @@ extern void Com_OpenCloseDhewm3SettingsMenu( bool open ); // ditto
 #include "framework/Console.h" // Code Modification - Studio Editor: console->Active()
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
 #include "framework/VoiceControl.h" // Code Modification - Voice Controls
+#include "framework/HDRSetup.h" // Code Modification - HDR Setup
 
 static idCVar imgui_scale( "imgui_scale", "-1.0", CVAR_SYSTEM|CVAR_FLOAT|CVAR_ARCHIVE, "factor to scale ImGUI menus by (-1: auto)" ); // TODO: limit values?
 
@@ -414,6 +415,12 @@ void NewFrame()
 		Com_DrawDhewm3SettingsMenu();
 	}
 
+	// Code Modification - HDR Setup
+	if (openImguiWindows & D3_ImGuiWin_HDRSetup) {
+		HDRSetup_DrawWindow();
+	}
+	// End of Code Modification - HDR Setup
+
 	if (openImguiWindows & D3_ImGuiWin_Demo) {
 		bool show_demo_window = true;
 		ImGui::ShowDemoWindow(&show_demo_window);
@@ -663,6 +670,11 @@ void OpenWindow( D3ImGuiWindow win )
 		case D3_ImGuiWin_Settings:
 			Com_OpenCloseDhewm3SettingsMenu( true );
 			break;
+		// Code Modification - HDR Setup
+		case D3_ImGuiWin_HDRSetup:
+			HDRSetup_Open( true );
+			break;
+		// End of Code Modification - HDR Setup
 		// TODO: other windows that need explicit opening
 	}
 
@@ -678,6 +690,11 @@ void CloseWindow( D3ImGuiWindow win )
 		case D3_ImGuiWin_Settings:
 			Com_OpenCloseDhewm3SettingsMenu( false );
 			break;
+		// Code Modification - HDR Setup
+		case D3_ImGuiWin_HDRSetup:
+			HDRSetup_Open( false );
+			break;
+		// End of Code Modification - HDR Setup
 		// TODO: other windows that need explicit closing
 	}
 

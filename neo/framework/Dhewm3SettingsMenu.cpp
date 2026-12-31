@@ -1668,6 +1668,17 @@ struct VidMode {
 	}
 };
 
+// Code Modification - HDR Setup
+static void DrawHDRSetupButton( idCVar& cvar )
+{
+	if ( ImGui::Button( "Picture Setup..." ) ) {
+		// the window closes this menu itself: it would lie over the test pictures
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "hdrSetup\n" );
+	}
+	AddTooltip( "Fits HDR, the brightness of white and how much you see in the dark to your monitor, with test pictures.\nConsole: hdrSetup" );
+}
+// End of Code Modification - HDR Setup
+
 static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "Options that take effect immediately" ),
 
@@ -1834,6 +1845,12 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkTAAFeedback", "TAA History Blend (lower = smoother, more ghosting)", OT_FLOAT, 0.04f, 0.5f ),
 	CVarOption( "r_vkEdgeAA", "Edge Anti-Aliasing (post-process)", OT_BOOL ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkBloom", "Bloom Strength (0 = off)", OT_FLOAT, 0.0f, 0.6f ),
+	// Code Modification - Lens Flares
+	CVarOption( "r_vkLensFlare", "Lens Flares at Strong Lamps (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkLensStreak", "Lens Streak at Strong Lamps (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkLensDirt", "Lens Dirt Lit by Strong Lamps (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkLensThreshold", "Lens: How Strong a Lamp Must Be", OT_FLOAT, 0.2f, 2.0f ),
+	// End of Code Modification - Lens Flares
 	// Code Modification - Dark Look
 	CVarOption( "r_vkExposure", "Brightness of the Levels (lower = darker)", OT_FLOAT, 0.4f, 1.5f ),
 	CVarOption( "r_vkContrast", "Contrast (higher = blacker shadows)", OT_FLOAT, 0.8f, 1.8f ),
@@ -1851,7 +1868,10 @@ static CVarOption videoOptionsImmediately[] = {
 	// Code Modification - Scarier Visuals
 	CVarOption( "r_vkHDROutput", "HDR Monitor Output (Windows HDR must be on)", OT_BOOL ),
 	CVarOption( "r_vkHDRPaperWhite", "HDR: Brightness of White (nits)", OT_INT, 80, 500 ),
-	CVarOption( "r_vkHDRPeak", "HDR: Brightest the Monitor Can Show (nits)", OT_INT, 200, 2000 ),
+	// Code Modification - HDR Setup: a monitor of 4000 nits is on sale, and the setup window finds the values by eye
+	CVarOption( "r_vkHDRPeak", "HDR: Brightest the Monitor Can Show (nits)", OT_INT, 200, 4000 ),
+	CVarOption( "r_vkHDROutput", DrawHDRSetupButton ),
+	// End of Code Modification - HDR Setup
 	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),

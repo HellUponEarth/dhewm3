@@ -14,13 +14,14 @@ layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, ou
 layout( set = 0, binding = 1 ) uniform texture2D bloomTex;	// level 0 of the bloom upsample chain (half resolution)
 layout( std430, set = 0, binding = 2 ) readonly buffer Exposure { vec4 exposureState; };
 layout( set = 0, binding = 3 ) uniform texture2D shaftsTex;	// half resolution
+layout( set = 0, binding = 4 ) uniform texture2D lensTex;		// half resolution: flares and lit lens dirt (post_lens.comp)
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
 layout( push_constant ) uniform TonemapParms {
 	vec2	bloomScale;		// output uv to bloom texture uv (its used area)
 	vec2	bloomTexel;		// 1 / bloom texture size
-	vec2	shaftScale;		// output uv to god ray texture uv
+	vec2	shaftScale;		// output uv to god ray texture uv, and to the lens texture's
 	vec2	shaftTexel;
 } tp;
 
@@ -112,6 +113,15 @@ void main() {
 	float l = Luminance( c );
 	c = mix( vec3( l ), c, pc.lens.z );
 	c = clamp( ( c - 0.5 ) * pc.lens.w + 0.5, 0.0, 1.0 );
+
+	// what the lens adds of a strong lamp. It is light on the glass, over the finished picture: before the contrast its
+	// faint parts would fall to black with the shadows and leave hard spots. Laid over like a second exposure, so it
+	// can't clip. The texture has the god rays' layout.
+	if ( pc.flare2.w > 0.0 ) {
+		vec2 luv = clamp( uv * tp.shaftScale, tp.shaftTexel * 0.5, tp.shaftScale - tp.shaftTexel * 0.5 );
+		vec3 lens = clamp( textureLod( sampler2D( lensTex, linearClamp ), luv, 0.0 ).rgb, 0.0, 1.0 );
+		c = 1.0 - ( 1.0 - c ) * ( 1.0 - lens );
+	}
 
 	// a tint per level that sits in the shadows and leaves lamps and highlights alone, and fear:
 	// colours drain, the edges close in with the heart beat. Display values, after the grade, so black stays black. The

@@ -28,6 +28,8 @@ struct PostConstants {
 	vec4	shaftSource[4];	// xy: uv (top down), z: reach (uv), w: fade
 	vec4	shaftColor[4];	// rgb: tint (brightest channel 1)
 	vec4	edgeAA;			// x: on, y: contrast threshold, z: smallest contrast, w: sub pixel blend
+	vec4	flare;			// x: ghosts and ring, y: streak, z: lens dirt, w: threshold above the bloom's
+	vec4	flare2;			// x: bloom levels, y: width / height of the view, z: unused, w: 1 = the lens pass ran
 	vec4	mood;			// rgb: tint of the shadows, w: 1 = tint or fear on
 	vec4	fear;			// x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
 };

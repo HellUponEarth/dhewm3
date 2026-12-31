@@ -1,0 +1,119 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// the lens, step 2: what a camera lens does with a strong lamp, at half resolution, added to the picture by the
+// tone map. All of it is made from the lens chain (post_lens_mask.comp, blurred down by the bloom's shader), which holds
+// only what shines by itself and brightly, so a lamp behind a pillar throws nothing and neither does a lit wall.
+//   ghosts   faint copies of the lamp along the line through the middle of the picture, light bounced between the
+//            lens's elements (the picture read mirrored and scaled, after John Chapman's "pseudo lens flare", 2013)
+//   ring     the halo around the middle, split a little into colours
+//   streak   the bluish line sideways through the lamp that a wide film lens draws
+//   dirt     dust and smudges on the front glass, which light up where the lamp's glow falls on them
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D lensChain;	// every level, level 0 = half resolution
+layout( set = 0, binding = 1 ) uniform texture2D dirtTex;
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D lensOut;
+
+layout( push_constant ) uniform HalfParms {
+	ivec2	halfSize;
+	vec2	halfScale;		// view uv to the uv of a half resolution texture (and of every level of the chain)
+	vec2	halfTexel;
+	vec2	pad;
+} hp;
+
+const int	NUM_GHOSTS = 5;
+// where a ghost reads the picture: 0.5 + ( 0.5 - uv ) * x. Above 0 the ghost is across the middle from its lamp,
+// below 0 on the lamp's side; the smaller the number, the farther out and the larger it is
+const float	GHOST_SCALE[NUM_GHOSTS] = float[]( 1.7, 0.95, 0.55, -0.5, -1.35 );
+const vec3	GHOST_TINT[NUM_GHOSTS] = vec3[](
+	vec3( 0.55, 0.75, 1.00 ),
+	vec3( 0.50, 1.00, 0.70 ),
+	vec3( 1.00, 0.65, 0.40 ),
+	vec3( 0.70, 0.60, 1.00 ),
+	vec3( 1.00, 0.85, 0.60 ) );
+// blurred enough that a ghost is a soft disc and not a copy of the lamp's outline
+const float	GHOST_LOD[NUM_GHOSTS] = float[]( 3.0, 4.0, 3.0, 4.0, 3.0 );
+const float	RING_RADIUS = 0.42;		// of the picture's height
+const float	RING_LOD = 4.0;		// soft: of a large lamp the ring would show the outline
+const int	STREAK_TAPS = 10;		// to each side, for the core and again for the tail
+const vec3	STREAK_TINT = vec3( 0.45, 0.65, 1.0 );
+
+/*
+====================
+Glow
+
+	The lens chain at a uv of the view. Nothing comes from outside the picture.
+====================
+*/
+vec3 Glow( vec2 uv, float lod ) {
+	lod = min( lod, pc.flare2.x - 1.0 );
+	vec2 edge = hp.halfTexel * exp2( lod ) * 1.5;
+	if ( any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) ) {
+		return vec3( 0.0 );
+	}
+	// the last texels of a level may lie outside what the view wrote
+	return textureLod( sampler2D( lensChain, linearClamp ), clamp( uv * hp.halfScale, edge, hp.halfScale - edge ), lod ).rgb;
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, hp.halfSize ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( p ) + 0.5 ) / vec2( hp.halfSize );
+	vec2 toMiddle = 0.5 - uv;
+	vec3 light = vec3( 0.0 );
+
+	if ( pc.flare.x > 0.0 ) {
+		vec3 ghosts = vec3( 0.0 );
+		for ( int i = 0; i < NUM_GHOSTS; i++ ) {
+			vec2 at = 0.5 + toMiddle * GHOST_SCALE[i];
+			// a lamp near the middle of the picture gives the clearest ghosts
+			float fade = 1.0 - smoothstep( 0.1, 0.7, length( at - 0.5 ) );
+			ghosts += Glow( at, GHOST_LOD[i] ) * GHOST_TINT[i] * fade;
+		}
+		// the ring: every pixel reads what lies RING_RADIUS farther across the middle
+		vec2 aspect = vec2( pc.flare2.y, 1.0 );
+		vec2 dir = toMiddle * aspect;
+		float len = max( length( dir ), 1e-4 );
+		vec2 step = dir / len / aspect * RING_RADIUS;
+		vec2 mirrored = 1.0 - uv;
+		vec3 ring;
+		ring.r = Glow( mirrored + step * 0.96, RING_LOD ).r;
+		ring.g = Glow( mirrored + step, RING_LOD ).g;
+		ring.b = Glow( mirrored + step * 1.04, RING_LOD ).b;
+		light += ( ghosts * 0.7 + ring * 0.6 ) * pc.flare.x;
+	}
+
+	if ( pc.flare.y > 0.0 ) {
+		// a short bright core and a long faint tail, each read a texel apart from a level coarse enough for its length
+		vec3 streak = vec3( 0.0 );
+		float total = 0.0;
+		for ( int part = 0; part < 2; part++ ) {
+			float lod = min( part == 0 ? 2.0 : 4.0, pc.flare2.x - 1.0 );
+			float texel = hp.halfTexel.x / hp.halfScale.x * exp2( lod );
+			float share = part == 0 ? 1.0 : 0.5;
+			for ( int i = -STREAK_TAPS; i <= STREAK_TAPS; i++ ) {
+				float w = exp( -float( i * i ) / float( STREAK_TAPS * STREAK_TAPS ) * 3.0 ) * share;
+				streak += Glow( uv + vec2( float( i ) * texel, 0.0 ), lod ) * w;
+				total += w;
+			}
+		}
+		light += streak / total * STREAK_TINT * pc.flare.y * 12.0;
+	}
+
+	if ( pc.flare.z > 0.0 ) {
+		// the lamp's glow on the glass: narrow and wide
+		float dirt = textureLod( sampler2D( dirtTex, linearClamp ), uv, 0.0 ).r * pc.flare.z * 2.0;
+		vec3 glow = Glow( uv, 2.0 ) * 0.5 + Glow( uv, 4.0 );
+		light += ( glow + light ) * dirt;
+	}
+
+	imageStore( lensOut, p, vec4( light, 1.0 ) );
+}
