@@ -40,6 +40,8 @@ from menu import PAD, Game, Gui, tga, upscale
 
 # Level: eye x y z, pitch, yaw, then the width of the view in degrees on a 4:3 screen (g_fov) and optional console
 # commands. id cut the bottom off most pictures to make room for the text; the pitch already makes up for that.
+# enpro, delta2a and erebus4 stand a little in front of id's spot: id looked through the back of a flat wall there,
+# which can't be seen, but the 3D panel that replaces the wall can.
 CAMERAS = {
     "admin": (-61, -656.2, 119.7, 6.86, 89.5, 90.3),
     "alphalabs1": (-522.6, 3473.1, 75.3, 9.12, 147.6, 87.1, "trigger tbbeam", "trigger tbbeamlight", "trigger ep_endEmitter"),
@@ -58,17 +60,17 @@ CAMERAS = {
     "d3dm4": (-361.6, -400.2, 113.2, 0.18, 127.75, 90),
     "d3dm5": (-1225.4, -157.7, 73.9, 0.13, -140.22, 89.6),
     "delta1": (-1197.2, -2719.5, 71, 3.66, 1.62, 57.5),
-    "delta2a": (-109, -991, -131, 2.3, 97.7, 88.4),
+    "delta2a": (-114.9, -947.4, -132.8, 2.3, 97.7, 100.8),
     "delta2b": (-88.1, 1427.8, 75.2, 1.03, -49.9, 74.4),
     "delta3": (4993.6, 1411.6, -195.5, 10.09, 92.62, 90.3),
     "delta4": (1669.9, 1624.3, -612.8, 2, -54.38, 60, "remove d4_tele_fx_engulf", "remove d4_tele_fx", "remove d4_cinematic_fx"),
     "delta5": (1140.7, -689.4, -60.1, 4.83, -118.96, 65.3),
-    "enpro": (182.9, -1707.1, -3855.3, -57.08, 159.92, 75.1, "remove zombie1"),
+    "enpro": (169.1, -1702.1, -3832.6, -57.08, 159.92, 78.1, "remove zombie1"),
     "hellhole": (-35.5, 370.5, 1730.1, 5.48, -73.88, 56, "wait 600"),
     "mars_city2": (-1783.9, -1348.9, 240.4, 0.68, 88.19, 90.3),
     "mc_underground": (103.9, -690.7, 93.1, 5.31, 61.9, 60.1),
     "monorail": (4619.6, 2920.2, 573.7, 16.74, 25.58, 60.1),
-    "recycling1": (-1150, 3424, 305, 6, 5, 88.2),
+    "recycling1": (-1150, 3424, 305, 6, 0, 76),
     "recycling2": (527.4, 1017.5, 136.4, 3.15, 29.86, 59.7),
     "site3": (1272, -1503.5, -690.2, 3.42, 64.28, 69.7),
 }
@@ -84,7 +86,7 @@ ROE_CAMERAS = {
     "deltax": (3661.6, 2291.3, -765.3, 13.43, 117.87, 93.6, "trigger bj_del3_sl2", 'script "sys.setShaderParm( 0, 1 ); $light_5507.setColor( 2, 0.12, 0.06 ); $light_2735.setColor( 2, 0.12, 0.06 ); $bj_del3_emit1.show(); $del3_skel3.show()"'),
     "erebus2": (-5393.1, 451.1, -265, 22.36, -145.37, 93.5),
     "erebus3": (-2536, 1888, 1052, 15.8, -35.8, 85.2),
-    "erebus4": (-124.4, 765.5, 11.9, 13.23, -136.88, 90.1),
+    "erebus4": (-141.1, 766.3, 9.2, 13.23, -136.88, 93),
     "erebus5": (-7143.3, -3491.4, -44.3, 22.46, -138.71, 90.2),
     "erebus6": (50.2, 4837.5, 248.3, 3.85, -120.91, 89.5),
     "phobos1": (1712, 737, -934, 21.2, -52.3, 90),
@@ -132,6 +134,7 @@ s_constantAmplitude 1
 SETTLE = 600        # --settle: frames between arriving at a spot and the shot: textures stream in, bounce light and smoke build up
 SERIES = 3          # shots of each spot at each exposure, a second apart: many lamps flicker, the brightest one counts
 EXPOSURES = (None, 1.5, 2.5, 4, 6.5, 10, 16)    # r_vkExposure: the player's own look first, then brighter. See picture()
+STEP = {"recycling1": 6}                # pictures that need another step than the one nearest to id's brightness
 PAINTING = 4 / 3    # shape of hell1, a painting instead of a shot (the game never shows the one of generic.gui)
 FAR = 1400          # how far bars reach past the right edge of the 4:3 area, enough for a 32:9 screen
 
@@ -225,7 +228,7 @@ def brightness(im):
     return a[lit].mean() if lit.any() else 0
 
 
-def picture(paths, size, former):
+def picture(paths, size, former, fixed=None):
     """The shot that shows the place as clearly as id's picture does, cut to 16:9 in case the window did not get the
     size it asked for. The game may be darker than that: good for playing, but a small, still picture without a
     flashlight can end up black. So a picture in the player's own look wins if it is bright enough, then the next exposure"""
@@ -236,6 +239,8 @@ def picture(paths, size, former):
     best = [max(steps[k], key=lambda s: s[0]) for k in sorted(steps)]
     wanted = max(brightness(former), 1)
     step = 0 if best[0][0] >= wanted else min(range(len(best)), key=lambda i: abs(np.log(max(best[i][0], 0.1) / wanted)))
+    if fixed is not None:
+        step = min(fixed, len(best) - 1)
     im = best[step][1]
     print("  brightness %.0f of 255 at exposure step %d, id's picture has %.0f" % (best[step][0], step, brightness(former)))
     w, h = im.size
@@ -301,7 +306,7 @@ def build(a, base, both):
         found = shots(a, name)
         gui = "guis/map/%s.gui" % name
         if found and gui in game.files:
-            files["guis/assets/splash/%s.tga" % name] = tga(picture(found, size, Image.fromarray((game.image("guis/assets/splash/%s.tga" % name) * 255).astype(np.uint8))))
+            files["guis/assets/splash/%s.tga" % name] = tga(picture(found, size, Image.fromarray((game.image("guis/assets/splash/%s.tga" % name) * 255).astype(np.uint8)), STEP.get(name)))
             files[gui] = wide_loading(game.read(gui), 16 / 9)
             print("loading screen", name, flush=True)
         else:
