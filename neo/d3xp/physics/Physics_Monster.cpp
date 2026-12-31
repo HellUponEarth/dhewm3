@@ -90,7 +90,10 @@ void idPhysics_Monster::CheckGround( monsterPState_t &state ) {
 		impactInfo_t info;
 		groundEntityPtr.GetEntity()->GetImpactInfo( self, groundTrace.c.id, groundTrace.c.point, &info );
 		if ( info.invMass != 0.0f ) {
-			groundEntityPtr.GetEntity()->ApplyImpulse( self, 0, groundTrace.c.point, state.velocity  / ( info.invMass * 10.0f ) );
+			// Code Modification - Jolt Ragdolls: the part it stands on, was always body 0. Pushed at a point that far away,
+			// the hip of a corpse turned with hundreds of radians per second when a monster walked over a foot.
+			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, state.velocity / ( info.invMass * 10.0f ) );
+			// End of Code Modification - Jolt Ragdolls
 		}
 	}
 }

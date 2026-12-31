@@ -962,6 +962,9 @@ the game keeps its own physics. On by default, and switched on once for settings
   for their trigger to fall.
 * Collision surfaces are one-sided, so nothing would hold a part whose middle got behind one: `GoesThroughWall` keeps
   parts and loose objects in front. A limb that something holds out of its joint for half a second is put back.
+* Torn bodies: what a cut leaves of a bone is no larger than its shape in the `.af` file and weighs its share of it
+  (`idAF::LoadBody`), a piece turns as one (`idTearManager::Split`), and `idPhysics_AF::KeepInside` moves a whole
+  figure out of the floor or a wall when a part would start behind it. No part spins faster than `MAX_SPIN`.
 * Cinematics hold everything that is not in them, as in the original.
 * Rigid bodies and ragdolls hand the game's changes to Jolt (teleports, velocities, impulses, forces, rest) and
   read their new state back each frame. New contacts reach `idEntity::Collide` as before.

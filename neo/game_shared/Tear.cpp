@@ -2869,10 +2869,19 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 			rest->Activate();
 		}
 	}
-	const idVec3 spin( gameLocal.random.CRandomFloat() * turn, gameLocal.random.CRandomFloat() * turn, gameLocal.random.CRandomFloat() * turn );
+	// It turns as one: with every bone turning around itself the joints would pull against each other. An arm may
+	// tumble, half a body only rolls over.
 	idPhysics_AF *physics = piece->GetAFPhysics();
-	for ( int i = 0; i < physics->GetNumBodies(); i++ ) {
-		physics->SetLinearVelocity( physics->GetLinearVelocity( i ) + kick, i );
+	const int numBodies = physics->GetNumBodies();
+	turn *= 2.0f / Max( numBodies, 2 );
+	const idVec3 spin( gameLocal.random.CRandomFloat() * turn, gameLocal.random.CRandomFloat() * turn, gameLocal.random.CRandomFloat() * turn );
+	idVec3 middle = vec3_origin;
+	for ( int i = 0; i < numBodies; i++ ) {
+		middle += physics->GetBody( i )->GetWorldOrigin() / numBodies;
+	}
+	for ( int i = 0; i < numBodies; i++ ) {
+		const idVec3 around = spin.Cross( physics->GetBody( i )->GetWorldOrigin() - middle );
+		physics->SetLinearVelocity( physics->GetLinearVelocity( i ) + kick + around, i );
 		physics->SetAngularVelocity( physics->GetAngularVelocity( i ) + spin, i );
 	}
 	// Both halves start inside each other. The piece only collides with the level, so that they don't
