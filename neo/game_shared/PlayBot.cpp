@@ -120,6 +120,8 @@ private:
 	int								startTime;
 	int								progressTime;
 	int								mostReached;
+	int								lostTime;		// since when the bot is at no place it knows, see Choose
+	int								lostLast;
 	int								trapped;		// how many times in a row there was nothing to do in a small part of the level
 	bool							dropped;		// and it got there by falling, an airlock is no trap
 	idVec3							wideOrigin;		// where it was before it fell into something
@@ -143,6 +145,7 @@ private:
 	int								airTime;
 	idVec3							airOrigin;
 	int								rideTime;		// when the lift below the player last made way
+	int								moverTime;		// when the player last stood on something that moved
 	idVec3							rideOrigin;
 	int								safeTime;
 	idVec3							safeOrigin;		// the last place the bot stood at, see Think
@@ -325,6 +328,7 @@ void idPlayBotLocal::Reset( void ) {
 	airTime = 0;
 	airOrigin.Zero();
 	rideTime = 0;
+	moverTime = -SEC2MS( 60.0f );
 	rideOrigin.Zero();
 	safeTime = 0;
 	safeOrigin = lastOrigin = player->GetPhysics()->GetOrigin();
@@ -332,6 +336,7 @@ void idPlayBotLocal::Reset( void ) {
 	startTime = gameLocal.time;
 	progressTime = gameLocal.time;
 	mostReached = 0;
+	lostTime = lostLast = gameLocal.time;
 	trapped = 0;
 	dropped = false;
 	wideOrigin.Zero();
@@ -860,13 +865,26 @@ idPlayBotLocal::Choose
 void idPlayBotLocal::Choose( void ) {
 	int from = CurrentNode();
 	if ( from == -1 ) {
+		if ( gameLocal.time - lostLast > SEC2MS( 0.5f ) ) {
+			lostTime = gameLocal.time;		// only just now
+		}
+		lostLast = gameLocal.time;
 		if ( player->OnLadder() ) {
 			view.pitch = 0.0f;
 			cmd.forwardmove = -127;		// lets go
+		} else if ( gameLocal.time - lostTime > SEC2MS( 10.0f ) && wideReached > 0 && !IsRiding() ) {
+			// wedged between two things, with nothing under its feet
+			Log( "note", "\"text\":\"wedged in, the player went back to %.0f %.0f %.0f\"", wideOrigin.x, wideOrigin.y, wideOrigin.z );
+			lostTime = gameLocal.time;
+			PutPlayer( wideOrigin );
 		}
 		return;
 	}
 	int numReached = grid.Search( from, false );
+	const bool wedged = numReached <= 16;		// between two crates, say. Or in a small lift, so it gets more time
+	if ( wedged && gameLocal.time - moverTime < SEC2MS( 5.0f ) ) {
+		return;		// a lift that has just arrived opens its doors first, its buttons would only send it back
+	}
 	if ( numReached > mostReached + 20 ) {
 		mostReached = numReached;
 		trapped = 0;
@@ -955,7 +973,7 @@ void idPlayBotLocal::Choose( void ) {
 		}
 	}
 
-	if ( ( !dropped || numReached > wideReached / 4 * 3 ) && ( IsStanding() || wideReached == 0 ) ) {
+	if ( ( ( !dropped && !wedged ) || numReached > wideReached / 4 * 3 ) && ( IsStanding() || wideReached == 0 ) ) {
 		wideOrigin = player->GetPhysics()->GetOrigin();
 		wideReached = numReached;
 		trapped = 0;
@@ -963,7 +981,7 @@ void idPlayBotLocal::Choose( void ) {
 	}
 	if ( best.type == BOTGOAL_NONE ) {
 		// down in a pit with no way out, which the player may never get into alive
-		if ( dropped && ++trapped == 8 ) {
+		if ( ( dropped || wedged ) && ++trapped >= ( dropped ? 8 : 30 ) ) {
 			Log( "note", "\"text\":\"no way leads out of here, the player went back to %.0f %.0f %.0f\"", wideOrigin.x, wideOrigin.y, wideOrigin.z );
 			if ( !path.empty() ) {
 				grid.Ban( path.back(), gameLocal.time + SEC2MS( 120.0f ) );
@@ -1987,6 +2005,9 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 		}
 
 		const idVec3 &origin = player->GetPhysics()->GetOrigin();
+		if ( IsOnMover() ) {
+			moverTime = gameLocal.time;
+		}
 		if ( !IsOnMover() || !origin.Compare( rideOrigin, 2.0f ) ) {
 			rideOrigin = origin;
 			rideTime = gameLocal.time;
@@ -2011,7 +2032,15 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 					numFalls = 0;
 				}
 				fallOrigin = safeOrigin;
-				PutPlayer( safeOrigin );
+				if ( numFalls >= 4 ) {
+					// nothing holds the player up there any more, down here is where the level goes on
+					numFalls = 0;
+					safeOrigin = lastOrigin = origin;
+					safeTime = gameLocal.time;
+					dropped = true;
+				} else {
+					PutPlayer( safeOrigin );
+				}
 			} else if ( gameLocal.time - safeTime > SEC2MS( 0.5f ) && IsStanding() ) {
 				if ( lastOrigin.z - origin.z > 64.0f ) {
 					dropped = true;

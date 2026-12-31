@@ -813,6 +813,10 @@ int OptimizePath( const pathNode_t *root, const pathNode_t *leafNode, const obst
 	float scale1, scale2, curLength;
 
 	optimizedPath[0] = root->pos;
+	// Code Modification - Path Around Obstacles: whoever already stands at the goal has a way of one point only, but the
+	// callers always go to the second one. That was whatever the memory held: a flying monster got an endless speed from it
+	optimizedPath[1] = root->pos;
+	// End of Code Modification - Path Around Obstacles
 	numPathPoints = 1;
 
 	for ( nextNode = curNode = root; curNode != leafNode; curNode = nextNode ) {

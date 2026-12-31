@@ -15,21 +15,23 @@ python3 tools/playtest/playtest.py --game <folder with base> --mod <folder with 
 
 Without level names it plays every level that has a route. It needs Linux, Xvfb and a Vulkan driver; a software
 driver will do, because a small Vulkan layer (`nogpu.cpp`, built on the first run) leaves out the drawing. A level
-takes one to five minutes, three can run at once on four cores (`--jobs`). `--help` lists the other options.
+takes one to ten minutes, three can run at once on four cores (`--jobs`), with 3 to 6 GB of memory each. Fights run
+differently every time, so a level the bot didn't get through is played a second time (`--tries`). `--help` lists the
+other options.
 
 The result is `index.html` in the `--out` folder, and `report.json` for other programs. The exit code is 0 only if
 every level was finished and nothing new was found.
 
 The bot can't do every puzzle yet. `tools/playtest/known.json` lists where it gets stuck in levels that are all
 right, so that a report shows what is new. After checking that new dead ends are the bot's own, add them with
-`--learn`. A crash or a freeze is never treated as known.
+`--learn`. A crash, an error or a freeze is never treated as known.
 
 | Verdict | Meaning |
 |---|---|
 | Can be finished | start to exit without help |
 | Finished only with help | the bot was stuck somewhere, was helped past it and went on to the exit |
 | The bot needs help here | the same as above, but only at places in `known.json` |
-| Can not be finished | it crashed or froze |
+| Can not be finished | it crashed, froze or stopped with an error message |
 | Ran out of time | no verdict, give it more `--minutes` |
 
 Every finding comes with the place, a savegame made on the spot (`playbot_finding1` and so on) and a picture. To
