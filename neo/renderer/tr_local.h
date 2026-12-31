@@ -57,6 +57,7 @@ class idScreenRect; // yay for include recursion
 #include "renderer/ModelOverlay.h"
 #include "renderer/RenderSystem.h"
 #include "renderer/RenderWorld.h"
+#include "renderer/LampShapes.h"	// Code Modification - Lamp Shapes
 
 class idRenderWorldLocal;
 
@@ -243,6 +244,10 @@ public:
 	float					reachRadius;
 	// End of Code Modification - Light Reach
 	float					shafts;					// Code Modification - Turning Fans: see wallPanel_t
+	// Code Modification - Lamp Shapes: R_Lamps_Resolve(), worked out at the first look at the light
+	lamp_t					lamp;
+	bool					lampKnown;
+	// End of Code Modification - Lamp Shapes
 
 
 	idPlane					frustum[6];				// in global space, positive side facing out, last two are front/back
@@ -470,6 +475,7 @@ typedef struct viewLight_s {
 	// End of Code Modification - Lamp Sizes
 	bool					fillShadows;		// Code Modification - Fill Light Shadows: R_IsShadowingFillLight()
 	float					shafts;				// Code Modification - Turning Fans: what the air scatters of this light on top of the fog, per unit
+	lamp_t					lamp;				// Code Modification - Lamp Shapes: render snapshot of idRenderLightLocal::lamp
 } viewLight_t;
 
 

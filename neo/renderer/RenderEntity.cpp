@@ -144,6 +144,10 @@ idRenderLightLocal::idRenderLightLocal() {
 	reachAreas				= 0;
 	reachRadius				= -1.0f;
 	// End of Code Modification - Light Reach
+	// Code Modification - Lamp Shapes
+	R_Lamps_Clear( lamp );
+	lampKnown				= false;
+	// End of Code Modification - Lamp Shapes
 	frustumTris				= NULL;
 	numShadowFrustums		= 0;
 	viewCount				= 0;

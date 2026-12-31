@@ -1054,7 +1054,17 @@ typedef struct {
 	// the projection planes before the stage's texture matrix (LightContains)
 	float		volumeS[4];
 	float		volumeT[4];
+	// the lamp (lamp_t, LampShapes.h)
+	float		shapeU[4];			// xyz: half of a tube's or panel's length, in the world
+	float		shapeV[4];			// xyz: half of a panel's width
+	float		aim[4];				// xyz: the direction the lamp is mounted in, w: what 1 in the profile image stands for
+	float		side[4];			// xyz: horizontal zero of the profile, w: r_vkLampProfiles
+	uint32_t	lamp[4];			// VK_LAMP_* shape, profile image (bindless slot | sampler << 24), 1 = it has a profile
 } vkGpuLight_t;
+
+const uint32_t VK_LAMP_BULB				= 0;	// lampShape_t
+const uint32_t VK_LAMP_TUBE				= 1;
+const uint32_t VK_LAMP_PANEL			= 2;
 
 const uint32_t VK_LIGHT_AMBIENT			= 1;	// ambient light shader: no normal, no specular, no shadow
 const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
@@ -1073,6 +1083,8 @@ const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// the player's, for whoever has to pi
 
 // the radius that soft shadows of this light use (r_vkLampSizes, r_vkShadowSoftness)
 float					VK_LampRadius( const viewLight_t *vLight );
+// how far the lamp reaches from its middle: that radius, or half the length of a tube or panel (r_vkLampShapes)
+float					VK_LampExtent( const viewLight_t *vLight );
 // the picture a light stage throws (r_vkFlashlightBeam)
 idImage *				VK_LightStageImage( const viewLight_t *vLight, idImage *image );
 // r_vkLinearLight

@@ -710,6 +710,7 @@ set(src_renderer
 	renderer/MarsSky.cpp # Code Modification - Mars Sky
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
+	renderer/LampShapes.cpp # Code Modification - Lamp Shapes
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp

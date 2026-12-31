@@ -8,6 +8,8 @@
 layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
 layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightGrid[]; };
 
+#include "lamp_profile.glsl"
+
 /*
 ====================
 LightColorAt
@@ -23,7 +25,8 @@ vec3 LightColorAt( Light l, vec3 p ) {
 	}
 	float q = dot( l.projectQ, p4 );
 	vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
-	return SampleLod( l.projectionTexture, st, 0.0 ).rgb * SampleLod( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ), 0.0 ).rgb * l.color.rgb;
+	return SampleLod( l.projectionTexture, st, 0.0 ).rgb * SampleLod( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ), 0.0 ).rgb * l.color.rgb
+		* LampProfileShown( l, p );
 }
 
 /*

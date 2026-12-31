@@ -125,6 +125,8 @@ idCVar r_vkSSAOMaxPixels( "r_vkSSAOMaxPixels", "96", CVAR_RENDERER | CVAR_INTEGE
 idCVar r_vkLightVolumes( "r_vkLightVolumes", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: a light tile leaves out the lights whose volume none of its pixels is in; 0 = it only looks at their screen rectangle and distance" );
 extern idCVar r_vkLightAreas;	// tr_light.cpp
+extern idCVar r_vkLampShapes;	// LampShapes.cpp
+extern idCVar r_vkLampProfiles;
 idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: most light stages lit per view", 16, 8192 );
 idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -178,6 +180,7 @@ const uint32_t VK_LIGHTING_FILTER		= 256;
 const uint32_t VK_LIGHTING_SHARP		= 2048;
 const uint32_t VK_LIGHTING_BOUNCE_OPEN	= 4096;
 const uint32_t VK_LIGHTING_SHOW_BOUNCE	= 8192;
+const uint32_t VK_LIGHTING_LAMP_SHAPES	= 16384;	// highlights of the lamps' shapes (r_vkLampShapes)
 
 typedef struct {
 	int32_t		viewport[4];
@@ -684,6 +687,8 @@ static void VK_CopyPlane( float dest[4], const idPlane &p ) {
 	dest[3] = p[3];
 }
 
+static bool VK_LampShapes( void );
+
 /*
 ====================
 VK_LampRadius
@@ -700,7 +705,84 @@ float VK_LampRadius( const viewLight_t *vLight ) {
 	if ( vLight->parallel || vLight->shafts > 0.0f ) {
 		return vLight->lampRadius * softness;
 	}
+	// a lamp that was measured has its own size, r_vkLampScale is for the guessed ones
+	if ( VK_LampShapes() && vLight->lamp.radius >= 0.0f ) {
+		return Min( vLight->lamp.radius * softness, 24.0f );
+	}
 	return Min( Min( vLight->lampRadius * r_vkLampScale.GetFloat(), 16.0f ) * softness, 24.0f );
+}
+
+/*
+====================
+VK_LampShapes
+
+	Shapes are sizes of lamps: with one radius for all lights there are none
+====================
+*/
+static bool VK_LampShapes( void ) {
+	return r_vkLampShapes.GetBool() && r_vkLampSizes.GetBool();
+}
+
+/*
+====================
+VK_LampHalfSize
+
+	Half the length (u) or width of a tube or panel as it is lit, in units
+====================
+*/
+static float VK_LampHalfSize( const viewLight_t *vLight, bool u ) {
+	const lamp_t &lamp = vLight->lamp;
+	if ( !VK_LampShapes() || lamp.shape == LAMP_BULB || vLight->parallel || vLight->shafts > 0.0f ) {
+		return 0.0f;
+	}
+	const float softness = r_vkShadowSoftness.GetFloat() * 0.25f;
+	float half = u ? lamp.halfU : lamp.halfV;
+	if ( lamp.relative ) {
+		half *= Min( vLight->lampRadius * r_vkLampScale.GetFloat(), 16.0f );
+	}
+	return Min( half * softness, u ? lamp.maxU : lamp.maxV );
+}
+
+/*
+====================
+VK_LampExtent
+====================
+*/
+float VK_LampExtent( const viewLight_t *vLight ) {
+	if ( !vLight ) {
+		return VK_LampRadius( vLight );
+	}
+	return Max( VK_LampRadius( vLight ), Max( VK_LampHalfSize( vLight, true ), VK_LampHalfSize( vLight, false ) ) );
+}
+
+/*
+====================
+VK_SetLamp
+
+	The shape and profile of a light's lamp. Left at zero, a light is the ball it was.
+====================
+*/
+static void VK_SetLamp( const viewLight_t *vLight, vkGpuLight_t &l ) {
+	const lamp_t &lamp = vLight->lamp;
+	const float halfU = VK_LampHalfSize( vLight, true ), halfV = VK_LampHalfSize( vLight, false );
+	if ( halfU > 0.0f ) {
+		l.lamp[0] = lamp.shape == LAMP_PANEL && halfV > 0.0f ? VK_LAMP_PANEL : VK_LAMP_TUBE;
+		for ( int a = 0; a < 3; a++ ) {
+			l.shapeU[a] = lamp.u[a] * halfU;
+			l.shapeV[a] = lamp.v[a] * halfV;
+		}
+	}
+	const float strength = r_vkLampProfiles.GetFloat();
+	if ( strength > 0.0f && lamp.profile && r_vkLampSizes.GetBool() ) {
+		l.lamp[1] = VK_LightTextureCode( lamp.profile );
+		l.lamp[2] = 1;
+		for ( int a = 0; a < 3; a++ ) {
+			l.aim[a] = lamp.aim[a];
+			l.side[a] = lamp.side[a];
+		}
+		l.aim[3] = lamp.profileScale;
+		l.side[3] = strength;
+	}
 }
 
 /*
@@ -889,6 +971,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		base.origin[1] = vLight->globalLightOrigin[1];
 		base.origin[2] = vLight->globalLightOrigin[2];
 		base.origin[3] = VK_LampRadius( vLight );
+		VK_SetLamp( vLight, base );
 		if ( vLight->flashlight ) {
 			base.flags |= VK_LIGHT_FLASHLIGHT;
 		}
@@ -1400,7 +1483,8 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		| ( r_skipSpecular.GetBool() ? 0 : VK_LIGHTING_SPECULAR )
 		| ( r_vkLinearLight.GetBool() ? VK_LIGHTING_LINEAR : 0 )
 		| ( r_vkLightVolumes.GetBool() ? VK_LIGHTING_TIGHT : 0 )
-		| ( r_vkLightAreas.GetBool() ? VK_LIGHTING_AREAS : 0 );
+		| ( r_vkLightAreas.GetBool() ? VK_LIGHTING_AREAS : 0 )
+		| ( VK_LampShapes() ? VK_LIGHTING_LAMP_SHAPES : 0 );
 	const bool shadowFilter = VK_ShadowFilterOn() && tlas;
 	if ( shadowFilter ) {
 		c.options[0] |= VK_LIGHTING_FILTER;
