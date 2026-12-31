@@ -556,6 +556,8 @@ const float LAMP_FIXTURE_REACH	= 32.0f;	// nor from the glass of its fixture
 const float LAMP_MAX_LENGTH		= 128.0f;
 const float LAMP_MAX_RADIUS		= 12.0f;
 const float LAMP_FIT			= 0.8f;		// of the way to a wall
+const float LAMP_SURE_AHEAD		= 4.0f;		// the glass of a lamp is no further than this on the room's side of its light
+const float LAMP_MAX_GLASS		= 96.0f;	// a model with more glowing surface than this is a wall, a floor or a screen
 
 /*
 ====================
@@ -631,8 +633,24 @@ FindFixture
 
 	The lamp model this light sits in: the one whose glowing part is nearest. Level geometry is one model per room and has no
 	lamps to tell apart, so its lights go by their material.
+
+	Most lights of a level are no lamp at all: mappers put them where a door, a floor or a face needed light, often a
+	hand's width in front of it. Whatever glows near such a light (a sign, a screen, a wall panel with lit windows) must
+	not become its lamp, or the light is aimed away from the very thing it was put there for. So a model counts only if
+	a block in the lamps files names it, or if its name says it is a lamp and its glass has the size of one.
 ====================
 */
+static bool IsLampModel( const idRenderModel *model, const idBounds &glow ) {
+	if ( FindLampDef( model->Name() ) ) {
+		return true;
+	}
+	if ( idStr::FindText( model->Name(), "light", false ) < 0 && idStr::FindText( model->Name(), "lamp", false ) < 0 ) {
+		return false;
+	}
+	const idVec3 size = glow[1] - glow[0];
+	return Max( size[0], Max( size[1], size[2] ) ) <= LAMP_MAX_GLASS;
+}
+
 static const idRenderEntityLocal *FindFixture( const idRenderLightLocal *light, idVec3 &glowCenter ) {
 	const idRenderWorldLocal *world = light->world;
 	const idVec3 &origin = light->globalLightOrigin;
@@ -648,7 +666,7 @@ static const idRenderEntityLocal *FindFixture( const idRenderLightLocal *light, 
 			continue;
 		}
 		const idBounds &box = GlowBox( def->parms.hModel );
-		if ( box.IsCleared() ) {
+		if ( box.IsCleared() || !IsLampModel( def->parms.hModel, box ) ) {
 			continue;
 		}
 		const idVec3 center = def->parms.origin + box.GetCenter() * def->parms.axis;
@@ -730,8 +748,9 @@ MaterialShape
 ====================
 */
 static void MaterialShape( const idRenderLightLocal *light, lamp_t &lamp ) {
-	static const char *tubes[] = { "fluor", "tube", "strip", "long" };
-	static const char *panels[] = { "panel", "square" };
+	// not "square" or "long": lights/squarelight1 and its kind are the falloff pictures of half of all lights
+	static const char *tubes[] = { "fluor", "tube", "strip" };
+	static const char *panels[] = { "panel" };
 	const char *name = light->lightShader->GetName();
 	for ( int i = 0; i < (int)( sizeof( tubes ) / sizeof( tubes[0] ) ); i++ ) {
 		if ( idStr::FindText( name, tubes[i], false ) >= 0 ) {
@@ -907,8 +926,16 @@ void R_Lamps_Resolve( idRenderLightLocal *light ) {
 		lamp.radius = Min( lamp.radius, LAMP_MAX_RADIUS );
 	}
 
-	if ( !mounted ) {
-		return;		// a lamp hanging free shines all around
+	// A profile takes light away from one side, so it needs a lamp we are sure of: a block in the lamps files, or a
+	// lamp model with the light in front of it. A light that only has a wall near it shines all around, as does a lamp
+	// hanging free: the wall may be the door it was put there to light.
+	bool sure = def != NULL;
+	if ( !sure && fixture && mounted ) {
+		sure = ( glowCenter - origin ) * lamp.aim <= LAMP_SURE_AHEAD;
+	}
+	if ( !mounted || !sure ) {
+		lamp.aim.Zero();
+		return;
 	}
 	// the profile's horizontal zero runs along the lamp
 	lamp.side = lamp.u - lamp.aim * ( lamp.u * lamp.aim );

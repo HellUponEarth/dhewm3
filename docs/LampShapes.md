@@ -20,12 +20,12 @@ Code: `neo/renderer/LampShapes.h` (overview and where to start a change), `LampS
 Found once per light, at the first look at it (`R_Lamps_Resolve`):
 
 1. **The lamp model the light sits in.** The nearest model within 32 units whose material has a glowing (added)
-   picture. The box around its glowing surfaces is the lamp: long and thin is a tube, flat is a panel, the rest a bulb.
+   picture, whose name has `light` or `lamp` in it (or a block of its own) and whose glass is no larger than 96 units. The box around its glowing surfaces is the lamp: long and thin is a tube, flat is a panel, the rest a bulb.
    Most of id's lamp models use one material for housing and glass, so the box is the whole fixture; a block in
    `lamps/*.txt` gives the real size where that matters.
 2. **A block in `lamps/*.txt`** for that model or for the light's material (see below).
-3. **The name of the light's material**, when there is no model: `fluor`, `tube`, `strip`, `long` make a tube along the
-   longest side of the light, `panel` and `square` a panel. Lamps that are part of the level's walls are found this way.
+3. **The name of the light's material**, when there is no model: `fluor`, `tube`, `strip` make a tube along the
+   longest side of the light, `panel` a panel. Lamps that are part of the level's walls are found this way.
 4. Otherwise the ball it was, of the size `r_vkLampScale` gives it.
 
 A tube or panel never reaches into a wall: its length ends at 80 % of the way to the level's geometry.
@@ -35,6 +35,10 @@ Lights that move (swinging lamps, muzzle flashes, the flashlight), the sun and a
 
 The direction a lamp shines in is away from the nearest wall, floor or ceiling within 32 units; a spot light shines
 where it points. A lamp further from everything shines all around, as before.
+
+**Only a lamp we are sure of gets a profile**: one with a block in `lamps/*.txt`, or a lamp model (1 above) with its
+light at or in front of the glass. Most lights of a level are no lamp: mappers put them a hand's width in front of a
+door or a floor to light it, and a profile aimed away from that wall would turn it black. Those shine all around.
 
 A profile is a photometric file as lamp makers publish them for their products: **IES LM-63, type C** (`.ies`), the
 versions of 1986 to 2002. Put files into `lamps/` of the game folder or a mod and name them in a block. Without a
