@@ -27,10 +27,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // of the object, so they stick to a moving door. The dirt comes from r_vkGlassDirtTexture when that file is there; the
 // rest, and the dirt without it, is computed in the shader.
 //
+// Other see-through surfaces that lamps light (r_vkTranslucentBounce, VK_Glass_DrawLitSurface): plastic sheets, tinted
+// panes, tubes and tanks. vk_forward.cpp gave them their lamps and nothing else, so in a room that is lit by its bounce light
+// they stayed black, and none of them mirrored anything. The same shader adds the bounce light of the irradiance volumes to
+// their diffuse texture and, where the material has a specular map, a mirror ray scaled by it (r_vkTranslucentReflections).
+//
 // Cost: a window copies its pixels, traces four short rays to find its edges and reads the picture up to 13 times
 // where it is frosted, once elsewhere. For all glass: one ray, one to four hash table searches and two texture reads per pixel of glass, and the light of the
 // mirrored surfaces (a cache entry per 25 cm cell, up to four shadow rays every r_vkGICacheReshade frames). Views without
-// glass pay nothing.
+// glass pay nothing. A lit see-through surface: 8 probe reads per pixel, and the mirror ray with what follows it when it has a
+// specular map; none of that with r_vkTranslucentBounce 0.
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
@@ -62,6 +68,11 @@ idCVar r_vkGlassFrostWidth( "r_vkGlassFrostWidth", "9", CVAR_RENDERER | CVAR_FLO
 idCVar r_vkGlassSharedRays( "r_vkGlassSharedRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"glass: every 2x2 pixels share the rays of one (mirror image at half resolution, everything else stays sharp), 0 = rays for every pixel" );
 
+idCVar r_vkTranslucentBounce( "r_vkTranslucentBounce", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"see-through surfaces that lamps light also get the bounce light (needs r_vkGI and r_vkRayTracing), 0 = their lamps only" );
+idCVar r_vkTranslucentReflections( "r_vkTranslucentReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"see-through surfaces with a specular map mirror the room, one ray per pixel (needs r_vkTranslucentBounce), 0 = no mirror image" );
+
 extern idCVar r_vkReflRayLength;
 
 // windows copy the picture behind them: most pixels a view copies, in screens. Windows after that only reflect.
@@ -86,6 +97,11 @@ typedef struct {
 	float		shine[4];
 	float		sceneOffset[4];
 	float		dirtScale[4];
+	float		diffuseMatrix[2][4];
+	float		specularMatrix[2][4];
+	float		diffuseColor[4];
+	float		specularColor[4];
+	uint32_t	surface[4];
 } vkGlassUniforms_t;
 
 const uint32_t VK_GLASS_BUMP	= 1;
@@ -96,6 +112,7 @@ const uint32_t VK_GLASS_WINDOW	= 16;
 const uint32_t VK_GLASS_MASKED	= 32;
 const uint32_t VK_GLASS_DIRTMAP	= 64;
 const uint32_t VK_GLASS_SHARED	= 128;
+const uint32_t VK_GLASS_SURFACE	= 256;
 
 static struct {
 	bool							initialized;
@@ -274,6 +291,18 @@ static nvrhi::BlendFactor VK_Glass_SrcBlend( const shaderStage_t *stage ) {
 
 /*
 ====================
+VK_Glass_IsLitSurface
+
+	A see-through material that lamps light. Blood and scorch marks are blended into the G-buffer and get their bounce light
+	with the wall under them.
+====================
+*/
+static bool VK_Glass_IsLitSurface( const idMaterial *material ) {
+	return material->Coverage() == MC_TRANSLUCENT && material->ReceivesLighting() && !R_MeshDecals_IsDecalMaterial( material );
+}
+
+/*
+====================
 VK_Glass_PrepareMaterial
 
 	What VK_Glass_Draw can ask for
@@ -281,11 +310,17 @@ VK_Glass_PrepareMaterial
 */
 void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed ) {
 	const int stageNum = R_GlassReflectStage( material );
-	if ( !vkgl.initialized || stageNum == GLASS_NONE ) {
+	if ( !vkgl.initialized ) {
+		return;
+	}
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	if ( VK_Glass_IsLitSurface( material ) ) {
+		VK_Glass_Pipeline( cull, VK_Backend_DepthBiasIndex( polygonOffset ), nvrhi::BlendFactor::One, false, packed );
+	}
+	if ( stageNum == GLASS_NONE ) {
 		return;
 	}
 	const shaderStage_t *stage = stageNum >= 0 ? material->GetStage( stageNum ) : NULL;
-	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	const int biasIndex = VK_Backend_DepthBiasIndex( stage && stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset );
 	VK_Glass_Pipeline( cull, biasIndex, VK_Glass_SrcBlend( stage ), false, packed );
 	VK_Glass_Pipeline( cull, biasIndex, nvrhi::BlendFactor::One, false, packed );	// r_vkGlassClean
@@ -401,18 +436,16 @@ bool VK_Glass_WindowReady( const drawSurf_t *surf ) {
 
 /*
 ====================
-VK_Glass_Draw
+VK_Glass_SurfaceUniforms
+
+	What every draw of the surface has: where it is, the rays' settings and its normal map
 ====================
 */
-bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window ) {
+static void VK_Glass_SurfaceUniforms( const drawSurf_t *surf, vkGlassUniforms_t &u ) {
 	const viewDef_t *view = VK_Backend_View();
-	if ( !vkgl.view || vkgl.view != view || vkgl.draws >= VK_MAX_GLASS_DRAWS ) {
-		return false;
-	}
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
 
-	vkGlassUniforms_t u;
 	memset( &u, 0, sizeof( u ) );
 	VK_Backend_SurfaceMVP( surf, u.mvp );
 	const float *m = surf->space->modelMatrix;
@@ -428,26 +461,6 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 	for ( int r = 0; r < 3; r++ ) {
 		for ( int c = 0; c < 4; c++ ) {
 			u.modelRows[r][c] = m[c * 4 + r];
-		}
-	}
-
-	nvrhi::BlendFactor src = VK_Glass_SrcBlend( stage );
-	for ( int i = 0; i < 4; i++ ) {
-		u.color[i] = stage ? regs[ stage->color.registers[i] ] : 1.0f;
-		u.vertexColorAdd[i] = 1.0f;
-	}
-	if ( stage ) {
-		// VK_SetVertexColor
-		for ( int i = 0; i < 4; i++ ) {
-			if ( stage->vertexColor == SVC_MODULATE || ( stage->vertexColor == SVC_INVERSE_MODULATE && i == 3 ) ) {
-				u.vertexColorScale[i] = 1.0f;
-				u.vertexColorAdd[i] = 0.0f;
-			} else if ( stage->vertexColor == SVC_INVERSE_MODULATE ) {
-				u.vertexColorScale[i] = -1.0f;
-			}
-		}
-		if ( stage->privatePolygonOffset != 0.0f ) {
-			polygonOffset = stage->privatePolygonOffset;
 		}
 	}
 
@@ -479,6 +492,138 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 			}
 		}
 		break;
+	}
+}
+
+/*
+====================
+VK_Glass_StageTexture
+
+	A diffuse or specular stage for the shader; false when it has nothing to show
+====================
+*/
+static bool VK_Glass_StageTexture( const shaderStage_t *stage, const float *regs, float scale, uint32_t &code, float matrix[2][4], float color[4] ) {
+	idImage *image = NULL;
+	idVec4 rows[2];
+	R_SetDrawInteraction( stage, regs, &image, rows, color );
+	if ( !image || image == globalImages->blackImage || ( color[0] <= 0.0f && color[1] <= 0.0f && color[2] <= 0.0f ) ) {
+		return false;
+	}
+	image->Bind();	// loads it and puts it into the bindless table
+	const vkTextureRef_t ref = VK_GetTexture( image->texnum );
+	if ( ref.cube || ref.is3D ) {
+		return false;
+	}
+	code = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+	memcpy( matrix[0], rows[0].ToFloatPtr(), 4 * sizeof( float ) );
+	memcpy( matrix[1], rows[1].ToFloatPtr(), 4 * sizeof( float ) );
+	for ( int i = 0; i < 3; i++ ) {
+		color[i] *= scale;
+	}
+	return true;
+}
+
+/*
+====================
+VK_Glass_DrawLitSurface
+
+	The bounce light and the mirror image of a see-through surface that lamps light, added to the picture before the
+	surface's own stages, like its lamps (vk_forward.cpp). Of a material with several groups of bump, diffuse and specular
+	stages the first of each counts. A pane that has a traced reflection already gets no second one here.
+====================
+*/
+void VK_Glass_DrawLitSurface( const drawSurf_t *surf ) {
+	const idMaterial *material = surf->material;
+	const float *regs = surf->shaderRegisters;
+	if ( !vkgl.view || vkgl.view != VK_Backend_View() || vkgl.draws >= VK_MAX_GLASS_DRAWS || !r_vkTranslucentBounce.GetBool() ) {
+		return;
+	}
+	if ( !regs || !surf->space || !VK_Glass_IsLitSurface( material ) ) {
+		return;
+	}
+
+	vkGlassUniforms_t u;
+	VK_Glass_SurfaceUniforms( surf, u );
+	// the mirror ray starts on the surface where it is in the room, which a gun in the player's hands isn't
+	const bool mirrors = r_vkTranslucentReflections.GetBool() && !r_skipSpecular.GetBool() && !R_IsReflectiveGlass( surf )
+		&& !surf->space->weaponDepthHack && surf->space->modelDepthHack == 0.0f;
+	const bool bounces = ( vkgl.viewFlags & VK_GLASS_VOLUMES ) != 0 && !r_skipDiffuse.GetBool();
+	bool diffuse = false, specular = false;
+	int vertexColor = SVC_IGNORE;
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( !regs[ stage->conditionRegister ] ) {
+			continue;
+		}
+		if ( stage->lighting == SL_DIFFUSE && !diffuse && bounces ) {
+			diffuse = VK_Glass_StageTexture( stage, regs, VK_CharredDiffuse( surf->space->charred ), u.surface[0], u.diffuseMatrix, u.diffuseColor );
+			vertexColor = diffuse ? stage->vertexColor : vertexColor;
+		} else if ( stage->lighting == SL_SPECULAR && !specular && mirrors ) {
+			specular = VK_Glass_StageTexture( stage, regs, VK_CharredSpecular( surf->space->charred ), u.surface[1], u.specularMatrix, u.specularColor );
+			vertexColor = specular ? stage->vertexColor : vertexColor;
+		}
+	}
+	if ( !diffuse && !specular ) {
+		return;
+	}
+	u.options[1] |= VK_GLASS_SURFACE;
+	u.surface[2] = ( diffuse ? 1 : 0 ) | ( specular ? 2 : 0 );
+	// the vertex shader hands on the stage's share of the vertex color (VK_SetVertexColor)
+	for ( int i = 0; i < 4; i++ ) {
+		u.color[i] = 1.0f;
+		u.vertexColorAdd[i] = 1.0f;
+		if ( vertexColor == SVC_MODULATE || ( vertexColor == SVC_INVERSE_MODULATE && i == 3 ) ) {
+			u.vertexColorScale[i] = 1.0f;
+			u.vertexColorAdd[i] = 0.0f;
+		} else if ( vertexColor == SVC_INVERSE_MODULATE ) {
+			u.vertexColorScale[i] = -1.0f;
+		}
+	}
+	// no lift over the dark look's black point: that is for the panes (r_vkDarkShine), these keep the light they get
+	VK_Backend_SceneViewport( &u.sceneOffset[0], &u.sceneOffset[1] );
+
+	const float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	nvrhi::IGraphicsPipeline *pipeline = VK_Glass_Pipeline( VK_Backend_CullMode( material->GetCullType() ),
+		VK_Backend_DepthBiasIndex( polygonOffset ), nvrhi::BlendFactor::One, false, VK_Backend_PackedSurface( surf, false ) );
+	if ( pipeline && VK_Backend_DrawSurfaceWith( surf, pipeline, vkgl.set, vkgl.cb, &u, sizeof( u ), false ) ) {
+		vkgl.draws++;
+	}
+}
+
+/*
+====================
+VK_Glass_Draw
+====================
+*/
+bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window ) {
+	const viewDef_t *view = VK_Backend_View();
+	if ( !vkgl.view || vkgl.view != view || vkgl.draws >= VK_MAX_GLASS_DRAWS ) {
+		return false;
+	}
+	const idMaterial *material = surf->material;
+	const float *regs = surf->shaderRegisters;
+
+	vkGlassUniforms_t u;
+	VK_Glass_SurfaceUniforms( surf, u );
+
+	nvrhi::BlendFactor src = VK_Glass_SrcBlend( stage );
+	for ( int i = 0; i < 4; i++ ) {
+		u.color[i] = stage ? regs[ stage->color.registers[i] ] : 1.0f;
+		u.vertexColorAdd[i] = 1.0f;
+	}
+	if ( stage ) {
+		// VK_SetVertexColor
+		for ( int i = 0; i < 4; i++ ) {
+			if ( stage->vertexColor == SVC_MODULATE || ( stage->vertexColor == SVC_INVERSE_MODULATE && i == 3 ) ) {
+				u.vertexColorScale[i] = 1.0f;
+				u.vertexColorAdd[i] = 0.0f;
+			} else if ( stage->vertexColor == SVC_INVERSE_MODULATE ) {
+				u.vertexColorScale[i] = -1.0f;
+			}
+		}
+		if ( stage->privatePolygonOffset != 0.0f ) {
+			polygonOffset = stage->privatePolygonOffset;
+		}
 	}
 
 	VK_Look_Shine( vkgl.view, u.shine );

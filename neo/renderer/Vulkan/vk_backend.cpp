@@ -2564,6 +2564,10 @@ VK_RenderShaderPasses
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
 	const idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );
+	// before the test for ambient stages: a lit see-through surface needs none
+	if ( vkb.is3D && vkb.lit && !vkb.halfDrawing ) {
+		VK_Glass_DrawLitSurface( surf );
+	}
 	// before the test for ambient stages, which most framed pictures don't have
 	const int glassStage = vkb.is3D && vkb.lit && r_vkGlassReflections.GetBool() && R_IsReflectiveGlass( surf ) ? R_GlassReflectStage( shader ) : GLASS_NONE;
 	if ( glassStage == GLASS_ADD_STAGE && !shader->HasAmbient() && !shader->IsPortalSky() ) {

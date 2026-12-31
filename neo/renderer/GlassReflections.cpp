@@ -72,13 +72,25 @@ extern idCVar r_vkRayTracing;
 // the bounce light needs the same collection. The ray tracing world held only what the view
 // draws and what shadows into it, so a wall that left the screen turned into a grey caster or a hole, its lamps went
 // out, and the indirect light of the room changed with the direction the player looked in.
-// Cost: CPU time per collected surface and light, and their share of the TLAS. Static models only.
+// Cost: CPU time per collected surface and light, and their share of the TLAS. Animated models: r_vkGIMonsters.
 idCVar r_vkGIWorld( "r_vkGIWorld", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"bounce light also comes from the surroundings outside the screen (needs r_vkGIMode 1 or 2); 0 = only what the view and its lights reach" );
 idCVar r_vkGIWorldDistance( "r_vkGIWorldDistance", "1024", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"how far from the view things outside the screen are still collected for the bounce light (world units)", 0.0f, 16384.0f );
 extern idCVar r_vkGI;
 extern idCVar r_vkGIMode;
+
+// Animated models were left out of that collection, so a monster stopped blocking and reflecting the bounce light the
+// moment it left the screen: the red glow an imp throws on the wall beside the player, and the shade of a zombie standing
+// in a doorway behind them, came and went with the direction they looked in.
+// Cost: each collected model is posed on the CPU 15 or 30 times a second (R_PoseInterval, the rate of a monster that only
+// casts a shadow into the view) and its ray tracing data is refitted as often. The nearest r_vkGIMonsterMax ones only.
+idCVar r_vkGIMonsters( "r_vkGIMonsters", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"monsters, people and other animated models outside the screen block and reflect the bounce light (needs r_vkGIWorld); 0 = only the ones on screen" );
+idCVar r_vkGIMonsterDistance( "r_vkGIMonsterDistance", "512", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how far from the view animated models outside the screen still count in the bounce light (world units)", 0.0f, 16384.0f );
+idCVar r_vkGIMonsterMax( "r_vkGIMonsterMax", "12", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most animated models outside the screen that count in the bounce light, the nearest first", 0, 256 );
 
 /*
 ================================================================================================
@@ -407,9 +419,9 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	if ( parms.allowSurfaceInViewID && parms.allowSurfaceInViewID != ONLY_IN_MIRRORS ) {
 		return;
 	}
-	// animating a monster behind the camera for the light it reflects isn't worth its CPU
-	// time, and the player's own body around the camera would darken every probe on the floor below
-	if ( parms.hModel->IsDynamicModel() != DM_STATIC || parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID ) {
+	// the player's own body around the camera would darken every probe on the floor below. Which animated models count
+	// is the caller's choice (r_vkGIMonsters).
+	if ( parms.suppressSurfaceInViewID && parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID ) {
 		forGI = false;
 	}
 	if ( !forGlass && !forGI ) {
@@ -518,6 +530,33 @@ static void R_AddReflectionLight( idRenderLightLocal *light ) {
 
 /*
 ====================
+R_IsAnimatedEntity
+
+	Its surfaces are made anew for every pose: monsters, people, bodies, machines with bones
+====================
+*/
+static bool R_IsAnimatedEntity( const idRenderEntityLocal *def ) {
+	return def->parms.hModel && def->parms.hModel->IsDynamicModel() != DM_STATIC;
+}
+
+// an animated model outside the screen that only the bounce light asks for
+typedef struct {
+	idRenderEntityLocal *	def;
+	float					distance;	// squared, from the view to the nearest point of its bounds
+} giMonster_t;
+
+/*
+====================
+R_CompareGIMonsters
+====================
+*/
+static int R_CompareGIMonsters( const void *a, const void *b ) {
+	const float da = ( (const giMonster_t *)a )->distance, db = ( (const giMonster_t *)b )->distance;
+	return da < db ? -1 : ( da > db ? 1 : 0 );
+}
+
+/*
+====================
 idRenderWorldLocal::AddGlassReflections
 
 	Fills viewDef->reflectionSurfs and reflectionLights when the view shows reflective glass. After the view's own
@@ -569,6 +608,11 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 	// a distance for each user (was: the glass distance)
 	const idBounds nearGlass = idBounds( view->renderView.vieworg ).Expand( glass ? r_vkGlassReflectDistance.GetFloat() : 0.0f );
 	const idBounds nearGI = idBounds( view->renderView.vieworg ).Expand( gi ? r_vkGIWorldDistance.GetFloat() : 0.0f );
+	// animated models have a distance and a number of their own: each one costs a pose
+	const int mostMonsters = gi && r_vkGIMonsters.GetBool() ? r_vkGIMonsterMax.GetInteger() : 0;
+	const idBounds nearMonsters = idBounds( view->renderView.vieworg ).Expand( mostMonsters > 0 ? r_vkGIMonsterDistance.GetFloat() : 0.0f );
+	static idList<giMonster_t> monsters;
+	monsters.SetNum( 0, false );
 	for ( int i = 0; i < numPortalAreas; i++ ) {
 		if ( !areas[i] ) {
 			continue;
@@ -597,10 +641,29 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 			bounds.FromTransformedBounds( def->referenceBounds, def->parms.origin, def->parms.axis );
 			const bool forGlass = glass && nearGlass.IntersectsBounds( bounds );
 			// a cliff far away still throws its shadow in the sun of Mars
-			const bool forGI = gi && ( nearGI.IntersectsBounds( bounds ) || marsSky.AreaInSun( def->worldArea ) );
+			bool forGI = gi && ( nearGI.IntersectsBounds( bounds ) || marsSky.AreaInSun( def->worldArea ) );
+			if ( R_IsAnimatedEntity( def ) ) {
+				forGI = mostMonsters > 0 && nearMonsters.IntersectsBounds( bounds );
+				// one that the view draws, shadows or mirrors is posed anyway; the others wait until the nearest are known
+				if ( forGI && !forGlass && def->viewCount != tr.viewCount ) {
+					giMonster_t &monster = monsters.Alloc();
+					monster.def = def;
+					const idVec3 &eye = view->renderView.vieworg;
+					const idVec3 nearest( idMath::ClampFloat( bounds[0].x, bounds[1].x, eye.x ), idMath::ClampFloat( bounds[0].y, bounds[1].y, eye.y ),
+						idMath::ClampFloat( bounds[0].z, bounds[1].z, eye.z ) );
+					monster.distance = ( nearest - eye ).LengthSqr();
+					continue;
+				}
+			}
 			if ( forGlass || forGI ) {
 				R_AddReflectionEntity( def, forGlass, forGI );
 			}
 		}
+	}
+	if ( monsters.Num() > mostMonsters ) {
+		qsort( monsters.Ptr(), monsters.Num(), sizeof( giMonster_t ), R_CompareGIMonsters );
+	}
+	for ( int i = 0; i < Min( monsters.Num(), mostMonsters ); i++ ) {
+		R_AddReflectionEntity( monsters[i].def, false, true );
 	}
 }

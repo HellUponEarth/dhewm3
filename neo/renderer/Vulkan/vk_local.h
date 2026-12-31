@@ -1518,6 +1518,9 @@ void					VK_Glass_BeginView( const viewDef_t *view, bool lit );
 // window: the surface is drawn whole, with the refracted picture behind it, dirt and frosted edges
 // (after VK_Glass_WindowReady() agreed)
 bool					VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window );
+// adds the bounce light and the mirror image of a see-through surface that lamps light (r_vkTranslucentBounce); does
+// nothing for other surfaces
+void					VK_Glass_DrawLitSurface( const drawSurf_t *surf );
 void					VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed );
 bool					VK_Glass_WindowReady( const drawSurf_t *surf );
 
