@@ -310,6 +310,10 @@ void idMaterial::CommonInit() {
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
 	wetness = -1.0f;		// Code Modification - Wet Rooms
+	// Code Modification - Skin Wrinkles
+	wrinkleDepth = -1.0f;
+	wrinkleDistance = 1.0f;
+	// End of Code Modification - Skin Wrinkles
 	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
@@ -2375,6 +2379,24 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Wet Rooms
+		// Code Modification - Skin Wrinkles
+		else if ( !token.Icmp( "wrinkles" ) ) {
+			wrinkleDepth = idMath::ClampFloat( 0.0f, 4.0f, src.ParseFloat() );
+			// the distance is optional
+			if ( src.ReadTokenOnLine( &token ) ) {
+				if ( token.type == TT_NUMBER ) {
+					wrinkleDistance = idMath::ClampFloat( 0.1f, 8.0f, token.GetFloatValue() );
+				} else {
+					src.UnreadToken( &token );
+				}
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "noWrinkles" ) ) {
+			wrinkleDepth = 0.0f;
+			continue;
+		}
+		// End of Code Modification - Skin Wrinkles
 		else if ( !token.Icmp( "meshDecal" ) ) {
 			meshDecalMode = 1;
 			continue;

@@ -1648,7 +1648,17 @@ typedef struct deformInfo_s {
 	idVec3 *		restXyz;
 	uint32_t		restId;
 	// End of Code Modification - Decal Volumes
+
+	// Code Modification - Skin Wrinkles: how long the skin is around each output vertex in the pose the mesh was made in,
+	// measured along its texture coordinates (three numbers each, see R_BuildRestMetric). NULL = this mesh never wrinkles
+	float *			restMetric;
+	// End of Code Modification - Skin Wrinkles
 } deformInfo_t;
+
+// Code Modification - Skin Wrinkles: a triangle that covers less of the texture than this (twice its area) has no
+// direction worth measuring. Mirrored in shaders/skin.comp
+const float SKIN_WRINKLE_MIN_ST_AREA = 1e-10f;
+// End of Code Modification - Skin Wrinkles
 
 
 deformInfo_t *		R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numIndexes, const int *indexes, bool useUnsmoothedTangents );

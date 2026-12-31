@@ -255,6 +255,8 @@ To put your own Blender models and textures in the game: [docs/OwnModels.md](doc
 
 Hair of the characters: [docs/Hair.md](docs/Hair.md).
 
+Skin that wrinkles when it moves: [docs/SkinWrinkles.md](docs/SkinWrinkles.md).
+
 The engine and the d3remaster mod are licensed separately: see [docs/Licensing.md](docs/Licensing.md).
 
 ADDITIONAL TERMS:  The Doom 3 GPL Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU GPL which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.

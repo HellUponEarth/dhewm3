@@ -448,6 +448,12 @@ public:
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
 	float				GetWetness( void ) const { return wetness; }	// Code Modification - Wet Rooms: "wetness <0-1>", < 0 = not set
+	// Code Modification - Skin Wrinkles: "wrinkles <depth> [<distance>]" scales how deep the folds of an animated model's
+	// skin get and how far apart they are (1 1 = as r_vkSkinWrinkleStrength and r_vkSkinWrinkleSize say),
+	// "noWrinkles" is depth 0. < 0 = not set, the renderer decides by the material's name
+	float				GetWrinkleDepth( void ) const { return wrinkleDepth; }
+	float				GetWrinkleDistance( void ) const { return wrinkleDistance; }
+	// End of Code Modification - Skin Wrinkles
 	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
 	// their first hit with r_vkParticleCollisions instead of bouncing
 	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
@@ -815,6 +821,7 @@ private:
 	// one that was built for dhewm3 would read the wrong member.
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	float				wetness;			// Code Modification - Wet Rooms
+	float				wrinkleDepth, wrinkleDistance;	// Code Modification - Skin Wrinkles
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
 	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials

@@ -58,6 +58,7 @@ weapon does is text you can edit without building anything.
 | How often monsters think | `game_shared/ecs/AISystems.cpp` |
 | Steps of the game a second, and how code that runs in every step has to handle time | `game_shared/GameSteps.cpp` |
 | Mouths and expressions of talking characters | the poses: `game_shared/FaceAnim.cpp`; what is heard in a voice: `sound/snd_speech.cpp`. See [TalkingFaces.md](TalkingFaces.md) |
+| Skin that folds when a pose presses it together | measured per vertex in `renderer/Vulkan/shaders/skin.comp`, drawn in `shaders/skin_wrinkles.glsl`. See [SkinWrinkles.md](SkinWrinkles.md) |
 | Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
 | Doors, lifts, trains | `game/Mover.cpp` |
 | Pickups | `game/Item.cpp` |

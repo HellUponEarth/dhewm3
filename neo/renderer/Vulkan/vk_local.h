@@ -623,6 +623,7 @@ const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not th
 const uint32_t VK_GEOMETRY_LINEAR		= 2;	// no meshlets (dynamic geometry, full meshlet pool)
 const uint32_t VK_GEOMETRY_POSED_CLUSTERS	= 8;	// the clusters' bounds follow the pose, vk_poseclusters.cpp
 const uint32_t VK_GEOMETRY_CLUSTER_LOD	= 4;	// holds coarser versions of its pieces too
+const uint32_t VK_GEOMETRY_WRINKLES		= 32;	// posed by skin.comp: the vertex color word says how far the skin is pressed together
 
 const int VK_MESHLET_MAX_VERTS			= 64;
 const int VK_MESHLET_MAX_TRIS			= 124;
@@ -753,8 +754,12 @@ typedef struct {
 	uint32_t	vtInfo;
 	uint32_t	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint32_t	sheen;				// unorm16 wet film on flesh and eyes
+	// skin wrinkles (shaders/skin_wrinkles.glsl), 0 = none: depth / 4 in 15 bits | 32768 to show the pressure |
+	// unorm16 distance between two folds / 4 units << 16
+	uint32_t	wrinkle;
+	uint32_t	unused[3];			// the record is a multiple of 16 bytes
 } vkGpuSurface_t;
-typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// std430 size of Surface
+typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 304 ? 1 : -1];	// std430 size of Surface
 
 const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
 const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms
@@ -1360,6 +1365,7 @@ void					VK_Skin_Shutdown( void );
 void					VK_Skin_BeginView( void );
 bool					VK_Skin_Accept( const srfTriangles_t *tri );
 void					VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst );
+bool					VK_Skin_Wrinkles( const srfTriangles_t *tri );
 void					VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices );
 void					VK_Skin_Record( nvrhi::ICommandList *cmd );
 int						VK_Skin_ViewSurfaces( void );

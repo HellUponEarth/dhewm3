@@ -41,6 +41,7 @@ struct vkSkinJob_t {
 	uint32_t	range[4];
 	uint32_t	offsets[4];
 	float		parms[4];
+	uint32_t	wrinkle[4];
 };
 struct vkSkinChunk_t {
 	uint32_t	job, firstVertex;
@@ -376,6 +377,17 @@ bool VK_Skin_Accept( const srfTriangles_t *tri ) {
 
 /*
 ====================
+VK_Skin_Wrinkles
+
+	The vertexes skin.comp writes for this surface say how far its skin is pressed together, where a vertex color would be
+====================
+*/
+bool VK_Skin_Wrinkles( const srfTriangles_t *tri ) {
+	return tri->pose && tri->pose->mesh->wrinkleOffset != 0 && r_vkSkinWrinkles.GetBool();
+}
+
+/*
+====================
 VK_Skin_AddJob
 ====================
 */
@@ -393,6 +405,10 @@ void VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst ) {
 	job.offsets[2] = mesh.poolFirst + mesh.triangleOffset;
 	job.offsets[3] = mesh.poolFirst + mesh.indexOffset;
 	job.parms[0] = pose.skinScale != 0.0f ? pose.skinScale : 1.0f;
+	// a mesh packed while r_vkSkinWrinkles was on keeps its numbers; the switch works at once all the same
+	job.wrinkle[0] = mesh.wrinkleOffset != 0 && r_vkSkinWrinkles.GetBool() ? mesh.poolFirst + mesh.wrinkleOffset : 0;
+	const float lengthScale = job.parms[0] * job.parms[0];
+	memcpy( &job.wrinkle[1], &lengthScale, sizeof( lengthScale ) );
 	const float *joints = pose.joints[0].ToFloatPtr();
 	vksk.viewJoints.insert( vksk.viewJoints.end(), joints, joints + pose.joints.size() * 12 );
 	vkSkinChunk_t chunk;
