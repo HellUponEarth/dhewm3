@@ -59,8 +59,8 @@ A head of 20,000 strands of 8 points: 3 MB of graphics memory once, 11 MB of ver
 ## How it works
 
 - **The file.** `swann.strands` lies beside `swann.md5mesh`. It holds parts (scalp, beard, brows), each with a material and the strip materials it stands in for. A strand is a fixed number of points. The layout is at the top of `StrandHair.cpp`.
-- **Movement.** A tenth of the strands are guides. Only they are moved, on the processor: points held at their distances, pulled back to the combed shape (stiff at the root, loose at the tip), kept out of the head, and slowed by the hair around them. Every other strand follows its guide.
-- **Drawing.** The graphics card turns the points into ribbons that face the viewer (`strand_ribbons.comp`). A ribbon is never narrower than `r_strandHairPixels`. Where the hair in it is thinner, only that share of its pixels is drawn, in dashes that are fixed to the strand. From there the ribbons are ordinary triangles of the scene: visibility buffer, shadows, reflections and path tracing.
+- **Movement.** A tenth of the strands are guides. Only they are moved, on the processor: points held at their distances, pulled back to the combed shape (stiff at the root, loose at the tip), kept out of the head, and slowed by the hair around them. Hair shorter than 6 units holds its combed shape whatever its stiffness, the more the shorter it is, as a short hair does not bend under its own weight. Every other strand follows its guide.
+- **Drawing.** The graphics card turns the points into ribbons that face the viewer (`strand_ribbons.comp`). A ribbon is never narrower than `r_strandHairPixels`. Where the hair in it is thinner, only that share of the strands is drawn, each whole: which ones is fixed to the strand, and a hair that thins out ends where it falls under its own number. From there the ribbons are ordinary triangles of the scene: visibility buffer, shadows, reflections and path tracing.
 - **Fewer strands far away.** The strands of a file are shuffled, so its first half covers the whole head. A head farther away draws fewer of them, each wider.
 
 ## The colour
@@ -97,7 +97,7 @@ Both write `OUT_FOLDER/<path of the head>.strands` and a `.mtr`. Copy them into 
 ## Not done, not tested
 
 - Tested on the software Vulkan driver with a made-up head: loading, movement, drawing, colours, both tools. Not tested: a real graphics card, the frame time, the game's own heads, the Windows build.
-- No deep opacity maps and no order-independent transparency: thin strands are cut out in dashes instead of blended, which temporal anti-aliasing smooths.
+- No deep opacity maps and no order-independent transparency: of strands thinner than a pixel a share is drawn whole and the rest left out instead of blended, so thin hair far away is sparser strand by strand than it is in life.
 - Guides are moved on the processor. The presentation moves every strand on the graphics card.
 - Shots go through the strands and hit the head.
 

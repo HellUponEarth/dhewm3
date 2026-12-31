@@ -43,6 +43,7 @@ const int STRAND_STILL_FRAMES	= 12;
 const int STRAND_GRID			= 16;				// cells along each axis
 const float STRAND_FRICTION		= 0.25f;			// share of the speed of the guides around it that a guide takes over
 const float STRAND_PUSH			= 0.06f;			// units a crowded guide is pushed towards room, per point too many
+const float STRAND_FREE			= 6.0f;				// units of hair that hang freely; what is shorter holds its shape
 const int STRAND_MOST_LEVELS	= 3;				// of fewer strands
 
 static std::atomic<uint32_t>	strandGroupIds( 0 );
@@ -555,10 +556,18 @@ float idStrandSim::Step( const strandGroup_t &group, group_t &state, const rende
 		const idVec3 *combed = &state.combed[(size_t)i * points];
 		const float *lengths = &group.guideLengths[(size_t)i * points];
 		p[0] = last[0] = combed[0];
+		float reach = 0.0f;
 		for ( int k = 1; k < points; k++ ) {
 			const idVec3 before = p[k];
 			idVec3 at = before + ( before - last[k] ) * keep + fall;
 			at += ( combed[k] - at ) * pull[k];
+			// a hair bends under its own weight with the fourth power of its length: a short one stands as it was combed
+			// however soft the hair is, and only what is longer than STRAND_FREE hangs and swings as the stiffness lets it
+			reach += lengths[k];
+			if ( reach < STRAND_FREE ) {
+				const float most = reach * Square( reach / STRAND_FREE );
+				at = combed[k] + ( at - combed[k] ).Truncate( most );
+			}
 			// as far from the point before it as it was combed. Root to tip only: the tip follows, the root never gives
 			idVec3 along = at - p[k - 1];
 			if ( along.Normalize() < 1e-6f ) {
@@ -569,8 +578,11 @@ float idStrandSim::Step( const strandGroup_t &group, group_t &state, const rende
 			for ( size_t s = 0; s < group.spheres.size(); s++ ) {
 				idVec3 out = at - spheres[s].ToVec3();
 				const float distance = out.LengthSqr();
-				if ( distance < spheres[s].w * spheres[s].w && distance > 1e-8f ) {
-					at = spheres[s].ToVec3() + out * ( spheres[s].w * idMath::InvSqrt( distance ) );
+				// a head is no ball: hair combed closer to its middle than the ball is wide lies on the skin there,
+				// and pushing it out to the ball would crumple it against its own length
+				const float radius = Min( spheres[s].w, ( combed[k] - spheres[s].ToVec3() ).Length() );
+				if ( distance < radius * radius && distance > 1e-8f ) {
+					at = spheres[s].ToVec3() + out * ( radius * idMath::InvSqrt( distance ) );
 				}
 			}
 			last[k] = before;
@@ -626,10 +638,11 @@ bool idStrandSim::Advance( const idStrandHair &hair, const renderEntity_t &ent, 
 			if ( !stepped ) {
 				Comb( group, ent, groups[i].combed );
 			}
-			farthest = Max( farthest, Step( group, groups[i], ent, STRAND_STEP ) );
+			// the push first: the step after it puts every point back at its length and within the shape it holds
 			if ( group.numGuides > 8 ) {
 				Crowd( group, groups[i], STRAND_STEP );
 			}
+			farthest = Max( farthest, Step( group, groups[i], ent, STRAND_STEP ) );
 		}
 		stepped = true;
 	}

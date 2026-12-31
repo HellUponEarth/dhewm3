@@ -22,7 +22,7 @@ void main() {
 	// ALPHA_STRANDS (visbuffer_mesh.glsl): a ribbon of strand hair. It is as wide as a pixel where the hair in it is
 	// thinner, and the texture coordinate says what share of it is hair (strand_ribbons.comp).
 	if ( ( inAlpha.x & 0x40000000u ) != 0u ) {
-		if ( !StrandPasses( inTexCoord, fwidth( inTexCoord.y ) ) ) {
+		if ( !StrandPasses( inTexCoord ) ) {
 			discard;
 		}
 		outId = inId;
