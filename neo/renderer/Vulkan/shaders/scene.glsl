@@ -129,8 +129,9 @@ struct Surface {
 	uint	vtInfo;
 	uint	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint	sheen;				// unorm16 wet film on flesh and eyes
-	uint	detailTexture;		// reserved: fine detail up close
-	uint	detailParms;
+	// the fine texture that shows up close (detail_surface.glsl)
+	uint	detailTexture;		// bindless slot | sampler << 24
+	uint	detailParms;		// 6 bits each: normal, shade, roughness strength (63 = 2.0), fade bias; 8 bits: scale. 0 = none
 	uint	weather;			// reserved: dust, grime and rust
 	uint	shine;				// brushed metal, lacquer, cloth: kind | 7 bits << 2 | 7 bits << 9 (shine_gbuffer.glsl), 0 = none
 	uint	wrinkle;			// skin_wrinkles.glsl, 0 = none: depth / 4 in 15 bits | 32768 debug | unorm16 fold distance / 4 << 16

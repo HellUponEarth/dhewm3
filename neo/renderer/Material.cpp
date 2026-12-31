@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Material.h"
 #include "renderer/SurfaceShine.h" // Code Modification - Surface Shine
+#include "renderer/DetailTextures.h"	// Code Modification - Detail Textures
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
 #include "renderer/Eyes.h"	// Code Modification - Realistic Eyes
@@ -105,6 +106,24 @@ idImage *idMaterial::GetPBRImage( void ) const {
 	return pbrImage;
 }
 // End of Code Modification - PBR Materials
+
+// Code Modification - Detail Textures
+/*
+=================
+idMaterial::GetDetailImage
+=================
+*/
+idImage *idMaterial::GetDetailImage( void ) const {
+	if ( !detailImageName.Length() ) {
+		return NULL;
+	}
+	if ( !detailImage ) {
+		// four channels of numbers, not a picture: block compression would band the tilt and the roughness
+		detailImage = globalImages->ImageFromFile( detailImageName, TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
+	}
+	return detailImage;
+}
+// End of Code Modification - Detail Textures
 
 // Code Modification - Liquid Overlay
 /*
@@ -316,6 +335,13 @@ void idMaterial::CommonInit() {
 	wrinkleDepth = -1.0f;
 	wrinkleDistance = 1.0f;
 	// End of Code Modification - Skin Wrinkles
+	// Code Modification - Detail Textures
+	detailKind = DETAIL_AUTOMATIC;
+	detailStrength = 1.0f;
+	detailSize = 0.0f;
+	detailImageName.Clear();
+	detailImage = NULL;
+	// End of Code Modification - Detail Textures
 	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
@@ -2407,6 +2433,32 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Skin Wrinkles
+		// Code Modification - Detail Textures: detailKind <kind|none> [strength] / detailMap <imageprogram> [size]
+		else if ( !token.Icmp( "detailKind" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				detailKind = R_DetailKindForName( token );
+				if ( detailKind == DETAIL_AUTOMATIC ) {
+					common->Warning( "unknown detail kind '%s' in '%s'", token.c_str(), GetName() );
+				}
+				if ( src.ReadTokenOnLine( &token ) ) {
+					detailStrength = idMath::ClampFloat( 0.0f, 4.0f, token.GetFloatValue() );
+				}
+			} else {
+				common->Warning( "missing kind for 'detailKind' in '%s'", GetName() );
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "detailMap" ) ) {
+			str = R_ParsePastImageProgram( src );
+			detailImageName = str;
+			if ( src.ReadTokenOnLine( &token ) ) {
+				detailSize = token.GetFloatValue();
+			}
+			// loaded now: else it is read from the drive in the frame that first shows it
+			GetDetailImage();
+			continue;
+		}
+		// End of Code Modification - Detail Textures
 		else if ( !token.Icmp( "meshDecal" ) ) {
 			meshDecalMode = 1;
 			continue;
