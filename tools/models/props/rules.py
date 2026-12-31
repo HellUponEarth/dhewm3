@@ -12,8 +12,9 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import build
-from kit import Matrix, Vector, bpy, calm, link, reset
+from kit import Matrix, Vector, bpy, calm, group_bolts, link, reset
 from mathutils.bvhtree import BVHTree
+from settle import loose, settle
 TRY = os.environ.get('CALM') and (float(os.environ['CALM']), 2)   # try-out
 SIZE = 640                       # rays along the longer side of a view
 VIEWS = [(1, 0, -.25), (-1, 0, -.25), (0, 1, -.25), (0, -1, -.25), (1, 1, -.5), (-1, 1, -.5), (1, -1, -.5), (-1, -1, -.5), (1, .6, .4), (-1, -.6, .4), (.3, -.5, 1), (.4, .5, -1)]   # the way each eye looks
@@ -22,6 +23,8 @@ NEAR, CROWD = .010, .032         # how far an edge disturbs a plate, and from wh
 def model(name):
     p = build.PROPS[name]; mod, fn, *arg = p['make']; reset(); o = getattr(importlib.import_module(mod), fn)(*arg); mirror = p.get('mirror'); c = p.get('calm') or TRY
     if c: calm(o, *c)
+    if p.get('bolts') or os.environ.get('BOLTS'): group_bolts(o)
+    settle(o)
     objs = [o]
     for a, b, c, d in build.COPIES[mirror]: m = link(bpy.data.objects.new('twin', o.data.copy())); m.data.transform(Matrix(((a, b, 0, 0), (c, d, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)))); objs.append(m)
     V, F, n = [], [], 0
@@ -37,32 +40,6 @@ def parts(n, F):
         a = root(f[0])
         for i in f[1:]: up[root(i)] = a
     r = np.array([root(i) for i in range(n)]); return np.unique(r, return_inverse=True)[1]
-
-def loose(V, F, part, gap):
-    """groups of parts that nothing holds: everything that touches, directly or through others, is one group"""
-    P = np.array([v[:] for v in V]); n = part.max()+1; by = [[] for _ in range(n)]
-    for f in F: by[part[f[0]]].append(f)
-    lo, hi = np.full((n, 3), 1e9), np.full((n, 3), -1e9); np.minimum.at(lo, part, P); np.maximum.at(hi, part, P); trees = {}
-    def tree(k):
-        if k not in trees: ids = sorted({i for f in by[k] for i in f}); at = {i: j for j, i in enumerate(ids)}; trees[k] = (BVHTree.FromPolygons([V[i] for i in ids], [[at[i] for i in f] for f in by[k]]), [V[i] for i in ids[::max(1, len(ids)//60)]], V[ids[0]])
-        return trees[k]
-    def inside(q, t):   # a part buried whole in another one is held as well
-        hit = 0; o = q.copy(); d = Vector((.371, .557, .743)).normalized()
-        while (h := t.ray_cast(o, d))[0] is not None: hit += 1; o = h[0]+d*1e-4
-        return hit % 2
-    seen, groups = np.zeros(n, bool), []
-    for s in range(n):
-        if seen[s] or not by[s]: continue
-        seen[s] = True; todo, g = [s], []
-        while todo:
-            a = todo.pop(); g.append(a)
-            for b in np.flatnonzero(~seen & (lo <= hi[a]+gap).all(1) & (hi >= lo[a]-gap).all(1)):
-                if not by[b]: continue
-                (ta, qa, fa), (tb, qb, fb) = tree(a), tree(b)
-                if ta.overlap(tb) or any(tb.find_nearest(q, gap)[0] is not None for q in qa) or any(ta.find_nearest(q, gap)[0] is not None for q in qb) or inside(fa, tb) or inside(fb, ta): seen[b] = True; todo.append(b)
-        groups.append(g)
-    big = max(groups, key=lambda g: np.prod(np.ptp(np.array([lo[g].min(0), hi[g].max(0)]), axis=0)+.1))
-    return [((lo[g].min(0)+hi[g].max(0))/2, hi[g].max(0)-lo[g].min(0)) for g in groups if g is not big]
 
 def look(name, out):
     V, F = model(name); P = np.array([v[:] for v in V]); lo, hi = P.min(0), P.max(0); c, size = (lo+hi)/2, float(np.linalg.norm(hi-lo)); T = BVHTree.FromPolygons(V, F); part = parts(len(V), F); of = np.array([part[f[0]] for f in F]); area = np.zeros(3); rows = []

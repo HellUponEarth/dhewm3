@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Hard-surface modelling helpers for Blender (bpy): closed parts, boolean cuts, bevels, bolts, hoses.
 import bpy, bmesh, math
+import numpy as np
 from mathutils import Vector, Matrix
 
 MATS = ['paint', 'frame', 'dark', 'steel', 'rubber', 'lamp', 'accent', 'screen']
@@ -130,6 +131,26 @@ def calm(o, small=.06, keep=(), size=None):
         while tiny and len(keep) < n: c = max(tiny, key=lambda p: (sum((p-q).length < rad for q in tiny), tuple(p))); keep.append((*c, rad)); tiny = [q for q in tiny if (q-c).length > 2*rad]
     gone = {r for r, (a, b) in box.items() if (b-a).length < limit and not any(((a+b)/2-Vector(q[:3])).length < q[3] for q in keep)}
     bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if root(v.index) in gone], context='VERTS'); bm.to_mesh(me); bm.free(); return o
+
+def group_bolts(o, share=.045, groups=3):
+    """Screws and rivets belong in a few groups, not evenly all over: takes away the loose small round parts except where the most are together"""
+    me = o.data; up = list(range(len(me.vertices)))
+    def root(i):
+        while up[i] != i: up[i] = up[up[i]]; i = up[i]
+        return i
+    for e in me.edges: up[root(e.vertices[0])] = root(e.vertices[1])
+    P = np.array([v.co for v in me.vertices]); r = np.array([root(i) for i in range(len(P))]); size = np.linalg.norm(np.ptp(P, 0)); small = {}
+    for k in np.unique(r):
+        q = P[r == k]; d = np.sort(np.ptp(q, 0))
+        if np.linalg.norm(d) < share*size and d[1] > .72*d[2] and len(q) > 11: small[k] = (q.min(0)+q.max(0))/2   # as wide as high: a head, not a slat
+    if len(small) < 9: return o
+    K = list(small); C = np.array([small[k] for k in K]); D = np.linalg.norm(C[:, None]-C[None], axis=2); near = (D < .13*size); keep = np.zeros(len(K), bool)
+    for _ in range(groups):
+        n = (near & ~keep[None]).sum(1)*~keep
+        if n.max() < 2: break
+        keep |= near[n.argmax()]
+    gone = {k for k, x in zip(K, keep) if not x}
+    bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if r[v.index] in gone], context='VERTS'); bm.to_mesh(me); bm.free(); print('INFO bolts', len(K), 'left', int(keep.sum())); return o
 
 def drop_faces(o, test):
     """delete faces nobody can see: test(center, normal) -> True to delete"""
