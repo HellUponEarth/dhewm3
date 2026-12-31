@@ -38,7 +38,7 @@ def image(expr):
     """first picture of a map expression such as addnormals( a, heightmap( b, 4 ) )"""
     m = [x for x in re.findall(r'[\w\-./\\]+', expr) if '/' in x or '\\' in x]; return stem(m[0]) if m else ''
 def pictures(body):
-    out = {}; b = body.replace('\r', '')
+    out = {}; see = ''; b = body.replace('\r', '')
     for k, v in re.findall(r'(?im)^\s*(diffusemap|bumpmap|specularmap|pbrmap)[ \t]+(.+)$', b): out.setdefault(ROLE[k.lower()], image(v))
     for s in re.findall(r'\{([^{}]*)\}', b):
         m = re.search(r'(?i)(?:^|\s)(?:map|videomap|cubemap|mirrorrendermap)[ \t]+(.+)', s); n = re.search(r'(?i)blend\s+(\w+)(?:\s*,\s*(\w+))?', s)
@@ -47,10 +47,17 @@ def pictures(body):
         if not img: continue
         if kind in ROLE: out.setdefault(ROLE[kind], img)
         elif kind in ('add', 'gl_one') and 'parm7' not in s: out.setdefault('glow', img)
-        else: out.setdefault('other', img)
+        else:
+            k2 = (n[2] or '').lower() if n else ''
+            if 'other' not in out: see = 'darkens' if kind == 'filter' or (kind, k2) in (('gl_dst_color', 'gl_zero'), ('gl_zero', 'gl_src_color')) else 'darkens where bright' if (kind, k2) == ('gl_zero', 'gl_one_minus_src_color') else 'alpha' if kind == 'blend' or (kind, k2) == ('gl_src_alpha', 'gl_one_minus_src_alpha') else ''
+            out.setdefault('other', img)
         if re.search(r'(?i)alphatest', s) and kind == 'diffusemap': out['holes'] = '1'
     if re.search(r'(?i)twosided', b): out['two sides'] = '1'
-    if 'colour' not in out and 'other' in out: out['colour'] = out['other']
+    if 'colour' not in out and 'other' in out:   # no surface, only a film over what lies behind: glasses, painted lashes, eyes
+        out['colour'] = out['other']
+        if see == 'alpha': out['holes'] = '1'
+        elif see: out['film'] = see
+    if 'colour' not in out and 'glow' in out: out['film'] = 'adds light'
     out.pop('other', None); return {k: v for k, v in out.items() if v}
 
 def cache(name):
@@ -105,9 +112,13 @@ def gather(a):
         got = {k: v for k, v in pictures(mats.get(name, '')).items()}; out = {}
         for k, v in got.items():
             if k in ('holes', 'two sides'): out[k] = 1; continue
+            if k == 'film': out[k] = v; continue
             if v.startswith('_') and v not in files: continue
             h = picture(v, k == 'normal')
             if h: out[k] = h
+        body = mats.get(name, '')
+        if re.search(r'(?im)^\s*hair\s*$', body):   # strips seen from both sides, one picture of strands for everybody, coloured by the material
+            c = re.search(r'(?im)^\s*color[ \t]+([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)', body); out['hair'] = [float(x) for x in c.groups()] if c else [1, 1, 1]; out['two sides'] = 1
         if name not in mats and (name+'.tga' in files or cache(name) in files): out['colour'] = picture(name, False)
         return out
     for n in sorted(own):
@@ -120,8 +131,15 @@ def gather(a):
             text.append(s+''.join('\n    %s  ->  %s' % h for h in hit))
             for _, y in hit:
                 if y not in names and len(variants) < 40: variants[y] = material(y)
-        used_mats = {m: material(m) for m in names}; crc = files[n][2].split()[-1]; sub = a.folder+'/' if a.folder else ''
-        plan.append(dict(model=n, file=sub+at[0]+'/'+at[1], pack=own[n], key=hashlib.sha1(json.dumps([crc, used_mats, variants, 2]).encode()).hexdigest(), materials=used_mats, variants=variants, skins='\n\n'.join(text)))
+        used_mats = {m: material(m) for m in names}; crc = files[n][2].split()[-1]; mark = []; hair = n.rsplit('.', 1)[0]+'_hair.md5mesh'
+        if n.endswith('.md5mesh') and hair in files:   # the hair is a model of its own beside the head and goes into the same file
+            b = read(hair); mark = [files[hair][2].split()[-1]]; more = used(hair, b); used_mats.update({m: material(m) for m in more}); f = os.path.join(a.work, 'raw', hair); os.makedirs(os.path.dirname(f), exist_ok=True); open(f, 'wb').write(b)
+            for m in more:
+                for skin, other in re.findall(r'(?im)^\s*hairWith[ \t]+(\S+)[ \t]+(\S+)', mats.get(m, '')):
+                    text.append('with %s the head wears\n    %s  ->  %s' % (norm(skin), m, norm(other)))
+                    if 'nodraw' not in other: variants[stem(other)] = material(stem(other))
+        sub = a.folder+'/' if a.folder else ''
+        plan.append(dict(model=n, file=sub+at[0]+'/'+at[1], pack=own[n], hair=hair if mark else '', key=hashlib.sha1(json.dumps([crc, used_mats, variants, 2]+mark).encode()).hexdigest(), materials=used_mats, variants=variants, skins='\n\n'.join(text)))
         raw = os.path.join(a.work, 'raw', n); os.makedirs(os.path.dirname(raw), exist_ok=True); open(raw, 'wb').write(data)
     save(os.path.join(a.work, 'plan.json'), plan); open(os.path.join(a.work, 'missing.txt'), 'w').write('\n'.join(sorted(missing))); save(notes, dict(sign=sign, jobs=jobs))
     write_pictures(a, jobs, '%d models, %d missing pictures, ' % (len(plan), len(missing)))
@@ -198,13 +216,21 @@ def blend(a):
         if 'colour' in d:
             c = tex('colour', 400, False); L(c.outputs['Color'], b.inputs['Base Color'])
             if 'holes' in d: L(c.outputs['Alpha'], b.inputs['Alpha'])
+            if 'hair' in d:
+                x = t.nodes.new('ShaderNodeMix'); x.data_type = 'RGBA'; x.blend_type = 'MULTIPLY'; x.location = (-300, 400); x.label = 'hair colour'; x.inputs[0].default_value = 1; x.inputs[7].default_value = (*d['hair'], 1); L(c.outputs['Color'], x.inputs[6]); L(x.outputs[2], b.inputs['Base Color'])
         if 'normal' in d:   # the pictures keep the game's direction of green (down), Blender wants it up
             n = tex('normal', -300); s = t.nodes.new('ShaderNodeSeparateColor'); s.location = (-600, -300); i = t.nodes.new('ShaderNodeMath'); i.operation = 'SUBTRACT'; i.inputs[0].default_value = 1; i.location = (-440, -380); i.label = 'green up'; j = t.nodes.new('ShaderNodeCombineColor'); j.location = (-280, -300); k = t.nodes.new('ShaderNodeNormalMap'); k.location = (-140, -300)
             L(n.outputs['Color'], s.inputs[0]); L(s.outputs[0], j.inputs[0]); L(s.outputs[1], i.inputs[1]); L(i.outputs[0], j.inputs[1]); L(s.outputs[2], j.inputs[2]); L(j.outputs[0], k.inputs['Color']); L(k.outputs[0], b.inputs['Normal'])
         if 'orm' in d:
-            o = tex('orm', 60); s = t.nodes.new('ShaderNodeSeparateColor'); s.location = (-600, 60); s.label = 'red occlusion, green roughness, blue metal'; L(o.outputs['Color'], s.inputs[0]); L(s.outputs[1], b.inputs['Roughness']); L(s.outputs[2], b.inputs['Metallic'])
+            o = tex('orm', 60); s = t.nodes.new('ShaderNodeSeparateColor'); s.location = (-600, 60); s.label = 'red shade, green roughness, blue a number for each strand' if 'hair' in d else 'red occlusion, green roughness, blue metal'; L(o.outputs['Color'], s.inputs[0]); L(s.outputs[1], b.inputs['Roughness']); 'hair' in d or L(s.outputs[2], b.inputs['Metallic'])
         elif 'shine' in d: tex('shine', 60)
         if 'glow' in d: g = tex('glow', 740, False); L(g.outputs['Color'], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = 1
+        if d.get('film') and ('glow' if d['film'] == 'adds light' else 'colour') in d:
+            f = t.nodes.new('ShaderNodeBsdfTransparent'); f.location = (0, -200); f.label = 'film: '+d['film']; e = next(x for x in t.nodes if x.type == 'OUTPUT_MATERIAL')
+            if d['film'] == 'adds light': b.inputs['Base Color'].default_value = (0, 0, 0, 1); q = t.nodes.new('ShaderNodeAddShader'); h = t.nodes.new('ShaderNodeEmission'); h.location = (0, -320); L(g.outputs['Color'], h.inputs['Color']); L(f.outputs[0], q.inputs[0]); L(h.outputs[0], q.inputs[1]); f = q
+            elif d['film'] == 'darkens': L(c.outputs['Color'], f.inputs['Color'])
+            else: v = t.nodes.new('ShaderNodeInvert'); v.location = (-300, -200); L(c.outputs['Color'], v.inputs['Color']); L(v.outputs[0], f.inputs['Color'])
+            L(f.outputs[0], e.inputs['Surface'])
         return m
     for p in todo:
         out = os.path.join(a.out, p['file']); old = done.get(p['model'])
@@ -219,25 +245,30 @@ def blend(a):
                     e = arm.data.edit_bones.new(nm); kids = [np.linalg.norm(m.pos[k]-m.pos[i]) for k, q in enumerate(m.parents) if q == i]; e.head = (0, 0, 0); e.tail = (0, max(1., min([x for x in kids if x > .5], default=3.)*.8), 0); q = m.quat[i]; R = Quaternion((q[3], *q[:3])); e.matrix = Matrix.Translation(Vector(m.pos[i])) @ R.to_matrix().to_4x4(); E.append(e)
                     if par >= 0: e.parent = E[par]
                 bpy.ops.object.mode_set(mode='OBJECT')
-            shown = {}
-            for i, x in enumerate(M):
-                if len(set(F[i])) == len(F[i]): shown.setdefault(bool(HIDDEN.search(x)), []).append(i)   # Blender crashes on the normals of a face that uses a point twice
-            start = np.cumsum([0]+[len(f) for f in F])
-            for hide, idx in sorted(shown.items()):
-                pts = sorted({v for i in idx for v in F[i]}); new = {v: k for k, v in enumerate(pts)}; me = bpy.data.meshes.new(title+(' (invisible in game)' if hide else '')); me.from_pydata(P[pts].tolist(), [], [[new[v] for v in F[i]] for i in idx]); slots = list(dict.fromkeys(M[i] for i in idx))
-                for s in slots: me.materials.append(made[s])
-                me.polygons.foreach_set('material_index', [slots.index(M[i]) for i in idx]); me.polygons.foreach_set('use_smooth', [True]*len(idx)); uv = me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv', np.concatenate([U[start[i]:start[i+1]] for i in idx]).ravel())
-                if N is not None:
-                    q = np.nan_to_num(N[pts]); me.validate(clean_customdata=False); me.update(); me.normals_split_custom_set_from_vertices(q.tolist())
-                ob = bpy.data.objects.new(me.name, me); bpy.context.scene.collection.objects.link(ob); ob['game file'] = p['model']
-                if hide: ob.hide_viewport = ob.hide_render = False; ob.hide_set(True)
-                if bones:
-                    w = W[pts]
-                    for j in np.nonzero(w.any(0))[0]:
-                        g = ob.vertex_groups.new(name=m.names[j]); v = np.nonzero(w[:, j])[0]
-                        for i in v.tolist(): g.add([i], float(w[i, j]), 'REPLACE')
-                    ob.parent = arm; mod = ob.modifiers.new('Skeleton', 'ARMATURE'); mod.object = arm
+            layers = [(p['model'], False, P, F, M, U, N, bones)]
+            if p.get('hair'): q = parts(p['hair'], os.path.join(a.work, 'raw', p['hair'])); layers.append((p['hair'], True, np.asarray(q[0], 'f8'), *q[1:3], np.asarray(q[3], 'f4').reshape(-1, 2), *q[4:]))
+            for game, hair, P, F, M, U, N, bones in layers:
+                if bones: m, W = bones
+                shown = {}
+                for i, x in enumerate(M):
+                    if len(set(F[i])) == len(F[i]): shown.setdefault((bool(HIDDEN.search(x)), x.rsplit('/', 1)[1] if hair else ''), []).append(i)   # Blender crashes on the normals of a face that uses a point twice
+                start = np.cumsum([0]+[len(f) for f in F])
+                for (hide, layer), idx in sorted(shown.items()):
+                    pts = sorted({v for i in idx for v in F[i]}); new = {v: k for k, v in enumerate(pts)}; me = bpy.data.meshes.new((layer.replace('_', ' ')+('' if '_brows' in layer or '_beard' in layer else ' hair') if hair else title)+(' (invisible in game)' if hide else '')); me.from_pydata(P[pts].tolist(), [], [[new[v] for v in F[i]] for i in idx]); slots = list(dict.fromkeys(M[i] for i in idx))
+                    for s in slots: me.materials.append(made[s])
+                    me.polygons.foreach_set('material_index', [slots.index(M[i]) for i in idx]); me.polygons.foreach_set('use_smooth', [True]*len(idx)); uv = me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv', np.concatenate([U[start[i]:start[i+1]] for i in idx]).ravel())
+                    if N is not None:
+                        q = np.nan_to_num(N[pts]); me.validate(clean_customdata=False); me.update(); me.normals_split_custom_set_from_vertices(q.tolist())
+                    ob = bpy.data.objects.new(me.name, me); bpy.context.scene.collection.objects.link(ob); ob['game file'] = game
+                    if hide: ob.hide_viewport = ob.hide_render = False; ob.hide_set(True)
+                    if bones:
+                        w = W[pts]
+                        for j in np.nonzero(w.any(0))[0]:
+                            g = ob.vertex_groups.new(name=m.names[j]); v = np.nonzero(w[:, j])[0]
+                            for i in v.tolist(): g.add([i], float(w[i, j]), 'REPLACE')
+                        ob.parent = arm; mod = ob.modifiers.new('Skeleton', 'ARMATURE'); mod.object = arm
             note = bpy.data.texts.new('About this model'); note.write('Game file: %s\nFrom: %s.pk4\nMaterial names are the game\'s: please keep them. 1 unit here = 1 unit in the game.\nNormal maps have green pointing down, the materials here turn it round.\n' % (p['model'], p['pack']))
+            if p.get('hair'): note.write('\nREAL HAIR: %s, in objects of its own. Its strips move with the skin at their roots.\nThe head below keeps the painted hair, which the game shows from far away. The hair colour is the "hair colour" node.\n' % p['hair'])
             if p['skins']: note.write('\nOTHER LOOKS (skins). The materials are in this file too:\n\n'+p['skins']+'\n')
             os.makedirs(os.path.dirname(out), exist_ok=True); bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=out, compress=True, relative_remap=False, check_existing=False); bpy.ops.file.make_paths_relative(); bpy.ops.wm.save_mainfile(compress=True); fresh[p['model']] = [p['key'], digest(out), p['file']] if '_New versions' not in out else done.get(p['model'], ['', '', p['file']]); n_done += 1; save(log, fresh)
             if n_done % 50 == 0: print('#', n_done, flush=True)
