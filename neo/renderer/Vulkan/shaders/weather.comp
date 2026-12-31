@@ -162,8 +162,11 @@ Amounts Weather( vec3 amount, vec3 q, vec3 face, vec3 bumped, float corner, floa
 	float swept = corner * smoothstep( 0.0, 0.45, up );
 	a.dust = amount.x * clamp( max( lying, swept ) * ( 0.8 + 0.2 * fine ), 0.0, 1.0 );
 
-	// the square root: a little dirt already shows, and it is a little for most of the reach
-	float gathered = max( sqrt( corner ), 0.6 * crevice ) * ( 0.6 + 0.4 * medium );
+	// Both start above a threshold. A level full of pipes and panels gives nearly every wall a faint corner term, and a remade
+	// occlusion map is a little grey all over; without the thresholds a film of grime lies over whole rooms and darkens them.
+	float cornered = smoothstep( 0.1, 0.7, corner );
+	float creviced = 0.6 * smoothstep( 0.35, 0.8, crevice );
+	float gathered = max( cornered, creviced ) * ( 0.6 + 0.4 * medium );
 	a.grime = amount.y * clamp( gathered + 0.3 * streak, 0.0, 1.0 );
 
 	// more of the metal goes as the amount rises; damp corners and crevices go first
