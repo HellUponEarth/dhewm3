@@ -674,6 +674,7 @@ set(src_renderer
 	renderer/Model_md5.cpp
 	renderer/Model_iqm.cpp		# Code Modification - IQM Models
 	renderer/Hair.cpp		# Code Modification - Real Hair
+	renderer/StrandHair.cpp	# Code Modification - Strand Hair
 	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
@@ -771,6 +772,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_motion.cpp		# Code Modification - Vertex Motion Vectors
 	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
+	renderer/Vulkan/vk_strands.cpp		# Code Modification - Strand Hair
 	renderer/Vulkan/vk_meshlod.cpp
 	renderer/Vulkan/vk_decals.cpp
 	renderer/Vulkan/vk_level_decals.cpp

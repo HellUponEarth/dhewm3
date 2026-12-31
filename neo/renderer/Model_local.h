@@ -264,6 +264,15 @@ private:
 	bool						LoadIQM( void );		// false = no usable .iqm, load the .md5mesh
 	// End of Code Modification - IQM Models
 	void						LoadHair( void );		// Code Modification - Real Hair: see Hair.cpp
+	// Code Modification - Strand Hair: the strands of <name>.strands, NULL without that file (StrandHair.h)
+public:
+								idRenderModelMD5() : strandHair( NULL ) {}
+	virtual						~idRenderModelMD5();
+	const class idStrandHair *	StrandHair( void ) const { return strandHair; }
+private:
+	class idStrandHair *		strandHair;
+	void						LoadStrandHair( void );
+	// End of Code Modification - Strand Hair
 };
 
 /*

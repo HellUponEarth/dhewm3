@@ -2089,6 +2089,7 @@ static void VK_Cleanup( void ) {
 	VK_Deform_Shutdown();
 	VK_Motion_Shutdown();
 	VK_Skin_Shutdown();
+	VK_Strands_Shutdown();
 	VK_Relief_Shutdown();
 	VK_PoseClusters_Shutdown();
 	VK_ClusterLod_Shutdown();
@@ -2275,6 +2276,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Deform_Init();
 	VK_Motion_Init();
 	VK_Skin_Init();
+	VK_Strands_Init();
 	VK_Micromap_Init();
 	VK_Lod_Init();
 	VK_PoseClusters_Init();

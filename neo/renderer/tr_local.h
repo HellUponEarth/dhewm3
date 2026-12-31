@@ -285,6 +285,7 @@ public:
 class idRenderEntityLocal : public idRenderEntity {
 public:
 							idRenderEntityLocal();
+	virtual					~idRenderEntityLocal();		// Code Modification - Strand Hair
 
 	virtual void			FreeRenderEntity();
 	virtual void			UpdateRenderEntity( const renderEntity_t *re, bool forceUpdate = false );
@@ -330,6 +331,12 @@ public:
 	bool					hairShown;			// what the snapshot was made with
 	int						hairFrame;			// decided once per frame
 	// End of Code Modification - Real Hair
+	// Code Modification - Strand Hair: see R_Strands_Update()
+	bool					strandsShown;		// what the snapshot was made with
+	int						strandLevel;		// 0 = all strands, each level more half as many
+	int						strandFrame;		// decided and moved once per frame
+	class idStrandSim *		strandSim;			// the guides of this head in the world, NULL while no strands are shown
+	// End of Code Modification - Strand Hair
 	int						worldArea;		// Code Modification - Light Reach: the area this is the geometry of, -1 for everything but the level itself
 	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
 	float					charred;		// Code Modification - Spreading Fire: see idRenderWorld::SetCharred()
@@ -1260,6 +1267,7 @@ void R_MD5_AllowGpuPoses( bool allow );
 void R_MD5_PoseOnCpu( const srfTriangles_t *tri );		// before anything reads tri->verts of an animated model
 idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum );
 void R_MD5_FreePose( srfTriangles_t *tri );
+void R_Strands_FreePose( srfTriangles_t *tri );		// Code Modification - Strand Hair: renderer/StrandHair.h
 void R_MD5_ForgetDeformInfo( const struct deformInfo_s *deform );
 // End of Code Modification - GPU Skinning
 

@@ -19,8 +19,17 @@ layout( location = 2 ) in vec2 inTexCoord;
 layout( location = 0 ) out uint outId;
 
 void main() {
+	// ALPHA_STRANDS (visbuffer_mesh.glsl): a ribbon of strand hair. It is as wide as a pixel where the hair in it is
+	// thinner, and the texture coordinate says what share of it is hair (strand_ribbons.comp).
+	if ( ( inAlpha.x & 0x40000000u ) != 0u ) {
+		if ( !StrandPasses( inTexCoord ) ) {
+			discard;
+		}
+		outId = inId;
+		return;
+	}
 	uint slot = inAlpha.x & 0xffffffu;
-	uint samplerIndex = ( inAlpha.x >> 24u ) & 127u;
+	uint samplerIndex = ( inAlpha.x >> 24u ) & 63u;
 	float alpha = texture( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), inTexCoord ).a;
 	// keeps the average coverage of minified textures (alpha_test.glsl)
 	float lod = textureQueryLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), inTexCoord ).y;

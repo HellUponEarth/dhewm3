@@ -498,6 +498,9 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
 	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
 	vec3 strand = DecodeNormal( specRough.rg );		// hair only
+	// single strands: their rays pass the strands around them (rt_shadow.glsl), hair_strands.glsl accounts for those
+	bool strands = model == SHADING_HAIR && HAIR_IsStrands( params.r );
+	rtPassStrands = strands;
 
 	vec4 contact = vec4( n, 1.0 );
 	bool useSsdo = ( lc.options.x & LIGHTING_SSDO ) != 0u;
@@ -602,11 +605,16 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 				throughLight = entry;
 			}
 		}
-		if ( nl <= ( model == SHADING_HAIR ? HAIR_BEHIND : 0.0 ) ) {	// light comes through hair
+		// light comes through hair, and single strands stand free: a lamp behind the head lights the ones around its outline
+		if ( nl <= ( model == SHADING_HAIR ? ( strands ? -2.0 : HAIR_BEHIND ) : 0.0 ) ) {
 			continue;
 		}
 		float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
 		vec3 color;
+		if ( strands ) {
+			color = STRAND_DirectLight( strand, n, ld, v, linear ? albedoOcc.rgb : albedoOcc.rgb * albedoOcc.rgb, specRough.a, params.r, specRough.b,
+				HAIRCOLOR_OcclusionToDepth( albedoOcc.a ), specularScale );
+		} else
 		if ( model == SHADING_HAIR ) {
 			color = HAIR_DirectLight( strand, n, ld, v, albedoOcc.rgb, specRough.a, specRough.b, specularScale );
 		} else
@@ -789,6 +797,9 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 	}
 	// the material's occlusion map darkens the light it receives (PBR ORM red channel, 1 otherwise)
 	float occlusion = linear ? ToLinear( albedoOcc.a ) : albedoOcc.a;
+	if ( strands ) {
+		occlusion = 1.0;	// there it is how deep the strand lies, which its lamps have taken into account
+	}
 	if ( split ) {
 		result.rest = total * occlusion + ToLinear( emissive );
 		result.open = open * occlusion;

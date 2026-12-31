@@ -70,6 +70,10 @@ float SpecularTable( float x ) {
 	return f * f;
 }
 
+// Strand hair works out how much light reaches a hair through the hair around it by itself (hair_strands.glsl): a ray
+// from a strand that counted the strands again would shadow it twice. The shader that lights a strand sets this.
+bool rtPassStrands = false;
+
 /*
 ====================
 CandidateBlocks
@@ -95,6 +99,17 @@ bool CandidateBlocks( rayQueryEXT q ) {
 		uint f = v * SCENE_VERTEX_WORDS + 3u;
 		vec2 vst = dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 		st += vst * weights[c];
+	}
+	// A ribbon of strand hair is wider than the hair in it (strand_ribbons.comp): it stops the share of the rays that
+	// the hair would stop, the same ones in every frame for the same place on it.
+	if ( ( instances[instanceIndex].flags & INSTANCE_STRANDS ) != 0u ) {
+		if ( rtPassStrands ) {
+			return false;
+		}
+		float strand = floor( st.x );
+		float cover = clamp( ( st.x - strand - 0.01 ) / 0.98, 0.0, 1.0 );
+		uint h = PcgHash( uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, false ) ) * 4099u + uint( bary.x * 61.0 ) * 67u + uint( bary.y * 61.0 ) );
+		return float( h & 0xffffu ) * ( 1.0 / 65536.0 ) < cover;
 	}
 	// the stage's texture matrix, as in the visibility buffer
 	st = vec2( dot( instances[instanceIndex].alphaMatrix[0].xy, st ) + instances[instanceIndex].alphaMatrix[0].w,

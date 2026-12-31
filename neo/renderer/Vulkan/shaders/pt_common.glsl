@@ -212,10 +212,15 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	float nl = dot( s.n, ld );
 	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
 	if ( s.hair ) {
-		if ( nl <= HAIR_BEHIND ) {
+		// single strands, see lighting.comp
+		bool strands = HAIR_IsStrands( s.metalness );
+		rtPassStrands = strands;
+		if ( !strands && nl <= HAIR_BEHIND ) {
 			return false;
 		}
-		total = HAIR_DirectLight( DecodeNormal( s.specular.rg ), s.n, ld, s.v, s.albedo, s.roughness, s.specular.b, specularScale ) * light;
+		total = ( strands ? STRAND_DirectLight( DecodeNormal( s.specular.rg ), s.n, ld, s.v, s.albedo, s.roughness, s.metalness, s.specular.b,
+				HAIRCOLOR_OcclusionToDepth( s.occlusion ), specularScale )
+			: HAIR_DirectLight( DecodeNormal( s.specular.rg ), s.n, ld, s.v, s.albedo, s.roughness, s.specular.b, specularScale ) ) * light;
 		diffuse = total;
 		return true;
 	}

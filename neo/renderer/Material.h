@@ -869,6 +869,27 @@ private:
 	const idMaterial *	hairOn;					// "hairOn"
 	idList<hairLook_t>	hairLooks;				// "hairWith"
 	// End of Code Modification - Real Hair
+	// Code Modification - Strand Hair: hair made of single strands (StrandHair.h) has no texture to take its colour from. Its
+	// material says what is in the hair instead, and the shader works out what that looks like (Vulkan/shaders/hair_color.glsl).
+	// Also at the end.
+public:
+	struct strandLook_t {
+		float			melanin;				// "hairMelanin": how much pigment, 0 white, 1 black
+		float			redness;				// share of the red pigment in it: 0 brown to black, 1 ginger
+		idVec3			tint;					// "hairTint": dye, times the colour of its diffusemap at the root of each strand
+		float			roughness;				// "hairRoughness": along the strand, how long its highlights are
+		float			radialRoughness;		// around the strand, how far the light spreads that went through it
+		float			variation;				// "hairVariation": how much the pigment differs from strand to strand
+		float			grey;					// "hairGrey": share of the strands that have no pigment left
+		float			rootMelanin;			// "hairRootTip": times melanin at the root
+		float			tipMelanin;				// and at the tip
+	};
+	bool				IsStrandHair( void ) const { return strandHair; }
+	const strandLook_t &StrandLook( void ) const { return strandLook; }
+private:
+	bool				strandHair;				// "strandHair"
+	strandLook_t		strandLook;
+	// End of Code Modification - Strand Hair
 };
 
 typedef idList<const idMaterial *> idMatList;

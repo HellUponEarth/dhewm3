@@ -1,0 +1,146 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Strand hair (renderer/StrandHair.h): makes the ribbons of a head's strands in the view's dynamic vertex pool. The
+// processor moved the guides; every strand is its guide's points plus the offsets it was combed with, turned with the
+// joint its guide hangs on. A ribbon faces the viewer and is never narrower than a share of a pixel, as in Tafuri,
+// "Strand-based Hair Rendering in Frostbite" (SIGGRAPH 2019): a real hair is far thinner than a pixel and would flicker
+// in and out. How much of the ribbon the hair really fills goes along to the visibility buffer and the rays, which leave
+// that share of it standing (visbuffer_alpha.frag, rt_shadow.glsl).
+// One workgroup makes 64 strands of one head, so heads of any size share one dispatch.
+//
+// A vertex of a ribbon holds: st = ( strand of 4096 + how much of the ribbon is hair, 0 at the root .. 1 at the tip ),
+// normal = away from the middle of the head, first tangent = where on the scalp the root is (as the two numbers of a
+// direction, hair_color.glsl reads them), second tangent = along the strand, color alpha = how deep in the hair it lies.
+#extension GL_GOOGLE_include_directive : require
+layout( local_size_x = 64 ) in;
+
+#include "vertex_format.glsl"
+
+const uint MAX_POINTS = 32u;		// STRAND_MAX_POINTS
+
+struct StrandJob {
+	uvec4	range;		// first vertex in the dynamic pool, strands, points per strand, first joint
+	uvec4	offsets;	// in words of the pool: the guides' joints, the strands, their points; first guide point of this view
+	vec4	widths;		// at the root (units), share of that at the tip, least width per unit of distance, most twist (radians)
+	vec4	eye;		// the viewer in the space of the entity
+	vec4	center;		// the middle of the head there
+};
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { StrandJob jobs[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };		// job, first strand
+layout( std430, set = 0, binding = 2 ) readonly buffer Joints { vec4 joints[]; };		// 3 rows each
+layout( std430, set = 0, binding = 3 ) readonly buffer Guides { vec4 guides[]; };		// the moved points of all guides
+layout( std430, set = 0, binding = 4 ) readonly buffer Pool { uint pool[]; };
+layout( std430, set = 0, binding = 384 ) buffer DynamicVertices { float dynamicVertices[]; };
+
+layout( push_constant ) uniform Push {
+	uint	numChunks;
+	uint	groupsPerRow;
+	uint	unused0;
+	uint	unused1;
+} pc;
+
+/*
+====================
+StrandPoint
+
+	Point k of a strand in the space of the entity; w: how deep in the hair, 0 = outermost
+====================
+*/
+vec4 StrandPoint( StrandJob job, uint strand, uint guide, uint joint, uint k ) {
+	uint at = job.offsets.z + ( strand * job.range.z + k ) * 4u;
+	vec3 offset = vec3( uintBitsToFloat( pool[at] ), uintBitsToFloat( pool[at + 1u] ), uintBitsToFloat( pool[at + 2u] ) );
+	// turned with the joint, not moved: the guide's point is in the space of the entity already
+	vec3 turned = vec3( dot( joints[joint].xyz, offset ), dot( joints[joint + 1u].xyz, offset ), dot( joints[joint + 2u].xyz, offset ) );
+	return vec4( guides[job.offsets.w + guide * job.range.z + k].xyz + turned, uintBitsToFloat( pool[at + 3u] ) );
+}
+
+/*
+====================
+SafeNormalize
+====================
+*/
+vec3 SafeNormalize( vec3 v, vec3 otherwise ) {
+	float d = dot( v, v );
+	return d > 1e-20 ? v * inversesqrt( d ) : otherwise;
+}
+
+void main() {
+	uint chunkIndex = gl_WorkGroupID.y * pc.groupsPerRow + gl_WorkGroupID.x;
+	if ( chunkIndex >= pc.numChunks ) {
+		return;
+	}
+	uvec2 chunk = chunks[chunkIndex];
+	StrandJob job = jobs[chunk.x];
+	uint strand = chunk.y + gl_LocalInvocationID.x;
+	if ( strand >= job.range.y ) {
+		return;
+	}
+	uint points = min( job.range.z, MAX_POINTS );
+	uint record = job.offsets.y + strand * 4u;
+	uint guide = pool[record];
+	float number = uintBitsToFloat( pool[record + 1u] );
+	vec2 root = fract( vec2( uintBitsToFloat( pool[record + 2u] ), uintBitsToFloat( pool[record + 3u] ) ) );
+	uint joint = ( job.range.w + pool[job.offsets.x + guide] ) * 3u;
+
+	// the same root for every vertex. Never both at -1: that stands for no direction at all (vertex_format.glsl)
+	vec2 rootCode = max( root * 2.0 - 1.0, vec2( -0.9999 ) );
+	float twist = ( number * 2.0 - 1.0 ) * job.widths.w;
+	float cosTwist = cos( twist ), sinTwist = sin( twist );
+
+	vec4 before = StrandPoint( job, strand, guide, joint, 0u );
+	vec4 here = before;
+	vec4 after = StrandPoint( job, strand, guide, joint, 1u );
+	vec3 along = vec3( 0.0, 0.0, 1.0 );
+	vec3 side = vec3( 1.0, 0.0, 0.0 );
+	for ( uint k = 0u; k < points; k++ ) {
+		along = SafeNormalize( after.xyz - before.xyz, along );
+		vec3 toEye = job.eye.xyz - here.xyz;
+		float distance = length( toEye );
+		// a strand that points at the viewer keeps the side it had at the point before
+		side = SafeNormalize( cross( along, toEye ), side );
+		// Turned about its own axis by an angle of its own. Ribbons that all face the viewer are all edge-on to a lamp at
+		// the viewer's side: the hair would cast no shadow there and vanish in a mirror.
+		vec3 across = side * cosTwist + cross( along, side ) * sinTwist;
+
+		float v = float( k ) / float( points - 1u );
+		float real = job.widths.x * mix( 1.0, job.widths.y, v );
+		// what the viewer sees of a turned ribbon is narrower by the cosine
+		float seen = max( real, job.widths.z * distance );
+		float drawn = seen / max( cosTwist, 0.5 );
+		float cover = clamp( real / max( seen, 1e-6 ), 0.02, 1.0 );
+
+		vec3 normal = SafeNormalize( here.xyz - job.center.xyz, vec3( 0.0, 0.0, 1.0 ) );
+		float st = float( strand & 4095u ) + 0.01 + 0.98 * cover;
+		float color = uintBitsToFloat( packUnorm4x8( vec4( 1.0, 1.0, 1.0, clamp( here.w, 0.0, 1.0 ) ) ) );
+		for ( uint s = 0u; s < 2u; s++ ) {
+			uint dst = ( job.range.x + ( strand * job.range.z + k ) * 2u + s ) * SCENE_VERTEX_WORDS;
+			vec3 p = here.xyz + across * ( drawn * ( s == 0u ? -0.5 : 0.5 ) );
+			dynamicVertices[dst] = p.x;
+			dynamicVertices[dst + 1u] = p.y;
+			dynamicVertices[dst + 2u] = p.z;
+			dynamicVertices[dst + 3u] = st;
+			dynamicVertices[dst + 4u] = v;
+			if ( PACKED_SCENE ) {
+				dynamicVertices[dst + 5u] = PackDirection( normal );
+				dynamicVertices[dst + 6u] = uintBitsToFloat( packSnorm2x16( rootCode ) );
+				dynamicVertices[dst + 7u] = PackDirection( along );
+			} else {
+				vec3 code = OctDecode( rootCode );
+				for ( uint i = 0u; i < 3u; i++ ) {
+					dynamicVertices[dst + 5u + i] = normal[i];
+					dynamicVertices[dst + 8u + i] = code[i];
+					dynamicVertices[dst + 11u + i] = along[i];
+				}
+			}
+			dynamicVertices[dst + SCENE_COLOR_WORD] = color;
+		}
+
+		before = here;
+		here = after;
+		if ( k + 2u < points ) {
+			after = StrandPoint( job, strand, guide, joint, k + 2u );
+		}
+	}
+}

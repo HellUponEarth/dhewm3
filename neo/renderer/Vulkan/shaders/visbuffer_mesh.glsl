@@ -33,6 +33,7 @@ layout( location = 0 ) perprimitiveEXT flat out uint outId[];
 #ifdef ALPHA_TESTED
 layout( location = 1 ) perprimitiveEXT flat out uvec2 outAlpha[];	// texture | sampler << 24 | ALPHA_HAIR, reference bits
 const uint ALPHA_HAIR = 0x80000000u;
+const uint ALPHA_STRANDS = 0x40000000u;		// there are fewer than 64 samplers, so the bit is free
 layout( location = 2 ) out vec2 outTexCoord[];
 #endif
 
@@ -112,7 +113,8 @@ void main() {
 		gl_PrimitiveTriangleIndicesEXT[t] = tri;
 		outId[t] = ( entry << VIS_TRI_BITS ) | t;
 #ifdef ALPHA_TESTED
-		outAlpha[t] = uvec2( inst.alphaTexture | ( ( inst.flags & INSTANCE_HAIR ) != 0u ? ALPHA_HAIR : 0u ), floatBitsToUint( inst.alphaRef ) );
+		outAlpha[t] = uvec2( inst.alphaTexture | ( ( inst.flags & INSTANCE_HAIR ) != 0u ? ALPHA_HAIR : 0u )
+			| ( ( inst.flags & INSTANCE_STRANDS ) != 0u ? ALPHA_STRANDS : 0u ), floatBitsToUint( inst.alphaRef ) );
 #endif
 
 		vec4 c0 = clipPositions[tri.x], c1 = clipPositions[tri.y], c2 = clipPositions[tri.z];

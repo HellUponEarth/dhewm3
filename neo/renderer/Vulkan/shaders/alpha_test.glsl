@@ -53,6 +53,34 @@ bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx,
 
 /*
 ====================
+StrandCover
+
+	st.x of a ribbon of strand hair: which strand (of 4096) and how much of the ribbon is hair
+====================
+*/
+float StrandCover( float s, out float strand ) {
+	strand = floor( s );
+	return clamp( ( s - strand - 0.01 ) / 0.98, 0.0, 1.0 );
+}
+
+/*
+====================
+StrandPasses
+
+	A hair that fills a fifth of its ribbon may take a fifth of the ribbon's pixels. Cutting every hair into dashes does
+	that, but up close each dash reads as a bead and short hair turns into wool. So one hair in five is drawn whole and the
+	others are left out: which ones is fixed to the strand, so nothing flickers, and as a hair gets thinner towards its tip
+	it ends where it falls under its own number, each at another length. The hairs behind show through the ones left out.
+====================
+*/
+bool StrandPasses( vec2 st ) {
+	float strand;
+	float cover = StrandCover( st.x, strand );
+	return cover >= 0.999 || AlphaHash( vec2( strand * 0.37, strand * 1.61 ) ) < cover;
+}
+
+/*
+====================
 HairPasses
 
 	Dots would make hair look like felt. Its strips lie over each other in many layers, so nothing vanishes when the strands

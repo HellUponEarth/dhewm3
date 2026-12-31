@@ -449,6 +449,7 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 
 	R_FreeStaticTriSurfVertexCaches( tri );
 	R_MD5_FreePose( tri );	// Code Modification - GPU Skinning
+	R_Strands_FreePose( tri );	// Code Modification - Strand Hair
 	R_FreeDecalClusters( tri );	// Code Modification - Dense Mesh Decals
 
 	// Code Modification - Double Free Guard: this looked into the ambient surface to see whose verts and indexes these are. When

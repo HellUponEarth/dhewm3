@@ -145,6 +145,10 @@ typedef struct srfTriangles_s {
 	// read; bounds are the real ones.
 	unsigned int				gpuMesh;
 	// End of Code Modification - GPU Blood Fluid
+	// Code Modification - Strand Hair: not NULL = the hair of a head as single strands, which the graphics card makes ribbons
+	// of (renderer/StrandHair.h). verts and indexes are one empty triangle here too. Last member, see above.
+	struct strandPose_t *		strands;
+	// End of Code Modification - Strand Hair
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;
