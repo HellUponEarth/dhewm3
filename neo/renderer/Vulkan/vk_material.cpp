@@ -783,6 +783,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.depthBeta = 0.5f * view->projectionMatrix[14];
 
 	VK_Graph_AddPass( "materials", VKQ_GRAPHICS, VK_MaterialPass, NULL );
+	VK_Weather_AddPass( view );		// dust, grime and rust go below the decals
 
 	const std::vector<uint32_t> &decals = VK_Scene_DecalInstances();
 	vkm.numJoinedDecals = VK_Scene_NumJoinedDecals();

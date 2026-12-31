@@ -1,0 +1,89 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Weathering, first pass (vk_weather.cpp): where surfaces meet, for weather.comp to put the dirt. Half the width and half the
+// height of the view: dirt has no sharp edges, a quarter of the pixels is a quarter of the work, and reading the result
+// between its texels smooths the steps that a handful of points per pixel leave.
+#extension GL_GOOGLE_include_directive : require
+#include "weather_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 2, binding = 424, r8 ) uniform writeonly image2D cornerImage;
+
+const float GOLDEN_ANGLE	= 2.39996323;
+
+/*
+====================
+Corner
+
+	0 on open surfaces, towards 1 where another surface stands up from this one within the reach: the foot of a wall, the
+	inside of a frame, behind a pipe, around a crate. A fixed spiral of points on the surface, lifted off it a little; a point
+	that lies behind what the view shows there is inside something. The points are placed in the world and not on the screen,
+	or a floor seen at a flat angle would find its wall only in the last pixels before it. What moves (monsters, the weapon)
+	doesn't count, or dirt would follow it around.
+
+	turn: 0 to 3. The four texels of a 2 x 2 block each turn and stretch the spiral differently, and weather.comp reads the
+	four together. One spiral alone prints the outline of whatever is in front of a wall onto it, once per point.
+====================
+*/
+float Corner( ivec2 pixel, vec3 p, vec3 face, float w, int turn ) {
+	int taps = int( parms.corners.w );
+	// near the camera the pixel limit shortens the reach
+	float reach = min( parms.corners.x, parms.corners.z * w / parms.corners.y );
+	float pixels = reach * parms.corners.y / w;
+	if ( pixels < 1.5 || taps <= 0 ) {
+		return 0.0;
+	}
+	vec3 t, b;
+	Basis( face, t, b );
+	vec3 lifted = p + face * ( 0.3 * reach );
+	float inside = 0.0, weight = 0.0;
+	for ( int i = 0; i < taps; i++ ) {
+		float angle = float( i ) * GOLDEN_ANGLE + float( turn ) * 0.6;
+		// most of the points far out: the dirt then thins out evenly over the whole reach
+		float r = reach * pow( ( float( i ) + 0.125 + 0.25 * float( turn ) ) / float( taps ), 0.4 );
+		vec4 clip = view.viewProj * vec4( lifted + ( t * cos( angle ) + b * sin( angle ) ) * r, 1.0 );
+		if ( clip.w <= 1.0e-3 ) {
+			continue;
+		}
+		vec2 ndc = clip.xy / clip.w;
+		ivec2 at = ivec2( floor( vec2( ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5 ) * view.renderSize.xy ) );
+		if ( !OnScreen( at ) ) {
+			continue;
+		}
+		weight += 1.0;
+		float behind = clip.w - imageLoad( gViewDepth, at ).r;
+		// in front of what is seen there, or so far behind it that it is something else's back
+		if ( behind < 0.02 * reach || behind > 1.5 * reach ) {
+			continue;
+		}
+		uint id = texelFetch( ids, at, 0 ).r;
+		if ( id == VIS_EMPTY || ( instances[clusters[id >> VIS_TRI_BITS].instance].flags & NOT_WEATHERED ) != 0u ) {
+			continue;
+		}
+		// a point counts more the deeper it is in, and less again when what hides it is far in front: the dirt thins out
+		// evenly, and the outline of a pipe a hand away from the wall doesn't print itself on the wall once per point
+		inside += smoothstep( 0.02 * reach, 0.35 * reach, behind ) * ( 1.0 - smoothstep( 0.7 * reach, 1.5 * reach, behind ) );
+	}
+	// half of the points are inside the wall when the pixel is at its foot
+	float corner = weight > 0.0 ? clamp( 2.5 * inside / weight, 0.0, 1.0 ) : 0.0;
+	return corner * smoothstep( 1.5, 4.0, pixels );
+}
+
+void main() {
+	ivec2 texel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 pixel = texel * CORNER_STEP;
+	if ( !OnScreen( pixel ) ) {
+		return;
+	}
+	float corner = 0.0;
+	if ( IsWeathered( texelFetch( ids, pixel, 0 ).r ) ) {
+		float w = imageLoad( gViewDepth, pixel ).r;
+		vec3 p = PixelPosition( pixel );
+		vec3 eye = PositionAt( vec2( 0.0 ), 0.0 );
+		// without a face to tell, the direction to the eye at least keeps the points in front of the surface
+		corner = Corner( pixel, p, FaceNormal( pixel, p, w, eye - p, normalize( eye - p ) ), w, ( texel.x & 1 ) + 2 * ( texel.y & 1 ) );
+	}
+	imageStore( cornerImage, texel, vec4( corner ) );
+}

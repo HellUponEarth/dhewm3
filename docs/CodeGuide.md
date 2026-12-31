@@ -129,6 +129,7 @@ for people who want the original game.
 | Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
 | Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp`; sparks and their light: `renderer/Vulkan/vk_sparks.cpp`, `renderer/Vulkan/vk_spark_lights.cpp` |
 | Blood stains and bullet holes | `renderer/DecalVolumes.cpp` makes them, `renderer/Vulkan/vk_decals.cpp` draws them. How blood looks on a surface: `renderer/Vulkan/shaders/decal_blend.glsl` |
+| Dust, grime and rust the engine adds by itself | `renderer/Vulkan/vk_weather.cpp` (which material gets how much), `renderer/Vulkan/shaders/weather.comp` (where it shows and how it looks), `weather_corners.comp` (what counts as a corner) |
 | Grime, blood and signs of the level | `renderer/LevelDecals.cpp` (`R_DecalAdds` in `renderer/RenderCommon.cpp` decides which ones only add light), `renderer/Vulkan/vk_level_decals.cpp` |
 | Stains cut from triangles (on glass, and everywhere with `r_decalVolumes 0`) | `renderer/ModelDecal.cpp`, `renderer/Vulkan/shaders/decal.frag` |
 

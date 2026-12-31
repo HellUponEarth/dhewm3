@@ -448,6 +448,10 @@ public:
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
 	float				GetWetness( void ) const { return wetness; }	// Code Modification - Wet Rooms: "wetness <0-1>", < 0 = not set
+	// Code Modification - Weathering: "weathering <dust> <grime> <rust>", 0-1 each: how much of each the engine adds to this
+	// material instead of the guess from its name (Vulkan/vk_weather.cpp). NULL = not set.
+	const float *		GetWeathering( void ) const { return weathering[0] >= 0.0f ? weathering : NULL; }
+	// End of Code Modification - Weathering
 	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
 	// their first hit with r_vkParticleCollisions instead of bouncing
 	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
@@ -815,6 +819,7 @@ private:
 	// one that was built for dhewm3 would read the wrong member.
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	float				wetness;			// Code Modification - Wet Rooms
+	float				weathering[3];		// Code Modification - Weathering: dust, grime, rust; [0] < 0 = not set
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
 	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials

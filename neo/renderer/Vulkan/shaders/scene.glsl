@@ -123,6 +123,10 @@ struct Surface {
 	uint	vtInfo;
 	uint	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint	sheen;				// unorm16 wet film on flesh and eyes
+	uint	detailTexture;		// "Add fine surface detail up close"
+	uint	detailParms;
+	uint	weather;			// dust | grime << 10 | rust << 20 the material takes at most, 10 bits each (weather.comp)
+	uint	shine;				// "Make metal, lacquer and cloth shine"
 };
 
 const uint SURFACE_LIT					= 1u;

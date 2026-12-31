@@ -753,8 +753,12 @@ typedef struct {
 	uint32_t	vtInfo;
 	uint32_t	wetness;			// unorm16 water on floors | unorm16 on walls << 16
 	uint32_t	sheen;				// unorm16 wet film on flesh and eyes
+	uint32_t	detailTexture;		// "Add fine surface detail up close"
+	uint32_t	detailParms;
+	uint32_t	weather;			// dust | grime << 10 | rust << 20 the material takes at most, 10 bits each (vk_weather.cpp)
+	uint32_t	shine;				// "Make metal, lacquer and cloth shine"
 } vkGpuSurface_t;
-typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// std430 size of Surface
+typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 304 ? 1 : -1];	// std430 size of Surface
 
 const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
 const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms
@@ -942,6 +946,13 @@ void					VK_DecalUnproject( const float viewProj[16], float rows[3][4] );	// Dec
 void					VK_LevelDecals_Init( void );
 void					VK_LevelDecals_Shutdown( void );
 void					VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked );
+
+// Weathering: dust, grime and rust the engine adds (vk_weather.cpp)
+void					VK_Weather_Init( void );
+void					VK_Weather_Shutdown( void );
+void					VK_Weather_MaterialAmounts( const idMaterial *material, const char *mapName, float amounts[3] );
+uint32_t				VK_Weather_Pack( const float amounts[3] );
+void					VK_Weather_AddPass( const viewDef_t *view );
 
 enum {
 	VK_GBUFFER_ALBEDO,

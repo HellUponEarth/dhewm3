@@ -310,6 +310,7 @@ void idMaterial::CommonInit() {
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
 	wetness = -1.0f;		// Code Modification - Wet Rooms
+	weathering[0] = weathering[1] = weathering[2] = -1.0f;	// Code Modification - Weathering
 	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
@@ -2375,6 +2376,15 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Wet Rooms
+		// Code Modification - Weathering: how much dust, grime and rust the engine adds to this material (0 = none), instead
+		// of the guess from its name
+		else if ( !token.Icmp( "weathering" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				weathering[i] = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			}
+			continue;
+		}
+		// End of Code Modification - Weathering
 		else if ( !token.Icmp( "meshDecal" ) ) {
 			meshDecalMode = 1;
 			continue;

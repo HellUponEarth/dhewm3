@@ -768,6 +768,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_meshlod.cpp
 	renderer/Vulkan/vk_decals.cpp
 	renderer/Vulkan/vk_level_decals.cpp
+	renderer/Vulkan/vk_weather.cpp
 	renderer/Vulkan/vk_poseclusters.cpp	# Code Modification - Posed Clusters
 	renderer/Vulkan/vk_clusterlod.cpp	# Code Modification - Cluster LOD
 	renderer/Vulkan/vk_relief.cpp		# Code Modification - Texture Relief
