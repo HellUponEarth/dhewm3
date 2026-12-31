@@ -399,6 +399,7 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 			Gas_GridItems( d );
 			Gas_LightItems( d, tlas );
 			d.addItem( bindingItem_t::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
 			d.addItem( bindingItem_t::Texture_SRV( 53, vkgas.shaded ) );
 			d.addItem( bindingItem_t::Texture_SRV( 54, vkgas.heat ) );
 			d.addItem( bindingItem_t::Texture_UAV( 0, vkgas.shadow ) );

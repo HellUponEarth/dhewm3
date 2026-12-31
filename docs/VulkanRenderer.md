@@ -706,6 +706,7 @@ Levels without such a sky and `r_vkMarsSky 0` run none of it.
   smoke in front of them.
   Heat bends the scene behind it. Smoke throws a half resolution shadow on the level, which takes at most
   35% of a light: under a long bank of dust, as at Site 3, the ground would otherwise be black.
+  The sky and glowing surfaces get none.
 * **Embers** rise from fires that have burned in one place since they appeared, for at least two seconds, with no
   monster or body near. A fire on something that moves never gives off embers.
 * **Budget**: above `r_vkGasBudgetMs` the quality drops a step: light every 8 frames; fewer pressure sweeps and no smoke
