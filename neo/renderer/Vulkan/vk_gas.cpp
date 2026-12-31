@@ -19,17 +19,16 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //                blocks where gas is about to flow and frees empty ones, two or three frames behind.
 //   walls        the level's triangles block the faces between cells, not whole cells, so walls thinner than a cell
 //                still hold smoke. Doors, lifts and props are put in again when they move.
-//   step         once per rendered frame: advection, puffs and forces, then a pressure solve (red-black, warm started)
-//                that makes the gas flow round things and spreads blasts along floors. Blocks out of sight take fewer,
-//                longer steps (r_vkGasHiddenRate): smoke spreads through whole halls that the player isn't looking at.
+//   step         advection, puffs and forces, then a pressure solve (red-black, warm started) that makes the gas flow
+//                round things and spreads blasts along floors. Blocks out of sight take fewer, longer steps
+//                (r_vkGasHiddenRate): smoke spreads through whole halls that the player isn't looking at.
+//   half rate    one step takes two frames (r_vkGasHalfRate). The first one moves the gas, the second one solves the
+//                pressure, so every frame has about half of the work. See gasPart_t.
 //   light        the level's lights with ray traced shadows, the smoke's own shadow and the irradiance volumes, for a
 //                quarter of the blocks per frame.
 //   picture      a ray per pixel through the blocks (gas_march.comp), laid over the lit scene in front of the other
 //                translucent surfaces, with the heat's distortion; smoke also shadows the level (gas_shadow.comp).
 //   embers       rise from fires, carried by the gas.
-//
-// The plan had 30 steps per second, each spread over two frames, with blending in between. One cheaper step per frame has the
-// same cost and no lag, and the warm started pressure makes up for the fewer sweeps.
 //
 // Cost: about 34 KB per block; 3840 blocks (r_vkGasBlocks) are about 135 MB with the page table. GPU time follows the
 // number of blocks and the pixels they cover. r_vkGasBudgetMs holds it: over budget the lighting is refreshed less
@@ -96,7 +95,7 @@ typedef struct {
 	uint32_t	colliders;
 	float		dt;			// seconds this step lasts for it
 } gasGpuBlock_t;
-const uint32_t GAS_BLOCK_WALLS = 1, GAS_BLOCK_NEW = 2, GAS_BLOCK_LIGHT = 4, GAS_BLOCK_KEEP = 8;
+const uint32_t GAS_BLOCK_WALLS = 1, GAS_BLOCK_NEW = 2, GAS_BLOCK_LIGHT = 4, GAS_BLOCK_KEEP = 8, GAS_BLOCK_DARK = 16;
 
 typedef struct {
 	int32_t		windowMin[2][4];
@@ -138,6 +137,7 @@ typedef struct {
 typedef struct {
 	nvrhi::BufferHandle	buffer;
 	nvrhi::BufferHandle	sprites;	// drift of the particles
+	bool				hasStats;
 	bool				hasSprites;
 	uint64_t			serial;		// frame it was recorded in
 	uint64_t			step;
@@ -168,9 +168,18 @@ typedef struct {
 } gasEmberParms_t;
 
 enum {
-	GASP_PAGES, GASP_CLEAR, GASP_ADVECT, GASP_DIVERGENCE, GASP_PRESSURE, GASP_PROJECT, GASP_LIGHT, GASP_SHADE, GASP_MARCH,
-	GASP_SHADOW, GASP_EMBERS, GASP_SPRITES, GASP_COUNT
+	GASP_PAGES, GASP_CLEAR, GASP_ADVECT, GASP_DIVERGENCE, GASP_PRESSURE, GASP_PROJECT, GASP_LIGHT, GASP_SHADE, GASP_CATCH_UP,
+	GASP_MARCH, GASP_SHADOW, GASP_EMBERS, GASP_SPRITES, GASP_COUNT
 };
+
+// What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in
+// both, or the smoke would visibly jerk at 30 steps per second:
+//
+//   GAS_MOVE     first the picture catches up with the last step, then the gas moves and takes in the puffs
+//   GAS_SOLVE    pressure and light; the picture goes half of the way to the new state
+//
+// The full rate does both in every frame, and the picture always shows the newest state. That is 1 to 2 frames sooner.
+typedef enum { GAS_REST = 0, GAS_MOVE = 1, GAS_SOLVE = 2, GAS_WHOLE = GAS_MOVE | GAS_SOLVE } gasPart_t;
 
 static struct vkGasBack_s {
 	bool							initialized;
@@ -212,7 +221,11 @@ static struct vkGasBack_s {
 	// this frame
 	bool							active;					// there is gas to draw
 	uint64_t						activeSerial;
-	bool							simulate;
+	int								part;					// gasPart_t
+	bool							half;					// this step takes two frames
+	bool							unsolved;				// the last frame moved the gas, this one has to solve it
+	int								lagging;				// blocks whose picture is only half of the way to the last step
+	int								catchUp;				// of them, in this frame
 	bool							haze;
 	int								quality;
 	int								marchScale;
@@ -310,6 +323,7 @@ Gas_Fill
 static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
 	typedef nvrhi::BindingSetItem bindingItem_t;
 	const int cur = vkgas.current, next = cur ^ 1;
+	const int newest = ( vkgas.part & GAS_SOLVE ) ? next : cur;		// what has only moved still piles up at walls
 	nvrhi::ISampler *linear = VK_Sampler( VK_SAMPLER_LINEAR_CLAMP );
 	switch ( pass ) {
 		case GASP_PAGES:
@@ -323,6 +337,8 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 			d.addItem( bindingItem_t::Texture_UAV( 21, vkgas.density[cur] ) );
 			d.addItem( bindingItem_t::Texture_UAV( 22, vkgas.medium[cur] ) );
 			d.addItem( bindingItem_t::Texture_UAV( 23, vkgas.pressure ) );
+			d.addItem( bindingItem_t::Texture_UAV( 25, vkgas.shaded ) );
+			d.addItem( bindingItem_t::Texture_UAV( 26, vkgas.heat ) );
 			d.addItem( bindingItem_t::Texture_UAV( 27, vkgas.light ) );
 			break;
 		case GASP_ADVECT:
@@ -357,13 +373,15 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 			d.addItem( bindingItem_t::Texture_UAV( 27, vkgas.light ) );
 			break;
 		case GASP_SHADE:
+		case GASP_CATCH_UP:
 			Gas_SimItems( d );
-			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[next] ) );
-			d.addItem( bindingItem_t::Texture_SRV( 48, vkgas.density[next] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[pass == GASP_SHADE ? next : cur] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 48, vkgas.density[pass == GASP_SHADE ? next : cur] ) );
 			d.addItem( bindingItem_t::Texture_SRV( 52, vkgas.light ) );
 			d.addItem( bindingItem_t::Texture_UAV( 25, vkgas.shaded ) );
 			d.addItem( bindingItem_t::Texture_UAV( 26, vkgas.heat ) );
 			d.addItem( bindingItem_t::StructuredBuffer_UAV( 28, vkgas.stats ) );
+			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
 			break;
 		case GASP_MARCH:
 			Gas_GridItems( d );
@@ -388,7 +406,7 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 		case GASP_EMBERS:
 			Gas_SimItems( d );
 			d.addItem( bindingItem_t::Sampler( 0, linear ) );
-			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[vkgas.simulate ? next : cur] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[newest] ) );
 			d.addItem( bindingItem_t::StructuredBuffer_UAV( 0, vkgas.embers ) );
 			d.addItem( bindingItem_t::StructuredBuffer_UAV( 1, vkgas.emberVertexes ) );
 			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasEmberParms_t ) ) );
@@ -396,7 +414,7 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 		case GASP_SPRITES:
 			Gas_SimItems( d );
 			d.addItem( bindingItem_t::Sampler( 0, linear ) );
-			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[next] ) );
+			d.addItem( bindingItem_t::Texture_SRV( 47, vkgas.velocity[newest] ) );
 			d.addItem( bindingItem_t::StructuredBuffer_SRV( 48, vkgas.sprites ) );
 			d.addItem( bindingItem_t::StructuredBuffer_UAV( 0, vkgas.spriteOffsets ) );
 			d.addItem( bindingItem_t::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
@@ -435,7 +453,7 @@ VK_Gas_Init
 */
 void VK_Gas_Init( void ) {
 	static const char *const shaders[GASP_COUNT] = { "gas_pages.comp", "gas_clear.comp", "gas_advect.comp", "gas_divergence.comp",
-		"gas_pressure.comp", "gas_project.comp", "gas_light.comp", "gas_shade.comp", "gas_march.comp", "gas_shadow.comp", "gas_embers.comp",
+		"gas_pressure.comp", "gas_project.comp", "gas_light.comp", "gas_shade.comp", "gas_shade.comp", "gas_march.comp", "gas_shadow.comp", "gas_embers.comp",
 		"gas_sprites.comp" };
 	vkgas.initialized = false;
 	vkgas.maxBlocks = 0;
@@ -568,6 +586,8 @@ static void Gas_Reset( void ) {
 	vkgas.movers.clear();
 	vkgas.usedBlocks = 0;
 	vkgas.emberTime = 0.0f;
+	vkgas.unsolved = false;
+	vkgas.lagging = 0;
 	for ( int i = 0; i < GAS_READBACKS; i++ ) {
 		vkgas.readbacks[i].busy = false;
 	}
@@ -1035,29 +1055,29 @@ Gas_ReadReports
 ====================
 */
 static void Gas_ReadReports( void ) {
-	int newest = -1;
-	for ( int i = 0; i < GAS_READBACKS; i++ ) {
-		const gasReadback_t &r = vkgas.readbacks[i];
-		if ( r.busy && r.serial <= vkr.completedSerial && ( newest < 0 || r.step > vkgas.readbacks[newest].step ) ) {
-			newest = i;
+	const gasReadback_t *stats = NULL, *drift = NULL;	// the newest ones
+	for ( const gasReadback_t &r : vkgas.readbacks ) {
+		if ( r.busy && r.serial <= vkr.completedSerial ) {
+			stats = r.hasStats && ( !stats || r.serial > stats->serial ) ? &r : stats;
+			drift = r.hasSprites && ( !drift || r.serial > drift->serial ) ? &r : drift;
 		}
 	}
-	if ( newest < 0 ) {
-		return;
-	}
-	const gasReadback_t &r = vkgas.readbacks[newest];
-	const uint32_t *data = (const uint32_t *)vkr.device->mapBuffer( r.buffer, nvrhi::CpuAccessMode::Read );
-	if ( data ) {
-		for ( int i = 0; i < vkgas.maxBlocks; i++ ) {
-			gasBlock_t &b = vkgas.slots[i];
-			if ( b.used && b.born <= r.step ) {	// else it is about the brick's last block
-				b.stats = data[i];
-				b.statStep = r.step;
+	if ( stats ) {
+		const gasReadback_t &r = *stats;
+		const uint32_t *data = (const uint32_t *)vkr.device->mapBuffer( r.buffer, nvrhi::CpuAccessMode::Read );
+		if ( data ) {
+			for ( int i = 0; i < vkgas.maxBlocks; i++ ) {
+				gasBlock_t &b = vkgas.slots[i];
+				if ( b.used && b.born <= r.step ) {	// else it is about the brick's last block
+					b.stats = data[i];
+					b.statStep = r.step;
+				}
 			}
+			vkr.device->unmapBuffer( r.buffer );
 		}
-		vkr.device->unmapBuffer( r.buffer );
 	}
-	if ( r.hasSprites ) {
+	if ( drift ) {
+		const gasReadback_t &r = *drift;
 		const float *offsets = (const float *)vkr.device->mapBuffer( r.sprites, nvrhi::CpuAccessMode::Read );
 		if ( offsets ) {
 			VK_Gas_SetSpriteOffsets( offsets );
@@ -1266,9 +1286,10 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 	}
 	vkgas.changedPages.clear();
 
-	const int lightEvery = vkgas.quality == 0 ? 4 : 8;
-	const int hiddenRate = r_vkGasHiddenRate.GetInteger();
-	const float dt = Min( frame.dt, 1.0f / 30.0f );		// longer steps smear; slow frames slow the smoke down a little
+	// both count steps, and those of the half rate are twice as long
+	const int lightEvery = ( vkgas.quality == 0 ? 4 : 8 ) / ( vkgas.half ? 2 : 1 );
+	const int hiddenRate = r_vkGasHiddenRate.GetInteger() / ( vkgas.half ? 2 : 1 );
+	const float dt = frame.step;
 	std::vector<gasGpuBlock_t> kept;
 	vkgas.gpuBlocks.clear();
 	for ( int i = 0; i < vkgas.maxBlocks; i++ ) {
@@ -1317,7 +1338,7 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 			g.neighbors[s] = n >= 0 ? (uint32_t)n : GAS_NONE;
 			walls = walls || ( n >= 0 && vkgas.slots[n].hasWalls );
 		}
-		g.flags = ( walls ? GAS_BLOCK_WALLS : 0 ) | ( b.born == vkgas.step ? GAS_BLOCK_NEW : 0 )
+		g.flags = ( walls ? GAS_BLOCK_WALLS : 0 ) | ( b.born == vkgas.step ? GAS_BLOCK_NEW | ( vkgas.half ? GAS_BLOCK_DARK : 0 ) : 0 )
 			| ( b.born + 2 >= vkgas.step || ( ( i + vkgas.step ) % lightEvery ) == 0 ? GAS_BLOCK_LIGHT : 0 );
 		const idBounds bounds = Gas_BlockBounds( b.level, b.coord );
 		for ( int j = 0; j < (int)vkgas.gpuBodies.size(); j++ ) {
@@ -1377,13 +1398,32 @@ struct gasStepTimer_t {
 
 /*
 ====================
+Gas_ShadeBlocks
+
+	Makes the bricks that the picture reads go by share of the way to the newest state
+====================
+*/
+static void Gas_ShadeBlocks( nvrhi::ICommandList *cmd, int pass, uint32_t blocks, float share ) {
+	const float parms[4] = { share, 0.0f, 0.0f, 0.0f };
+	Gas_State( cmd, pass );
+	cmd->setPushConstants( parms, sizeof( parms ) );
+	cmd->dispatch( blocks, 1, 1 );
+}
+
+/*
+====================
 Gas_SimulationPass
 ====================
 */
 static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkgas.params, &vkgas.frameParams, sizeof( vkgas.frameParams ) );
 	const uint32_t blocks = (uint32_t)vkgas.moving, listed = (uint32_t)vkgas.gpuBlocks.size();
-	if ( vkgas.simulate ) {
+	if ( vkgas.catchUp > 0 ) {
+		// before the lists of this step replace those of the last one
+		const gasStepTimer_t timer( cmd, GASS_SHADE );
+		Gas_ShadeBlocks( cmd, GASP_CATCH_UP, vkgas.catchUp, 1.0f );
+	}
+	if ( vkgas.part & GAS_MOVE ) {
 		if ( vkgas.clearPages ) {
 			cmd->clearBufferUInt( vkgas.pages, 0 );
 			cmd->clearBufferUInt( vkgas.embers, 0 );
@@ -1404,7 +1444,12 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 		for ( const auto &f : vkgas.gpuFaces ) {
 			cmd->writeBuffer( vkgas.faces, f.second->data(), 512, (uint64_t)f.first * 512 );
 		}
-		if ( listed > 0 ) {
+	}
+	if ( vkgas.part != GAS_REST && listed > 0 ) {
+		if ( !vkgas.gpuBodies.empty() ) {
+			cmd->writeBuffer( vkgas.bodies, vkgas.gpuBodies.data(), vkgas.gpuBodies.size() * sizeof( vkGasBody_t ) );
+		}
+		if ( vkgas.part & GAS_MOVE ) {
 			cmd->writeBuffer( vkgas.blockBuffer, vkgas.gpuBlocks.data(), listed * sizeof( gasGpuBlock_t ) );
 			if ( !vkgas.gpuPuffs.empty() ) {
 				cmd->writeBuffer( vkgas.puffs, vkgas.gpuPuffs.data(), vkgas.gpuPuffs.size() * sizeof( vkGasPuff_t ) );
@@ -1412,53 +1457,59 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 			if ( !vkgas.gpuIndexes.empty() ) {
 				cmd->writeBuffer( vkgas.puffIndexes, vkgas.gpuIndexes.data(), vkgas.gpuIndexes.size() * 4 );
 			}
-			if ( !vkgas.gpuBodies.empty() ) {
-				cmd->writeBuffer( vkgas.bodies, vkgas.gpuBodies.data(), vkgas.gpuBodies.size() * sizeof( vkGasBody_t ) );
-			}
-			{
-				const gasStepTimer_t timer( cmd, GASS_MOVE );
-				Gas_State( cmd, GASP_CLEAR );
-				cmd->dispatch( blocks, 1, 1 );
-				Gas_State( cmd, GASP_ADVECT );
-				cmd->dispatch( listed, 1, 1 );
-			}
-			{
-				const gasStepTimer_t timer( cmd, GASS_PRESSURE );
+			const gasStepTimer_t timer( cmd, GASS_MOVE );
+			Gas_State( cmd, GASP_CLEAR );
+			cmd->dispatch( blocks, 1, 1 );
+			Gas_State( cmd, GASP_ADVECT );
+			cmd->dispatch( listed, 1, 1 );
+		}
+		{
+			const gasStepTimer_t timer( cmd, GASS_PRESSURE );
+			if ( vkgas.part & GAS_MOVE ) {
 				Gas_State( cmd, GASP_DIVERGENCE );
 				cmd->dispatch( blocks, 1, 1 );
-				const int solves = vkgas.quality < 2 ? r_vkGasSolves.GetInteger() : Min( r_vkGasSolves.GetInteger(), 3 );
-				for ( int i = 0; i < solves; i++ ) {
-					// the same bindings again: NVRHI only places a barrier when they change
-					cmd->setTextureState( vkgas.pressure, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess );
-					cmd->commitBarriers();
-					Gas_State( cmd, GASP_PRESSURE );
-					cmd->dispatch( blocks, 1, 1 );
-				}
+			}
+			int solves = vkgas.quality < 2 ? r_vkGasSolves.GetInteger() : Min( r_vkGasSolves.GetInteger(), 3 );
+			if ( vkgas.half ) {
+				// the pressure is the dearest part: a third of it goes to the first frame, which makes both about equally long
+				const int early = solves / 3;
+				solves = ( vkgas.part & GAS_MOVE ) ? early : solves - early;
+			}
+			for ( int i = 0; i < solves; i++ ) {
+				// the same bindings again: NVRHI only places a barrier when they change
+				cmd->setTextureState( vkgas.pressure, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess );
+				cmd->commitBarriers();
+				Gas_State( cmd, GASP_PRESSURE );
+				cmd->dispatch( blocks, 1, 1 );
+			}
+			if ( vkgas.part & GAS_SOLVE ) {
 				Gas_State( cmd, GASP_PROJECT );
 				cmd->dispatch( blocks, 1, 1 );
 			}
+		}
+		if ( vkgas.part & GAS_SOLVE ) {
 			if ( vkgas.sets[GASP_LIGHT] ) {
 				const gasStepTimer_t timer( cmd, GASS_LIGHT );
 				Gas_State( cmd, GASP_LIGHT );
 				cmd->dispatch( blocks, 1, 1 );
 			}
-			{
-				const gasStepTimer_t timer( cmd, GASS_SHADE );
-				Gas_State( cmd, GASP_SHADE );
-				cmd->dispatch( blocks, 1, 1 );
+			const gasStepTimer_t timer( cmd, GASS_SHADE );
+			Gas_ShadeBlocks( cmd, GASP_SHADE, blocks, vkgas.half ? 0.5f : 1.0f );
+		}
+		if ( !vkgas.gpuSprites.empty() ) {
+			uint32_t count[4] = { (uint32_t)vkgas.gpuSprites.size(), 0, 0, 0 };
+			cmd->writeBuffer( vkgas.sprites, vkgas.gpuSprites.data(), vkgas.gpuSprites.size() * sizeof( vkGasSprite_t ) );
+			Gas_State( cmd, GASP_SPRITES );
+			cmd->setPushConstants( count, sizeof( count ) );
+			cmd->dispatch( ( count[0] + 63 ) / 64, 1, 1 );
+		}
+		if ( vkgas.readback >= 0 ) {
+			const gasReadback_t &r = vkgas.readbacks[vkgas.readback];
+			if ( r.hasSprites ) {
+				cmd->copyBuffer( r.sprites, 0, vkgas.spriteOffsets, 0, VK_GAS_MAX_SPRITES * 16 );
 			}
-			if ( !vkgas.gpuSprites.empty() ) {
-				uint32_t count[4] = { (uint32_t)vkgas.gpuSprites.size(), 0, 0, 0 };
-				cmd->writeBuffer( vkgas.sprites, vkgas.gpuSprites.data(), vkgas.gpuSprites.size() * sizeof( vkGasSprite_t ) );
-				Gas_State( cmd, GASP_SPRITES );
-				cmd->setPushConstants( count, sizeof( count ) );
-				cmd->dispatch( ( count[0] + 63 ) / 64, 1, 1 );
-				if ( vkgas.readback >= 0 ) {
-					cmd->copyBuffer( vkgas.readbacks[vkgas.readback].sprites, 0, vkgas.spriteOffsets, 0, VK_GAS_MAX_SPRITES * 16 );
-				}
-			}
-			if ( vkgas.readback >= 0 ) {
-				cmd->copyBuffer( vkgas.readbacks[vkgas.readback].buffer, 0, vkgas.stats, 0, (uint64_t)vkgas.maxBlocks * 4 );
+			if ( r.hasStats ) {
+				cmd->copyBuffer( r.buffer, 0, vkgas.stats, 0, (uint64_t)vkgas.maxBlocks * 4 );
 			}
 		}
 	}
@@ -1664,18 +1715,29 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 		Gas_Reset();
 	}
 	const bool secondEye = VK_Backend_IsSecondEye();	// sees the gas that the first one has moved
-	vkgas.simulate = frame->dt > 0.0f && !secondEye;
-	vkgas.gpuFaces.clear();
-	vkgas.gpuPages.clear();
-	vkgas.gpuBlocks.clear();
-	vkgas.moving = 0;
+	vkgas.part = GAS_REST;
+	vkgas.catchUp = 0;
 	vkgas.world = view->renderWorld;
-	vkgas.gpuPuffs.clear();
-	vkgas.gpuIndexes.clear();
-	if ( vkgas.simulate ) {
+	if ( secondEye ) {
+		// the first one has done this frame's part
+	} else if ( frame->step > 0.0f ) {
+		vkgas.half = frame->spread;
+		vkgas.gpuFaces.clear();
+		vkgas.gpuPages.clear();
 		Gas_UpdateBlocks( *frame );
 		Gas_BuildLists( *frame );
-		vkgas.simulate = vkgas.usedBlocks > 0 || !vkgas.gpuPages.empty() || vkgas.clearPages;
+		if ( vkgas.usedBlocks > 0 || !vkgas.gpuPages.empty() || vkgas.clearPages ) {
+			vkgas.part = vkgas.half ? GAS_MOVE : GAS_WHOLE;
+			vkgas.catchUp = vkgas.half ? vkgas.lagging : 0;
+		}
+		vkgas.lagging = 0;
+		// a first half that was never solved, because a frame was left out, is simply lost: velocity[current] is still whole
+		vkgas.unsolved = vkgas.part == GAS_MOVE && !vkgas.gpuBlocks.empty();
+	} else if ( vkgas.unsolved ) {
+		// the lists of blocks and puffs stay those of the first half
+		vkgas.part = GAS_SOLVE;
+		vkgas.unsolved = false;
+		vkgas.gpuBodies = frame->bodies;
 	}
 
 	int width, height;
@@ -1753,17 +1815,23 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	for ( int p = 0; p < GASP_COUNT; p++ ) {
 		vkgas.sets[p] = nullptr;
 	}
-	if ( vkgas.simulate ) {
-		for ( int p = GASP_PAGES; p <= GASP_SHADE; p++ ) {
-			vkgas.sets[p] = p == GASP_LIGHT && !haveGrid ? nullptr : Gas_Set( p, tlas );
-			if ( !vkgas.sets[p] && p != GASP_LIGHT ) {
-				vkgas.simulate = false;
-				return;
-			}
+	for ( int p = GASP_PAGES; p <= GASP_CATCH_UP; p++ ) {
+		const bool runs = p == GASP_CATCH_UP ? vkgas.catchUp > 0 : p == GASP_PRESSURE ? vkgas.part != GAS_REST
+			: ( vkgas.part & ( p < GASP_PRESSURE ? GAS_MOVE : GAS_SOLVE ) ) != 0;
+		if ( !runs || ( p == GASP_LIGHT && !haveGrid ) ) {
+			continue;
+		}
+		vkgas.sets[p] = Gas_Set( p, tlas );
+		if ( !vkgas.sets[p] && p != GASP_LIGHT ) {
+			vkgas.part = GAS_REST;
+			vkgas.unsolved = false;
+			return;
 		}
 	}
+	const bool stepping = vkgas.part != GAS_REST && !vkgas.gpuBlocks.empty();
+	const bool solving = stepping && ( vkgas.part & GAS_SOLVE );
 	vkgas.gpuSprites.clear();
-	if ( vkgas.simulate && !vkgas.gpuBlocks.empty() && !frame->sprites.empty() ) {
+	if ( stepping && frame->dt > 0.0f && !frame->sprites.empty() ) {
 		vkgas.sets[GASP_SPRITES] = Gas_Set( GASP_SPRITES, NULL );
 		if ( vkgas.sets[GASP_SPRITES] ) {
 			vkgas.gpuSprites = frame->sprites;
@@ -1782,21 +1850,29 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	}
 
 	vkgas.readback = -1;
-	if ( vkgas.simulate && !vkgas.gpuBlocks.empty() ) {
+	if ( solving || !vkgas.gpuSprites.empty() ) {
 		for ( int i = 0; i < GAS_READBACKS; i++ ) {
 			if ( !vkgas.readbacks[i].busy ) {
 				vkgas.readback = i;
 				vkgas.readbacks[i].busy = true;
 				vkgas.readbacks[i].serial = vkr.frameSerial;
 				vkgas.readbacks[i].step = vkgas.step;
+				vkgas.readbacks[i].hasStats = solving;
 				vkgas.readbacks[i].hasSprites = !vkgas.gpuSprites.empty();
 				break;
 			}
 		}
 	}
-	if ( vkgas.simulate || embers || visible ) {
+	if ( vkgas.part != GAS_REST || embers || visible ) {
 		for ( int i = 0; i < GASS_COUNT; i++ ) {
-			const bool runs = i == GASS_EMBERS ? embers : vkgas.simulate && !vkgas.gpuBlocks.empty() && ( i != GASS_LIGHT || vkgas.sets[GASP_LIGHT] );
+			bool runs = false;
+			switch ( i ) {
+				case GASS_MOVE:		runs = stepping && ( vkgas.part & GAS_MOVE ); break;
+				case GASS_PRESSURE:	runs = stepping; break;
+				case GASS_LIGHT:	runs = solving && vkgas.sets[GASP_LIGHT]; break;
+				case GASS_SHADE:	runs = solving || vkgas.catchUp > 0; break;
+				case GASS_EMBERS:	runs = embers; break;
+			}
 			gasSpans[i] = runs ? VK_Graph_TakeDetailSpan( gasStepNames[i] ) : -1;
 		}
 		VK_Graph_AddPass( "gas simulation", VKQ_GRAPHICS, Gas_SimulationPass, NULL );
@@ -1809,8 +1885,9 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 		vkgas.active = true;
 		vkgas.activeSerial = vkr.frameSerial;
 	}
-	if ( vkgas.simulate && !vkgas.gpuBlocks.empty() ) {
+	if ( solving ) {
 		vkgas.current ^= 1;		// the sets above were made for the old one
+		vkgas.lagging = vkgas.half ? vkgas.moving : 0;
 	}
 	if ( !embers ) {
 		vkgas.gpuEmbers.clear();
@@ -1831,8 +1908,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 				maxHeat = Max( maxHeat, ( b.stats >> 6 ) & 4095 );
 			}
 		}
-		common->Printf( "gas: %d blocks (%d fine, %d with gas), %d moved, %d refused, %d puffs, %d movers, %d bodies, player at %.0f, %d new embers, quality %d, %.2f ms, thickest %.4f, hottest %.2f, in (%s)\n",
-			vkgas.usedBlocks, fine, holding, vkgas.moving, vkgas.refused, (int)frame->puffs.size(), (int)frame->movers.size(), (int)frame->bodies.size(), frame->playerSpeed,
+		common->Printf( "gas: %.3f s, step %.3f (part %d), %d blocks (%d fine, %d with gas), %d moved, %d refused, %d puffs, %d movers, %d bodies, player at %.0f, %d new embers, quality %d, %.2f ms, thickest %.4f, hottest %.2f, in (%s)\n",
+			frame->time, frame->step, vkgas.part, vkgas.usedBlocks, fine, holding, vkgas.moving, vkgas.refused, (int)frame->puffs.size(), (int)frame->movers.size(), (int)frame->bodies.size(), frame->playerSpeed,
 			(int)frame->embers.size(), vkgas.quality, vkgas.averageMs, maxDensity / 65536.0f, maxHeat / 1024.0f, box.IsCleared() ? "-" : va( "%s) - (%s", box[0].ToString( 0 ), box[1].ToString( 0 ) ) );
 	}
 }
