@@ -1,0 +1,16 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Second pass of AMD's FidelityFX Denoiser: averages a pixel with neighbors on the same surface, the more the less steady it is
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#define DENOISE_PREFILTER
+#include "ffx_denoise.glsl"
+#define FFX_DNSR_REFLECTIONS_ESTIMATES_LOCAL_NEIGHBORHOOD
+#include "denoiser/ffx_denoiser_reflections_prefilter.h"
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	FFX_DNSR_Reflections_Prefilter( p, ivec2( gl_LocalInvocationID.xy ), RenderSize() );
+	StoreResult( p );
+}

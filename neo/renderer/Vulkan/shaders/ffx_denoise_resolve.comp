@@ -1,0 +1,16 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Third pass of AMD's FidelityFX Denoiser: blends the filtered light with last frame's. What was found there is first held
+// within the colors around the pixel now, and that is what ends the trails behind moving things and lights.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#define DENOISE_RESOLVE
+#include "ffx_denoise.glsl"
+#include "denoiser/ffx_denoiser_reflections_resolve_temporal.h"
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	FFX_DNSR_Reflections_ResolveTemporal( p, ivec2( gl_LocalInvocationID.xy ), RenderSize(), InverseRenderSize(), TemporalStabilityFactor() );
+	StoreResult( p );
+}

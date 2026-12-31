@@ -2033,6 +2033,7 @@ static void VK_Cleanup( void ) {
 	VK_Post_Shutdown();
 	VK_Fsr_Shutdown();
 	VK_PT_Shutdown();
+	VK_Denoiser_Shutdown();
 	VK_Glass_Shutdown();
 	VK_Forward_Shutdown();
 	VK_Particles_Shutdown();
@@ -2233,6 +2234,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_ClusterLod_Init();
 	VK_Relief_Init();
 	VK_RayQueries_Init();
+	VK_Denoiser_Init();
 	VK_Reflections_Init();	// reflections (after GI)
 	VK_PT_Init();	// path tracer (after GI)
 	VK_Lighting_Init();

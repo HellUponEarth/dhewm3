@@ -26,7 +26,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //             With r_vkPTReuse the indirect ray's path is shared as well: the best of this pixel's, last
 //             frame's and the neighbors' (pt_reuse_common.glsl, after yuphin's Lumen, MIT)
 //   denoise   temporal accumulation with moments (variance), a-trous wavelet filter (SVGF), demodulated
-//             diffuse and specular signals
+//             diffuse and specular signals. AMD's denoiser takes its place with r_vkDenoiser (vk_denoiser.cpp)
 //   compose   into the lit image the deferred lighting pass would have written
 //
 // It needs the GI world (light grid, volumes, cache: r_vkGI) and the ray tracing world. Only the history
@@ -199,6 +199,7 @@ static struct {
 	int								cur;
 	int								iterations;
 	bool							denoise;
+	nvrhi::ITexture *				ffxD, *ffxS;	// where AMD's denoiser leaves its result, NULL: our own does it
 	int								width, height;
 
 	// history
@@ -314,8 +315,8 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 		case PTP_COMPOSE: {
 			// source: 0 raw samples, 1 temporal accumulation, 2 + n the n-th a-trous output
 			const int source = variant >> 1;
-			nvrhi::ITexture *d0 = source == 0 ? vkpt.noisyD.Get() : source == 1 ? vkpt.accD.Get() : vkpt.pingD[( source - 2 ) & 1].Get();
-			nvrhi::ITexture *s0 = source == 0 ? vkpt.noisyS.Get() : source == 1 ? vkpt.accS.Get() : vkpt.pingS[( source - 2 ) & 1].Get();
+			nvrhi::ITexture *d0 = vkpt.ffxD ? vkpt.ffxD : source == 0 ? vkpt.noisyD.Get() : source == 1 ? vkpt.accD.Get() : vkpt.pingD[( source - 2 ) & 1].Get();
+			nvrhi::ITexture *s0 = vkpt.ffxS ? vkpt.ffxS : source == 0 ? vkpt.noisyS.Get() : source == 1 ? vkpt.accS.Get() : vkpt.pingS[( source - 2 ) & 1].Get();
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 8, VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 31, d0 ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 32, s0 ) );
@@ -435,6 +436,7 @@ void VK_PT_Shutdown( void ) {
 		vkpt.passes[p].layout = nullptr;
 	}
 	vkpt.constants = nullptr;
+	vkpt.ffxD = vkpt.ffxS = NULL;
 	vkpt.resInitial = vkpt.resFinal[0] = vkpt.resFinal[1] = nullptr;
 	vkpt.paths[0] = vkpt.paths[1] = nullptr;
 	vkpt.noisyD = vkpt.noisyS = vkpt.accD = vkpt.accS = nullptr;
@@ -483,10 +485,45 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.resFinal[1] = VK_PT_Reservoirs( "light reservoirs 1" );
 	vkpt.noisyD = VK_CreateImage( "path traced diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	vkpt.noisyS = VK_CreateImage( "path traced specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	for ( int i = 0; i < 2; i++ ) {
+		vkpt.guide[i] = VK_CreateImage( "path tracing guide", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	}
+	vkpt.targetWidth = vkr.width;
+	vkpt.targetHeight = vkr.height;
+	vkpt.historySerial = 0;
+	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// the window has a new size
+	vkpt.accD = nullptr;
+}
+
+/*
+====================
+VK_PT_EnsureDenoiser
+
+	The images of our own denoiser, 100 bytes per pixel, 198 MB at 1080p. Not there while AMD's does the work.
+====================
+*/
+static void VK_PT_EnsureDenoiser( bool wanted ) {
+	if ( wanted == ( vkpt.accD != nullptr ) ) {
+		return;
+	}
+	vkpt.historyDenoised = false;
+	if ( !wanted ) {
+		vkpt.accD = vkpt.accS = nullptr;
+		for ( int i = 0; i < 2; i++ ) {
+			vkpt.pingD[i] = vkpt.pingS[i] = vkpt.histD[i] = vkpt.histS[i] = vkpt.moments[i] = vkpt.length[i] = nullptr;
+		}
+		// the binding sets would keep the memory
+		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
+			for ( int p = PTP_TEMPORAL; p <= PTP_COMPOSE; p++ ) {
+				vkpt.passes[p].sets[i] = nullptr;
+				vkpt.passes[p].setDescs[i] = nvrhi::BindingSetDesc();
+			}
+		}
+		return;
+	}
 	vkpt.accD = VK_CreateImage( "accumulated diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	vkpt.accS = VK_CreateImage( "accumulated specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	for ( int i = 0; i < 2; i++ ) {
-		vkpt.guide[i] = VK_CreateImage( "path tracing guide", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 		vkpt.pingD[i] = VK_CreateImage( "filtered diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 		vkpt.pingS[i] = VK_CreateImage( "filtered specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 		vkpt.histD[i] = VK_CreateImage( "diffuse history", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
@@ -494,10 +531,42 @@ static void VK_PT_EnsureTargets( void ) {
 		vkpt.moments[i] = VK_CreateImage( "denoiser moments", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 		vkpt.length[i] = VK_CreateImage( "denoiser history length", vkr.width, vkr.height, nvrhi::Format::R16_FLOAT );
 	}
-	vkpt.targetWidth = vkr.width;
-	vkpt.targetHeight = vkr.height;
-	vkpt.historySerial = 0;
-	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// the window has a new size
+}
+
+/*
+====================
+VK_PT_PrepareFfx
+
+	Hands the light over to AMD's denoiser. False: our own has to do it.
+====================
+*/
+static bool VK_PT_PrepareFfx( bool history ) {
+	vkpt.ffxD = vkpt.ffxS = NULL;
+	if ( !vkpt.denoise || !VK_Denoiser_Active( DENOISE_PT_DIFFUSE ) ) {
+		VK_Denoiser_Free( DENOISE_PT_DIFFUSE );
+		VK_Denoiser_Free( DENOISE_PT_SPECULAR );
+		return false;
+	}
+	vkDenoiserInputs_t in;
+	memset( &in, 0, sizeof( in ) );
+	in.guide = vkpt.guide[vkpt.cur];
+	in.prevGuide = vkpt.guide[vkpt.cur ^ 1];
+	in.width = vkpt.width;
+	in.height = vkpt.height;
+	in.scale = 1;
+	in.history = history;
+	in.invRows = vkpt.in.invRows;
+	in.viewOrigin = vkpt.in.viewOrigin;
+	in.signal = vkpt.noisyD;
+	nvrhi::ITexture *diffuse = VK_Denoiser_Prepare( DENOISE_PT_DIFFUSE, in );
+	in.signal = vkpt.noisyS;
+	nvrhi::ITexture *specular = VK_Denoiser_Prepare( DENOISE_PT_SPECULAR, in );
+	if ( !diffuse || !specular ) {
+		return false;
+	}
+	vkpt.ffxD = diffuse;
+	vkpt.ffxS = specular;
+	return true;
 }
 
 /*
@@ -574,7 +643,10 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 		VK_PT_Dispatch( cmd, PTP_TRACE, cur, true );
 	}
 	int source = 0;
-	if ( vkpt.denoise ) {
+	if ( vkpt.ffxD ) {
+		VK_Denoiser_Dispatch( cmd, DENOISE_PT_DIFFUSE );
+		VK_Denoiser_Dispatch( cmd, DENOISE_PT_SPECULAR );
+	} else if ( vkpt.denoise ) {
 		VK_PT_Dispatch( cmd, PTP_TEMPORAL, cur, false );
 		source = 1;
 		if ( vkpt.iterations == 0 ) {
@@ -631,6 +703,8 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	// also needs the a-trous pass that writes it
 	const bool history = vkpt.historySerial != 0 && vkpt.historySerial + 1 == vkr.frameSerial
 		&& vkpt.historyWidth == vkpt.width && vkpt.historyHeight == vkpt.height;
+	const bool ffx = VK_PT_PrepareFfx( history );
+	VK_PT_EnsureDenoiser( vkpt.denoise && !ffx );
 
 	vkPTConstants_t &c = vkpt.frameConstants;
 	memset( &c, 0, sizeof( c ) );
@@ -687,6 +761,6 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	vkpt.historySerial = vkr.frameSerial;
 	vkpt.historyWidth = vkpt.width;
 	vkpt.historyHeight = vkpt.height;
-	vkpt.historyDenoised = vkpt.denoise;
+	vkpt.historyDenoised = vkpt.denoise && !ffx;
 	return true;
 }

@@ -32,7 +32,7 @@ layout( set = 0, binding = 18 ) uniform texture2D motion;		// uv now - uv last f
 layout( set = 0, binding = 23 ) uniform texture2D prevGuide;	// last frame: octahedral normal, view distance
 layout( std430, set = 0, binding = 24 ) readonly buffer PrevReservoirs { Reservoir prevReservoirs[]; };
 layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
-layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance, roughness
 
 /*
 ====================
@@ -63,7 +63,7 @@ void main() {
 		return;
 	}
 	PTSurface s = LoadSurface( pixel );
-	imageStore( guide, pixel, vec4( OctEncode( s.n ), s.w, 0.0 ) );
+	imageStore( guide, pixel, vec4( OctEncode( s.n ), s.w, s.roughness ) );
 	if ( s.unlit ) {
 		outReservoirs[index] = r;
 		return;

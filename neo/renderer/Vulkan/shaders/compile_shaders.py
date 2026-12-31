@@ -56,7 +56,7 @@ for name in sources:
 with tempfile.TemporaryDirectory() as tmp:
 	for name, source, options in builds:
 		spv = os.path.join( tmp, name + '.spv' )
-		# AMD's headers are in libs/fsr3upscaler
+		# AMD's headers are in libs/fsr3upscaler, the denoiser's in its folder denoiser
 		res = subprocess.run( [ glslang, '--target-env', 'vulkan1.3', '-I../../../libs/fsr3upscaler', *options, '-V', source, '-o', spv ], cwd=here,
 							  capture_output=True, text=True )
 		if res.returncode != 0:
