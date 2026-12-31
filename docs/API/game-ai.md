@@ -453,16 +453,14 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idAI::CheckForEnemy( void )`
 - method `bool idAI::ParticlesActive( void )`
 - method `idWoundReact &idAI::WoundReact( void )` Wound Reactions
-- method `static int idAI::ScriptFrameTics( void )` What sys.getFrameTime() has to tell the running script, in tics.
 - method `void idAI::HeardSound( idEntity *ent, const char *action )`
 - variable `static idEventFunc<idAI>[] idAI::eventCallbacks`
 - variable `static idTypeInfo idAI::Type`
-- variable `static int idAI::scriptFrameTics` Entity Component System
 - member `bool idAI::af_push_moveables` allow the articulated figure to push moveable objects
 - member `bool idAI::allowHiddenMovement` allows character to still move around while hidden
 - member `bool idAI::allowJointMod`
 - member `bool idAI::allowMove` disables any animation movement
-- member `bool idAI::decides` this tic is one of its turns
+- member `bool idAI::decides` Entity Component System this tic is one of its turns
 - member `bool idAI::disableGravity` disables gravity and allows vertical movement by the animation
 - member `bool idAI::ignore_obstacles`
 - member `bool idAI::lastHitCheckResult` weapon/attack vars
@@ -751,6 +749,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_burnAllEnemies "0"` every dead enemy burns away like the demons do (0 = original)
 - cvar `g_burnAwayDelay "2.5"` seconds a dead enemy lies before it burns away with g_burnAllEnemies
 - cvar `g_burnStockParticles "0"` also spawn the original burn-away particles when the renderer draws its own embers (r_vkEmbers)
+- method `bool idAI::CanReachEnemy( void )` was part of Event_CanReachEnemy
 - method `bool idAI::KeepCorpse( void ) const` True while this enemy lies dead and visible and corpses are kept. Hidden bodies (gibbed, or waiting to be resurrected) may still go.
 - method `static idClass *idAI::CreateInstance( void )`
 - method `virtual idTypeInfo *idAI::GetType( void ) const`

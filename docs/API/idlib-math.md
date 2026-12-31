@@ -1569,14 +1569,20 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef bool soaMask_t`
 - typedef `typedef float soaFloat_t` Scalar level: the reference
+- function `static bool SOA_NO_BITS( const int *p, int bits )`
 - function `static double SoA_Seconds( void )`
+- function `static int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits )`
 - function `static int SOA_STORE_NOT_MASK( unsigned char *out, bool m )`
 - function `static int SoA_CullBoxesLevel( int level, const idPlane *planes, int numPlanes, const boundsSoA_t &boxes, unsigned char *visible )`
 - function `static int SoA_CullSpheresLevel( int level, const idPlane *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible )`
 - function `static int SoA_DetectLevel( void )`
 - function `static int SoA_OBBLevel( int level, const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap )`
+- function `static int SoA_TestCollisionLevel( int level, double &ms )` The kernels of the collision detection. The sides have to be those of idPluecker to the last bit: many of the lines here share an end point, so that the sign hangs on the rounding. Returns the number of wrong answers.
 - function `static int SoA_Width( int level )` Vector part [0, vecEnd) at the current level, the tail always in scalar code
+- function `static unsigned int SoA_SplitPairsLevel( int level, unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `static void SoA_CullBoxGroupsLevel( int level, const boxGroupQuery_t &query, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )`
 - function `static void SoA_LerpLevel( int level, const float *a, const float *b, float t, float *out, int num )`
+- function `static void SoA_LineSidesLevel( int level, const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )`
 - function `static void SoA_TransformLevel( int level, const float[12] m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int num )`
 - variable `static int soaLevel` Dispatch
 - variable `static int soaSupported`
@@ -1587,10 +1593,13 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define SOA_FN( name )`
 - macro `#define SOA_LINKAGE`
 - macro `#define SOA_LOAD( p )`
+- macro `#define SOA_MASK_ALL( m )`
 - macro `#define SOA_MASK_NONE()`
 - macro `#define SOA_MASK_OR( a, b )`
 - macro `#define SOA_MUL( a, b )`
+- macro `#define SOA_NOT_MASK_BITS( m )`
 - macro `#define SOA_SET1( x )`
+- macro `#define SOA_SIGN_BITS( a )`
 - macro `#define SOA_STORE( p, v )`
 - macro `#define SOA_SUB( a, b )`
 - macro `#define SOA_W`
@@ -1602,14 +1611,22 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static int idSIMDSoA::GetLevel( void )`
 - method `static int idSIMDSoA::GetSupportedLevel( void )` what the CPU could do
 - method `static int idSIMDSoA::OBBOverlapsBoxes( const idVec3 &center, const idMat3 &axis, const idVec3 &extents, const boundsSoA_t &boxes, unsigned char *overlap )` oriented box (rows of 'axis' are its axes, 'extents' its half sizes) against many AABBs, for light / decal binning into grid cells. Separating axis test on the 6 face axes: exact for no overlap along those axes, conservative otherwise (may report an overlap of boxes that only the 9 edge axes would separate).
+- method `static unsigned int idSIMDSoA::SplitPairs( unsigned int sides, const unsigned int *pairMasks, int num )` bit k is set when sides has exactly one of the two bits of pairMasks[k]; num is rounded up like in linesSoA_t
+- method `static void idSIMDSoA::CullBoxGroups( const boxGroupQuery_t &query, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests groups of 8 boxes, bit k of passed[i] is set when box k of group i isn't thrown out
 - method `static void idSIMDSoA::Init( int maxLevel )` picks the best level the CPU and OS support, at most maxLevel (-1 = no limit). Also called lazily.
 - method `static void idSIMDSoA::Lerp( const float *a, const float *b, float t, float *out, int num )` out = a + ( b - a ) * t, e.g. blending two animation poses stored as SoA float streams
+- method `static void idSIMDSoA::LineSides( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` for each of the numPl lines pl (6 Pluecker coordinates each): bit k of sides[i] = the sign bit of pl[i].PermutedInnerProduct( lines[k] ), to the last bit the number idPluecker calculates
 - method `static void idSIMDSoA::TransformPoints( const float[12] m, const float *x, const float *y, const float *z, float *outX, float *outY, float *outZ, int num )` out = m * (x, y, z, 1) for a row major 3x4 matrix (rows: x, y, z; column 3 = translation)
 
 ## neo/idlib/math/SimdSoA.h (ours)
 
 - typedef `typedef struct boundsSoA_t boundsSoA_t`
+- typedef `typedef struct boxGroupQuery_t boxGroupQuery_t` What the boxes of a group are tested against. A box is thrown out when it has none of the contents, it doesn't touch mins / maxs, its plane faces along dir: normal * dir > dirSlack, it is further than slabDist from one of the slab planes, all of the box center +- extents is on one side of its plane, by more than sideSlack. The slacks make up for rounding: a box that a careful test would keep ...
+- typedef `typedef struct boxGroupSoA_t boxGroupSoA_t`
+- typedef `typedef struct linesSoA_t linesSoA_t`
 - typedef `typedef struct spheresSoA_t spheresSoA_t`
+- constant `const int SOA_BOX_GROUP` Eight boxes with a plane each, side by side: the polygons or brushes of a collision model (cm/). The fixed width keeps the fields of the same eight on neighbouring cache lines at every level; SSE4.1 does them in two halves.
+- constant `const int SOA_MAX_LINES` Up to 32 lines in Pluecker coordinates, p[k] holds coordinate k of all of them. num is rounded up to a multiple of 8 by the kernels, the places up to there have to hold numbers.
 - struct `struct boundsSoA_t`
 - member `const float *boundsSoA_t::maxX`
 - member `const float *boundsSoA_t::maxY`
@@ -1618,10 +1635,36 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const float *boundsSoA_t::minY`
 - member `const float *boundsSoA_t::minZ`
 - member `int boundsSoA_t::num`
+- struct `struct boxGroupQuery_t` What the boxes of a group are tested against. A box is thrown out when it has none of the contents, it doesn't touch mins / maxs, its plane faces along dir: normal * dir > dirSlack, it is further than slabDist from one of the slab planes, all of the box center +- extents is on one side of its plane, by more than sideSlack. The slacks make up for rounding: a box that a careful test would keep ...
+- member `float boxGroupQuery_t::dirSlack`
+- member `float boxGroupQuery_t::sideSlack`
+- member `float[2] boxGroupQuery_t::slabDist`
+- member `float[2][4] boxGroupQuery_t::slab`
+- member `float[3] boxGroupQuery_t::center`
+- member `float[3] boxGroupQuery_t::dir`
+- member `float[3] boxGroupQuery_t::extents`
+- member `float[3] boxGroupQuery_t::maxs`
+- member `float[3] boxGroupQuery_t::mins`
+- member `int boxGroupQuery_t::contents`
+- struct `struct boxGroupSoA_t`
+- member `float[8] boxGroupSoA_t::maxX`
+- member `float[8] boxGroupSoA_t::maxY`
+- member `float[8] boxGroupSoA_t::maxZ`
+- member `float[8] boxGroupSoA_t::minX`
+- member `float[8] boxGroupSoA_t::minY`
+- member `float[8] boxGroupSoA_t::minZ`
+- member `float[8] boxGroupSoA_t::normalX`
+- member `float[8] boxGroupSoA_t::normalY`
+- member `float[8] boxGroupSoA_t::normalZ`
+- member `float[8] boxGroupSoA_t::planeD`
+- member `int[8] boxGroupSoA_t::contents` 0 for an empty place: never passes
 - class `class idSIMDSoA` The kernels. Each call goes to the fastest version the processor can run.
 - constant `idSIMDSoA::LEVEL_AVX2 = 2`
 - constant `idSIMDSoA::LEVEL_SCALAR = 0`
 - constant `idSIMDSoA::LEVEL_SSE41 = 1`
+- struct `struct linesSoA_t`
+- member `float[6][32] linesSoA_t::p`
+- member `int linesSoA_t::num`
 - struct `struct spheresSoA_t`
 - member `const float *spheresSoA_t::radius`
 - member `const float *spheresSoA_t::x`
@@ -1634,6 +1677,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef __m256 soaFloat_t`
 - typedef `typedef __m256 soaMask_t`
 - function `bool SoA_HaveAVX2Kernels( void )`
+- function `static __m256 SOA_NO_BITS( const int *p, int bits )` lanes whose integer has none of the bits
+- function `static int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits )` one bit for each lane that has some, but not all, of its own bits in 'bits'
 - function `static int SOA_STORE_NOT_MASK( unsigned char *out, __m256 m )` writes 1 for lanes NOT set in the mask, returns how many
 - macro `#define SOA_ABS( a )`
 - macro `#define SOA_ADD( a, b )`
@@ -1641,10 +1686,13 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define SOA_FMA( a, b, c )`
 - macro `#define SOA_FN( name )`
 - macro `#define SOA_LOAD( p )`
+- macro `#define SOA_MASK_ALL( m )`
 - macro `#define SOA_MASK_NONE()`
 - macro `#define SOA_MASK_OR( a, b )`
 - macro `#define SOA_MUL( a, b )`
+- macro `#define SOA_NOT_MASK_BITS( m )`
 - macro `#define SOA_SET1( x )`
+- macro `#define SOA_SIGN_BITS( a )`
 - macro `#define SOA_STORE( p, v )`
 - macro `#define SOA_SUB( a, b )`
 - macro `#define SOA_W`
@@ -1654,6 +1702,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef __m128 soaFloat_t`
 - typedef `typedef __m128 soaMask_t`
 - function `bool SoA_HaveSSE41Kernels( void )` true when the file was compiled with the instruction set (false on other architectures / compilers)
+- function `static __m128 SOA_NO_BITS( const int *p, int bits )` lanes whose integer has none of the bits
+- function `static int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits )` one bit for each lane that has some, but not all, of its own bits in 'bits'
 - function `static int SOA_STORE_NOT_MASK( unsigned char *out, __m128 m )` writes 1 for lanes NOT set in the mask, returns how many
 - macro `#define SOA_ABS( a )`
 - macro `#define SOA_ADD( a, b )`
@@ -1661,10 +1711,13 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define SOA_FMA( a, b, c )`
 - macro `#define SOA_FN( name )`
 - macro `#define SOA_LOAD( p )`
+- macro `#define SOA_MASK_ALL( m )`
 - macro `#define SOA_MASK_NONE()`
 - macro `#define SOA_MASK_OR( a, b )`
 - macro `#define SOA_MUL( a, b )`
+- macro `#define SOA_NOT_MASK_BITS( m )`
 - macro `#define SOA_SET1( x )`
+- macro `#define SOA_SIGN_BITS( a )`
 - macro `#define SOA_STORE( p, v )`
 - macro `#define SOA_SUB( a, b )`
 - macro `#define SOA_W`
@@ -1680,10 +1733,19 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static int CullBoxes_Scalar( const float *planes, int numPlanes, const boundsSoA_t &b, unsigned char *visible, int begin, int end )`
 - function `static int CullSpheres_Scalar( const float *planes, int numPlanes, const spheresSoA_t &s, unsigned char *visible, int begin, int end )`
 - function `static int OBBOverlapsBoxes_Scalar( const float *obb, const boundsSoA_t &b, unsigned char *overlap, int begin, int end )` obb: center[3], axes[9] (rows), extents[3], worldRadius[3] (OBB half size along each world axis), absAxes[9] (absolute values of axes)
+- function `static unsigned int SplitPairs_Scalar( unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `static void CullBoxGroups_Scalar( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests the cheap and most telling things first: most groups are done after the contents and the bounds
 - function `static void Lerp_Scalar( const float *a, const float *b, float t, float *out, int begin, int end )`
+- function `static void LineSides_Scalar( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` The products are added in the order of idPluecker::PermutedInnerProduct, and without fused multiply-add: the sign has to be the one that function gives, also when the lines (nearly) touch.
 - function `static void TransformPoints_Scalar( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
+- function `unsigned int SplitPairs_AVX2( unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `unsigned int SplitPairs_SSE41( unsigned int sides, const unsigned int *pairMasks, int num )`
+- function `void CullBoxGroups_AVX2( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests the cheap and most telling things first: most groups are done after the contents and the bounds
+- function `void CullBoxGroups_SSE41( const boxGroupQuery_t &q, const boxGroupSoA_t *groups, int numGroups, unsigned char *passed )` tests the cheap and most telling things first: most groups are done after the contents and the bounds
 - function `void Lerp_AVX2( const float *a, const float *b, float t, float *out, int begin, int end )`
 - function `void Lerp_SSE41( const float *a, const float *b, float t, float *out, int begin, int end )`
+- function `void LineSides_AVX2( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` The products are added in the order of idPluecker::PermutedInnerProduct, and without fused multiply-add: the sign has to be the one that function gives, also when the lines (nearly) touch.
+- function `void LineSides_SSE41( const float *pl, int numPl, const linesSoA_t &lines, unsigned int *sides )` The products are added in the order of idPluecker::PermutedInnerProduct, and without fused multiply-add: the sign has to be the one that function gives, also when the lines (nearly) touch.
 - function `void TransformPoints_AVX2( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
 - function `void TransformPoints_SSE41( const float *m, const float *x, const float *y, const float *z, float *ox, float *oy, float *oz, int begin, int end )`
 

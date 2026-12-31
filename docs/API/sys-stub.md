@@ -393,4 +393,4 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/sys/stub/stub_render.cpp (ours)
 
-- function `bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB )` video memory: used by this process, allowed by the system, size of the card. False = unknown.
+- function `bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB )` Also used to keep the textures inside the card's memory (ImageStreaming.cpp). The driver asks the operating system, which took almost half of the scene step when every view did it, so the answer is kept for a while. Main and render thread.

@@ -11,16 +11,18 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkTargetFramebuffer_t vkTargetFramebuffer_t` a framebuffer for drawing into one mip level / cube face of a texture (copies)
 - function `bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IBindingSet *set0, nvrhi::IBuffer *volatileCB, const void *uniforms, size_t uniformBytes, bool needSkyCoords )` draws a surface of the current view with a pipeline whose set 0 holds one volatile constant buffer (written with the uniforms) and set 1 the bindless table; false when nothing was drawn
 - function `bool VK_Backend_IsHistoryView( void )` true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame); subviews and GUI 3D views go through the same passes but keep the frame history untouched
+- function `bool VK_Backend_IsSecondEye( void )` what follows the world and not the view was done for the first one
 - function `bool VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords )`
 - function `bool VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect )`
 - function `const viewDef_t *VK_Backend_View( void )`
 - function `float VK_WeaponFovScale( const viewDef_t *view )`
 - function `int VK_Backend_DepthBiasIndex( float polygonOffset )` depth bias of a material's polygon offset: an index for pipeline keys, and its values
-- function `nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed, nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst )` For surfaces that are added to the picture: tested against the depth buffer but not written to it, the alpha stays
+- function `int VK_PrepareMaterials( void )` makes every pipeline that the loaded materials can need, returns how many were new
 - function `nvrhi::IInputLayout *VK_Backend_StageInput( bool packed )` idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6) does the surface draw from the scene pools, with packed vertexes? Then the pipeline must, too
 - function `nvrhi::RasterCullMode VK_Backend_CullMode( int cullType )` a material cull type in the current view (mirrors swap the culled side)
-- function `static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name )` The stock heatHaze, heatHazeWithMask and heatHazeWithMaskAndVertex programs: a scrolled normal map shifts the _currentRender lookup, scaled down with distance. Same math as the old renderer's distortion map port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock programs. Other ARB program stages stay undrawn.
 - function `static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeometry_t &out )`
+- function `static bool VK_HalfResMaterial( const idMaterial *material )`
+- function `static bool VK_HalfResStage( const shaderStage_t *stage )` Whether the layer can hold it. VK_SetSoftParticle fades just these three blends, and only a faded stage hides behind the scene
 - function `static bool VK_HalfResSurface( const drawSurf_t *surf, nvrhi::Rect &rect )` Whether a surface can go into the layer: soft particles (the layer has no depth test, their shader does it), large enough on screen that the picture on them is magnified, with stages that add or cover.
 - function `static bool VK_IsFramebufferSubview( const drawSurf_t *surf )`
 - function `static bool VK_IsPortalSkyView( const viewDef_t *view )`
@@ -28,16 +30,17 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_PortalSkyReplaces( const drawSurf_t *surf )` true: this surface shows this frame's portal sky picture instead of its own stages
 - function `static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb )` Everything is made when it is first needed: a normal monitor doesn't pay for it.
 - function `static bool VK_ScissorRect( const idScreenRect &sc, nvrhi::Rect &scissor )` The draw of a surface with any pipeline whose set 0 has one volatile constant buffer (the stage programs and the forward interaction pass): geometry, viewport with the weapon depth range, the surface's scissor, uniforms and the indexed draw. False when nothing drew. the scissor of VK_Backend_DrawSurfaceWith, shared with the ember draw; false when it is empty
+- function `static bool VK_StreamIndexes( const srfTriangles_t *tri, vkGeometry_t &out )` The index list of a surface whose vertexes are in video memory already, copied once per frame
 - function `static const char *VK_DrawResultName( int result )`
 - function `static const vkSubviewCopy_t *VK_FindSubviewCopy( const drawSurf_t *surf )`
 - function `static int VK_DepthBiasIndex( float factor, float units )`
 - function `static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs )` RB_STD_DrawShaderPasses()
+- function `static int VK_NewStageProgram( const newShaderStage_t *newStage )` The VK_PROGRAM_* that stands in for a stage's ARB program, -1 when there is none and the stage stays undrawn
 - function `static int VK_SceneDepthSlot( void )`
 - function `static nvrhi::BlendFactor VK_DstBlend( int bits )`
 - function `static nvrhi::BlendFactor VK_SrcBlend( int bits )`
-- function `static nvrhi::GraphicsPipelineDesc VK_BlitPipelineDesc( nvrhi::IShader *fs )`
 - function `static nvrhi::IBindingSet *VK_BlitSet( nvrhi::ITexture *texture )`
-- function `static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program, bool packed )` Program selects the fragment shader (VK_PROGRAM_*) + packed
+- function `static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program, bool packed, bool halfRes )` Program selects the fragment shader (VK_PROGRAM_*), halfRes the layer of vk_halfres.cpp. A new use of a program or of state bits belongs into VK_PrepareMaterial, too
 - function `static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror )` GL_Cull() as a Vulkan cull mode: Doom 3's triangles are clockwise, so "front sided" materials cull the front faces of OpenGL's default (counter clockwise) winding, and mirrors swap the culled side
 - function `static nvrhi::ShaderHandle VK_CreateShader( const char *name, nvrhi::ShaderType type, bool packedInput )` + packedInput
 - function `static vkTextureRef_t VK_ImageRef( idImage *image )`
@@ -45,7 +48,9 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_BlendLight( const viewLight_t *vLight )` RB_BlendLight: the light's projected and falloff images, blended with each stage's blend mode
 - function `static void VK_DrawDiffusePreview( const drawSurf_t *surf )` Preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
 - function `static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage )`
+- function `static void VK_DrawMarsSky( drawSurf_t **drawSurfs, int numDrawSurfs )` After the composite, before the smoke that floats in front of it
 - function `static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs )` After the composite (like the mirror copies): the sky picture into the portal sky surfaces
+- function `static void VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, int program )` The stock heatHaze, heatHazeWithMask and heatHazeWithMaskAndVertex programs: a scrolled normal map shifts the _currentRender lookup, scaled down with distance. Same math as the old renderer's distortion map port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock programs. Other ARB program stages stay undrawn.
 - function `static void VK_DrawSubviewCopies( drawSurf_t **drawSurfs, int numDrawSurfs )` After the composite: the subview pictures into their surfaces (same depth as the depth fill drew)
 - function `static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, int stateBits, float polygonOffset, bool needSkyCoords, int program, int cullType )` Records one draw of a surface with the given uniforms and GL state bits; program is a VK_PROGRAM_*, cullType overrides the material's cull type when >= 0 (the fog volume's back faces)
 - function `static void VK_DrawView( const viewDef_t *view )`
@@ -57,6 +62,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_FogSurface( const viewLight_t *vLight, const drawSurf_t *surf, const idPlane[4] fogPlanes, const float[4] color, const vkTextureRef_t &fog, const vkTextureRef_t &fogEnter, int stateBits, int cullType )` RB_T_BasicFog: the fog image along the view direction, faded by the fog enter image at the light's top plane
 - function `static void VK_HalfResChoose( const drawSurf_t *surf )` Decides where the surface is drawn; keeps the order of everything that overlaps
 - function `static void VK_HalfResFlush( void )` The layer goes over the picture
+- function `static void VK_PrepareLightVolume( const idMaterial *lightShader, bool packed )` Fog and blend lights are drawn over whatever surfaces they reach
+- function `static void VK_PrepareMaterial( const idMaterial *material, bool mirror, bool packed )` What the functions above ask for when they draw the material, in this winding and vertex format. The conditions of its stages can change at any time, so all stages count.
 - function `static void VK_RemasterImage( int[4] info, const newShaderStage_t *newStage, int unit )`
 - function `static void VK_RemasterScreenUniforms( vkStageUniforms_t &u, idImage *current )` The screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height, time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area
 - function `static void VK_RenderShaderPasses( const drawSurf_t *surf )` RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
@@ -80,7 +87,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, int dstX, int dstY, nvrhi::ITexture *src, int srcX, int srcY, int w, int h )` draws src (top-down render target) into a texture region keeping OpenGL's row order (see above)
 - function `void VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes, idImage *image, float brightness )` The GPU embers and sparks (vk_embers.cpp, vk_sparks.cpp): world space quads that their compute passes wrote, drawn additively with depth test and no depth write, through the plain stage program
 - function `void VK_Backend_Init( void )` Back end (vk_backend.cpp)
-- function `void VK_Backend_PrecompileMaterial( const idMaterial *material )` Creates the pipelines VK_FillDepth, VK_DrawDiffusePreview and VK_DrawShaderPasses ask for when they draw the material in a 3D view (normal and mirrored) or in 2D, so a level never compiles one mid game. Called for every material the level loaded; the depth biases come from the current r_offset cvars.
+- function `void VK_Backend_OrderSurfacePipeline( nvrhi::GraphicsPipelineHandle &pipeline, nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed, nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst )` For surfaces that are added to the picture: tested against the depth buffer but not written to it, the alpha stays
 - function `void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex )` presents backColor into the acquired swapchain image (gamma applied), then ImGui draws on top
 - function `void VK_Backend_SceneViewport( float *minX, float *minY )` top left corner of the scene in the framebuffer; the pixels a surface may touch
 - function `void VK_Backend_Shutdown( void )`
@@ -137,7 +144,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::ShaderHandle presentFS`
 - member `nvrhi::ShaderHandle stageFS`
 - member `nvrhi::ShaderHandle stageVS` shaders
-- member `nvrhi::ShaderHandle[5] programFS`
+- member `nvrhi::ShaderHandle[6] programFS`
 - member `nvrhi::TextureHandle sceneDepthCopy` soft particles read a copy of the view's opaque depth, made once per view at its first soft particle surface (backDepth itself is the bound attachment)
 - member `nvrhi::Viewport viewport` top-down window framebuffer pixels
 - member `std::unordered_map<int, nvrhi::GraphicsPipelineHandle> copyPipelines` by format
@@ -160,11 +167,12 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `VK_DRAW_OK = 0`
 - constant `VK_DRAW_RING_FULL = 4`
 - constant `VK_DRAW_SKIPPED = -1` the material rules drew nothing (no enabled stage, translucent, ...)
-- constant `VK_NUM_PROGRAMS = 5`
+- constant `VK_NUM_PROGRAMS = 6`
 - constant `VK_PROGRAM_HEAT_HAZE = 2` heathaze.frag: the stock heatHaze ARB programs
 - constant `VK_PROGRAM_LIGHT_VOLUME = 1` lightvolume.frag: fog and blend lights
 - constant `VK_PROGRAM_REMASTER_GLASS = 3` remaster_glass.frag: stages that name d3remaster_glass.vfp
 - constant `VK_PROGRAM_REMASTER_LIQUID = 4` remaster_liquid.frag: stages that name d3remaster_liquid.vfp
+- constant `VK_PROGRAM_SKY = 5` sky.frag: the sky of Mars
 - constant `VK_PROGRAM_STAGE = 0` stage.frag: one material stage
 - constant `VK_TG_DIFFUSE_CUBE = 1`
 - constant `VK_TG_EXPLICIT = 0`
@@ -174,7 +182,10 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `VK_TT_2D = 0`
 - constant `VK_TT_3D = 2`
 - constant `VK_TT_CUBE = 1`
+- constant `static const int VK_FOG_STATE`
+- constant `static const int VK_GLOW_STATE`
 - constant `static const int VK_HALFRES_MAX_COMPOSITES` a view that keeps switching between the layer and other surfaces would pay more for the switches than it saves
+- constant `static const int VK_MARS_SKY_STATE` added to the black that the sky left in the lit image, with the glow of the fog in front of it
 - constant `static const int VK_MAX_SUBVIEW_COPIES` Mirrors and other framebuffer subviews: the old renderer drew the subview into the framebuffer first and the main view kept those pixels (its depth fill multiplies the subview surface by 1). The new pipeline composites the lit image over the whole view afterwards, which erased the picture. So the subview's area is copied into a texture when the subview is done, and the main view draws its ...
 - constant `static const int VK_PIPELINE_STATE_BITS` the state bits that are pipeline state (the alpha test bits are handled in the shader)
 - constant `static const uint32_t VK_MAX_STAGE_DRAWS` stage draws per frame; every draw writes a new version of the volatile constant buffer, and NVRHI keeps the versions of all frames in flight in one ring
@@ -354,20 +365,40 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/vk_common.cpp
 
+- typedef `typedef struct vkPipelineOrder_t vkPipelineOrder_t` Pipelines The driver translates a shader for the graphics card when a pipeline is made of it, which takes from a millisecond to most of a second. So every pipeline is made here, before the level starts: the ones that are always the same in the Init of their pass one for each kind of material VK_PrepareMaterials (vk_backend.cpp), on all cores One that is still made in play gets a line in the ...
+- function `int VK_EndPipelines( void )` One of each shader first: the driver keeps the translation, and the others, which only differ in blending or culling, find it instead of all translating the same shader at once
 - function `nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility )` an empty layout with the binding numbers our shaders use
 - function `nvrhi::BindingLayoutHandle VK_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility )` the layout a set fits into: only its slots and types count, the resources may still be NULL
 - function `nvrhi::BufferHandle VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written, nvrhi::ResourceStates state )` written = shaders write it
 - function `nvrhi::BufferHandle VK_CreateConstants( const char *name, uint64_t bytes )`
 - function `nvrhi::BufferHandle VK_CreateIndirectArgs( const char *name, uint64_t bytes, nvrhi::ResourceStates state )`
 - function `nvrhi::BufferHandle VK_CreateReadback( const char *name, uint64_t bytes )`
+- function `nvrhi::ComputePipelineHandle VK_CreateComputePipeline( const nvrhi::ComputePipelineDesc &desc )` Pipelines take long to make, so nothing calls vkr.device for them: these tell the log about one that is made in play
 - function `nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, nvrhi::IBindingLayout *layout, bool bindless )` NULL without shader or layout; bindless = the shader also reads the texture table (set 1)
+- function `nvrhi::FramebufferInfo VK_BackTarget( void )`
+- function `nvrhi::GraphicsPipelineDesc VK_FullscreenDesc( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout )` one triangle over the whole target: no depth, no blending
+- function `nvrhi::GraphicsPipelineHandle VK_CreateGraphicsPipeline( const nvrhi::GraphicsPipelineDesc &desc, const nvrhi::FramebufferInfo &target )`
 - function `nvrhi::IBindingSet *VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSetDesc &madeFrom, const nvrhi::BindingSetDesc &desc, nvrhi::IBindingLayout *layout )` makes the set again only when desc differs from what it was made from; NULL while a resource is missing
+- function `nvrhi::MeshletPipelineHandle VK_CreateMeshletPipeline( const nvrhi::MeshletPipelineDesc &desc, const nvrhi::FramebufferInfo &target )`
 - function `nvrhi::ShaderHandle VK_LoadShader( const char *name, nvrhi::ShaderType type, bool packedInput )` NULL (with a warning) when the shader isn't in vk_shaders.cpp; packedInput as in VK_FindShaderBinary
 - function `nvrhi::TextureHandle VK_CreateImage( const char *name, int width, int height, nvrhi::Format format, int mips, int depth )` an image that shaders write; depth 0 = 2D
+- function `static void VK_PipelineMade( const nvrhi::IShader *shader, bool made, double start )` On any thread
+- function `static void VK_PipelinesJob( void *data, int begin, int end )`
 - function `void VK_AddSamplers( nvrhi::BindingSetDesc &set )`
 - function `void VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas )`
 - function `void VK_AddSceneLayout( nvrhi::BindingLayoutDesc &layout )`
+- function `void VK_BeginPipelines( void )` what VK_OrderPipeline gets between Begin and End is made at the End, on all cores; pipeline has to stay where it is until then. Outside of them it is made at once. End returns how many there were
+- function `void VK_LatePipelines( int &made, double &ms )` shaders that were prepared for the graphics card in play, which should have happened while loading (vk_common.cpp)
+- function `void VK_OrderPipeline( nvrhi::GraphicsPipelineHandle &pipeline, const nvrhi::GraphicsPipelineDesc &desc, const nvrhi::FramebufferInfo &target )`
 - function `void VK_SceneBuffers( nvrhi::IBuffer *[6] buffers )`
+- variable `static bool vkOrdering` between VK_BeginPipelines and VK_EndPipelines
+- variable `static std::atomic<int> vkLateMicroseconds`
+- variable `static std::atomic<int> vkLatePipelines` made in play
+- variable `static std::vector<vkPipelineOrder_t> vkPipelineOrders`
+- struct `struct vkPipelineOrder_t` Pipelines The driver translates a shader for the graphics card when a pipeline is made of it, which takes from a millisecond to most of a second. So every pipeline is made here, before the level starts: the ones that are always the same in the Init of their pass one for each kind of material VK_PrepareMaterials (vk_backend.cpp), on all cores One that is still made in play gets a line in the ...
+- member `nvrhi::FramebufferInfo vkPipelineOrder_t::target`
+- member `nvrhi::GraphicsPipelineDesc vkPipelineOrder_t::desc`
+- member `nvrhi::GraphicsPipelineHandle *vkPipelineOrder_t::pipeline`
 
 ## neo/renderer/Vulkan/vk_decals.cpp (ours)
 
@@ -453,7 +484,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
 - cvar `r_decalVolumesRays "1"` r_decalVolumes: decals are in reflections and tint the bounce light
-- cvar `r_vkShowDecalBlocks "0"` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - struct `struct decalGrid_t` one of the two grids
 - member `const void *[6] decalGrid_t::setKey`
 - member `nvrhi::BindingSetHandle decalGrid_t::set`
@@ -548,6 +578,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost )` NVRHI asks the driver how far a queue is with a call that throws when the device is lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
 - function `double VK_GpuWaitMs( void )` so far, since it was taken
 - function `double VK_TakeGpuWaitMs( void )`
+- function `nvrhi::ICommandList *VK_CopyList( void )` What is recorded here runs on the copy queue while the graphics card draws, before the frame and upload lists recorded so far. Only for new resources and for parts of buffers that no frame in flight reads, and everything that is written to such a buffer has to come this way: the two queues know nothing of each other's order.
 - function `nvrhi::ICommandList *VK_FrameList( void )` the frame list, opened on first use in a frame
 - function `nvrhi::ICommandList *VK_UploadList( void )` where texture uploads go right now: the frame list while a frame is recorded, else the upload list
 - function `nvrhi::Rect VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight )` converts a rectangle with OpenGL's bottom-left origin in a target of the given height
@@ -559,8 +590,11 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_CreateSwapchain( void )`
 - function `static bool VK_HasExtension( const std::vector<vk::ExtensionProperties> &list, const char *name )`
 - function `static bool VK_PickPhysicalDevice( void )`
+- function `static bool VK_UseHalfFloats( const vk::PhysicalDeviceProperties &props, const vk::PhysicalDeviceVulkan12Properties &props12, bool shaderFloat16 )` The RTX 2000 cards issue 16-bit maths at twice the rate of 32-bit maths. The later ones don't, and the conversions cost extra. The shaders need small numbers kept, or dark places lose their light (shaders/half.glsl).
 - function `static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily )`
 - function `static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd )` Returns NULL if the device qualifies, otherwise why not a family that has compute but not graphics: work submitted there overlaps the graphics queue
+- function `static int VK_FindCopyFamily( vk::PhysicalDevice pd )` The copy engine shows up as a family that can do nothing else. The video families can copy as well, but belong to the decoder.
+- function `static uint64_t VK_SubmitCopies( void )`
 - function `static void VK_Cleanup( void )`
 - function `static void VK_CollectGarbageChecked( const char *where )`
 - function `static void VK_CrashShot( nvrhi::ICommandList *cmd )`
@@ -573,7 +607,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_NoteCheckpoints( vk::Queue queue, const char *queueName )`
 - function `static void VK_NoteFault( void )`
 - function `static void VK_NoteMemoryUse( void )` Once per second: how much graphics memory the game uses and how much Windows lets it use right now
-- function `static void VK_QueueMessage( bool warning, const char *prefix, const char *text )`
 - function `static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query )`
 - function `static void VK_WaitForFrame( vkFrame_t &frame )`
 - function `unsigned int VK_SDLWindowFlag( void )` SDL window flag the window must be created with (SDL_WINDOW_VULKAN)
@@ -582,14 +615,18 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_DeviceLost( const char *where )` notes everything the driver tells about a lost device for the crash report, then quits with an error
 - function `void VK_EndFrame( void )` executes the frame, presents it and advances to the next frame
 - function `void VK_EnsureBackBuffer( void )` (re)creates the window framebuffer textures for glConfig.vidWidth / vidHeight
+- function `void VK_ExecuteCopies( void )` The next work for the graphics queue waits until the copies are done. The compute queue waits for the graphics queue's scene upload in turn. Called as early as possible: the card is still busy with the frame before, so the wait is over by the time it matters.
+- function `void VK_ExecuteCopiesAhead( void )` Nothing waits for these before VK_WaitForCopiesAhead()
 - function `void VK_FlushFrameList( void )` executes what the frame list recorded so far without waiting; the next VK_FrameList() opens a fresh one. Used in front of the frame graph so its command lists run after the earlier commands.
-- function `void VK_FlushMessages( void )` prints the queued NVRHI / validation layer messages (main thread only)
+- function `void VK_FlushMessages( void )` prints the queued messages (main thread only)
 - function `void VK_MemoryRequests( int &requests, double &ms, int &live )`
 - function `void VK_NoteUpload( uint64_t bytes )` counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
+- function `void VK_QueueMessage( bool warning, const char *prefix, const char *text )` for text from threads that may not print; prefix and text are copied
 - function `void VK_SavePipelineCache( void )` writes the driver's pipeline cache to VK_PIPELINE_CACHE_FILE
 - function `void VK_SetSwapInterval( int interval )` swap interval for the next swapchain (0 = immediate / mailbox, 1 = fifo)
 - function `void VK_Shutdown( void )`
 - function `void VK_SubmitAndWait( void )` executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown); a frame that was being recorded continues in a fresh frame list
+- function `void VK_WaitForCopiesAhead( void )`
 - function `void VK_WaitIdleChecked( const char *where )` quits with an error on a lost device
 - variable `static const char *[5] vkOptionalDeviceExtensions`
 - variable `static const char *[5] vkRequiredDeviceExtensions` extensions every device must have (see the minimum spec at the top of this file)
@@ -609,9 +646,11 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idStrList instanceExtensions`
 - member `int acquireIndex`
 - member `int computeFamily` a queue family that computes but doesn't draw (AMD, NVIDIA, Intel all have one): async compute -1 = none, async passes run on the graphics queue
+- member `int copyFamily` one that only copies, -1 = none
 - member `int createdSwapInterval`
 - member `int swapInterval`
 - member `nvrhi::vulkan::DeviceHandle nvrhiDevice` unwrapped, for the semaphore functions
+- member `size_t pipelineCacheBytes` of the file; the cache only ever grows
 - member `uint32_t queueFamily`
 - member `vk::DebugUtilsMessengerEXT messenger`
 - member `vk::Device device`
@@ -621,6 +660,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `vk::PhysicalDevice physicalDevice`
 - member `vk::PipelineCache pipelineCache` loaded from / saved to VK_PIPELINE_CACHE_FILE
 - member `vk::Queue computeQueue`
+- member `vk::Queue copyQueue`
 - member `vk::Queue queue`
 - member `vk::Semaphore[8] presentSemaphores`
 - member `vk::Semaphore[9] acquireSemaphores`
@@ -628,6 +668,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `vk::SwapchainKHR swapchain`
 - constant `static const size_t VK_MAX_QUEUED_MESSAGES`
 - macro `#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC` Vulkan first: SDL_vulkan.h defines its own handle types (with VK_NULL_HANDLE 0) when vulkan.h isn't included yet, which breaks Vulkan-Hpp. Same configuration as NVRHI's sources (src/vulkan/vulkan-backend.h).
+- cvar `r_vkCopyQueue "1"` Vulkan renderer: new meshes and textures are copied to the graphics card by its copy queue, while it goes on drawing; 0, or a card without one: between two pieces of drawing (needs vid_restart)
+- cvar `r_vkHalfFloats "1"` Vulkan renderer: 16-bit maths in the filters of shadows, reflections and bounce light. 0 = off, 1 = on RTX 2000 cards, 2 = on every card that can (needs vid_restart)
 - cvar `r_vkMemoryBlocks "1"` Vulkan renderer: ray tracing structures share large blocks of video memory; 0 = each asks the driver for memory of its own, which can take milliseconds in a frame with many new ones
 - class `class idVkMessageCallback : nvrhi::IMessageCallback` Passes the messages of the graphics library on to the console.
 - method `virtual void idVkMessageCallback::message( nvrhi::MessageSeverity severity, const char *messageText )`
@@ -897,6 +939,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *set )` RB_CreateSingleDrawInteractions: every light stage times every bump / diffuse / specular group
 - function `void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view )`
 - function `void VK_Forward_Init( void )` Forward lighting of translucent surfaces (vk_forward.cpp) The light interactions of the view lights' translucent surfaces, drawn additively on the frame list after the lit image (the old renderer's translucent interaction passes, with ray traced shadows).
+- function `void VK_Forward_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, int biasIndex, bool packed )`
 - function `void VK_Forward_Shutdown( void )`
 - variable `static struct vkf`
 - member `bool allowSpecular`
@@ -912,7 +955,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BindingSetDesc setDesc`
 - member `nvrhi::BindingSetHandle set` binding set of the scene buffers and TLAS it was made for
 - member `nvrhi::BufferHandle cb`
-- member `nvrhi::IFramebuffer *pipelinesFor`
 - member `nvrhi::ShaderHandle packedVS`
 - member `nvrhi::ShaderHandle ps`
 - member `nvrhi::ShaderHandle vs`
@@ -1078,6 +1120,8 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/vk_gas.cpp (ours)
 
+- enum `enum gasPart_t` What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in both, or the smoke would visibly jerk at 30 steps per second: GAS_MOVE first the picture catches up with the last step, then the gas moves and takes in the puffs GAS_SOLVE pressure and light; the picture goes half of the way to the new state The full rate does both in every ...
+- typedef `typedef enum gasPart_t gasPart_t` What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in both, or the smoke would visibly jerk at 30 steps per second: GAS_MOVE first the picture catches up with the last step, then the gas moves and takes in the puffs GAS_SOLVE pressure and light; the picture goes half of the way to the new state The full rate does both in every ...
 - typedef `typedef std::array<uint8_t, 512> gasFaces_t`
 - typedef `typedef struct gasBlock_t gasBlock_t`
 - typedef `typedef struct gasCompositeParms_t gasCompositeParms_t`
@@ -1120,6 +1164,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void Gas_ReadReports( void )`
 - function `static void Gas_Reset( void )` All blocks go: another level
 - function `static void Gas_SetPage( int index, uint32_t value )`
+- function `static void Gas_ShadeBlocks( nvrhi::ICommandList *cmd, int pass, uint32_t blocks, float share )` Makes the bricks that the picture reads go by share of the way to the newest state
 - function `static void Gas_ShadowPass( nvrhi::ICommandList *cmd, void * )`
 - function `static void Gas_SimItems( nvrhi::BindingSetDesc &d )`
 - function `static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * )`
@@ -1136,24 +1181,29 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static int[5] gasSpans`
 - variable `static struct vkGasBack_s vkgas`
 - constant `GASP_ADVECT = 2`
+- constant `GASP_CATCH_UP = 8`
 - constant `GASP_CLEAR = 1`
-- constant `GASP_COUNT = 12`
+- constant `GASP_COUNT = 13`
 - constant `GASP_DIVERGENCE = 3`
-- constant `GASP_EMBERS = 10`
+- constant `GASP_EMBERS = 11`
 - constant `GASP_LIGHT = 6`
-- constant `GASP_MARCH = 8`
+- constant `GASP_MARCH = 9`
 - constant `GASP_PAGES = 0`
 - constant `GASP_PRESSURE = 4`
 - constant `GASP_PROJECT = 5`
 - constant `GASP_SHADE = 7`
-- constant `GASP_SHADOW = 9`
-- constant `GASP_SPRITES = 11`
+- constant `GASP_SHADOW = 10`
+- constant `GASP_SPRITES = 12`
 - constant `GASS_COUNT = 5` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
 - constant `GASS_EMBERS = 4` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
 - constant `GASS_LIGHT = 2` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
 - constant `GASS_MOVE = 0` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
 - constant `GASS_PRESSURE = 1` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
 - constant `GASS_SHADE = 3` the pass times and the log of slow moments list the simulation's steps too. The timers are taken on the main thread, the pass is recorded on any
+- constant `GAS_MOVE = 1` What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in both, or the smoke would visibly jerk at 30 steps per second: GAS_MOVE first the picture catches up with the last step, then the gas moves and takes in the puffs GAS_SOLVE pressure and light; the picture goes half of the way to the new state The full rate does both in every ...
+- constant `GAS_REST = 0` What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in both, or the smoke would visibly jerk at 30 steps per second: GAS_MOVE first the picture catches up with the last step, then the gas moves and takes in the puffs GAS_SOLVE pressure and light; the picture goes half of the way to the new state The full rate does both in every ...
+- constant `GAS_SOLVE = 2` What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in both, or the smoke would visibly jerk at 30 steps per second: GAS_MOVE first the picture catches up with the last step, then the gas moves and takes in the puffs GAS_SOLVE pressure and light; the picture goes half of the way to the new state The full rate does both in every ...
+- constant `GAS_WHOLE = 3` What a frame does of a step. At half rate a step is two frames long, and what the picture reads (shaded, heat) changes in both, or the smoke would visibly jerk at 30 steps per second: GAS_MOVE first the picture catches up with the last step, then the gas moves and takes in the puffs GAS_SOLVE pressure and light; the picture goes half of the way to the new state The full rate does both in every ...
 - constant `const int GAS_EMBERS`
 - constant `const int GAS_MAX_INDEXES`
 - constant `const int GAS_NEW_PER_FRAME` room for one large effect on top of a full turn of new ones (VK_GAS_FILL_PER_FRAME), and for gas that spreads
@@ -1162,6 +1212,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int GAS_ROW` bricks along x and y of an atlas
 - constant `const uint32_t GASF_LIGHTS`
 - constant `const uint32_t GASF_VOLUMES`
+- constant `const uint32_t GAS_BLOCK_DARK`
 - constant `const uint32_t GAS_BLOCK_KEEP`
 - constant `const uint32_t GAS_BLOCK_LIGHT`
 - constant `const uint32_t GAS_BLOCK_NEW`
@@ -1238,6 +1289,7 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct gasReadback_t`
 - member `bool gasReadback_t::busy`
 - member `bool gasReadback_t::hasSprites`
+- member `bool gasReadback_t::hasStats`
 - member `nvrhi::BufferHandle gasReadback_t::buffer`
 - member `nvrhi::BufferHandle gasReadback_t::sprites` drift of the particles
 - member `uint64_t gasReadback_t::serial` frame it was recorded in
@@ -1254,26 +1306,30 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool vkGasBack_s::active` this frame there is gas to draw
 - member `bool vkGasBack_s::clearPages`
 - member `bool vkGasBack_s::drawShadow`
+- member `bool vkGasBack_s::half` this step takes two frames
 - member `bool vkGasBack_s::haze`
 - member `bool vkGasBack_s::initialized`
-- member `bool vkGasBack_s::simulate`
+- member `bool vkGasBack_s::unsolved` the last frame moved the gas, this one has to solve it
 - member `const idRenderWorld *vkGasBack_s::world`
 - member `float vkGasBack_s::averageMs` budget
 - member `float vkGasBack_s::emberTime` the last ember is out at this time
 - member `gasEmberParms_t vkGasBack_s::emberParms`
 - member `gasParams_t vkGasBack_s::frameParams`
-- member `gasPass_t[12] vkGasBack_s::passes`
+- member `gasPass_t[13] vkGasBack_s::passes`
 - member `gasReadback_t[4] vkGasBack_s::readbacks`
 - member `gasShadowParms_t vkGasBack_s::shadowParms`
+- member `int vkGasBack_s::catchUp` of them, in this frame
 - member `int vkGasBack_s::current` velocity[current] etc. hold the newest state
 - member `int vkGasBack_s::emberFirst` where the new ones go
 - member `int vkGasBack_s::emberNext`
 - member `int vkGasBack_s::imageHeight`
 - member `int vkGasBack_s::imageWidth`
+- member `int vkGasBack_s::lagging` blocks whose picture is only half of the way to the last step
 - member `int vkGasBack_s::level` of the front end's levels
 - member `int vkGasBack_s::marchScale`
 - member `int vkGasBack_s::maxBlocks` 0: no memory taken
 - member `int vkGasBack_s::moving` of them
+- member `int vkGasBack_s::part` gasPart_t
 - member `int vkGasBack_s::quality`
 - member `int vkGasBack_s::qualityFrames`
 - member `int vkGasBack_s::readback` -1 = none
@@ -1281,7 +1337,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vkGasBack_s::usedBlocks`
 - member `int[2][3] vkGasBack_s::windowMin`
 - member `nvrhi::BindingLayoutHandle vkGasBack_s::compositeLayout`
-- member `nvrhi::BindingSetHandle[12] vkGasBack_s::sets`
+- member `nvrhi::BindingSetHandle[13] vkGasBack_s::sets`
 - member `nvrhi::BufferHandle vkGasBack_s::blockBuffer`
 - member `nvrhi::BufferHandle vkGasBack_s::bodies`
 - member `nvrhi::BufferHandle vkGasBack_s::emberIndexes`
@@ -1300,7 +1356,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle vkGasBack_s::stats`
 - member `nvrhi::BufferHandle vkGasBack_s::tiles`
 - member `nvrhi::GraphicsPipelineHandle vkGasBack_s::compositePipeline`
-- member `nvrhi::IFramebuffer *vkGasBack_s::compositeFor`
 - member `nvrhi::ShaderHandle vkGasBack_s::compositePS`
 - member `nvrhi::ShaderHandle vkGasBack_s::compositeVS`
 - member `nvrhi::TextureHandle vkGasBack_s::divergence`
@@ -1376,8 +1431,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] vkGasEmber_t::velocity` velocity, life
 - struct `struct vkGasFrame_t`
 - member `bool vkGasFrame_t::active`
+- member `bool vkGasFrame_t::spread` the next frame does the second half of that step
 - member `float vkGasFrame_t::dt` 0 while the game is paused
 - member `float vkGasFrame_t::playerSpeed` of the body that pushes for the player, -1 = there is none
+- member `float vkGasFrame_t::step` seconds that the gas moves on by in this frame, 0 = not at all
 - member `float vkGasFrame_t::time` seconds
 - member `idPlane[5] vkGasFrame_t::frustum` of the view, positive sides face outward
 - member `idVec3 vkGasFrame_t::viewOrigin`
@@ -1415,6 +1472,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct gasBodyState_t gasBodyState_t`
 - typedef `typedef struct gasCandidate_t gasCandidate_t`
 - typedef `typedef struct gasModel_t gasModel_t`
+- typedef `typedef struct gasNearby_t gasNearby_t`
 - typedef `typedef struct gasSprite_t gasSprite_t`
 - typedef `typedef struct gasStage_t gasStage_t` an effect stage of the level that was looked at
 - function `bool VK_Gas_Wanted( void )`
@@ -1441,9 +1499,11 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t *view, int quality )` Takes over the nearest smoke and fire effects, as many as fit in the grid
 - function `static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &eye, int viewID, int time )` Doors, lifts and props the gas goes round; bodies that push it
 - function `static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float dt )`
+- function `static void Gas_FindNearbyJob( void *data, int begin, int end )` Nearly all of a level's entities are out of reach, and only finding that out was most of the work
 - function `static void Gas_ListStages_f( const idCmdArgs &args )` Lists every particle stage with what becomes of it, for judging the word lists above
 - function `static void Gas_MoveSprite( uint64_t key, const idParticleStage *stage, const idMat3 *axis, idDrawVert *verts, int numVerts )` Moves a finished particle by its drift and thins smoke that the volume shows as well. axis: of the space of the vertexes, NULL = the world
 - function `static void Gas_Puff( const idParticleStage *stage, const particleGen_t &g, const renderEntity_t *ent, bool gameSmoke, gasClass_t type, int level, float dt, bool all )` The puff of one particle for this frame. g is at the particle's current age; all: the effect was just taken over, so the particle is put in whole, where it is now
+- function `static void Gas_ScheduleStep( vkGasFrame_t &f, int passed )` Does the gas move in this frame? At half rate a step takes in the time of two frames, and so do the effects that feed it: the smoke is as fast and as thick as at the full rate
 - function `static void Gas_ScriptedPath( const idParticleStage *stage, const particleGen_t &g, float at, const renderEntity_t *ent, idVec3 &origin, idVec3 &velocity )` Where the script has a particle, and how fast it goes there
 - function `static void Gas_TrackSprite( uint64_t key, const idVec3 &origin, const idVec3 &velocity )` Has the GPU follow a particle through the gas. origin and velocity are the script's, in the world
 - function `static void Gas_UpdateGust( const gasCandidate_t &c, float dt )` The wind that a passing body leaves at an effect. A fire or a steam pipe makes new gas all the time, which would cover up at once what the body did to the old: the new gas starts with this wind, so the flame leans over and recovers slowly
@@ -1459,7 +1519,11 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `GAS_CLASS_FIRE = 2`
 - constant `GAS_CLASS_NONE = 0`
 - constant `GAS_CLASS_SMOKE = 1`
+- constant `static const float GAS_MAX_RADIUS` of a puff
+- constant `static const float GAS_SOLIDS_REACH`
+- constant `static const int GAS_HALF_RATE_MSEC` slower frames than this take a whole step each: a step of two of them would smear
 - cvar `r_vkGasDistance "1600"` particle effects further away than this stay sprites (units)
+- cvar `r_vkGasHalfRate "1"` volumetric gas moves in every second frame, twice as far, and the picture blends in between: about 40% less work for moving it. 0 = in every frame
 - cvar `r_vkGasPush "1"` how hard the player, monsters and moving things push volumetric gas, 0 = not at all
 - cvar `r_vkQuake4Gas "0"` allow r_vkVolumetricParticles in Quake 4 too
 - command `vkGasListStages = Gas_ListStages_f` lists which particle stages become volumetric gas
@@ -1481,6 +1545,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int gasModel_t::changes`
 - member `int gasModel_t::signature` surfaces and indexes: a freed model's address can come back as another one
 - member `std::shared_ptr<const idVkGasMesh> gasModel_t::mesh` null: nothing solid in it
+- struct `struct gasNearby_t`
+- member `const idRenderWorldLocal *gasNearby_t::world`
+- member `idVec3 gasNearby_t::eye`
+- member `std::vector<byte> gasNearby_t::nearby` of each entityDef
 - struct `struct gasSprite_t`
 - member `int gasSprite_t::lastFrame`
 - member `int gasSprite_t::slot`
@@ -1500,12 +1568,15 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idVkGasMesh::Blocks( const idVec3 &from, const idVec3 &to ) const` a triangle lies between the two
 - method `void idVkGasMesh::Finish( void )` after verts are filled in
 - struct `struct vkGasFront_s`
+- member `bool vkGasFront_s::halfStep` this frame ends the last one's step
+- member `float vkGasFront_s::waitedStep` the same in seconds, without the excess of slow frames
 - member `idRandom2 vkGasFront_s::random`
 - member `int vkGasFront_s::builtLevel`
 - member `int vkGasFront_s::lastTime` msec
 - member `int vkGasFront_s::level`
-- member `int vkGasFront_s::stepMsec`
+- member `int vkGasFront_s::stepMsec` what the effects feed in this frame, 0 = the gas doesn't move
 - member `int vkGasFront_s::turn` counts these frames: without a 3D view (a menu, loading) the gas stands still
+- member `int vkGasFront_s::waited` msec that the gas hasn't moved by yet
 - member `std::shared_ptr<const idVkGasMesh> vkGasFront_s::world`
 - member `std::unordered_map<const idParticleStage *, gasClass_t> vkGasFront_s::classes`
 - member `std::unordered_map<const idRenderModel *, gasModel_t> vkGasFront_s::models`
@@ -1628,8 +1699,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool swapPending` the last main view's results become the history
 - member `bool worldUpdate`
 - member `const viewDef_t *particleView`
-- member `const void *[27] otherSetKey`
-- member `const void *[27] setKey` one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are made again for every view
+- member `const void *[28] otherSetKey`
+- member `const void *[28] setKey` one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are made again for every view
 - member `float loadMs` average GPU time of the frames
 - member `float referenceFov`
 - member `float[16] prevViewProj`
@@ -1759,11 +1830,13 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_FOG_HALF`
 - constant `const uint32_t VK_FOG_HISTORY`
 - constant `const uint32_t VK_FOG_OTHER_HALF`
+- constant `const uint32_t VK_FOG_PICK_LIGHT`
 - constant `const uint32_t VK_FOG_SHADOWS`
 - constant `const uint32_t VK_GIF_BEST_LIGHTS`
 - constant `const uint32_t VK_GIF_CLAMP`
 - constant `const uint32_t VK_GIF_CONTACT`
 - constant `const uint32_t VK_GIF_LATE_TEXTURES`
+- constant `const uint32_t VK_GIF_NO_GLOW_LIGHT`
 - constant `const uint32_t VK_GIF_ONE_RAY`
 - constant `const uint32_t VK_GIF_REFRESH`
 - constant `const uint32_t VK_GIF_RELOCATE`
@@ -1782,7 +1855,8 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkFogGridHeight "90"` froxels down the view
 - cvar `r_vkFogGridWidth "160"` froxels across the view
 - cvar `r_vkFogInterleave "1"` light half of the fog in every frame, the halves take turns (0 = all of it, slower; needs r_vkFogTemporal)
-- cvar `r_vkFogShadowedLights "4"` lights with shadow rays per froxel (more lights of a cell are left out)
+- cvar `r_vkFogPickLight "1"` one shadow ray per froxel, to a lamp drawn by its share of the light there, instead of one for each of r_vkFogShadowedLights; 0 = one each
+- cvar `r_vkFogShadowedLights "4"` without r_vkFogPickLight: lights with shadow rays per froxel (more lights of a cell are left out); 0 = no shadow rays
 - cvar `r_vkFogSkipHidden "1"` don't light the fog behind walls (0 = light all of it, slower; for comparisons)
 - cvar `r_vkFogSlices "64"` froxel depth slices
 - cvar `r_vkFogTemporal "0.9"` share of last frame's froxels kept (0 = no temporal filter)
@@ -1821,6 +1895,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGIScreenTrace "1"` r_vkGIMode 1 and 2: rays look at the depth buffer first, which has details the ray tracing world lacks
 - cvar `r_vkGITemporal "1"` temporal accumulation of the GI
 - cvar `r_vkGIVolumeShare "2"` r_vkGIMode 1 and 2: 1 = all irradiance volume probes of a cascade are updated at its turn, 2 = half, 4 = a quarter; always all near changing lights
+- cvar `r_vkGlowLight "1"` glowing materials light the room by themselves (bounce light, path tracing); 0 = only light entities do, for relit levels
 - cvar `r_vkParticleLightMin "0.05"` least light a lit particle gets (keeps smoke in pitch dark places faintly visible)
 - cvar `r_vkParticleLighting "1"` light smoke, steam and dust particles with the scene lights and the indirect light (needs r_vkGI or the fog)
 - cvar `r_vkParticleShadowedLights "4"` lights with a shadow ray per lit particle system
@@ -1861,6 +1936,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t[4] vkGIConstants_t::spGrid`
 - member `uint32_t[4] vkGIConstants_t::spParams`
 - member `uint32_t[4] vkGIConstants_t::spParams3`
+- member `vkSkyDust_t vkGIConstants_t::dust`
 - struct `struct vkGIFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
 - member `nvrhi::IBindingSet *[26] vkGIFrameSets_t::sets`
 - struct `struct vkGIPass_t`
@@ -1888,11 +1964,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect )` The framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
 - function `static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lightingConstants, nvrhi::ITexture *litImage, nvrhi::ITexture *viewDepth, nvrhi::rt::IAccelStruct *tlas )` Everything the shader reads; returns whether the reflection probes are valid for the view
 - function `static nvrhi::BindingLayoutHandle VK_Glass_Layout( void )`
+- function `static nvrhi::BlendFactor VK_Glass_SrcBlend( const shaderStage_t *stage )` stage NULL: the reflection goes on top of the material's own stages
 - function `static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed )` Added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the reflection with the destination alpha that an earlier stage wrote + packed
 - function `void VK_Glass_BeginView( const viewDef_t *view, bool lit )` before the translucent surfaces of a view that was lit
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
+- function `void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed )` What VK_Glass_Draw can ask for
 - function `void VK_Glass_Shutdown( void )`
-- variable `idCVar r_vkReflRayLength` length of the reflection rays (world units)
 - variable `static struct vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
@@ -1902,7 +1979,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BindingSetDesc setDesc`
 - member `nvrhi::BindingSetHandle set`
 - member `nvrhi::BufferHandle cb`
-- member `nvrhi::IFramebuffer *pipelinesFor`
 - member `nvrhi::ShaderHandle packedVS`
 - member `nvrhi::ShaderHandle ps`
 - member `nvrhi::ShaderHandle vs`
@@ -2003,6 +2079,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d, GLenum format, GLenum type )` Converts client pixels of glTexImage / glTexSubImage to tightly packed RGBA8
 - function `static void VK_CopyFromScreen( vkTexObj_t *obj, int face, int level, int xoffset, int yoffset, int x, int y, int w, int h )` Copies from the window framebuffer (the engine never reads other framebuffers through GL)
 - function `static void VK_GLEmu_ResetExternal( void )`
+- function `static void VK_LeaveCopyQueue( vkTexObj_t *obj )` Before the graphics queue writes to a texture. NVRHI counts one without a submitted write as empty, and what the copy queue has still to write would be thrown away.
 - function `static void VK_ReleaseSlot( int slot, uint64_t usedSerial )` The descriptor may still be read by frames in flight
 - function `static void VK_ReleaseTexture( nvrhi::TextureHandle &tex, uint64_t usedSerial )` Shaders reach these textures through the bindless table, and NVRHI does not know which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with the placeholder of "textures/dynamic/camera1", then the capture of that view ...
 - function `static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels )`
@@ -2035,7 +2112,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static std::vector<nvrhi::ITexture *> vkSlotTextures` bindless slot -> what it shows
 - variable `static std::vector<vkPendingTexture_t> vkPendingTextures`
 - variable `static struct vkCompress`
-- variable `static struct[4] vkExternal` the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
+- variable `static struct[7] vkExternal` the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
 - member `bool ready`
 - member `int slot`
 - member `nvrhi::BindingLayoutHandle layout`
@@ -2074,8 +2151,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `GLint vkTexObj_t::wrapS`
 - member `GLint vkTexObj_t::wrapT`
 - member `bool vkTexObj_t::allocated` the name was generated
+- member `bool vkTexObj_t::copied` the copy queue has written to it
 - member `bool vkTexObj_t::descDirty` the slot's descriptor must be (re)written before use
 - member `bool vkTexObj_t::renderTarget` created as render target (copies from the screen)
+- member `bool vkTexObj_t::untouched` new: only the copy queue has worked on it, if anyone
 - member `bool vkTexObj_t::wantRenderTarget` sticky: a copy from the screen went into it once
 - member `float vkTexObj_t::anisotropy`
 - member `float[4] vkTexObj_t::average` mean colour of the picture, all 0 = not known
@@ -2094,11 +2173,12 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef struct vkGraphPass_t vkGraphPass_t`
 - typedef `typedef struct vkPassSum_t vkPassSum_t` The numbers of a capture. The back end (render thread) adds to them and the benchmark reads them on the main thread, hence the lock; it is only taken while a capture runs.
-- function `bool R_Stats_Collecting( void )` called by the renderer
+- function `bool R_Stats_Collecting( void )`
 - function `bool R_Stats_View( idVec3 &origin, idMat3 &axis )` the camera of the last main view, false = there was none
 - function `bool VK_Graph_ResolutionHeld( void )` a benchmark wants equal work every frame
 - function `float VK_Graph_FluidMs( void )` GPU time of the "blood" passes of the last finished frame
 - function `float VK_Graph_GasMs( void )` GPU time of the "gas" passes of the last finished frame
+- function `int R_Stats_Eyes( void )`
 - function `int R_Stats_Frames( void )` frames collected so far
 - function `int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data )` adds a pass and returns its handle
 - function `int VK_Graph_TakeDetailSpan( const char *name )` A time that isn't added to the frame's total, because it is a part of another span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while somebody looks at the pass times: each one splits the frame list's rendering in two.
@@ -2111,8 +2191,10 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void R_Stats_AddBackEnd( double ms )`
 - function `void R_Stats_AddFrontEnd( double ms )`
 - function `void R_Stats_Begin( void )` starts collecting; frames that are already on the GPU are left out
+- function `void R_Stats_BeginEyes( void )` called by the renderer at the start of a frame, while the render thread rests: it reads them too
 - function `void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes )`
 - function `void R_Stats_HoldResolution( bool hold )` the 3D view is drawn at the largest resolution the settings allow, whatever it costs
+- function `void R_Stats_SetEyes( int eyes, float scale )` from the next frame on
 - function `void VK_Graph_AddCopiedBytes( uint64_t bytes )`
 - function `void VK_Graph_AddSceneStats( int clusters, int instances )` the clusters and instances that survived the culling of a finished frame
 - function `void VK_Graph_Begin( void )` starts collecting the passes of one graph execution (one per rendered view)
@@ -2126,8 +2208,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height )` resolution of a view of the given output size this frame (dynamic resolution applied)
 - function `void VK_Graph_Shutdown( void )`
 - variable `static bool vkHoldResolution`
+- variable `static float vkEyeScale`
 - variable `static float vkFluidPassMs` the same for r_vkBloodFluidMs
 - variable `static float vkGasPassMs` what the gas passes took, for their own limit (r_vkGasBudgetMs)
+- variable `static float vkNextEyeScale`
+- variable `static int vkEyes`
+- variable `static int vkNextEyes`
 - variable `static struct vkStats`
 - variable `static struct vkg`
 - member `bool begun`
@@ -2191,14 +2277,16 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef struct vkHalfResParms_t vkHalfResParms_t`
 - function `bool VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view )` The layer's depth picture for the part of the window that the view covers
+- function `nvrhi::FramebufferInfo VK_HalfRes_Target( void )` the formats of the layer, for pipelines that draw into it
 - function `nvrhi::IFramebuffer *VK_HalfRes_Framebuffer( void )`
 - function `nvrhi::ITexture *VK_HalfRes_Depth( void )`
-- function `static bool VK_HalfRes_Ensure( nvrhi::ITexture *sceneDepth )` Textures of the window's size, pipelines and sets; false when the driver refuses something
-- function `static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, bool blend, const nvrhi::FramebufferInfo &info )`
+- function `static bool VK_HalfRes_Ensure( nvrhi::ITexture *sceneDepth )` Textures of the window's size and sets; false when the driver refuses something
+- function `static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, bool blend, const nvrhi::FramebufferInfo &target )`
 - function `static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char *name, const nvrhi::Color &clear )`
 - function `static void VK_HalfRes_Fullscreen( nvrhi::ICommandList *cmd, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IFramebuffer *framebuffer, nvrhi::IBindingSet *set, const nvrhi::Rect &rect, const vkHalfResParms_t &parms )`
 - function `void VK_HalfRes_Clear( nvrhi::ICommandList *cmd )`
 - function `void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, const float *projection )` rect: window pixels that the layer covers
+- function `void VK_HalfRes_Init( void )`
 - function `void VK_HalfRes_Shutdown( void )`
 - variable `static struct vkhr`
 - member `bool failed`
@@ -2212,6 +2300,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::ITexture *setsFor` the full resolution depth that the sets read
 - member `nvrhi::TextureHandle color`
 - member `nvrhi::TextureHandle depth`
+- constant `static const nvrhi::Format HALFRES_COLOR_FORMAT`
+- constant `static const nvrhi::Format HALFRES_DEPTH_FORMAT`
 - struct `struct vkHalfResParms_t`
 - member `float[4] vkHalfResParms_t::projection`
 - member `int[4] vkHalfResParms_t::rect`
@@ -2239,14 +2329,15 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkLevelDecals_t vkLevelDecals_t`
 - function `static bool VK_LevelDecalTargets( void )`
 - function `static bool VK_LevelDecalVisible( const viewDef_t *view, const idBounds &bounds )`
-- function `static nvrhi::ShaderHandle VK_LevelDecalShader( const char *name, nvrhi::ShaderType type )`
 - function `static void VK_AddDecalRun( std::vector<vkDecalDraw_t> &draws, uint32_t instance, uint32_t firstIndex, uint32_t numIndexes )` The same run of triangles goes on, or a new one starts
 - function `static void VK_LevelDecalPass( nvrhi::ICommandList *cmd, void * )`
 - function `void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked )` Takes the pieces that get a number out of the stacked decals, which are the first numStacked of the list, and the ones that are out of view.
 - function `void VK_LevelDecals_Init( void )` The level's own decals by number (vk_level_decals.cpp)
 - function `void VK_LevelDecals_Shutdown( void )`
+- variable `idCVar r_vkShowDecalBlocks` r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)
 - variable `static vkLevelDecals_t vkld`
 - constant `const int MAX_NUMBERS` of a byte: 0 is no decal, 255 stays free
+- constant `const nvrhi::Format LEVEL_DECAL_FORMAT`
 - constant `const uint32_t LEVEL_BUFFERS` binding numbers no other set of the material passes has
 - cvar `r_decalLevelIds "1"` r_decalVolumes: the level's own decals are drawn through one byte per pixel and layer, 0 = as meshes that are blended together
 - struct `struct vkLevelDecalTable_t`
@@ -2293,9 +2384,10 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_ShadowFilterOn( void )`
 - function `static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas )` The lighting set of a TLAS (one per frame slot, plus the empty one), made once per resource change
 - function `static uint32_t VK_LightTextureCode( idImage *image )` A light image as a 2D bindless code; cube and 3D projections (rare in light shaders) light as white
-- function `static uint32_t VK_ShadowSlot( const void *light, int stage )` A light keeps its bit while it is in view. A bit is given to another light only after eight frames, when nothing of the old one is left in the tiles. Without a free bit (more than 32 lights at once) the light is traced by every pixel, as before.
+- function `static uint32_t VK_ShadowSlot( const void *light, int stage )` A light keeps its bit while it is in view. A bit is given to another light only after eight frames, when nothing of the old one is left in the tiles; with r_vkLightChoice a tile may remember a light for sixteen. Without a free bit (more than 32 lights at once, 128 with r_vkLightChoice) the light is traced by every pixel, as before.
 - function `static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights, bool single )`
 - function `static void VK_AddParticleLights( const viewDef_t *view )`
+- function `static void VK_AddSuns( const viewDef_t *view )` One light per open place in view. Its volume is a box and its lamp so far away that all its rays are parallel; how far the shadow rays go is in ShadowRayEnd (lighting_common.glsl)
 - function `static void VK_BuildLightList( const viewDef_t *view )`
 - function `static void VK_CopyPlane( float[4] dest, const idPlane &p )`
 - function `static void VK_EnsureLightingResources( int numLights, int lightsPerTile )`
@@ -2316,6 +2408,9 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar r_vkGIIntensity` scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)
 - variable `static std::vector<const viewLight_t *> vklOffScreenLights` also for the lights that only a mirror image sees (mirrored): they have no place on screen + single: only this light, not the chain behind it; lights of the view that have nothing to light on screen are remembered, they still light the surroundings
 - variable `static struct vkLightingState_t vkl` type
+- constant `const int VK_CHOICE_CONSTANT` LIGHT_WORDS
+- constant `const int VK_CHOICE_LIGHTS` lights that r_vkLightChoice remembers, 32 without it
+- constant `const int VK_CHOICE_TILE_WORDS` TILE_WORDS in lighting.comp, 4 without it
 - constant `const int VK_LIGHTING_GROUP`
 - constant `const int VK_LIGHT_TILE`
 - constant `const uint32_t VK_LIGHTING_AREAS`
@@ -2333,11 +2428,13 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_LIGHTING_TIGHT`
 - constant `const uint32_t VK_LIGHTING_VRCS`
 - constant `static const int VK_MAX_MIRRORED_LIGHTS` every cache entry of a glass ray tests them all
-- cvar `r_vkFanShafts "1"` strength of the light shafts below turning fans (\"shafts\" in wallpanels/*.txt), 0 = none; needs r_vkVolumetricFog 1
+- cvar `r_vkFanShafts "0.3"` strength of the light shafts below turning fans (\"shafts\" in wallpanels/*.txt), 0 = none; needs r_vkVolumetricFog 1
 - cvar `r_vkFlashlightBeam "1"` the flashlight's beam looks like a real one: hot center, dim spill, the rings of its reflector; 0 = the game's own picture
 - cvar `r_vkLampOverlap "0"` with r_vkLinearLight, how much of the brightness that Doom 3's levels had where lamps overlap is kept: 1 = all, 0 = none (darker rooms)
 - cvar `r_vkLampScale "3"` with r_vkLampSizes, how large the lamps are for soft shadows: 1 = small ones, whose shadows look much like Doom 3's hard ones
 - cvar `r_vkLampSizes "1"` soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures (r_vkShadowSoftness 4 = as measured, 8 = twice as soft); 0 = r_vkShadowSoftness is the radius of every light
+- cvar `r_vkLightChoice "1"` each pixel spends its r_vkShadowRays on the lights whose shadow is in question there, by brightness and by what the last frames found, and remembers 128 lights in view instead of 32 (needs r_vkShadowMemory); 0 = on the brightest lights
+- cvar `r_vkLightChoiceNoise "0.05"` with r_vkLightChoice, a light whose shadow could change the light of a pixel by less than this share has no ray of its own there; 0 = every light in question has one while there are rays left
 - cvar `r_vkLightVolumes "1"` Vulkan renderer: a light tile leaves out the lights whose volume none of its pixels is in; 0 = it only looks at their screen rectangle and distance
 - cvar `r_vkLighting "1"` Vulkan renderer: deferred lighting of the visibility buffer surfaces; 0 shows the unlit preview
 - cvar `r_vkLightsPerTile "128"` Vulkan renderer: most lights per 16x16 pixel tile (further ones are dropped)
@@ -2371,7 +2468,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[16] vkLightingConstants_t::viewProj`
 - member `float[3][4] vkLightingConstants_t::invRows`
 - member `float[4] vkLightingConstants_t::penumbra` pixels per unit at distance 1, widest blur in pixels
-- member `float[4] vkLightingConstants_t::prevRenderSize` width, height, 1 = last frame's half holds something
+- member `float[4] vkLightingConstants_t::prevRenderSize` width, height, 1 = last frame's half holds something, r_vkLightChoiceNoise
 - member `float[4] vkLightingConstants_t::renderSize`
 - member `float[4] vkLightingConstants_t::shadow` bias, bias per view distance, light radius
 - member `float[4] vkLightingConstants_t::ssao` radius, strength, multi bounce, most pixels
@@ -2387,8 +2484,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool vkLightingState_t::frameTlasReal`
 - member `bool vkLightingState_t::haveView`
 - member `bool vkLightingState_t::initialized`
-- member `const void *[19] vkLightingState_t::setKey` + the SSAO target; Shadow Filter: + the share
-- member `const void *[32] vkLightingState_t::slotLight` which light has which bit (compared only, it may be gone)
+- member `bool vkLightingState_t::lightChoice` r_vkLightChoice of this view, read once: slots, buffer and pipeline must agree
+- member `bool vkLightingState_t::shadowMemoryChoice` what the shadow memory was made for
+- member `const void *[128] vkLightingState_t::slotLight` which light has which bit (compared only, it may be gone)
+- member `const void *[20] vkLightingState_t::setKey` + the SSAO target; Shadow Filter: + the share
 - member `const void *[3] vkLightingState_t::lightSetTlas`
 - member `float[16] vkLightingState_t::shadowPrevViewProj`
 - member `int vkLightingState_t::numViewLights` the lights after these are only for mirror images
@@ -2396,8 +2495,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vkLightingState_t::renderWidth`
 - member `int vkLightingState_t::targetHeight`
 - member `int vkLightingState_t::targetWidth`
+- member `int[128] vkLightingState_t::slotStage`
 - member `int[2] vkLightingState_t::shadowPrevSize`
-- member `int[32] vkLightingState_t::slotStage`
 - member `int[4] vkLightingState_t::viewportRect`
 - member `nvrhi::BindingLayoutHandle vkLightingState_t::blurLayout`
 - member `nvrhi::BindingLayoutHandle vkLightingState_t::compositeLayout`
@@ -2419,6 +2518,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle vkLightingState_t::shadowMemory` two halves, last frame's and this frame's
 - member `nvrhi::BufferHandle vkLightingState_t::tileLights`
 - member `nvrhi::ComputePipelineHandle vkLightingState_t::blurPipeline`
+- member `nvrhi::ComputePipelineHandle vkLightingState_t::choicePipeline` r_vkLightChoice 1
 - member `nvrhi::ComputePipelineHandle vkLightingState_t::cullPipeline`
 - member `nvrhi::ComputePipelineHandle vkLightingState_t::filterPipeline`
 - member `nvrhi::ComputePipelineHandle vkLightingState_t::lightPipeline`
@@ -2426,8 +2526,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::ComputePipelineHandle vkLightingState_t::ssaoPipeline`
 - member `nvrhi::ComputePipelineHandle vkLightingState_t::ssdoPipeline`
 - member `nvrhi::GraphicsPipelineHandle vkLightingState_t::compositePipeline`
-- member `nvrhi::IFramebuffer *vkLightingState_t::compositePipelineFor`
 - member `nvrhi::ShaderHandle vkLightingState_t::blurCS`
+- member `nvrhi::ShaderHandle vkLightingState_t::choiceCS`
 - member `nvrhi::ShaderHandle vkLightingState_t::compositePS`
 - member `nvrhi::ShaderHandle vkLightingState_t::compositeVS`
 - member `nvrhi::ShaderHandle vkLightingState_t::cullCS`
@@ -2452,7 +2552,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkLightingState_t::shadowMemoryTiles` per half
 - member `uint64_t vkLightingState_t::shadowMemorySerial` frame that filled a half last
 - member `uint64_t vkLightingState_t::tileLightsBytes`
-- member `uint64_t[32] vkLightingState_t::slotSerial` frame it was last seen
+- member `uint64_t[128] vkLightingState_t::slotSerial` frame it was last seen
 - member `vkLightingConstants_t vkLightingState_t::frameConstants`
 
 ## neo/renderer/Vulkan/vk_local.h (ours)
@@ -2481,6 +2581,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkReflectionInputs_t vkReflectionInputs_t` Reflections (vk_reflections.cpp)
 - typedef `typedef struct vkSceneStats_t vkSceneStats_t`
 - typedef `typedef struct vkShaderBinary_t vkShaderBinary_t` shader byte code (vk_shaders.cpp, generated SPIR-V from renderer/Vulkan/shaders)
+- typedef `typedef struct vkSkyDust_t vkSkyDust_t`
+- typedef `typedef struct vkSkyTextures_t vkSkyTextures_t` the sky of Mars (vk_sky.cpp, MarsSky.h)
 - typedef `typedef struct vkSparkLeader_t vkSparkLeader_t` Lights of flying sparks (vk_spark_lights.cpp). A leader is a spark that carries a light for itself and its neighbors: a particle of a stage, or a spark of vk_sparks.cpp (no stage) launched from origin with velocity.
 - typedef `typedef struct vkState_t vkState_t`
 - typedef `typedef struct vkStreamChunk_t vkStreamChunk_t` host visible, persistently mapped buffer chunk for per frame vertices / indexes
@@ -2489,6 +2591,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkViewConstants_t vkViewConstants_t` per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
 - typedef `typedef void (*)(nvrhi::ICommandList *, void *) vkPassFunc_t`
 - function `const vkShaderBinary_t *VK_FindGeneratedShader( const char *name )` + packedInput, the variant of a vertex shader for vertexes from the scene pools
+- function `float VK_CharredDiffuse( float charred )` what is left of a surface's light when it is burnt, see idRenderWorld::SetCharred(). Less than this and a heap of burnt pieces is a black hole without any shape, as the contrast of the picture takes the rest
+- function `float VK_CharredSpecular( float charred )`
 - function `float VK_RandomFloat( uint32_t &state )` From 0 to 1. Not idRandom2: sparks and embers are worked out again every frame, on the graphics card too, and have to come out the same from the same seed.
 - function `uint32_t VK_Hash( uint32_t x )` lowbias32 (Chris Wellons), the same as Hash in glow_quad.glsl
 - variable `idCVar r_vkAsyncCompute` Vulkan renderer: run the async passes (TLAS, light grid, GI, particles) on a compute-only queue so they overlap the graphics passes; 0 runs them on the graphics queue (needs vid_restart)
@@ -2532,6 +2636,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int VK_SAMPLER_LINEAR_CLAMP` linear filtering, clamped (filter * 9 + wrap s * 3 + wrap t)
 - constant `const int VK_SLOT_LOD_SHIFT` a simplified level's geometry gives slot | level &lt;&lt; VK_SLOT_LOD_SHIFT (its BLAS is a separate static one); levels go up to VK_SLOT_MAX_LODS
 - constant `const int VK_SLOT_MAX_LODS`
+- constant `const nvrhi::Format VK_BACK_COLOR_FORMAT` the formats of vkr.backFramebuffer. They never change, so pipelines for it can be made before there is a window
 - constant `const uint32_t VIS_FLAG_MIRROR` subviews and GUI 3D views (shaders/scene.glsl) the view matrix mirrors: screen winding flips
 - constant `const uint32_t VIS_FLAG_NO_HISTORY` do not write the visibility the next frame reads
 - constant `const uint32_t VIS_FLAG_NO_OCCLUSION` ViewConstants counts[3]: r_vkOcclusionCulling 0
@@ -2548,6 +2653,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_INSTANCE_GI_WORLD` seen by the bounce light's rays although it is off screen; shadows the bounce light's lights
 - constant `const uint32_t VK_INSTANCE_GLASS_ONLY` collected for the glass rays only (viewDef_t::reflectionSurfs), always with VK_INSTANCE_RT_ONLY; the second one shadows the reflected room
 - constant `const uint32_t VK_INSTANCE_GLASS_SHADOW`
+- constant `const uint32_t VK_INSTANCE_HAIR` strands: alpha test without dots (shaders/alpha_test.glsl)
 - constant `const uint32_t VK_INSTANCE_LEVEL` geometry of the level itself, not of an entity
 - constant `const uint32_t VK_INSTANCE_MODEL_HACK` model depth hack
 - constant `const uint32_t VK_INSTANCE_NOT_MIRRORED` glass rays pass through it
@@ -2565,12 +2671,13 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_LIGHT_AMBIENT` ambient light shader: no normal, no specular, no shadow
 - constant `const uint32_t VK_LIGHT_FILL_SHADOWS` only the direct light on surfaces looks at it, for all others it is a light without shadows
 - constant `const uint32_t VK_LIGHT_FLASHLIGHT` the player's, for whoever has to pick lights
-- constant `const uint32_t VK_LIGHT_HAS_SLOT` bits 27 to 31 are the light's bit in the shadow masks of a tile
+- constant `const uint32_t VK_LIGHT_HAS_SLOT` bits 25 to 31 are the light's bit in the shadow masks of a tile
 - constant `const uint32_t VK_LIGHT_HELD` carried by the player
 - constant `const uint32_t VK_LIGHT_NO_SHADOWS`
 - constant `const uint32_t VK_LIGHT_NO_SPECULAR`
 - constant `const uint32_t VK_LIGHT_PARALLEL`
 - constant `const uint32_t VK_LIGHT_SLOT_SHIFT`
+- constant `const uint32_t VK_LIGHT_SUN` outdoors: shadow rays end at the border of the light's volume
 - constant `const uint32_t VK_LIGHT_WORLD_SHADOWS` only world geometry casts shadows
 - constant `const uint32_t VK_PUSH_CONSTANT_SLOT` NVRHI's validation layer counts push constants as a constant buffer register ("b" slot), so a layout with ConstantBuffer( 0 ) and PushConstants( 0 ) is rejected as a duplicate b0 (and the engine then crashes on the null layout). The Vulkan backend ignores the push constant slot, so every push constant block uses this otherwise unused slot.
 - constant `const uint32_t VK_RT_MASK_GI_SHADOW`
@@ -2586,11 +2693,13 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_SURFACE_BLEND` painted blend layers
 - constant `const uint32_t VK_SURFACE_EMISSIVE` emissiveTexture is used
 - constant `const uint32_t VK_SURFACE_EMISSIVE_VERTEX_COLOR` emissive modulated by the vertex color
+- constant `const uint32_t VK_SURFACE_HAIR` strands (idMaterial::IsHair)
 - constant `const uint32_t VK_SURFACE_INVERSE_VERTEX_COLOR` ... by one minus the vertex color
 - constant `const uint32_t VK_SURFACE_LIT` has interaction stages
 - constant `const uint32_t VK_SURFACE_PBR` pbrMap / pbrParms
 - constant `const uint32_t VK_SURFACE_RT_ONLY` a filled record of an off screen instance; GI still takes it as a neutral grey
 - constant `const uint32_t VK_SURFACE_SCREEN`
+- constant `const uint32_t VK_SURFACE_SKY` the sky of Mars: rays see its map (emissiveTexture) in their direction
 - constant `const uint32_t VK_SURFACE_SSS` skin subsurface scattering (vk_sss.cpp) writes the scattering mask (G-buffer params.ba)
 - constant `const uint32_t VK_SURFACE_SSS_TONE` only skin colored diffuse texels scatter
 - constant `const uint32_t VK_SURFACE_VERTEX_COLOR` diffuse / specular modulated by the vertex color
@@ -2632,6 +2741,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkDecalParms_t::join` decal_id.frag: the decal's number
 - struct `struct vkFrame_t`
 - member `bool vkFrame_t::submitted`
+- member `double vkFrame_t::mouseRead` see MouseDelay_Read
 - member `idVkStreamBuffer vkFrame_t::stream`
 - member `nvrhi::EventQueryHandle vkFrame_t::done` signaled when the GPU finished the frame
 - struct `struct vkGIInputs_t`
@@ -2794,6 +2904,17 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const char *vkShaderBinary_t::name`
 - member `const unsigned int *vkShaderBinary_t::code`
 - member `size_t vkShaderBinary_t::size`
+- struct `struct vkSkyDust_t` dust* of GIConstants in shaders/gi_common.glsl
+- member `float[4] vkSkyDust_t::color`
+- member `float[4] vkSkyDust_t::origin` w: extinction per unit, 0 = no dust
+- member `float[4] vkSkyDust_t::size` 1 / size of the box
+- member `float[4] vkSkyDust_t::wind` how far it has come, z: storm
+- member `uint32_t[4] vkSkyDust_t::noise`
+- struct `struct vkSkyTextures_t` the sky of Mars (vk_sky.cpp, MarsSky.h) slot in the bindless table, sampler
+- member `int[2] vkSkyTextures_t::fog` slot -1: none
+- member `int[2] vkSkyTextures_t::land`
+- member `int[2] vkSkyTextures_t::landDepth`
+- member `int[2] vkSkyTextures_t::noise`
 - struct `struct vkSparkLeader_t` Lights of flying sparks (vk_spark_lights.cpp). A leader is a spark that carries a light for itself and its neighbors: a particle of a stage, or a spark of vk_sparks.cpp (no stage) launched from origin with velocity.
 - member `const idParticleStage *vkSparkLeader_t::stage`
 - member `float vkSparkLeader_t::age` seconds
@@ -2808,7 +2929,11 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct vkState_t`
 - member `bool vkState_t::active`
 - member `bool vkState_t::asyncCompute` capabilities (all required by the minimum spec, kept for reporting) a compute-only queue exists (r_vkAsyncCompute)
+- member `bool vkState_t::copyOpen`
+- member `bool vkState_t::copyQueue` a copy-only queue exists (r_vkCopyQueue)
 - member `bool vkState_t::frameOpen`
+- member `bool vkState_t::halfFloats` shaders with 16-bit maths, see VK_UseHalfFloats()
+- member `bool vkState_t::levelReady` a level's pipelines are made (VK_EndLevelLoad)
 - member `bool vkState_t::meshShader`
 - member `bool vkState_t::quadOperations` pixels of a 2x2 block can talk to each other
 - member `bool vkState_t::rayQuery`
@@ -2829,6 +2954,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vkState_t::swapIndex` acquired image, -1 = none
 - member `int vkState_t::swapWidth`
 - member `int vkState_t::width` the "window framebuffer" that the old renderer's commands draw into (vidWidth x vidHeight)
+- member `nvrhi::CommandListHandle vkState_t::copyList` for the copy queue, NULL without one
 - member `nvrhi::CommandListHandle vkState_t::frameList` see the top of this file
 - member `nvrhi::CommandListHandle vkState_t::uploadList`
 - member `nvrhi::DeviceHandle vkState_t::device` validation wrapped when r_vkValidation is set
@@ -2840,9 +2966,11 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::TextureHandle vkState_t::backDepth` D24S8 or D32S8
 - member `nvrhi::TextureHandle[8] vkState_t::swapTextures`
 - member `uint32_t vkState_t::maxMicromapLevel` 0 = the device was made without them
-- member `uint64_t vkState_t::completedSerial` last frame known to be finished on the GPU
+- member `uint64_t vkState_t::completedSerial` last view left behind is usable if its number was one lower last frame known to be finished on the GPU
+- member `uint64_t vkState_t::copyAhead` submission of the copy queue that no view needs yet, 0 = none
 - member `uint64_t vkState_t::frameSerial` serial of the frame being recorded (starts at 1)
-- member `uint64_t vkState_t::uploadBytes` bytes recorded into the upload list since it was opened
+- member `uint64_t vkState_t::historySerial` counts the views that keep a history, with a gap after a frame without one: what the
+- member `uint64_t vkState_t::uploadBytes` bytes recorded into the upload and copy lists since they were last executed
 - member `vkFrame_t[2] vkState_t::frames`
 - member `void *vkState_t::window` SDL_Window
 - struct `struct vkStreamChunk_t` host visible, persistently mapped buffer chunk for per frame vertices / indexes
@@ -2902,7 +3030,9 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Material_Init( void )` Materials (vk_material.cpp) Compute material evaluation from the visibility buffer into the G-buffer: 1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile 2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its attributes with analytic gradients, evaluate the material (once per VRCS group), write the G-buffer and per pixel ...
 - function `void VK_Material_Shutdown( void )`
 - variable `idCVar r_vkLiquidBody` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
+- variable `static const char *[4] vkDecalNames` premultiplied albedo, normal and specular hold weighted sums, so half floats; roughness: r roughness, g metalness, both * coverage, a coverage
 - variable `static const char *[6] vkGBufferNames`
+- variable `static const nvrhi::Format[4] vkDecalFormats`
 - variable `static const nvrhi::Format[6] vkGBufferFormats`
 - variable `static struct vkm`
 - member `bool haveView`
@@ -2946,7 +3076,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::GraphicsPipelineHandle debugPipeline`
 - member `nvrhi::GraphicsPipelineHandle decalPipeline`
 - member `nvrhi::GraphicsPipelineHandle joinedDecalPipeline`
-- member `nvrhi::IFramebuffer *debugPipelineFor`
 - member `nvrhi::ITexture *detailLit` the lit image detailSet was made for
 - member `nvrhi::ShaderHandle argsCS`
 - member `nvrhi::ShaderHandle classifyCS`
@@ -3528,7 +3657,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle exposure`
 - member `nvrhi::BufferHandle focus`
 - member `nvrhi::GraphicsPipelineHandle finalPipeline`
-- member `nvrhi::IFramebuffer *finalPipelineFor`
 - member `nvrhi::ShaderHandle finalPS` final pass (graphics, into the window framebuffer)
 - member `nvrhi::ShaderHandle finalVS` final pass (graphics, into the window framebuffer)
 - member `nvrhi::TextureHandle bloomDown` output resolution targets (window size)
@@ -3880,6 +4008,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
 - cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
 - cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
+- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
 - cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
 - cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
 - cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
@@ -3930,6 +4059,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `float VK_Relief_DecalTolerance( void )` deepest relief of the view
 - function `int VK_Relief_DrawnSlot( const drawSurf_t *surf )` the slot VK_Relief_Slot gave this view for the vertexes of a surface (also of its light interactions), -1 = none
 - function `int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, const void *indexes )` the static slot of the surface's relief mesh, -1 = draw the original
+- function `static bool VK_Relief_FindCached( idFile *, void *, void *data )` Any thread
 - function `static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea )` Do most of a surface's parts use only a piece of the image, or is it covered or tiled like on a wall? The heights of the latter can keep their widest shapes, the ones of an atlas can't (Relief_FieldFromNormals).
 - function `static bool VK_Relief_IsProp( const idRenderModel *model )` Monsters and weapons stay as they are (user), so do the pieces of the former
 - function `static bool VK_Relief_MaterialSource( const idMaterial *material, idStr &program, bool &isHeightMap )` Can this material have relief, and where do its heights come from
@@ -3938,12 +4068,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static idStr VK_Relief_CacheName( const reliefSource_t &src )`
 - function `static int VK_Relief_PropLevel( float distance )`
 - function `static int VK_Relief_TextureSize( void )`
-- function `static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop )` The heights of an image program, from memory, the cache or the image; NULL = no such image
+- function `static std::shared_ptr<reliefSource_t> VK_Relief_Source( const char *program, bool isHeightMap, bool prop )` The heights of an image program, from memory, the cache or the image; state is RSRC_NONE if there are none. While a level loads the I/O threads look for the cache files, and VK_Relief_EndLevelLoad() waits for them.
 - function `static uint32_t VK_Relief_Settings( void )`
 - function `static void VK_Relief_AddMaterial( std::unordered_map<const idMaterial *, reliefMaterial_t> &table, const idMaterial *material, bool prop )` Looks up the heights of a material once
 - function `static void VK_Relief_ClearEntries( void )`
 - function `static void VK_Relief_CollectOthers( reliefJob_t &job )` The world triangles near a surface, in its space: one pass over all triangles of the level. On the thread that builds the mesh, because with a dozen new meshes in a frame of a moving camera these passes held up the render thread.
 - function `static void VK_Relief_EraseEntry( reliefEntries_t::iterator &it )`
+- function `static void VK_Relief_FinishSource( const std::shared_ptr<reliefSource_t> &src )` Reads the image if the heights weren't cached, and queues the work on them
+- function `static void VK_Relief_FinishSources( void )`
 - function `static void VK_Relief_FreeEntry( reliefEntry_t &e )`
 - function `static void VK_Relief_HalfImage( std::vector<uint8_t> &rgba, int &width, int &height )` Halves an image, so that the queue doesn't hold hundreds of 4K images (the heights are coarser anyway)
 - function `static void VK_Relief_Integrate( reliefJob_t &job )` A finished mesh takes the place of the one it was made for
@@ -4061,10 +4193,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `reliefKey_t reliefRequest_t::key`
 - struct `struct reliefSource_s` the heights of one texture. Written by one thread, then published through state.
 - method `reliefSource_s::reliefSource_s( void )`
+- method `reliefSource_s::~reliefSource_s( void )` may still be reading into it
 - member `bool reliefSource_s::atlas` of a prop, from a normal map
 - member `bool reliefSource_s::isHeightMap`
+- member `bool reliefSource_s::needsImage` what they found: not in the cache
 - member `bool reliefSource_s::saveCache` main thread: not in the cache yet
 - member `int reliefSource_s::height`
+- member `int reliefSource_s::request` main thread: the I/O threads look for its cache file, 0 = done
 - member `int reliefSource_s::size`
 - member `int reliefSource_s::width`
 - member `reliefField_t reliefSource_s::field`
@@ -4169,13 +4304,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool VK_Scene_IsVisBufferSurface( const drawSurf_t *surf )` true when the surface is drawn by the visibility buffer and material passes
 - function `bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes )` vk_scene.cpp: where this view has the posed vertexes and the drawn indexes of a surface, false = it has none
 - function `bool VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexes )`
-- function `bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange )` The depth, glow, fog and decal draws of the frame list copied the vertexes and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal.
+- function `bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange )` The depth, glow, fog and decal draws of the frame list copied the vertexes and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal. A light's list of the triangles it reaches (fog, blend lights) is another list for the same ...
 - function `const std::vector<const srfTriangles_t *> &VK_Scene_DecalMeshes( void )` of the same
+- function `const std::vector<int> &VK_Scene_AheadGeometry( void )` indexes into it: not in the view, but soon (MeshesAhead.cpp)
 - function `const std::vector<uint32_t> &VK_Scene_DecalInstances( void )`
 - function `const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void )`
 - function `const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void )`
 - function `const viewEntity_t *VK_Scene_InstanceSpace( int instance )`
-- function `const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput )` The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue.
+- function `const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput )` The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue. Some shaders come a second time with 16-bit maths (compile_shaders.py), for the cards that VK_UseHalfFloats() picks.
 - function `float VK_Scene_SlotTexCoordArea( int slot )` mean of the slot's triangles, 1 = the whole picture
 - function `int VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint32_t *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets, const idBounds &bounds )` a mesh of its own in the static pools, not tied to a vertex cache block; -1 = no room
 - function `int VK_Scene_BuildView( const viewDef_t *view )` builds the instances of a view and adds the scene upload pass to the graph; returns that pass, -1 when the view has nothing to draw
@@ -4195,7 +4331,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `nvrhi::IBuffer *VK_Scene_StaticIndexes( void )`
 - function `nvrhi::IBuffer *VK_Scene_StaticVertices( void )`
 - function `nvrhi::IBuffer *VK_Scene_Surfaces( void )` material inputs (one vkGpuSurface_t per instance) and the lit decal instances, in draw order
-- function `static bool VK_GrowPool( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count )` A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
+- function `static bool VK_AheadRoom( const srfTriangles_t *tri )` A mesh that nobody sees yet must not push another one out, nor make the pools grow to the end
+- function `static bool VK_GrowPool( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count )` A larger buffer with the same contents. The copy goes where the writes that filled the old buffer went, after them and in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
 - function `static bool VK_HasForwardStage( const drawSurf_t *surf )` The stages VK_RenderShaderPasses will draw over the lit image
 - function `static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase )` An ambient stage that ends up as emitted light in the G-buffer: added light (glow of lamps and screens), or the base stage of an unlit opaque material
 - function `static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block )`
@@ -4218,11 +4355,13 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static int VK_SceneGeometry( const drawSurf_t *surf )`
 - function `static int VK_SlotOfBlock( int blockValue )` The slot a vertex cache block occupies in the current pools, -1 = none
 - function `static int VK_StaticGeometryIndex( int slot )` Index of the surface's geometry in this view's table, -1 = nothing to draw the geometry table entry of a static slot, added once per view
+- function `static int VK_StaticSlot( const drawSurf_t *surf, const void *verts )` The surface's slot in the static pools. A new mesh is copied there now; -1 when they are full.
 - function `static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav )`
 - function `static uint32_t VK_DecalFlags( const drawSurf_t *surf )` What the decal volumes need to know
 - function `static uint32_t VK_PersistentId( uint32_t entity, uint32_t material )` The persistent id of a surface: entity, material and how many surfaces with that material the entity had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
 - function `static uint64_t VK_DepthKey( const drawSurf_t *surf )`
 - function `static uint64_t VK_PoolBytes( void )`
+- function `static uint64_t VK_PoolLimit( void )`
 - function `static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags )` An instance that only rays see: something off screen that casts a shadow or is mirrored
 - function `static void VK_BeginMaterialLooks( const viewDef_t *view )` A new level: how wet the same material is also depends on where it is
 - function `static void VK_BuildBlendLayers( const drawSurf_t *surf, vkGpuSurface_t &out )` Blend layers (the OpenGL BL_BindLayers): the first bump, diffuse and specular map of each layer material, mixed in by the material pass with the weights of the painted volume. Only for surfaces that reach into the volume, so the others pay nothing.
@@ -4245,6 +4384,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_ReclaimSlots( void )` Returns ranges of freed slots whose last possible reader finished
 - function `static void VK_RecyclePersistentIds( void )` Ids unused for a while are recycled; a recycled id starts with whatever visibility its last owner had, which costs at most one phase of culling accuracy, never correctness
 - function `static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_Scene_MeshesAhead( const viewDef_t *view )` Meshes of the rooms around the player, see MeshesAhead.cpp. The list is short, the front end counts the bytes. The copy queue has until the next view to copy them, so their acceleration structures wait for the next frame.
 - function `static void VK_SendTable( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, vkSentTable_t &sent, const void *data, size_t bytes )` Graphics queue: copies this view's tables and dynamic geometry into GPU buffers only the blocks that differ from what the card has. Many small copies would cost more than they save, so a table that changed in many places goes whole.
 - function `static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst )` The alpha tested stage of a perforated surface: texture, texture matrix and reference for the visibility buffer and the rays
 - function `static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b )`
@@ -4274,6 +4414,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool initialized`
 - member `bool meshletPoolFullWarned`
 - member `bool poolFullWarned`
+- member `bool poolGrown`
 - member `idList<int> freeSlots`
 - member `idList<int> pendingFree` slots freed by the vertex cache, waiting for the GPU
 - member `idList<uint32_t> freeIds`
@@ -4289,6 +4430,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVkViewMap occurrences` per view scratch (was std::unordered_map)
 - member `idVkViewMap slotToGeometry`
 - member `int generation` of the pools, changes with every shutdown
+- member `int newMeshes` r_vkShowMeshCopies: since the last view
 - member `int numJoinedDecals`
 - member `int numTransmittingDecals`
 - member `nvrhi::BufferHandle dynamicIndexBuffer`
@@ -4318,7 +4460,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::vector<const srfTriangles_t *> decalMeshes` of decals
 - member `std::vector<const viewEntity_t *> instanceSpaces` per instance
 - member `std::vector<idDrawVert> dynamicVertices`
+- member `std::vector<int> aheadGeometry` opaque meshes that nobody sees yet, their acceleration structures are made too
 - member `std::vector<int> geometrySlots` geometries -> static slot, -1 dynamic
+- member `std::vector<std::pair<int, uint64_t>> copiedAhead` ( slot, aheadView ) of such meshes that are still on their way
 - member `std::vector<std::pair<uint64_t, std::pair<uint32_t, const srfTriangles_t *>>> decalOrder` sort key, instance, its mesh
 - member `std::vector<uint32_t> decals` decal instances
 - member `std::vector<uint32_t> dynamicIndexes`
@@ -4347,6 +4491,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint64_t evictSerial` last frame that looked for unseen meshes
 - member `uint64_t keptSweepSerial`
 - member `uint64_t lastViewSerial`
+- member `uint64_t newMeshBytes`
+- member `uint64_t viewNum` counts the views, from 1
 - member `vkSceneStats_t stats`
 - member `vkSentTable_t sentGeometries`
 - member `vkSentTable_t sentInstances`
@@ -4364,11 +4510,13 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkKeepScene "1"` Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view
 - cvar `r_vkLiquidDepth "1.6"` blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker
 - cvar `r_vkLiquidGloss "0.12"` blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)
+- cvar `r_vkMarsSkyLight "1"` how strongly the sky of Mars (r_vkMarsSky) lights rooms and mirrors through the bounce light: 0 = not at all, 1 = as bright as it looks
 - cvar `r_vkPackedVertexes "1"` Vulkan renderer: keep the vertexes of walls, props and monsters in 36 instead of 60 bytes (needs vid_restart)
 - cvar `r_vkSceneIndexMB "96"` Vulkan renderer: size of the static index pool of the GPU scene in MB, it grows when needed (needs vid_restart)
 - cvar `r_vkSceneMaxMB "0"` Vulkan renderer: the memory for level and model meshes may grow to this many MB, then meshes unseen for long make room. 0 = a quarter of the card's memory, 1 = never grow
 - cvar `r_vkSceneMeshletMB "160"` Vulkan renderer: size of the meshlet pools of the GPU scene in MB, they grow when needed (needs vid_restart)
 - cvar `r_vkSceneVertexMB "256"` Vulkan renderer: size of the static vertex pool of the GPU scene in MB, it grows when needed (needs vid_restart)
+- cvar `r_vkShowMeshCopies "0"` print how many new meshes were copied to the graphics card, and how long the frame's list of meshes and its acceleration structures took
 - cvar `r_vkShowScene "0"` Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)
 - cvar `r_vkStreamAnimated "1"` stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools
 - cvar `r_vkWetness "1"` puddles and dripping walls where a level would have them (sewers, caves, machine rooms): 0 = dry, 2 = twice as much. The material keyword \"wetness &lt;0-1>\" sets the amount for one material
@@ -4437,6 +4585,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vkStaticGeometry_t::numIndexes`
 - member `uint32_t vkStaticGeometry_t::lodTicket` names the mesh for the thread that makes its meshlets and levels, 0 = none wanted
 - member `uint32_t vkStaticGeometry_t::numFullMeshlets` > 0: the meshlets hold levels, the first ones are the full mesh
+- member `uint64_t vkStaticGeometry_t::aheadView` the view during which the copy queue began to copy it, only later ones may read it; 0 = none
 - member `uint64_t vkStaticGeometry_t::freedSerial` frame that freed it; ranges return once that frame finished
 - member `uint64_t vkStaticGeometry_t::usedSerial` last frame a view had it
 - member `vertCache_t *vkStaticGeometry_t::owner` the block it was copied from, NULL = a relief mesh (never dropped here)
@@ -4516,6 +4665,68 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::vector<vkSkinJob_t> vkSkin_t::viewJobs`
 - member `uint32_t vkSkin_t::poolWords`
 - member `uint64_t vkSkin_t::evictSerial`
+
+## neo/renderer/Vulkan/vk_sky.cpp (ours)
+
+- typedef `typedef struct skyLandParms_t skyLandParms_t` push constants of sky_land.comp
+- typedef `typedef struct skyMapParms_t skyMapParms_t` push constants of sky_map.comp
+- function `const struct marsSkyView_s *VK_Sky_View( void )` NULL: this view shows no such sky
+- function `nvrhi::ITexture *VK_Sky_Air( void )` which places are outdoors; never NULL
+- function `static bool VK_SkyImages( void )` Only levels with this sky need them
+- function `static float Sky_Lattice( int x, int y, uint32_t seed )` A random number for a corner of the grid
+- function `static float Sky_Noise( float x, float y, int period, uint32_t seed )` Smooth noise from -1 to 1 that repeats after period cells
+- function `static uint32_t VK_SkyNoise( void )`
+- function `static void VK_SkyAir( nvrhi::ICommandList *cmd, const marsAir_t &air )`
+- function `static void VK_SkyNoiseImage( idImage *image )` r: large clouds, g: smaller ones, b: billows with sharp creases between them, a: grains
+- function `static void VK_SkySet( nvrhi::BindingSetDesc &desc, bool land )`
+- function `static void VK_SkySlot( uint32_t code, int[2] out )`
+- function `uint32_t VK_Sky_MapCode( void )` the sky for rays, as VK_TextureCode
+- function `void VK_Sky_BeginView( const viewDef_t *view )` Before the surfaces of the view are collected, whose records name the map. Everything goes into the frame's own command list, which runs before the passes of the view.
+- function `void VK_Sky_Dust( vkSkyDust_t &out )` What fog_inject.comp needs to know (dust* in gi_common.glsl), all 0 = no dust
+- function `void VK_Sky_Init( void )` before VK_GI_Init
+- function `void VK_Sky_Shutdown( void )`
+- function `void VK_Sky_Textures( vkSkyTextures_t &out )`
+- variable `static struct vksky`
+- member `bool active` this view shows the sky
+- member `bool initialized`
+- member `idVec3 landSun` the shadows in the landscape were made for it
+- member `int airSerial`
+- member `marsSkyView_t sky`
+- member `nvrhi::BindingLayoutHandle landLayout`
+- member `nvrhi::BindingLayoutHandle mapLayout`
+- member `nvrhi::BindingSetHandle landSet`
+- member `nvrhi::BindingSetHandle mapSet`
+- member `nvrhi::ComputePipelineHandle landPipeline`
+- member `nvrhi::ComputePipelineHandle mapPipeline`
+- member `nvrhi::ShaderHandle landCS`
+- member `nvrhi::ShaderHandle mapCS`
+- member `nvrhi::TextureHandle air`
+- member `nvrhi::TextureHandle land`
+- member `nvrhi::TextureHandle landDepth`
+- member `nvrhi::TextureHandle map`
+- member `nvrhi::TextureHandle noAir` stands in for it
+- constant `SKY_SLOT_FOG = 6`
+- constant `SKY_SLOT_LAND = 3`
+- constant `SKY_SLOT_LAND_DEPTH = 4`
+- constant `SKY_SLOT_MAP = 5`
+- constant `const float SKY_LAND_HIGH`
+- constant `const float SKY_LAND_LOW` LAND_LOW and LAND_HIGH in sky_common.glsl
+- constant `const int SKY_LAND_HEIGHT`
+- constant `const int SKY_LAND_WIDTH` a pixel of a 1080p view at 90 degrees is about as wide
+- constant `const int SKY_MAP_HEIGHT`
+- constant `const int SKY_MAP_WIDTH`
+- constant `const int SKY_NOISE_SIZE`
+- constant `const int SKY_SAMPLER` around the horizon the pictures go on, up and down they end
+- cvar `r_vkMarsDust "1"` thickness of the dust in the open air of Mars: 0 = none, 1 = as designed. Needs r_vkVolumetricFog 1
+- struct `struct skyLandParms_t` push constants of sky_land.comp
+- member `float[4] skyLandParms_t::rows`
+- member `float[4] skyLandParms_t::sun`
+- struct `struct skyMapParms_t` push constants of sky_map.comp
+- member `float[4] skyMapParms_t::flash`
+- member `float[4] skyMapParms_t::front`
+- member `float[4] skyMapParms_t::sun`
+- member `int32_t[4] skyMapParms_t::landDepth`
+- member `int32_t[4] skyMapParms_t::noiseLand`
 
 ## neo/renderer/Vulkan/vk_spark_lights.cpp (ours)
 
@@ -4785,8 +4996,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::FramebufferHandle framebuffer`
 - member `nvrhi::GraphicsPipelineHandle debugPipeline`
 - member `nvrhi::GraphicsPipelineHandle depthPipeline`
-- member `nvrhi::IFramebuffer *debugPipelineFor`
-- member `nvrhi::IFramebuffer *depthPipelineFor`
 - member `nvrhi::MeshletPipelineHandle alphaPipeline`
 - member `nvrhi::MeshletPipelineHandle meshPipeline`
 - member `nvrhi::Rect scissor` the part of the render size that is drawn
@@ -4808,6 +5017,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `vkViewConstants_t constants` this view
 - constant `const int VK_MAX_HZB_MIPS`
 - constant `const int VK_NUM_COUNTERS`
+- constant `const nvrhi::Format VK_VIS_DEPTH_FORMAT`
+- constant `const nvrhi::Format VK_VIS_ID_FORMAT`
 - cvar `r_vkMaxClusters "1048576"` Vulkan renderer: clusters the visibility buffer can draw per frame and list (opaque, alpha tested); more are dropped
 - cvar `r_vkOcclusionCulling "1"` Vulkan renderer: two phase HZB occlusion culling; 0 draws everything in the frustum (for comparisons)
 - cvar `r_vkShowVisBuffer "0"` Vulkan renderer: show the visibility buffer: 1 clusters, 2 triangles, 3 instances

@@ -102,7 +102,6 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/d3xp/Actor.h
 
 - constant `const idEventDef AI_SetState`
-- method `idEntity *idActor::GetHeadEntity( void )`
 - member `int idActor::damageCap`
 
 ## neo/d3xp/BrittleFracture.h
@@ -166,11 +165,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `SLOWMO_STATE_ON = 2`
 - constant `SLOWMO_STATE_RAMPDOWN = 3`
 - constant `SLOWMO_STATE_RAMPUP = 1`
-- constant `const float USERCMD_MSEC_PRECISE` DG: USERCMD_MSEC is 16, USERCMD_MSEC_PRECISE is a float and 16.6666..
 - method `pvsHandle_t idGameLocal::GetPlayerPVS( void )`
 - member `bool idGameLocal::portalSkyActive`
 - member `bool idGameLocal::quickSlowmoReset`
-- member `float idGameLocal::msecPrecise` DG: unlike msec (which is varies by +/-1 each frame, see CalcMSec()), msecPrecise remains constant (unless scaled for slowmo) and is not rounded down to an integer, so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case)
 - member `float idGameLocal::slowmoMsec`
 - member `idEntityPtr<idEntity> idGameLocal::portalSkyEnt`
 - member `idStaticList<idEntity *, (1 << 12)>[2] idGameLocal::teamInitialSpots`
@@ -183,8 +180,8 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct timeState_t`
 - method `void timeState_t::Get( int &t, int &pt, int &ms, int &f, int &rct, float &msp )`
 - method `void timeState_t::Increment( int _msec )` dezo2/DG: update msec (sometimes it's 16, sometimes 17)
-- method `void timeState_t::Restore( idRestoreGame *savefile )` DG: only functional change to Restore(): setting msecPrecise
-- method `void timeState_t::Save( idSaveGame *savefile ) const`
+- method `void timeState_t::Restore( idRestoreGame *savefile, float ticScale )` DG: only functional change to Restore(): setting msecPrecise
+- method `void timeState_t::Save( idSaveGame *savefile, float ticScale ) const` msec in savegames is that of a 60 Hz tic, whatever the rate
 - method `void timeState_t::Set( int t, int pt, int ms, int f, int rct, float msp )`
 - member `float timeState_t::msecPrecise` DG: added for smoother timing
 - member `int timeState_t::framenum`

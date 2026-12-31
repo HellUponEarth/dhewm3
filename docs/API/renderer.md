@@ -917,24 +917,37 @@ Made by tools/api/api.py, see [README](README.md).
 - function `const renderEntity_s *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_s &copy )` the joints to skin the entity with in this frame; clears its dynamic model when that shows another pose
 - function `int R_Interp_FramesSinceTic( void )` called by the renderer frames drawn since the last tic: 0 without com_uncapFPS
 - function `static bool R_Interp_IsJump( const idVec3 &origin0, const idMat3 &axis0, const idVec3 &origin1, const idMat3 &axis1, int tics )`
+- function `static bool R_Interp_ViewBetweenTics( idRenderWorldLocal *world, renderView_t &view, mouseLook_t &shown )` shown: what the mouse had done at the time the view shows Returns true if there was more than one tic since the last frame.
+- function `static void R_Interp_CheckFollow( idRenderWorldLocal::lateLook_t &look, const idMat3 &viewaxis )` The PDA, a cutscene or a hallucination takes the mouse away from the view. The game doesn't tell, and the original game library never will, but it shows: the mouse turns and the view stands still. Pitch and yaw apart, because at the end of its range the pitch stands still alone. Recoil only adds movement, so it can't be mistaken for standing still.
+- function `static void R_Interp_Restore( idRenderWorldLocal *world, const idList<int> &entities, const idList<int> &lights )`
 - function `static void R_Interp_Transform( const idVec3 &origin0, const idMat3 &axis0, const idVec3 &origin1, const idMat3 &axis1, float t, idVec3 &origin, idMat3 &axis )` The weapon and the camera are blended with the same linear formula on purpose: with two different ones the weapon would shake in the hand while turning.
+- function `static void R_Interp_TurnView( idRenderWorldLocal::lateLook_t &look, const mouseLook_t &shown, renderView_t &view )` shown: what the mouse had done at the time the view shows
+- function `void R_Interp_ApplyLook( idRenderWorldLocal *world )` after R_Interp_View and R_Interp_ApplyWorld
 - function `void R_Interp_ApplyWorld( idRenderWorldLocal *world )`
 - function `void R_Interp_BeginFrame( idRenderWorld *world, float fraction )` 0 = the previous tic, 1 = the current one
 - function `void R_Interp_BeginTic( idRenderWorld *world )` before each game tic
 - function `void R_Interp_EntityUpdate( idRenderWorldLocal *world, idRenderEntityLocal *def, const renderEntity_s *re )`
+- function `void R_Interp_FrameLook( idRenderWorld *world, const mouseLook_t *look )` ... and what it has done now, NULL = no late look
 - function `void R_Interp_FreePose( idRenderEntityLocal *def )`
+- function `void R_Interp_HoldEntity( idRenderWorldLocal *world, idRenderEntityLocal *def, const renderEntity_s *re )`
+- function `void R_Interp_HoldLight( idRenderWorldLocal *world, idRenderLightLocal *light )`
 - function `void R_Interp_LightUpdate( idRenderWorldLocal *world, idRenderLightLocal *light, const renderLight_s *rl )`
 - function `void R_Interp_RestoreWorld( idRenderWorldLocal *world )`
 - function `void R_Interp_SetActive( idRenderWorld *world, bool active )` called by the session
+- function `void R_Interp_TicLook( idRenderWorld *world, const mouseLook_t &look )` what the mouse had done when the tic's command was made
 - function `void R_Interp_View( idRenderWorldLocal *world, renderView_s &view )`
 - variable `static int interpFramesSinceTic`
 - constant `static const float INTERP_MAX_FOV_CHANGE`
 - constant `static const float INTERP_MAX_MOVE` a longer way in one tic is a teleport, not a movement: 7680 units a second, the fastest projectiles do 2000
 - constant `static const float INTERP_MIN_ROW_DOT` 60 degrees in one tic: a camera cut
-- constant `static const int INTERP_MAX_TICS` older states are not blended
+- constant `static const float LOOK_FOLLOW_SHARE` a view that turns by less than this share doesn't follow
+- constant `static const float LOOK_JUDGE_ANGLE` Late look The game reads the mouse at the start of a tic. A frame shows the time between two tics, after the game logic has run, so its camera is one tic and more behind the hand. What the mouse did since then is known, though: the camera is turned by it, and everything the player holds turns around the eye with it. The game never sees this. Its next tic gets the same mouse movement and ...
+- constant `static const float LOOK_MAX_PITCH` the game's own limit
+- constant `static const int INTERP_MAX_TICS` of 60 Hz, older states are not blended
 
 ## neo/renderer/FrameInterpolation.h (ours)
 
+- typedef `typedef struct mouseLook_s mouseLook_t` how far the mouse has turned the view since the program started
 - constant `static const int INTERP_MAX_VIEWS` scenes the game draws per frame that get a smooth camera
 
 ## neo/renderer/GlassReflections.cpp (ours)
@@ -1102,6 +1115,17 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<idDrawVert> idGuiModel::verts`
 - constant `static const int idGuiModel::GUI_MAX_SURFACE_INDEXES`
 - constant `static const int idGuiModel::GUI_MAX_SURFACE_VERTS` per surface size limits, see GuiModel.cpp.
+
+## neo/renderer/Hair.cpp (ours)
+
+- function `bool R_Hair_IsShown( void )`
+- function `bool R_Hair_Update( idRenderEntityLocal *def )` The snapshot belongs to all views of a frame, so only the first one decides, and never a mirror's or a monitor's: the hair would switch back and forth between two views of the same head.
+- function `void R_Hair_Show( bool show )` for the next InstantiateDynamicModel()
+- variable `static bool hairShown`
+- cvar `r_hair "1"` characters have real hair where there is a model of it, 0 = the hair painted on the original heads
+- cvar `r_hairDistance "512"` farther away than this many units the painted hair is enough; zooming in counts as coming closer
+- method `void idMD5Mesh::Take( idMD5Mesh &from )` from is empty afterwards
+- method `void idRenderModelMD5::LoadHair( void )` The weights are offsets from the joints, so they fit any head whose joints stand like those of the hair's own skeleton. The meshes of the head stay the first ones: decals, wounds and skins go by their numbers.
 
 ## neo/renderer/Image.h
 
@@ -1316,7 +1340,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool BuildKTX2( idList<byte> &file, imageCacheFile_t &info, const byte *levels )`
 - function `static bool ReadDDSHeader( idFile *f, const byte *start, imageCacheFile_t &info )`
 - function `static bool ReadKTX2Header( idFile *f, const byte *start, const char *name, imageCacheFile_t &info )`
-- function `static bool SkipTo( idFile *f, int offset )` Forward where possible: going back inside a .pk4 opens the file again, which only the main thread may do.
+- function `static bool SkipTo( idFile *f, int offset )` Forward where possible: going back inside a .pk4 opens the file again and unpacks it from the start.
 - function `static const char *FindValue( const byte *data, int size, const char *key )` Finds a value in the key/value block; values are strings that end with a 0
 - function `static int Get64( const byte *p )` 64 bit in the file. Nothing we read is that large: too large values come back as -1.
 - function `static unsigned int Get32( const byte *p )` The files are little endian, like every platform the Vulkan renderer runs on
@@ -1375,7 +1399,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool R_ImageStreaming_Wanted( const idImage *image )` renderer/ImageStreaming.cpp. Main thread, with the back end idle. Images loaded from the image cache start with their small levels (image_streamMinSize) and get more levels when the material pass's MIP feedback asks for them, within image_streamLimitMB.
 - function `int R_ImageStreaming_FloorLevel( int w, int h, int levels )` level of a w x h image with levels levels that streaming keeps resident at least
 - function `static bool OnScreen( const imageStream_t &s )` True while the screen asks for an image
-- function `static bool ReadLevels( idFile *f, void *dest, void *data )` I/O thread
+- function `static bool ReadLevels( idFile *, void *dest, void *data )` I/O thread. It opens the file itself: a new area can queue hundreds of reads at once, and Windows' C library allows 512 open files, with one in use for every pack
 - function `static bool StartRead( imageStream_t &s, int level, int priority )` Starts the read of the levels from level down; false if the read can't start now
 - function `static int CeilLog2( int v )`
 - function `static int SortByOrder( imageStream_t *const *a, imageStream_t *const *b )`
@@ -1449,7 +1473,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void ReadTGAPixel( const char *name, byte *&in, int pixelSize, byte[4] rgba )` One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
 - function `void R_LoadImage( const char *name, byte **pic, int *width, int *height, time_t *timestamp, bool makePowerOf2 )` Loads any of the supported image types into a cannonical 32 bit format. Automatically attempts to load .jpg files if .tga files fail to load. pic will be NULL if the load failed. Anything that is going to make this into a texture would use makePowerOf2 = true, but something loading an image as a lookup table of some sort would leave it in identity form. It is important to do this at image load ...
 - function `void R_WritePalTGA( const char *filename, const byte *data, const byte *palette, int width, int height, bool flipVertical )` data is an 8 bit index into palette, which is RGB (no A)
-- function `void R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical )` data is RGBA
+- function `void R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical, bool inBackground )` data is RGBA inBackground
 - macro `#define STBI_NO_STDIO` images are passed as buffers
 - macro `#define STBI_ONLY_JPEG` at least for now, only use it for JPEG
 - struct `struct BMPHeader_t` BMP LOADING
@@ -1597,35 +1621,35 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Image_load.cpp
 
 - typedef `typedef struct imageCacheEncodeJob_t imageCacheEncodeJob_t`
-- typedef `typedef struct imagePrefetch_t imagePrefetch_t`
 - function `int MakePowerOfTwo( int num )`
-- function `int R_ImageCache_Prefetch( const idList<idImage *> &images, int from )` has the job system read the cache files of the images from index from on. Returns the index after the last one it took. Two batches can wait at a time.
 - function `static bool FormatIsDXT( int internalFormat )` PROBLEM: compressed textures may break the zero clamp rule!
+- function `static bool ImageCacheRead( idFile *, void *, void *data )` Fails if the image has no usable cache file (then file stays NULL) or if that is damaged
 - function `static bool ImageCacheWanted( const idImage *image )`
+- function `static imageCacheLoad_t *ImageCacheAlloc( const idImage *image )`
 - function `static int UseCompression( void )` Every PC of today gets the Ultra preset, which turns compression off (image_useCompression 0). Only compressed images can stream, and uncompressed ones need four to eight times the video memory, so on cards where images start small (R_ImageStreaming_StartSmall) they are compressed anyway. Images marked highquality stay uncompressed.
 - function `static int UseNormalCompression( void )`
 - function `static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDownSize, textureRepeat_t repeat )` everything besides the source image that changes the cached result
 - function `static void ImageCacheEncodeRows( void *data, int begin, int end )`
 - function `static void ImageCacheFree( imageCacheLoad_t *load )`
-- function `static void ImageCacheRead( void *data, int, int )`
-- function `static void ImagePrefetchFinish( imagePrefetch_t &batch )` frees what nobody took and leaves the batch empty
 - function `void R_ImageCache_EndPrefetch( void )`
+- function `void R_ImageCache_Prefetch( const idList<idImage *> &images, int from )` has the job system read the cache files of the images from index from on. Returns the index after the last one it took. Two batches can wait at a time. before each of the images is loaded
+- function `void R_ImageCache_ReadAhead( const idImage *image )` Until EndLevelLoad() asks for the images themselves, the drive has little to do
 - variable `static byte[16][4] mipBlendColors`
 - variable `static idImage *imageCacheTarget` the image whose GenerateImage call goes through GenerateCachedImage, and the depth it was asked for (see ActuallyLoadImage)
-- variable `static imagePrefetch_t[2] prefetched` one batch is uploaded while the next one is read
-- variable `static int prefetchNext`
+- variable `static idList<imageCacheLoad_t *> prefetched` in the order in which they are loaded
+- variable `static int prefetchNext` index of the first image that hasn't been asked for
 - variable `static textureDepth_t imageCacheDepth`
 - constant `static const unsigned int IMAGE_CACHE_VERSION` raise it when the encoder's results change
-- cvar `image_prefetch "1"` read and unpack the cache files of several images at the same time while a level loads. 0 = one after the other
+- cvar `image_prefetch "1"` read and unpack the cache files of several images at the same time while a level loads (fs_readThreads). 0 = one after the other
 - method `GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, int width, int height, textureDepth_t minimumDepth ) const` This may need to scan six cube map images
 - method `bool idImage::CheckPrecompressedImage( bool fullLoad )` If fullLoad is false, only the small mip levels of the image will be loaded
 - method `bool idImage::LoadCachedImage( void )`
+- method `bool idImage::OpenCachedImage( struct imageCacheLoad_t &load ) const` false when the image has no usable cache file
 - method `bool idImage::PrepareToBind( void (idImage::*)() bind )` What Bind and BindFragment share: keeps the image cache in order and loads the image if it is missing. Returns false if another image was bound in its place, with the bind function that was passed.
 - method `bool idImage::ShouldImageBePartialCached( void )` Returns true if there is a precompressed image, and it is large enough to be worth caching
 - method `int idImage::BitsForInternalFormat( int internalFormat ) const` Used for determining memory utilization
 - method `int idImage::NumLevelsForImageSize( int width, int height ) const`
 - method `int idImage::StorageSize( void ) const` estimates size of the GL image based on dimensions and storage type
-- method `struct imageCacheLoad_t *idImage::OpenCachedImage( void )` NULL when the image has no usable cache file
 - method `void idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd )` Absolutely every image goes through this path On exit, the idImage will have a valid OpenGL texture number that can be bound
 - method `void idImage::Bind( void )` Makes this image active on the current GL texture unit. automatically enables or disables cube mapping or texture3D May perform file loading if the image was not preloaded. May start a background image read.
 - method `void idImage::BindFragment( void )` Fragment programs explicitly say which type of map they want, so we don't need to do any enable / disable changes
@@ -1651,20 +1675,21 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const byte *imageCacheEncodeJob_t::rgba`
 - member `int imageCacheEncodeJob_t::height`
 - member `int imageCacheEncodeJob_t::width`
-- struct `struct imageCacheLoad_t` A cache file on its way into an image. The main thread opens it and uploads it; reading and unpacking in between run anywhere, so EndLevelLoad() has the next images read by the job system while it uploads.
+- struct `struct imageCacheLoad_t` A cache file on its way into an image. The main thread uploads it. Finding, reading and unpacking it before that run on any thread, so EndLevelLoad() has the I/O threads do it for the next images while it uploads.
 - member `bool imageCacheLoad_t::ok`
+- member `bool imageCacheLoad_t::streamSmall` start with the small levels
 - member `bool imageCacheLoad_t::streamed` the levels above come later
 - member `byte *imageCacheLoad_t::buffer`
-- member `idFile *imageCacheLoad_t::file`
+- member `const idImage *imageCacheLoad_t::image`
+- member `idFile *imageCacheLoad_t::file` what OpenCachedImage() finds
 - member `idStr imageCacheLoad_t::name`
 - member `imageCacheFile_t imageCacheLoad_t::info`
 - member `int imageCacheLoad_t::bufferBytes`
 - member `int imageCacheLoad_t::first` largest level to load
+- member `int imageCacheLoad_t::request` of the I/O threads, 0 = the main thread does it
+- member `std::atomic<int> imageCacheLoad_t::knownBytes` bufferBytes for the main thread while the read goes on
 - member `time_t imageCacheLoad_t::timestamp`
-- struct `struct imagePrefetch_t`
-- member `idJobList *imagePrefetch_t::jobs`
-- member `idList<const idImage *> imagePrefetch_t::images`
-- member `idList<imageCacheLoad_t *> imagePrefetch_t::loads` NULL = has no usable file, or was taken
+- member `unsigned int imageCacheLoad_t::key` ImageCacheKey() that the file must have
 
 ## neo/renderer/Image_process.cpp
 
@@ -1696,7 +1721,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void R_InvertColor( byte *data, int width, int height )`
 - function `static void R_SmoothNormalMap( byte *data, int width, int height )`
 - function `void R_LoadImageProgram( const char *name, byte **pic, int *width, int *height, time_t *timestamp, textureDepth_t *depth )` IMAGEPROGRAM
-- variable `static char[256] parseBuffer` we build a canonical token form of the image program here
+- variable `static char[256] parseBuffer` we build a canonical token form of the image program here thread_local
 
 ## neo/renderer/Interaction.cpp
 
@@ -1715,13 +1740,15 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct clipTri_t`
 - member `idVec3[20] clipTri_t::verts`
 - member `int clipTri_t::numVerts`
+- method `bool idInteraction::AddActiveInteraction( activeSurfs_t &active, bool onWorker )` Create and add any necessary light and shadow triangles If the model doesn't have any surfaces that need interactions with this type of light, it can be skipped, but we might need to instantiate the dynamic model to find out
 - method `bool idInteraction::CullInteractionByViewFrustum( const idFrustum &viewFrustum )` try to determine if the entire interaction, including shadows, is guaranteed to be outside the view frustum
 - method `bool idInteraction::HasShadows( void ) const` returns true if the interaction has shadows
 - method `idInteraction::idInteraction( void )`
 - method `idScreenRect idInteraction::CalcInteractionScissorRectangle( const idFrustum &viewFrustum )` determine the minimum scissor rect that will include the interaction shadows projected to the bounds of the light
 - method `int idInteraction::MemoryUsed( void )` Counts up the memory used by all the surfaceInteractions, which will be used to determine when we need to start purging old interactions.
+- method `srfTriangles_t *idInteraction::FindLightTris( surfaceInteraction_t *sint, bool onWorker, bool &failed )` The triangles of a visible surface that this light shines on, NULL if there are none in view. A worker thread doesn't make anything that isn't there yet, failed is set then.
 - method `static idInteraction *idInteraction::AllocAndLink( idRenderEntityLocal *edef, idRenderLightLocal *ldef )` because these are generated and freed each game tic for active elements all over the world, we use a custom pool allocater to avoid memory allocation overhead and fragmentation
-- method `void idInteraction::AddActiveInteraction( void )` Create and add any necessary light and shadow triangles If the model doesn't have any surfaces that need interactions with this type of light, it can be skipped, but we might need to instantiate the dynamic model to find out
+- method `static void idInteraction::TakeBack( activeSurfs_t &active, int firstSurf )` Drops what an interaction added to the list, for the main thread to do again
 - method `void idInteraction::CreateInteraction( const idRenderModel *model )` Called when a entityDef and a lightDef are both present in a portalArea, and might be visible. Performs cull checking before doing the expensive computations. References tr.viewCount so lighting surfaces will only be created if the ambient surface is visible, otherwise it will be marked as deferred. The results of this are cached and valid until the light or entity change.
 - method `void idInteraction::FreeSurfaces( void )` Frees the surfaces, but leaves the interaction linked in, so it will be regenerated automatically
 - method `void idInteraction::MakeEmpty( void )` makes the interaction empty for when the light and entity do not actually intersect all empty interactions are linked at the end of the light's and entity's interaction list
@@ -1887,6 +1914,81 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 liquidTrack_t::center`
 - member `int liquidTrack_t::stamp` update count when it was stored
 
+## neo/renderer/MarsSky.cpp (ours)
+
+- typedef `typedef struct marsAirJob_t marsAirJob_t` what the threads of BuildAir() share
+- function `bool R_IsMarsSky( const idMaterial *material )` By name: what a mod makes of these two is still the sky of Mars, and no pointer goes stale when the engine restarts
+- function `static bool Mars_SeesSky( const marsAirJob_t &job, const idList<idVec3> &sky, const idVec3 &from, const idVec3 &dir )` Is there a piece of sky in this direction with nothing of the level in front of it?
+- function `static float Mars_Random( uint32_t n )` 0 to 1, the same for the same number
+- function `static float Mars_Smooth( float from, float to, float x )`
+- function `static void Mars_AirJob( void *data, int begin, int end )` Layers of cells
+- function `static void Mars_AreaModels( const idRenderWorldLocal &world, idList<const idRenderModel *> &models )` The geometry of every area of this world. By name one would find the areas of the level for a menu's world, too.
+- constant `static const float MARS_AIR_HEIGHT` the dust stays near the ground, some skies are 12000 units high
+- constant `static const float MARS_MIN_CELL`
+- constant `static const float MARS_SUN_REACH` how deep into a room behind a window the sun is a light
+- constant `static const int MARS_MAX_CELLS`
+- cvar `r_vkMarsSky "1"` a real sky over Mars with haze, a sun, moving dust and storms; 0 = the original pictures of a sky
+- cvar `r_vkMarsStorm "-1"` dust storms on Mars: -1 = one rolls in every few minutes, 0 = never, up to 1 = always, this strong
+- cvar `r_vkMarsSun "1"` brightness of the sun of r_vkMarsSky on the ground and through windows, 0 = the sky is only seen (needs r_vkGI 1)
+- method `bool idMarsSky::AreaInSun( int area ) const` is this area lit by a sun of the view last added? Its walls throw shadows from any distance then
+- method `const marsSkyView_t *idMarsSky::AddView( const idRenderWorldLocal &world, const viewDef_t *view )` NULL when the level has no such sky or it is off. After the areas in view are known.
+- method `idMarsSky::idMarsSky( void )`
+- method `uint64_t idMarsSky::ReachAreas( const idRenderWorldLocal &world, const openPlace_t &place ) const` The sun shines through the open portals of a place into the next rooms, and on into the ones behind those
+- method `void idMarsSky::Build( const idRenderWorldLocal &world )` Every area with a piece of sky in its walls. Such areas next to each other are one place under one sun.
+- method `void idMarsSky::BuildAir( const idRenderWorldLocal &world, const idList<const idRenderModel *> &models )` The fog must know where it is outdoors. Areas don't tell: many have a roofed part.
+- method `void idMarsSky::Clear( void )`
+- method `void idMarsSky::SetWeather( marsSkyView_t &sky, int time ) const` Four minutes make one round with one storm in it. It follows from the time alone, so a savegame needs no room for it and it is the same for everybody in a multiplayer game.
+- struct `struct marsAirJob_t` what the threads of BuildAir() share
+- member `byte *marsAirJob_t::open`
+- member `const idList<int> *marsAirJob_t::placeOfArea`
+- member `const idRenderWorldLocal *marsAirJob_t::world`
+- member `idList<idList<idVec3>> marsAirJob_t::sky` per place, three corners per triangle
+- member `marsAir_t marsAirJob_t::air`
+
+## neo/renderer/MarsSky.h (ours)
+
+- typedef `typedef struct marsAir_t marsAir_t` how much of the sky each place sees, for the dust in the air
+- typedef `typedef struct marsSkyView_s marsSkyView_t`
+- typedef `typedef struct marsSun_t marsSun_t` one open place in view. The sun is a light of the back end only, no light of the level
+- constant `const int MARS_SKY_MAX_SUNS`
+- class `class idMarsSky`
+- typedef `typedef struct openPlace_t idMarsSky::openPlace_t`
+- member `bool idMarsSky::built` also when it found nothing
+- member `idList<byte> idMarsSky::open`
+- member `idList<int> idMarsSky::placeOfArea` -1 = under a roof
+- member `idList<openPlace_t> idMarsSky::places`
+- member `marsAir_t idMarsSky::air`
+- struct `struct idMarsSky::openPlace_t`
+- member `bool idMarsSky::openPlace_t::inView`
+- member `bool idMarsSky::openPlace_t::overcast`
+- member `idBounds idMarsSky::openPlace_t::bounds`
+- member `idList<int> idMarsSky::openPlace_t::areas`
+- struct `struct marsAir_t` how much of the sky each place sees, for the dust in the air
+- member `const byte *marsAir_t::open` size[0] * size[1] * size[2], 255 = open to all sides
+- member `float marsAir_t::cell`
+- member `idVec3 marsAir_t::origin`
+- member `int marsAir_t::serial` changes with the level
+- member `int[3] marsAir_t::size`
+- struct `struct marsSkyView_s`
+- member `float marsSkyView_s::flash` lightning inside of the storm
+- member `float marsSkyView_s::flashYaw` lightning inside of the storm
+- member `float marsSkyView_s::front` 0 = none, 1 = the storm's wall has risen over the whole sky
+- member `float marsSkyView_s::frontYaw` where it comes from
+- member `float marsSkyView_s::overcast` 0 = the evening of textures/skies/desert, 1 = the dark clouds of commoutside
+- member `float marsSkyView_s::storm` 0 = clear, 1 = the storm is here
+- member `float marsSkyView_s::time` seconds
+- member `idVec2 marsSkyView_s::wind` how far the dust has been carried, in units
+- member `idVec3 marsSkyView_s::dustColor` what the sky sends into the dust from all sides, in display values
+- member `idVec3 marsSkyView_s::sunColor` of its light on a surface, in display values
+- member `idVec3 marsSkyView_s::sunDir` towards the sun
+- member `int marsSkyView_s::numSuns`
+- member `marsAir_t marsSkyView_s::air` open == NULL: none
+- member `marsSun_t[4] marsSkyView_s::suns`
+- struct `struct marsSun_t` one open place in view. The sun is a light of the back end only, no light of the level
+- member `const void *marsSun_t::id` the same one in every frame
+- member `idBounds marsSun_t::bounds` of the air under the sky and of the rooms that the sun can shine into from there
+- member `uint64_t marsSun_t::areas` bit n: it can get to areas n, n + 64... (idRenderWorldLocal::LightReachAreas)
+
 ## neo/renderer/Material.cpp
 
 - typedef `typedef struct infoParm_t infoParm_t` info parms
@@ -1907,6 +2009,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const float *idMaterial::ConstantRegisters( void ) const` if a material only uses constants (no entityParm or globalparm references), this will return a pointer to an internal table, and EvaluateRegisters will not need to be called. If NULL is returned, EvaluateRegisters must be used.
 - method `const idMaterial *idMaterial::GetBlendLayer( int index ) const` NULL if missing (looked up on first use)
 - method `const idMaterial *idMaterial::GetPostProcessOverlay( void ) const` "postProcessOverlay &lt;material>" draws a second material on the same geometry, sorted as a post process (it can sample _currentRender), while this material keeps its own sort, coverage and lighting. Used by the d3remaster liquids to ripple and reflect lava, slime and water that are drawn and lit normally. NULL when none
+- method `const idMaterial *idMaterial::HairFor( const idMaterial *head ) const` this hair when a skin decl has turned HairOn() into head: another colour, or none
 - method `expOp_t *idMaterial::GetExpressionOp( void )`
 - method `float idMaterial::GetSubsurfaceStrength( void ) const` screen space skin scattering (r_sss, tr_postprocess.cpp). "subsurface" marks a material as skin, "subsurfaceParms &lt;strength> &lt;width>" sets how much light scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap &lt;image>" scales the strength per texel in the diffuse map's texture space (e.g. black for teeth, eyes, eyebrows), and "noSubsurface" stops r_sssAutoMaterials from ...
 - method `idImage *idMaterial::GetEditorImage( void ) const` gets an image for the editor to use
@@ -2207,6 +2310,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idMaterial::IsDiscrete( void ) const` a discrete surface will never be merged with other surfaces by dmap, which is necessary to prevent mutliple gui surfaces, mirrors, autosprites, and some other special effects from being combined into a single surface guis, merging sprites or other effects, mirrors and remote views are always discrete
 - method `bool idMaterial::IsDrawn( void ) const` returns true if the material will draw anything at all. Triggers, portals, etc, will not have anything to draw. A not drawn surface can still castShadow, which can be used to make a simplified shadow hull for a complex object set as noShadow
 - method `bool idMaterial::IsFogLight( void ) const` lightshader option to fill with fog from viewer instead of light from center
+- method `bool idMaterial::IsHair( void ) const` also at the end, for the same reason
 - method `bool idMaterial::IsPortalSky( void ) const`
 - method `bool idMaterial::LightCastsShadows( void ) const` implicitly no-shadows lights (ambients, fogs, etc) will never cast shadows but individual light entities can also override this value
 - method `bool idMaterial::LightEffectsBackSides( void ) const` fog lights, blend lights, ambient lights, etc will all have to have interaction triangles generated for sides facing away from the light as well as those facing towards the light. It is debatable if noshadow lights should effect back sides, making everything "noSelfShadow", but that would make noshadow lights potentially slower than normal lights, which detracts from their optimization ...
@@ -2230,6 +2334,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const float *idMaterial::GetGpuDeformParms( void ) const` amplitude, frequency, height / length
 - method `const float idMaterial::GetSort( void ) const` get sort order
 - method `const idDecl *idMaterial::GetDeformDecl( void ) const` particle system to emit from surface and table for turbulent
+- method `const idMaterial *idMaterial::HairOn( void ) const` the skin of the head this hair grows on, NULL if the material doesn't name it
 - method `const int *idMaterial::GetTexGenRegisters( void ) const` wobble sky parms
 - method `const int idMaterial::GetContentFlags( void ) const` get content flags
 - method `const int idMaterial::GetDeformRegister( int index ) const` flare size, expansion size, etc
@@ -2268,6 +2373,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idMaterial::blendLayersResolved`
 - member `bool idMaterial::blendLight`
 - member `bool idMaterial::fogLight`
+- member `bool idMaterial::hair` "hair"
 - member `bool idMaterial::hasSubview` mirror, remote render, etc
 - member `bool idMaterial::noDisplacement`
 - member `bool idMaterial::noFog` surface does not create fog interactions
@@ -2280,6 +2386,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idMaterial::unsmoothedTangents`
 - member `const idDecl *idMaterial::deformDecl` for surface emitted particle deforms and tables
 - member `const idMaterial *[3] idMaterial::blendLayers` looked up on first use, so materials can be in any order
+- member `const idMaterial *idMaterial::hairOn` "hairOn"
 - member `const idMaterial *idMaterial::postOverlay` looked up on first use, so materials can be in any order
 - member `cullType_t idMaterial::cullType` CT_FRONT_SIDED, CT_BACK_SIDED, or CT_TWO_SIDED
 - member `decalInfo_t idMaterial::decalInfo`
@@ -2305,9 +2412,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `gpuDeform_t idMaterial::gpuDeform` GPU Deformation
 - member `idImage *idMaterial::editorImage` image used for non-shaded preview
 - member `idImage *idMaterial::lightFalloffImage`
-- member `idImage *idMaterial::pbrImage` loaded on first use unless r_pbr was on when parsed
-- member `idImage *idMaterial::subsurfaceImage` loaded on first use
+- member `idImage *idMaterial::pbrImage` loaded with the material
+- member `idImage *idMaterial::subsurfaceImage` loaded with the material
 - member `idList<float> idMaterial::blendLayerScales`
+- member `idList<hairLook_t> idMaterial::hairLooks` "hairWith"
 - member `idStr idMaterial::desc` description
 - member `idStr idMaterial::displacementImageName` Texture Relief (appended, so the game DLLs' view of the earlier members stays the same) image program, empty = none
 - member `idStr idMaterial::editorImageName` we defer loading of the editor image until it is asked for, so the game doesn't load up all the invisible and uncompressed images. If editorImage is NULL, it will atempt to load editorImageName, and set editorImage to that or defaultImage
@@ -2338,6 +2446,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `shaderStage_t *idMaterial::stages`
 - member `struct mtrParsingData_s *idMaterial::pd` only used during parsing
 - constant `static const int idMaterial::MAX_BLEND_LAYERS` "blendLayer &lt;material> [scale]" (up to MAX_BLEND_LAYERS) adds materials that are painted over this one with the level editor's paint tool, Doom Eternal style. The painted weights live in a per map volume (maps/&lt;map>.blendpaint) and are only drawn with r_blendLayers 1; otherwise the material renders exactly as its own stages say. "blendContrast &lt;value>" sets how much the layers' height (diffuse ...
+- struct `struct idMaterial::hairLook_t`
+- member `const idMaterial *idMaterial::hairLook_t::hair`
+- member `const idMaterial *idMaterial::hairLook_t::head`
 - struct `struct newShaderStage_t`
 - member `idImage *[8] newShaderStage_t::fragmentProgramImages`
 - member `idMegaTexture *newShaderStage_t::megaTexture` handles all the binding and parameter setting
@@ -2418,6 +2529,16 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int megaTextureHeader_t::tileSize`
 - member `int megaTextureHeader_t::tilesHigh`
 - member `int megaTextureHeader_t::tilesWide`
+
+## neo/renderer/MeshesAhead.cpp (ours)
+
+- function `bool R_MeshMayWait( const srfTriangles_t *tri )` For surfaces that aren't on screen: true if the mesh is new and this frame has copied enough
+- function `static bool R_AddMeshAhead( idRenderEntityLocal *def )` False when the frame has copied enough
+- constant `static const int AHEAD_LOOK_AGAIN` frames until the rooms are looked through again, for things the game has made since
+- cvar `r_vkMeshAheadRooms "3"` how many doorways away the meshes of a room are copied before the player gets there, 0 = off
+- cvar `r_vkMeshCopyKB "2048"` KB of new meshes per frame that may be copied for what isn't on screen, 0 = no limit, and nothing ahead of time
+- method `void idRenderWorldLocal::AddMeshesAhead( void )` After everything the view itself needs, which has used up its share of the frame by then
+- method `void idRenderWorldLocal::ClearMeshesAhead( void )` Meshes Ahead
 
 ## neo/renderer/Model.cpp
 
@@ -4386,6 +4507,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool R_DecalAdds( const idMaterial *material )` Doom 3 only ever adds the light of translucent surfaces to the picture, whatever their alpha. Wall letters and logos count on it: their textures have no alpha, only a black background, which covered the wall when it was blended like other decals. So these add their colors to those of the surface. Materials written for this renderer (meshDecal, pbrParms, decalTransmittance) have an alpha and ...
 - function `bool R_DecalJoins( const idMaterial *material )` Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.05 - 0.18.
 - function `bool R_DecalTransmits( const idMaterial *material )` Decals that tint the surface below instead of covering it (decalTransmittance).
+- function `bool R_IsShadowCaster( const viewEntity_t *vEntity, const idRenderLightLocal *lightDef )` every light keeps the surfaces that cast its shadows (Interaction.cpp), for the ray traced shadows
 - function `bool R_MeshDecals_IsDecalMaterial( const idMaterial *material )` lit decal materials that the material pass blends into the surface below
 - function `const char *R_ARBProgramName( GLenum target, int ident )` the file name of a program the material parser registered
 - function `int R_FindARBProgram( GLenum target, const char *program )` Returns the identifier of a program name, adding the name to the table the first time.
@@ -4393,7 +4515,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds )` The Vulkan back end executes the render command list (renderer/Vulkan/vk_backend.cpp).
 - function `void RB_GetShaderTextureMatrix( const float *shaderRegisters, const textureStage_t *texture, float[16] matrix )` RENDER
 - function `void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs, idImage **image, idVec4[2] matrix, float[4] color )` defined in RenderCommon.cpp (texture matrix and clamped color of an interaction stage)
-- function `void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef, const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor )` Adds a shadow casting surface of an interaction to the light's caster list. Mirrors the checks the stencil path does for its shadow volumes.
 - variable `static progDef_t[200] progs` a single file can have both a vertex program and a fragment program
 - constant `static const int MAX_GLPROGS`
 - cvar `r_sss "0"` Screen space subsurface scattering for skin: light bleeds softly through skin materials (\"subsurface\" keyword or r_sssAutoMaterials), with the red reaching furthest. GPU cost: two separable blur passes after deferred lighting that only do work on skin pixels
@@ -4430,6 +4551,10 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef struct renderPassTime_t renderPassTime_t`
 - typedef `typedef struct renderStats_t renderStats_t`
+- constant `static const float EYE_DISTANCE` between the eyes, 63 mm
+- constant `static const float EYE_FOV_Y`
+- constant `static const int EYE_HEIGHT`
+- constant `static const int EYE_WIDTH` What a headset would have to show, drawn into the window: one or both eyes side by side, at the size of a Quest 3's screens. For the benchmark's vrTest only, there is no headset support behind it. 0 eyes = the normal picture. The scale is what the 3D view is drawn at, per axis. The settings stay as they are.
 - struct `struct renderPassTime_t`
 - member `bool renderPassTime_t::counted` part of the frame's GPU total; false = overlaps it (async compute) or is a detail of another line
 - member `char[64] renderPassTime_t::name`
@@ -4766,6 +4891,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace )`
 - function `static uint64_t R_JointsHash( const renderEntity_t *re )` 0 = no joints; never 0 otherwise
 - function `static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity )` Render Thread
+- function `static void SetupEye( viewDef_t *view, int eye )` Moves the view to one eye and to its half of the picture. Real headsets look a little outward with each eye, which needs lopsided projections; for the cost, the size and the angle count (vrTest, framework/Benchmark.cpp).
 - function `void R_ListRenderEntityDefs_f( const idCmdArgs &args )`
 - function `void R_ListRenderLightDefs_f( const idCmdArgs &args )` LIGHT
 - function `void R_ProjectPendingOverlays( void )` after the last game tic of a frame, see idRenderWorldLocal::ProjectOverlay()
@@ -4822,6 +4948,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idRenderWorldLocal::RemoveDecals( qhandle_t entityHandle )`
 - method `virtual void idRenderWorldLocal::RenderScene( const renderView_t *renderView )`
 - method `virtual void idRenderWorldLocal::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags )` Quake 4 renders its portal sky as a view of its own before the primary view. The flags reach the renderer through viewDef_t::renderView.q4.viewFlags.
+- method `virtual void idRenderWorldLocal::SetCharred( qhandle_t entityHandle, const float charred )` Spreading Fire
 - method `virtual void idRenderWorldLocal::SetRenderView( const renderView_t *renderView )` Sets the current view so any calls to the render world will use the correct parms.
 - method `virtual void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEntity_t *re )`
 - method `virtual void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLight_t *rlight )` The generation of all the derived interaction data will usually be deferred until it is visible in a scene Does not write to the demo file, which will only be done for visible lights
@@ -4954,6 +5081,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idRenderWorld::RemoveDecals( qhandle_t entityHandle )` Removes all decals and overlays from the given entity def.
 - method `virtual void idRenderWorld::RenderScene( const renderView_t *renderView )` rendering a scene may actually render multiple subviews for mirrors and portals, and may render composite textures for gui console screens and light projections It would also be acceptable to render a scene multiple times, for "rear view mirrors", etc
 - method `virtual void idRenderWorld::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags )` RenderScene with Quake 4 view flags (Q4VIEW_*), used by the Quake 4 game for its portal sky and primary views. Appended last so the Doom 3 vtable order is unchanged.
+- method `virtual void idRenderWorld::SetCharred( qhandle_t entityHandle, const float charred )` how much of an entity is burnt black, 0 to 1. It stays with the entity until it is freed. Not a member of renderEntity_t: game libraries of other games have their own copy of that. Appended last so the vtable order is unchanged.
 - method `virtual void idRenderWorld::SetPortalState( qhandle_t portal, int blockingBits )` doors explicitly close off portals when shut multiple bits can be set to block multiple things, ie: ( PS_VIEW | PS_LOCATION | PS_AIR )
 - method `virtual void idRenderWorld::SetRenderView( const renderView_t *renderView )` some calls to material functions use the current renderview time when servicing cinematics. this function ensures that any parms accessed (such as time) are properly set.
 - method `virtual void idRenderWorld::StartWritingDemo( idDemoFile *demo )` Writes a loadmap command to the demo, and clears archive counters.
@@ -5111,6 +5239,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef struct areaNode_t areaNode_t`
 - typedef `typedef struct doublePortal_s doublePortal_t`
+- typedef `typedef struct meshesAhead_t meshesAhead_t` how far the search for meshes to copy has come (MeshesAhead.cpp)
 - typedef `typedef struct portalArea_s portalArea_t`
 - typedef `typedef struct portal_s portal_t`
 - constant `const int LUDICROUS_INDEX` assume any lightDef or entityDef index above this is an internal error was 10000, but the walls of a Hell level alone take that many panels.
@@ -5129,6 +5258,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct frameInterp_t idRenderWorldLocal::frameInterp_t`
 - typedef `typedef struct interpView_t idRenderWorldLocal::interpView_t` see FrameInterpolation.cpp
 - typedef `typedef struct joinedDecal_t idRenderWorldLocal::joinedDecal_t` the wet decals on the world, so a spot that is hit again and again doesn't collect an unlimited stack of them (r_decalMaxOverlap)
+- typedef `typedef struct lateLook_t idRenderWorldLocal::lateLook_t` see FrameInterpolation.cpp
 - method `idScreenRect &idRenderWorldLocal::GetAreaScreenRect( int areaNum ) const`
 - method `virtual bool idRenderWorldLocal::AreaHasSky( int areaNum ) const` Quake 4 Portal Sky
 - method `virtual void idRenderWorldLocal::DebugSphere( const idVec4 &color, const idSphere &sphere, const int lifetime, bool depthTest )`
@@ -5151,6 +5281,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<joinedDecal_t> idRenderWorldLocal::joinedDecals`
 - member `idList<turningPanel_t> idRenderWorldLocal::turningPanels`
 - member `idList<wallPanel_t> idRenderWorldLocal::wallPanels` drawn in place of flat walls
+- member `idMarsSky idRenderWorldLocal::marsSky` Mars Sky
 - member `idScreenRect *idRenderWorldLocal::areaScreenRect`
 - member `idStr idRenderWorldLocal::mapName` ie: maps/tim_dm2.proc, written to demoFile
 - member `idWallHoles idRenderWorldLocal::wallHoles` Wall Holes
@@ -5162,6 +5293,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idRenderWorldLocal::numInterAreaPortals` those of holes included, they are the last ones
 - member `int idRenderWorldLocal::numPortalAreas`
 - member `int idRenderWorldLocal::pendingViewFlags`
+- member `meshesAhead_t idRenderWorldLocal::meshesAhead` Meshes Ahead
 - member `portalArea_t *idRenderWorldLocal::portalAreas`
 - member `time_t idRenderWorldLocal::mapTimeStamp` for fast reloads of the same level
 - struct `struct idRenderWorldLocal::frameInterp_t`
@@ -5174,10 +5306,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idRenderWorldLocal::frameInterp_t::pass`
 - member `int idRenderWorldLocal::frameInterp_t::tic`
 - member `interpView_t[4] idRenderWorldLocal::frameInterp_t::views`
+- member `lateLook_t idRenderWorldLocal::frameInterp_t::look` Late Look
 - struct `struct idRenderWorldLocal::interpView_t` see FrameInterpolation.cpp
 - member `int idRenderWorldLocal::interpView_t::drawnTime`
 - member `int idRenderWorldLocal::interpView_t::prevTic`
 - member `int idRenderWorldLocal::interpView_t::tic`
+- member `mouseLook_t idRenderWorldLocal::interpView_t::look` what the mouse had done in these tics
+- member `mouseLook_t idRenderWorldLocal::interpView_t::prevLook` what the mouse had done in these tics
 - member `renderView_t idRenderWorldLocal::interpView_t::cur` the camera the game asked for in the last two tics it drew
 - member `renderView_t idRenderWorldLocal::interpView_t::prev` the camera the game asked for in the last two tics it drew
 - struct `struct idRenderWorldLocal::joinedDecal_t` the wet decals on the world, so a spot that is hit again and again doesn't collect an unlimited stack of them (r_decalMaxOverlap)
@@ -5187,9 +5322,32 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idRenderWorldLocal::joinedDecal_t::endTime`
 - member `int idRenderWorldLocal::joinedDecal_t::id`
 - member `int idRenderWorldLocal::joinedDecal_t::startTime`
+- struct `struct idRenderWorldLocal::lateLook_t` see FrameInterpolation.cpp
+- member `bool idRenderWorldLocal::lateLook_t::fromTic` ... from where the last tic had them, not from their in-between place
+- member `bool idRenderWorldLocal::lateLook_t::on` the frame's scenes are turned to where the mouse is now
+- member `bool idRenderWorldLocal::lateLook_t::turned` the scene being drawn is
+- member `bool[2] idRenderWorldLocal::lateLook_t::follows` the game turns the view with the mouse
+- member `float[2] idRenderWorldLocal::lateLook_t::judgedView` pitch, yaw
+- member `float[2] idRenderWorldLocal::lateLook_t::mouseMoved`
+- member `float[2] idRenderWorldLocal::lateLook_t::viewMoved`
+- member `idList<int> idRenderWorldLocal::lateLook_t::entities` what the player holds: the weapon and its lights
+- member `idList<int> idRenderWorldLocal::lateLook_t::lights`
+- member `idMat3 idRenderWorldLocal::lateLook_t::turn`
+- member `idVec3 idRenderWorldLocal::lateLook_t::eye` to here
+- member `idVec3 idRenderWorldLocal::lateLook_t::eyeBefore` the held things move with the view from here
+- member `int idRenderWorldLocal::lateLook_t::viewID`
+- member `mouseLook_t idRenderWorldLocal::lateLook_t::judged` CheckFollow: the last tic it looked at
+- member `mouseLook_t idRenderWorldLocal::lateLook_t::now`
+- member `mouseLook_t idRenderWorldLocal::lateLook_t::tic`
 - struct `struct idRenderWorldLocal::turningPanel_t` in wallPanels, in entityDefs
 - member `int idRenderWorldLocal::turningPanel_t::def` in wallPanels, in entityDefs
 - member `int idRenderWorldLocal::turningPanel_t::panel` in wallPanels, in entityDefs
+- struct `struct meshesAhead_t` how far the search for meshes to copy has come (MeshesAhead.cpp)
+- member `bool meshesAhead_t::started` the player has seen the level
+- member `idList<int> meshesAhead_t::areas`
+- member `int meshesAhead_t::doneFrame` when all of them had been looked through
+- member `int meshesAhead_t::fromArea` the areas around this one, the nearest first
+- member `int meshesAhead_t::next` index into areas
 - struct `struct portalArea_s`
 - member `areaReference_t portalArea_s::entityRefs` head/tail of doubly linked list, may change
 - member `areaReference_t portalArea_s::lightRefs` head/tail of doubly linked list, may change
@@ -5213,6 +5371,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int MAX_PORTAL_PLANES` if we hit this many planes, we will just stop cropping the view down, which is still correct, just conservative
 - constant `const int MAX_REACH_STEPS` levels with rings of areas have very many paths
 - cvar `r_lightDetailLevel "10"` Quake 4 only: lights with a higher detail level than this are not drawn
+- method `areaNumRef_t *idRenderWorldLocal::AllocAreaNumRef( void )` Worker threads that work out what a light touches need these as well
 - method `areaNumRef_t *idRenderWorldLocal::FloodFrustumAreas( const idFrustum &frustum, areaNumRef_t *areas )` Retrieves all the portal areas the frustum floods into where the frustum starts in the given areas. All portals are assumed to be open.
 - method `areaNumRef_t *idRenderWorldLocal::FloodFrustumAreas_r( const idFrustum &frustum, const int areaNum, const idBounds &bounds, areaNumRef_t *areas )`
 - method `bool idRenderWorldLocal::CullEntityByPortals( const idRenderEntityLocal *entity, const struct portalStack_s *ps )` Return true if the entity reference bounds do not intersect the current portal chain.
@@ -5329,6 +5488,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `TAG_USED = 1`
 - constant `const int NUM_VERTEX_FRAMES`
 - class `class idVertexCache`
+- method `int idVertexCache::NewBytes( void ) const` size of the blocks touched for the first time in this frame
 - variable `static idCVar idVertexCache::r_showVertexCache`
 - variable `static idCVar idVertexCache::r_vertexBufferMegs`
 - member `bool idVertexCache::tempOverflow` had to alloc a temp in static memory
@@ -5338,6 +5498,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idVertexCache::dynamicCountThisFrame`
 - member `int idVertexCache::frameBytes` for each of NUM_VERTEX_FRAMES frames
 - member `int idVertexCache::listNum` currentFrame % NUM_VERTEX_FRAMES, determines which tempBuffers to use
+- member `int idVertexCache::newBytesThisFrame` Meshes Ahead
 - member `int idVertexCache::staticAllocThisFrame` debug counter
 - member `int idVertexCache::staticAllocTotal` for end of frame purging
 - member `int idVertexCache::staticCountThisFrame`
@@ -5349,6 +5510,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `vertCache_t idVertexCache::freeStaticHeaders` head of doubly linked list
 - member `vertCache_t idVertexCache::staticHeaders` head of doubly linked list in MRU order,
 - struct `struct vertCache_s`
+- member `bool vertCache_s::used` a view has had it, so the graphics card has a copy; front end only
 - member `int vertCache_s::allocFrame` tr.frameCount when a static block was allocated
 - member `int vertCache_s::frameUsed` it can't be purged if near the current frame
 - member `int vertCache_s::size` may be larger than the amount asked for, due
@@ -5682,40 +5844,64 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef std::vector<idDrawVert> panelPoly_t`
 - typedef `typedef std::vector<idVec2> panelPiece_t` One convex piece of wall inside a copy of the picture, in the panel's own y and z, counter-clockwise seen from the room.
+- typedef `typedef std::vector<panelPoly_t> splitSurface_t` a surface's triangles, split. The place in the picture is in xyz.y and xyz.z
 - function `bool FindFront( std::vector<stepTop_t> &tops, size_t self )` A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could be a shelf or a floor and stays as it is.
+- function `bool PartsTouch( const bentPart_t &a, const bentPart_t &b )` true if a corner of the one lies on the other, in the picture and in the level
 - function `bool R_WallPanels_BeginMap( const char *mapName )` true if panels are wanted, call before a level's models are parsed
 - function `bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face )` The picture's placement on a triangle, false if it is bent, skewed or has no area
+- function `const bentPart_t &PartAt( const std::vector<bentPart_t> &parts, const idVec2 &p, bool *found )` The part that has a point of the picture in it, or is the closest to it
+- function `const std::vector<splitSurface_t> &SplitPanel( const panelDef_t &def, const idRenderModel *source, const int[2] steps )` Splits the large triangles of a panel, a plate could not bend otherwise
 - function `const wallPanel_t *R_WallPanels_OfLight( const idList<wallPanel_t> &panels, const idVec3 &lightOrigin )` the panel whose light this is, NULL if there is none
+- function `float PieceArea( const std::vector<idVec2> &piece )`
 - function `float PolyArea( const panelPoly_t &poly )`
+- function `idRenderModel *BentModel( const panelDef_t &def, const std::vector<bentPart_t> &parts, const int[2] steps, float depth, const idVec3 &origin, const idMat3 &axis, idList<idRenderModel *> &models )` The panel bent over the parts, in the space given by origin and axis
 - function `idRenderModel *ScaledModel( const panelDef_t &def, float width, float height, bool mirrored, const std::vector<panelPiece_t> *pieces, bool closed, idList<idRenderModel *> &models )` The scaled copy of a panel's model. The scale is in the vertexes, because an entity's axis has to stay a rotation.
 - function `panelPoly_t CellPoly( const srfTriangles_t *tri, int index, const idVec2 *st, int x, int y )`
 - function `srfTriangles_t *ClipTris( const srfTriangles_t *tri, const std::vector<panelPiece_t> &pieces, float width, float height, bool closed )` Cuts a panel to the shape of a wall that shows only a part of the picture. The cut can run through a recess, without closed sides one could look past the panel into the void. The level's own walls get them in R_WallPanels_CloseEnds().
 - function `srfTriangles_t *CopyTris( const std::vector<idDrawVert> &verts, const std::vector<glIndex_t> &indexes )`
 - function `static float PanelFront( const idRenderModel *model, const idVec3[3] corner )` How far the panel reaches into the room under a triangle, whose corners are given in the panel's own space
+- function `static float ThinWall( const idRenderWorld &world, const wallPanel_t &panel, float depth )` How far one can go into the wall behind the panel before coming out on its other side, at most depth
 - function `static void FindSides( const idRenderModel *model, const std::vector<panelPiece_t> &pieces, std::vector<panelSide_t> &sides )` Lists the sides at which a recess ends.
+- function `void AddBent( const panelPoly_t &poly, const std::vector<const bentPart_t *> &under, const panelDef_t &def, float depth, const idVec3 &origin, const idMat3 &toLocal, bentMesh_t &bent )` Bends one polygon of a panel. under has the part below each of its corners, or a single one for all
 - function `void AddJoints( const panelDef_t &def, const srfTriangles_t *tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts a joint around a straight pipe wherever its picture starts anew. The pipe itself stays as it is.
 - function `void AddRims( const idDrawVert *poly, int num, const idVec2 &p, const idVec2 &d, float tolerance, std::vector<panelRim_t> &rims )` Finds the edges of a polygon that lie on the line from p in the direction d.
 - function `void AddToModel( const wallPanel_t &panel, idRenderModel *model )` Puts a panel into the model of an entity (a light, a mover), so that it moves with the entity and gets its shader parms.
+- function `void BendPanels( const panelDef_t &def, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts panels on the curved triangles of a picture and takes those away. The flat ones are left for R_WallPanels_Replace().
 - function `void CellRange( const idVec2 *st, int[4] cell )`
 - function `void ClipModelPoly( panelPoly_t &poly, const idVec2 &a, const idVec2 &b )` Keeps the part of the polygon on the left of the line from a to b, in y and z
 - function `void ClipPoly( panelPoly_t &poly, int axis, float value, float side )` Keeps the part of the polygon with side * st[axis] >= side * value
 - function `void CloseRecesses( const std::vector<panelRim_t> &rims, const idVec2 &a, const idVec2 &b, std::vector<idDrawVert> &verts, std::vector<glIndex_t> &indexes, float shallowest, int parts )` Closes the recesses that the cut from a to b opens, from their floor up to the wall's plane. Only the topmost surface counts, and places less than shallowest deep stay open. Of a side in PANEL_SIDE_PARTS equal parts only those with their bit in parts are closed.
 - function `void FindBentPictures( const srfTriangles_t *tri, std::vector<bool> &bent )` Some door frames bend one picture around an arch, whose curve no panel fits. A panel on the straight pieces would break off where the curve begins, so small pieces that run on into a curved or skewed one stay flat with it. Larger walls keep their panels.
+- function `void FindCharts( const srfTriangles_t *tri, const std::vector<bool> &curved, std::vector<bentChart_t> &charts )` Finds the runs of the triangles in curved. The level compiler moves texture coordinates by whole pictures from one triangle to the next.
+- function `void JoinParts( std::vector<bentPart_t> &parts )` A quad of the level is two triangles, and where their common edge crosses a copy depends on the copy's place along the pipe. Copies can only share a model if both parts become one.
 - function `void MeasureStep( const srfTriangles_t *tri, stepTop_t &top )` Fits a rectangle around the triangles, one of its sides runs along one of their edges
 - function `void ParseFile( const char *fileName )`
 - function `void PlaceModels( const idMaterial *material, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Takes away what stood at the spots of placed models and puts the models there.
 - function `void R_WallPanels_CloseEnds( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models )` Closes the recesses that run out of a panel where its wall ends, or one could look past the panel into the void. Call it once the level's areas and nodes have been read. An area's strips become one more panel.
 - function `void R_WallPanels_EndMap( const idList<wallPanel_t> &panels )`
+- function `void R_WallPanels_FitThinWalls( const idRenderWorld &world, idList<wallPanel_t> &panels, idList<idRenderModel *> &models )` Makes panels shallower where their wall is thinner than they are deep, or they would stick out on its other side. Call it once the level's areas and nodes have been read, before the next one.
 - function `void R_WallPanels_LiftDecals( idRenderModel *model, int area, const idList<wallPanel_t> &panels )` Moves the thin pictures of an area (signs, stains, rings around pipes) out to the front of the panels behind them. Call it once the whole area has been parsed, before the model is finished.
 - function `void R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 - function `void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis )` where a turning panel is at a time of the game in milliseconds
 - function `void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
+- function `void SeparateParts( const std::vector<bentPart_t> &parts, std::vector<std::vector<bentPart_t>> &places )` Where the picture runs around a shaft and back along another, the same copy of it lies in two places of the level. Each needs a panel of its own, one of them would stay empty otherwise.
+- function `void ShareCorners( panelPoly_t &poly, const cornerGrid_t &grid, const std::vector<idVec2> &border, const panelDef_t &def )` Gives the edges of a polygon the corners of its neighbours that lie on them. That makes no difference on a flat panel, on a curve a gap would open there. border has points on the four sides of the picture that count at every depth.
+- function `void SplitPoly( const panelPoly_t &poly, int axis, int steps, splitSurface_t &out )` Cuts a triangle into strips along one direction of the picture. One that is no longer than a strip stays whole, small details need no more corners.
+- variable `std::map<std::string, std::vector<bentModel_t>> bentModels`
+- variable `std::map<std::string, std::vector<splitSurface_t>> splitModels` panels split into smaller triangles, one entry for each number of steps
 - variable `std::string mapBlock` name of the blocks that belong to this level
 - variable `std::unordered_map<const idRenderModel *, std::vector<std::vector<idVec2>>> cutPieces` the shapes of those cut to a part of the picture
 - variable `std::unordered_map<std::string, idRenderModel *> panelModels` this level's scaled copies
 - variable `std::unordered_map<std::string, panelDef_t> panelDefs`
 - variable `std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs` one for each size that has been modelled
 - variable `std::vector<placedModel_t> placedModels` this level's
+- constant `const float BEND_MOST_STRETCH`
+- constant `const float BEND_ROUND` how far the facets of the level are rounded towards their normals, a half makes circles
+- constant `const float BEND_SAG` units, a panel is split so often that no part of it is further away from the curve
+- constant `const float BEND_SAME` units, curved copies that differ less share a model
+- constant `const float BEND_SLIVER` square units, a triangle without width in the picture may be this large
+- constant `const float CORNER_CELL` units
+- constant `const float CORNER_NEAR`
 - constant `const float PANEL_BENT_PART` straight pieces of a bent picture up to this part of a copy stay flat
 - constant `const float PANEL_COVERED` the level compiler snaps corners a little
 - constant `const float PANEL_CUT_RECESS` how deep a recess in a moving panel has to be before its cut side is closed, a shallow one would get a dark line
@@ -5728,11 +5914,44 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const float STEP_MOST_DEPTH` the deepest ones are landings
 - constant `const float STEP_MOST_RISE` what the player can walk up, and a little more
 - constant `const float STEP_MOST_STRETCH`
+- constant `const int BEND_MAX_STEPS` along one picture
 - constant `const int PANEL_ALL_PARTS`
 - constant `const int PANEL_MAX_COPIES` pictures along one triangle, against absurd texture coordinates
 - constant `const int PANEL_SIDE_PARTS` a side of a picture is closed in this many parts, the wall can go on beside only some
 - cvar `r_wallPanels "1"` put modelled panels in place of flat wall pictures that a mod has panels for (wallpanels/*.txt), used when a level loads
+- struct `struct bentChart_t` triangles that hang together, with one run of the picture over all of them
+- member `int[2] bentChart_t::wrap` the picture starts anew after so many copies, where a pipe closes. 0 = never
+- member `std::vector<idVec2> bentChart_t::shift` whole pictures to add to its texture coordinates
+- member `std::vector<int> bentChart_t::tris` first index of each triangle
+- struct `struct bentMesh_t`
+- member `std::map<std::array<int, 7>, int> bentMesh_t::places` corners that several pieces share
+- member `std::vector<glIndex_t> bentMesh_t::indexes`
+- member `std::vector<idDrawVert> bentMesh_t::verts`
+- struct `struct bentModel_t` a model that has been bent already, for other pieces of pipe with the same shape
+- member `idRenderModel *bentModel_t::model`
+- member `std::vector<idVec3> bentModel_t::shape` places on the surface in the model's space
+- struct `struct bentPart_t` The part of one copy of the picture that lies on one triangle of the level. The place, the normal and the pull towards the triangle's three tangent planes are known for every point of the picture.
+- method `void bentPart_t::Place( const idVec2 &p, idVec3 &outXyz, idVec3 &outNormal ) const`
+- member `idVec2 bentPart_t::st` the triangle's first corner
+- member `idVec3 bentPart_t::normal`
+- member `idVec3 bentPart_t::normalS`
+- member `idVec3 bentPart_t::normalT`
+- member `idVec3 bentPart_t::weight` of the three corners
+- member `idVec3 bentPart_t::weightS` of the three corners
+- member `idVec3 bentPart_t::weightT` of the three corners
+- member `idVec3 bentPart_t::xyz` there, and the change along the picture
+- member `idVec3 bentPart_t::xyzS` there, and the change along the picture
+- member `idVec3 bentPart_t::xyzT` there, and the change along the picture
+- member `idVec3[3] bentPart_t::corner`
+- member `idVec3[3] bentPart_t::cornerNormal`
+- member `panelPiece_t bentPart_t::edges` the direction from each corner of it to the next, see JoinParts()
+- member `panelPiece_t bentPart_t::shape` in the copy, both sides 0..1, counter-clockwise
+- struct `struct cornerGrid_t` corners of a panel, found by their place in the picture
+- method `void cornerGrid_t::Add( const idVec3 &p, const panelDef_t &def )`
+- member `std::map<std::pair<int, int>, std::vector<idVec3>> cornerGrid_t::cells`
+- member `std::set<std::array<int, 3>> cornerGrid_t::known`
 - struct `struct panelDef_t`
+- member `bool panelDef_t::bend` also bends around curved surfaces
 - member `bool panelDef_t::ceiling` only on ceilings, for pictures that are on many floors too
 - member `bool panelDef_t::entities` also on lights, doors and other entities made of brushes
 - member `bool panelDef_t::lettering` never mirrored, so that it can be read
@@ -5788,6 +6007,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef struct wallPanel_s wallPanel_t`
 - struct `struct wallPanel_s`
+- method `wallPanel_s::wallPanel_s( void )` "= {}" alone is not enough: the vectors' own constructors leave them unset. GCC and Clang clear the memory first, Visual C++ does not, and size is only set for panels in flat walls. A bent panel got whatever was on the stack and was squeezed flat by R_WallPanels_FitThinWalls().
 - member `const idDeclSkin *wallPanel_s::skin`
 - member `const idMaterial *wallPanel_s::light` for the light behind it, NULL = as in the level
 - member `float wallPanel_s::radius` half of the picture's smaller side
@@ -6264,29 +6484,41 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/tr_light.cpp
 
+- typedef `typedef struct entityWork_t entityWork_t`
+- typedef `typedef struct lightWork_t lightWork_t`
 - function `bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting )` Create it if needed
 - function `bool R_IsShadowingFillLight( const idRenderLightLocal *light )` Fill Light Shadows
 - function `bool R_IssueEntityDefCallback( idRenderEntityLocal *def )`
 - function `bool R_LightCastsShadows( const idRenderLightLocal *light )` the light's material casts shadows, or it is a marked projectile light and r_vkProjectileLightShadows is on (tr_light.cpp)
 - function `idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def )`
+- function `idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity )`
 - function `idScreenRect R_CalcLightScissorRectangle( viewLight_t *vLight )`
 - function `idScreenRect R_ClippedLightScissorRectangle( viewLight_t *vLight )`
 - function `static bool R_ChangedJustNow( int frameNum )` The game changes things 60 times a second, the frames between two tics count as well
 - function `static bool R_KeepsDistantPose( idRenderEntityLocal *def )`
 - function `static bool R_PointInFrustum( idVec3 &p, idPlane *planes, int numPlanes )` Assumes positive sides face outward
 - function `static bool R_TestPointInViewLight( const idVec3 &org, const idRenderLightLocal *light )` this needs to be greater than the dist from origin to corner of near clip plane
+- function `static bool R_ViewJobs( void )`
 - function `static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader, bool flashlight )`
 - function `static float R_PoseSize( const idRenderEntityLocal *def )`
+- function `static idList<viewEntity_t *> &R_ActiveEntities( void )` The entities of the view whose lights are still to be added, in the order of the view
 - function `static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferSkinning )` Parallel Monsters
-- function `static idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity )` Parallel Monsters
 - function `static int R_ComparePoseSizes( const float *a, const float *b )`
 - function `static int R_PoseInterval( const idRenderEntityLocal *def )` ms between two poses, 0 = every frame
+- function `static void R_AddActiveInteractions( bool jobs )` For all the entity / light interactions of the entities, add them to the view
 - function `static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity )` Adds surfaces for the given viewEntity Walks through the viewEntitys list and creates drawSurf_t for each surface of each viewEntity that has a non-empty scissorRect
 - function `static void R_AddClipPointToRect( const idPlane &clip, idScreenRect &r )` Adds a point in clip space to a rectangle on the screen, moved to the edge of the scissor if it is outside.
 - function `static void R_ClearStaleInteractions( idRenderEntityLocal *def, const idRenderModel *model )` The callbacks of glass, cloth and smoke throw the surfaces of their model away and make new ones. What the lights had made for the old surfaces must go with them.
+- function `static void R_CollectEntityLights( const viewEntity_t *vEntity, activeSurfs_t &active, bool onWorker )` What the lights of the view do to one entity. Those that only the main thread can work out are noted.
+- function `static void R_CollectEntityLightsJob( void *data, int begin, int end )`
+- function `static void R_CollectLightEntitiesJob( void *data, int begin, int end )`
+- function `static void R_CreateViewInteractions( void )` create interactions with all entities the lights may touch, and add viewEntities that may cast shadows, even if they aren't directly visible. Any real work will be deferred until we walk through the viewEntities
 - function `static void R_CrowdSizes( float &fullRate, float &halfRate )` how large a monster of this view must be for the full and the half rate
 - function `static void R_FinishDynamicModel( idRenderEntityLocal *def )` moved out of R_EntityDefDynamicModel() unchanged, it reads the skinned vertexes
+- function `static void R_LinkActiveSurfs( const activeSurfs_t &active, int firstLight, int numLights )` Puts what R_CollectEntityLights() found into the lists of the view and its lights
 - function `static void R_PrepareAnimatedModels( void )` Skins every animated model that is on screen, in parallel, before R_AddModelSurfaces() walks the entities. The callbacks (the game's joint blending) and the allocations stay on the main thread, in the same order.
+- function `static void R_ScissorViewEntities( bool jobs )`
+- function `static void R_ScissorViewEntitiesJob( void *data, int begin, int end )`
 - function `viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def )` If the entityDef isn't already on the viewEntity list, create a viewEntity and add it to the list with an empty scissor rect. This does not instantiate dynamic models for the entity yet.
 - function `viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *def )` If the lightDef isn't already on the viewLight list, create a viewLight and add it to the list with an empty scissor rect.
 - function `void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const renderEntity_t *renderEntity, const idMaterial *shader, const idScreenRect &scissor, const float soft_particle_radius )` soft particles in #3878
@@ -6301,22 +6533,37 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static idList<idRenderEntityLocal *> preparedModels` Parallel Monsters their snapshots wait for the skinning batch
 - constant `static const float CHECK_BOUNDS_EPSILON`
 - constant `static const float INSIDE_LIGHT_FRUSTUM_SLOP` R_TestPointInViewLight
+- constant `static const int ENTITIES_PER_JOB` entities of a job: few enough that the level's walls, which touch every light, don't keep others waiting
 - cvar `r_jobsMonsters "1"` with com_jobs 1: skin all animated models of a view in one parallel batch before the surfaces are added, 0 = one model after the other
+- cvar `r_jobsView "1"` with com_jobs 1: find out on several threads what is in view and what each light touches, 0 = all on the main thread
 - cvar `r_monsterFullRate "16"` with r_monsterUpdateLod: this many monsters, the largest on screen, move in every frame, as many again 30 times a second and the others 20 times; 0 = no limit
 - cvar `r_monsterUpdateLod "1"` distant monsters get a new pose less often: 0 = every monster in every frame, 1 = default, higher = starts closer to the player
-- cvar `r_vkFillLightShadows "1"` lamps that id marked as casting no shadows cast them as well, except for small glows; complete after a level load
+- cvar `r_vkFillLightShadows "1"` lamps that id marked as casting no shadows cast them as well; complete after a level load
 - cvar `r_vkLightAreas "1"` Vulkan renderer: no shadow rays from walls and floors to lights whose light can't get into their part of the level through its doorways; 0 = every light in range is traced
 - cvar `r_vkProjectileLightShadows "0"` ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials
+- struct `struct entityWork_t`
+- member `activeSurfs_t entityWork_t::surfs`
+- member `int[9] entityWork_t::firstLight` of each entity, in surfs.lights
 - class `class idModelStopwatch` The loop in R_AddModelSurfaces leaves a model at several places, so the destructor takes the time.
 - method `idModelStopwatch::idModelStopwatch( const idRenderModel *model )`
 - method `idModelStopwatch::~idModelStopwatch( void )`
 - member `const idRenderModel *idModelStopwatch::model`
 - member `double idModelStopwatch::start`
-- method `void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef )` When a lightDef is determined to effect the view (contact the frustum and non-0 light), it will check to make sure that it has interactions for all the entityDefs that it might possibly contact. This does not guarantee that all possible interactions for this light are generated, only that the ones that may effect the current view are generated. so it does need to be called every view. This ...
+- method `bool idRenderWorldLocal::CollectLightEntities( const idRenderLightLocal *ldef, idList<idRenderEntityLocal *> &entities, idList<idRenderEntityLocal *> &touched ) const` Leaves out the entities that CreateLightEntityInteraction() would do nothing for. The ones that are known to touch the light but weren't in the view yet go into touched: once one light has brought them in, the other lights can skip them. Returns false if an area's entity list is broken.
+- method `void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef )` tr_light.c
+- method `void idRenderWorldLocal::CreateLightEntityInteraction( idRenderLightLocal *ldef, idRenderEntityLocal *edef )`
+- method `void idRenderWorldLocal::CreateLightEntityInteractions( idRenderLightLocal *ldef, const idList<idRenderEntityLocal *> &entities, const idList<idRenderEntityLocal *> &touched )` Main thread, takes what CollectLightEntities() found
+- struct `struct lightWork_t`
+- member `bool lightWork_t::intact`
+- member `const idRenderWorldLocal *lightWork_t::world`
+- member `idList<idRenderEntityLocal *> lightWork_t::entities`
+- member `idList<idRenderEntityLocal *> lightWork_t::touched`
+- member `idRenderLightLocal *lightWork_t::light`
 
 ## neo/renderer/tr_lightrun.cpp
 
 - function `bool WindingCompletelyInsideLight( const idWinding *w, const idRenderLightLocal *ldef )`
+- function `static bool R_HasTurningPicture( const idMaterial *shader )` "rotate", "scroll" and the like in one of the stages
 - function `void R_CheckForEntityDefsUsingModel( idRenderModel *model )`
 - function `void R_ClearEntityDefDynamicModel( idRenderEntityLocal *def )` If we know the reference bounds stays the same, we only need to do this on entity update, not the full R_FreeEntityDefDerivedData
 - function `void R_CreateEntityRefs( idRenderEntityLocal *def )` Creates all needed model references in portal areas, chaining them to both the area and the entityDef. Bumps tr.viewCount.
@@ -6339,16 +6586,20 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/tr_local.h
 
+- enum `enum activeList_t` what the lights do to some entities of a view. Worker threads fill one of these each, and the main thread puts them into the lists of the view in the order the entities have.
 - enum `enum demoCommand_t`
 - enum `enum programParameter_t` All vertex programs use the same constant register layout: c[4] localLightOrigin c[5] localViewOrigin c[6] lightProjection S c[7] lightProjection T c[8] lightProjection Q c[9] lightFalloff S c[10] bumpMatrix S c[11] bumpMatrix T c[12] diffuseMatrix S c[13] diffuseMatrix T c[14] specularMatrix S c[15] specularMatrix T c[20] light falloff tq constant texture 0 was cube map texture 1 will be the ...
 - enum `enum program_t`
 - enum `enum renderCommand_t` RENDERER BACK END COMMAND QUEUE TR_CMDS
 - enum `enum shadowGen_t`
+- typedef `typedef enum activeList_t activeList_t` what the lights do to some entities of a view. Worker threads fill one of these each, and the main thread puts them into the lists of the view in the order the entities have.
 - typedef `typedef enum demoCommand_t demoCommand_t`
 - typedef `typedef enum programParameter_t programParameter_t` All vertex programs use the same constant register layout: c[4] localLightOrigin c[5] localViewOrigin c[6] lightProjection S c[7] lightProjection T c[8] lightProjection Q c[9] lightFalloff S c[10] bumpMatrix S c[11] bumpMatrix T c[12] diffuseMatrix S c[13] diffuseMatrix T c[14] specularMatrix S c[15] specularMatrix T c[20] light falloff tq constant texture 0 was cube map texture 1 will be the ...
 - typedef `typedef enum program_t program_t`
 - typedef `typedef enum renderCommand_t renderCommand_t` RENDERER BACK END COMMAND QUEUE TR_CMDS
 - typedef `typedef enum shadowGen_t shadowGen_t`
+- typedef `typedef struct activeLight_t activeLight_t`
+- typedef `typedef struct activeSurf_t activeSurf_t`
 - typedef `typedef struct areaReference_s areaReference_t` areas have references to hold all the lights and entities in them
 - typedef `typedef struct backEndCounters_t backEndCounters_t`
 - typedef `typedef struct backEndState_t backEndState_t` all state modified by the back end is separated from the front end state
@@ -6481,6 +6732,10 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar r_windowResizable` Allow resizing (and maximizing) the window (needs SDL2; with 2.0.5 or newer it's applied immediately)
 - variable `idCVar r_znear` near Z clip plane distance
 - variable `idRenderSystemLocal tr`
+- constant `ACTIVE_CASTER = 0`
+- constant `ACTIVE_GLOBAL = 1`
+- constant `ACTIVE_LOCAL = 2`
+- constant `ACTIVE_TRANSLUCENT = 3`
 - constant `DC_BAD = 0`
 - constant `DC_CAPTURE_RENDER = 9`
 - constant `DC_CROP_RENDER = 7`
@@ -6597,6 +6852,24 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const int DSF_SCREEN` shaderRegisters is the mean colour (3 floats)
 - constant `static const int DSF_SOFT_PARTICLE` #3878 - soft particles
 - constant `static const int MAX_RENDER_CROPS`
+- struct `struct activeLight_t`
+- member `bool activeLight_t::casts`
+- member `bool activeLight_t::onMainThread` not looked at yet, AddActiveInteraction() has to be called there
+- member `class idInteraction *activeLight_t::inter`
+- member `idScreenRect activeLight_t::lit` empty = nothing on screen
+- member `int activeLight_t::firstSurf`
+- member `int activeLight_t::numSurfs`
+- struct `struct activeSurf_t`
+- member `activeList_t activeSurf_t::list`
+- member `const idMaterial *activeSurf_t::shader`
+- member `const srfTriangles_t *activeSurf_t::tri`
+- member `idScreenRect activeSurf_t::scissor`
+- member `int activeSurf_t::surfaceNum` in the model
+- struct `struct activeSurfs_t`
+- method `activeSurfs_t::activeSurfs_t( void )`
+- member `idList<activeLight_t> activeSurfs_t::lights`
+- member `idList<activeSurf_t> activeSurfs_t::surfs`
+- member `idList<byte> activeSurfs_t::casterListed` surfaces of the entity at hand that are casters of another light already
 - struct `struct areaReference_s` areas have references to hold all the lights and entities in them
 - member `idRenderEntityLocal *areaReference_s::entity` only one of entity / light will be non-NULL
 - member `idRenderLightLocal *areaReference_s::light` only one of entity / light will be non-NULL
@@ -6710,8 +6983,10 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idRenderEntityLocal : idRenderEntity`
 - member `areaReference_t *idRenderEntityLocal::entityRefs` chain of all references
 - member `bool idRenderEntityLocal::archived` and should go in the dynamic frame memory, or kept in the cached memory for demo writing
+- member `bool idRenderEntityLocal::hairShown` see R_Hair_Update() what the snapshot was made with
 - member `bool idRenderEntityLocal::interpApplied` parms hold an in-between transform, the game's is saved
 - member `bool idRenderEntityLocal::interpListed` in the world's list of moving entities
+- member `bool idRenderEntityLocal::lookListed` held by the player
 - member `bool idRenderEntityLocal::needsPortalSky`
 - member `bool idRenderEntityLocal::poseBlended` dynamicModel shows an in-between pose
 - member `bool idRenderEntityLocal::poseKept` the snapshot is older than the joints
@@ -6721,6 +6996,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const idRenderModel *idRenderEntityLocal::poseModel`
 - member `const idRenderModel *idRenderEntityLocal::poseSliceModel`
 - member `const void *idRenderEntityLocal::poseSliceOverlay`
+- member `float idRenderEntityLocal::charred` see idRenderWorld::SetCharred()
 - member `float[16] idRenderEntityLocal::modelMatrix` this is just a rearrangement of parms.axis and parms.origin
 - member `idBounds idRenderEntityLocal::referenceBounds` the local bounds used to place entityRefs, either from parms or a model
 - member `idInteraction *idRenderEntityLocal::firstInteraction` doubly linked list
@@ -6736,6 +7012,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idRenderEntityLocal::interpOrigin` before interpTic
 - member `idVec3 idRenderEntityLocal::interpSavedOrigin`
 - member `int idRenderEntityLocal::dynamicModelFrameCount` continuously animating dynamic models will recreate
+- member `int idRenderEntityLocal::hairFrame` decided once per frame
 - member `int idRenderEntityLocal::index` in world entityDefs
 - member `int idRenderEntityLocal::interpPass`
 - member `int idRenderEntityLocal::interpTic` the state one tic back, see FrameInterpolation.cpp the tic that changed the entity last
@@ -6769,6 +7046,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idRenderLightLocal::interpApplied`
 - member `bool idRenderLightLocal::interpListed`
 - member `bool idRenderLightLocal::lightHasMoved` the light has changed its position since it was
+- member `bool idRenderLightLocal::lookListed` held by the player
+- member `bool idRenderLightLocal::lookTurned` ... and its planes are those of a turned view
 - member `const idMaterial *idRenderLightLocal::lightShader` guaranteed to be valid, even if parms.shader isn't
 - member `float idRenderLightLocal::reachRadius`
 - member `float idRenderLightLocal::shafts` see wallPanel_t
@@ -6903,9 +7182,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool viewDef_s::glassReflections` reflective glass is on screen; the surfaces and lights around it that the view itself doesn't need, but its mirror image does (GlassReflections.cpp). Used by the glass rays only.
 - member `bool viewDef_s::isEditor`
 - member `bool viewDef_s::isMirror` the portal is a mirror, invert the face culling
+- member `bool viewDef_s::isSecondEye` the same moment as the view before it, from the right eye
 - member `bool viewDef_s::isSubview` true if this view is not the main view
 - member `bool viewDef_s::isXraySubview`
+- member `const struct drawSurf_s *viewDef_s::aheadSurfs` not drawn, only copied; chained by nextOnLight
 - member `const struct drawSurf_s *viewDef_s::reflectionSurfs` chained by nextOnLight
+- member `const struct drawSurf_s *viewDef_s::shadowCasters` what casts a shadow of any light, once; chained by nextOnLight
+- member `const struct marsSkyView_s *viewDef_s::marsSky` NULL = id's picture of a sky, if any
 - member `drawSurf_t **viewDef_s::drawSurfs` are the visible surfaces of the viewEntities, sorted by the material sort parameter we don't use an idList for this, because
 - member `float viewDef_s::floatTime`
 - member `float[16] viewDef_s::projectionMatrix`
@@ -6935,6 +7218,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool viewEntity_s::q4SuppressLOD` keep full detail
 - member `bool viewEntity_s::weaponDepthHack`
 - member `const idRenderModel *viewEntity_s::hModel` render snapshot. With r_renderThread the back end runs while the game logic of the next frame updates or frees entityDefs, so the back end reads these copies (made when the viewEntity is created) and uses entityDef only as an identity, never dereferences it. entityDef->parms.hModel (the model manager's base model)
+- member `float viewEntity_s::charred` Spreading Fire
 - member `float viewEntity_s::modelDepthHack`
 - member `float viewEntity_s::q4ShadowLODDistance` snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile) > 0: casts no shadows when farther than this from the view
 - member `float[12] viewEntity_s::shaderParms`
@@ -6954,6 +7238,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool viewLight_s::castsNoShadows` viewDef_t::reflectionLights only, their caster lists stay empty
 - member `bool viewLight_s::fillShadows` R_IsShadowingFillLight()
 - member `bool viewLight_s::flashlight`
+- member `bool viewLight_s::hasCasters`
 - member `bool viewLight_s::held` fixed to the player: his own hands and gun stand right in front of it
 - member `bool viewLight_s::noSpecular` render snapshot of lightDef->parms, see viewEntity_t
 - member `bool viewLight_s::parallel`
@@ -6965,8 +7250,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const srfTriangles_t *viewLight_s::frustumTris` light frustum for backend fog volume rendering
 - member `const struct drawSurf_s *viewLight_s::globalInteractions` get shadows from everything
 - member `const struct drawSurf_s *viewLight_s::localInteractions` don't get local shadows
-- member `const struct drawSurf_s *viewLight_s::shadowMapCasters` caster lists for shadow maps and reflective shadow maps. Only filled when r_shadowMapping or r_indirectLighting is enabled. original surfaces that shadow everything
-- member `const struct drawSurf_s *viewLight_s::shadowMapLocalCasters` NOSELFSHADOW casters, don't shadow localInteractions
 - member `const struct drawSurf_s *viewLight_s::translucentInteractions` get shadows from everything
 - member `float viewLight_s::lampRadius` size of the lamp for soft shadows (R_LampRadius), and whether it is a hand held one
 - member `float viewLight_s::shafts` what the air scatters of this light on top of the fog, per unit
@@ -6974,6 +7257,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idPlane viewLight_s::fogPlane` fog plane for backend fog volume rendering
 - member `idPlane[4] viewLight_s::lightProject` light project used by backend
 - member `idRenderLightLocal *viewLight_s::lightDef` back end should NOT reference the lightDef, because it can change when running SMP
+- member `idScreenRect viewLight_s::litRect` the two lists above are filled for fog and blend lights only, the others just need to know what part of the screen they light. The casters of all lights are in viewDef_t::shadowCasters. union of the scissors of everything lit
 - member `idScreenRect viewLight_s::scissorRect` for scissor clipping, local inside renderView viewport scissorRect.Empty() is true if the viewEntity_t was never actually seen through any portals
 - member `idVec3 viewLight_s::globalLightOrigin` global light origin used by backend
 - member `struct viewLight_s *viewLight_s::next`

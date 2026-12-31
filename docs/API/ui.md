@@ -850,6 +850,45 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idGuiScriptList::WriteToDemoFile( class idDemoFile *f )`
 - member `idList<idGuiScript *> idGuiScriptList::list`
 
+## neo/ui/GuiTargets.cpp (ours)
+
+- function `static bool ReadsBefore( const guiTarget_t &a, const guiTarget_t &b )` from top to bottom, then from left to right, so that the numbers on the screen can be followed
+- constant `static const float MIN_ALPHA` menus also hide things by fading them out
+- constant `static const float ROW_HEIGHT` a label belongs to a choice if their middles are closer than this
+- method `static bool idGuiTargets::IsList( idWindow *window )`
+- method `static bool idGuiTargets::IsValue( idWindow *window )`
+- method `static float idGuiTargets::SliderPosition( const guiTarget_t &target )` 0 - 1, or -1 if the target isn't a slider
+- method `static idRectangle idGuiTargets::ScreenRect( const idWindow *window, const idRectangle &rect )` Moves a rectangle that is relative to nothing else to where the window's anchor puts it on wide screens.
+- method `static idWindow *idGuiTargets::FindClicked( idWindow *window, float x, float y, bool &blocked )` The window whose script a click at this place would run. blocked: a modal window swallowed the click.
+- method `static void idGuiTargets::AppendCommands( const idGuiScriptList *list, idWindow *desktop, idList<const idWindow *> &followed, idStr &text )` Commands are what a script sets "cmd" to. Buttons often only start an animation, whose window has the command in its timeline ("startgame" is one), so windows that a script names are followed too.
+- method `static void idGuiTargets::Collect( idUserInterface *gui, idList<guiTarget_t> &targets )`
+- method `static void idGuiTargets::CollectLabels( idWindow *window, idList<label_t> &labels )` All texts that can be seen.
+- method `static void idGuiTargets::CollectValues( idWindow *window, idWindow *desktop, const idList<label_t> &labels, idList<guiTarget_t> &targets )` Choices, sliders, lists, fields and key bindings carry no name. It stands on the same line, left of them.
+- method `static void idGuiTargets::Focus( idUserInterface *gui, const guiTarget_t &target )` key presses go to the target after this
+- method `static void idGuiTargets::GetCommands( idUserInterface *gui, const guiTarget_t &target, idStr &text )` every command that a click on the target can lead to
+- method `static void idGuiTargets::ToScreen( const idUserInterface *gui, float &x, float &y )` from the gui's coordinates to those of the whole screen (both 640 x 480)
+
+## neo/ui/GuiTargets.h (ours)
+
+- enum `enum guiTargetType_t` What can be clicked in a menu right now, and what it is called on screen. A .gui file has no notion of a button with a name: there are windows with scripts, and texts that happen to lie on or beside them. This works out what a player who reads the screen would call each of them.
+- typedef `typedef enum guiTargetType_t guiTargetType_t` What can be clicked in a menu right now, and what it is called on screen. A .gui file has no notion of a button with a name: there are windows with scripts, and texts that happen to lie on or beside them. This works out what a player who reads the screen would call each of them.
+- typedef `typedef struct guiTarget_t guiTarget_t`
+- constant `GUI_TARGET_BUTTON = 0`
+- constant `GUI_TARGET_LIST = 2`
+- constant `GUI_TARGET_VALUE = 1` a choice or a slider, can go up and down
+- struct `struct guiTarget_t`
+- member `float guiTarget_t::left` where it begins
+- member `float guiTarget_t::x` where to click, in the coordinates of the gui's cursor
+- member `float guiTarget_t::y` where to click, in the coordinates of the gui's cursor
+- member `guiTargetType_t guiTarget_t::type`
+- member `idStr guiTarget_t::label` as shown, may be empty
+- member `idWindow *guiTarget_t::window` only valid until the gui handles its next event
+- class `class idGuiTargets`
+- typedef `typedef struct label_t idGuiTargets::label_t`
+- struct `struct idGuiTargets::label_t`
+- member `idRectangle idGuiTargets::label_t::rect`
+- member `idStr idGuiTargets::label_t::text`
+
 ## neo/ui/ListGUI.cpp
 
 - method `virtual bool idListGUILocal::Del( int id )`
@@ -1115,6 +1154,28 @@ Made by tools/api/api.py, see [README](README.md).
 - member `renderEntity_t idRenderWindow::worldEntity`
 - member `renderLight_t idRenderWindow::rLight`
 - member `renderView_t idRenderWindow::refdef`
+
+## neo/ui/ScreenButtons.cpp (ours)
+
+- function `void UI_InitScreenButtons( void )` registers the service
+- class `class idScreenButtons` Windows overlap, hide each other and move, so their rectangles alone don't tell what can be clicked. The screen is probed on a grid of points instead, see idGuiTargets::FindClicked.
+- method `static const char *idScreenButtons::Label( idWindow *window )` Many buttons are an empty window with the text in a window inside it
+- method `static int idScreenButtons::GetButtons( const idUserInterface *gui, screenButton_t *buttons, int maxButtons )`
+- constant `static const int idScreenButtons::STEP` distance of the probes, in units of a 640 x 480 screen
+
+## neo/ui/ScreenButtons.h (ours)
+
+- typedef `typedef struct screenButton_s screenButton_t`
+- typedef `typedef struct screenButtonsService_s screenButtonsService_t`
+- macro `#define SCREEN_BUTTONS_EXTENSION` Which parts of a screen react to a click, for the bot that plays the levels (game_shared/PlayBot.cpp). The game library gets it through gameImportEx_t::GetEngineExtension, like the colour of a screen (renderer/ScreenColor.h), so no struct shared with other game libraries changes.
+- macro `#define SCREEN_BUTTONS_VERSION` Which parts of a screen react to a click, for the bot that plays the levels (game_shared/PlayBot.cpp). The game library gets it through gameImportEx_t::GetEngineExtension, like the colour of a screen (renderer/ScreenColor.h), so no struct shared with other game libraries changes.
+- struct `struct screenButton_s`
+- member `char[64] screenButton_s::name` name of the windowDef
+- member `char[64] screenButton_s::text` what is written on it, may be empty
+- member `float screenButton_s::x` a point where a click reaches it, 0..1 across the screen
+- member `float screenButton_s::y` a point where a click reaches it, 0..1 across the screen
+- struct `struct screenButtonsService_s`
+- member `int (*)(const idUserInterface *, screenButton_t *, int) screenButtonsService_s::GetButtons` Fills in the buttons that a click would reach right now, returns how many there are.
 
 ## neo/ui/SimpleWindow.cpp
 

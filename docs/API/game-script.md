@@ -457,6 +457,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int eval_s::_int`
 - member `int eval_s::entity`
 - class `class function_t`
+- member `bool function_t::everyStep` knows how long a frame is, see idThread::Event_Execute
 - member `const idEventDef *function_t::eventdef`
 - member `const idTypeDef *function_t::type`
 - member `idList<int> function_t::parmSize`
@@ -469,7 +470,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int function_t::parmTotal`
 - class `class idCompileError : idException` Causes the compiler to exit out of compiling the current function and display an error message with line and file info.
 - method `idCompileError::idCompileError( const char *text )`
-- class `class idProgram` Handles compiling and storage of script data. Multiple idProgram objects would represent seperate programs with no knowledge of each other. Scripts meant to access shared data and functions should all be compiled by a single idProgram.
+- class `class idProgram`
 - method `const char *idProgram::GetFilename( int num )`
 - method `const char *idProgram::GetFilenameForStatement( int index )`
 - method `function_t *idProgram::GetFunction( int index )`
@@ -584,11 +585,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const idEventDef EV_Thread_DebugLine`
 - constant `const idEventDef EV_Thread_DrawText`
 - constant `const idEventDef EV_Thread_Error`
-- constant `const idEventDef EV_Thread_GetFrameTime`
 - constant `const idEventDef EV_Thread_GetPersistantFloat`
 - constant `const idEventDef EV_Thread_GetPersistantString`
 - constant `const idEventDef EV_Thread_GetPersistantVector`
-- constant `const idEventDef EV_Thread_GetTicsPerSecond`
 - constant `const idEventDef EV_Thread_GetTraceBody`
 - constant `const idEventDef EV_Thread_GetTraceEndPos`
 - constant `const idEventDef EV_Thread_GetTraceEntity`
@@ -760,6 +759,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const idEventDef EV_Thread_FirstPerson`
 - constant `const idEventDef EV_Thread_GetCvar`
 - constant `const idEventDef EV_Thread_GetEntity`
+- constant `const idEventDef EV_Thread_GetFrameTime` Game Steps
+- constant `const idEventDef EV_Thread_GetTicsPerSecond`
 - constant `const idEventDef EV_Thread_GetTime`
 - constant `const idEventDef EV_Thread_KillThread`
 - constant `const idEventDef EV_Thread_Normalize`
@@ -799,6 +800,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `idThread *idThread::WaitingOnThread( void )`
 - method `int idThread::GetThreadNum( void )`
 - method `static idList<idThread *> &idThread::GetThreads( void )`
+- method `static void idThread::SetFrameSteps( int steps )` how many steps go by between two runs of the script a weapon or an actor is about to run, for sys.getFrameTime() and sys.getTicsPerSecond()
 - method `void idThread::ContinueProcessing( void )`
 - method `void idThread::DisableDebugInfo( void )`
 - method `void idThread::DoneProcessing( void )`
@@ -810,6 +812,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static idList<idThread *> idThread::threadList`
 - variable `static idThread *idThread::currentThread`
 - variable `static idTypeInfo idThread::Type`
+- variable `static int idThread::frameSteps` Game Steps
 - variable `static int idThread::threadIndex`
 - variable `static trace_t idThread::trace`
 - member `bool idThread::manualControl`

@@ -281,6 +281,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `idSoundEmitterLocal::idSoundEmitterLocal( void )`
 - method `idSoundEmitterLocal::~idSoundEmitterLocal( void )`
 - method `virtual bool idSoundEmitterLocal::CurrentlyPlaying( void ) const`
+- method `virtual bool idSoundEmitterLocal::SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape )` this is called from the main thread
 - method `virtual float idSoundEmitterLocal::CurrentAmplitude( void )` this is called from the main thread by the material shader system to allow lights and surface flares to vary with the sound amplitude
 - method `virtual int idSoundEmitterLocal::Index( void ) const` used for save games
 - method `virtual int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channelType channel, float diversity, int shaderFlags, bool allowSlow )` returns the length of the started sound in msec
@@ -869,6 +870,52 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idSoundShader::List( void ) const`
 - method `void idSoundShader::Init( void )`
 
+## neo/sound/snd_speech.cpp (ours)
+
+- function `bool Speech_ShapeAt( const idSoundSample *sample, int time44kHz, speechShape_t &shape )` Main thread only. False while the voice is still being analysed, or if the time (in samples at 44.1 kHz) is outside it
+- function `static byte ToByte( float f )`
+- function `static void BandLevels( const float *samples, int rate, float hz, int numFrames, std::vector<float> &levels )` Loudness of one band in dB for every frame
+- function `static void Smooth( std::vector<float> &values, int radius )` Averages every value with its neighbours up to "radius" frames away, nearer ones count more
+- function `static void Speech_Work( speechJob_t &job )` Runs on the thread
+- function `void Speech_Analyse( const float *samples, int numSamples, int rate, std::vector<speechFrame_t> &frames )` The analysis itself, without the engine around it: samples of one channel at any scale
+- function `void Speech_Shutdown( void )`
+- variable `static const float[16] speechBandHz`
+- variable `static const float[4] speechBias`
+- variable `static const float[4][3][17] speechWeights`
+- variable `static idHashIndex speechHash`
+- variable `static idList<speechVoice_t *> speechVoices`
+- variable `static idVkWorkerThread<speechJob_t> speechThread`
+- constant `static const int SPEECH_BANDS` From sound to mouth The voice goes through 16 band filters. How loud each band is, compared with the average of this voice, tells the vowels and hissing sounds apart, whoever speaks and however the microphone or the radio colours it. The shape of the mouth is a weighted sum of these bands now, 50 ms ago and 50 ms from now. The weights are a least squares fit: 102 spoken lines, 9 minutes, went ...
+- constant `static const int SPEECH_INPUTS` the last one is the loudness of all of them
+- constant `static const int SPEECH_OUTPUTS` jaw, lips, closed, teeth
+- constant `static const int SPEECH_TIMES`
+- constant `static const int SPEECH_TIME_STEP` frames between them
+- constant `static const int SPEECH_VOICE_BANDS` up to here for the loudness, above is mostly noise
+- struct `struct speechJob_t`
+- member `bool speechJob_t::ogg`
+- member `int speechJob_t::channels`
+- member `int speechJob_t::rate`
+- member `speechVoice_t *speechJob_t::voice` only the main thread looks inside
+- member `std::vector<byte> speechJob_t::data` the file as it is in memory
+- member `std::vector<speechFrame_t> speechJob_t::frames`
+- struct `struct speechVoice_t` The voices played so far They are kept by name until the sound system shuts down, a minute of voice needs 36 KB. Samples come and go with the levels, so nothing here points at one.
+- member `bool speechVoice_t::ready`
+- member `idStr speechVoice_t::name`
+- member `std::vector<speechFrame_t> speechVoice_t::frames`
+- member `time_t speechVoice_t::timestamp` of the file, so that reloadSounds works
+
+## neo/sound/snd_speech.h (ours)
+
+- typedef `typedef struct speechFrame_t speechFrame_t`
+- constant `const int SPEECH_FRAMES_PER_SECOND` What the mouth does during a recorded voice, worked out from the sound alone, so it fits every language and every voice, also those of mods. A voice is analysed once, on a thread of its own, when it is played for the first time. That takes a few hundredths of a second, during which the mouth stays shut. The game asks for the result with idSoundEmitter::SpeechShape and moves the faces ...
+- struct `struct speechFrame_t`
+- member `byte speechFrame_t::closed` 255 = the lips touch, as in m, b and p
+- member `byte speechFrame_t::jaw` 0 shut to 255 wide open
+- member `byte speechFrame_t::stress` this word is louder than those around it
+- member `byte speechFrame_t::talking` 0 in pauses
+- member `byte speechFrame_t::teeth` 255 = the teeth meet and show, as in s
+- member `signed char speechFrame_t::lips` -127 rounded as in "oo" to 127 drawn wide as in "ee"
+
 ## neo/sound/snd_system.cpp
 
 - function `bool CheckOpenALDeviceAndRecoverIfNeeded( void )` DG: make this function callable from idSessionLocal::Frame() without having to change the public idSoundSystem interface - that would break mod DLL compat, and this is not relevant for gamecode.
@@ -1260,6 +1307,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef int s_channelType` the game uses its own series of enums, and we don't want to require casts
 - typedef `typedef struct soundDecoderInfo_t soundDecoderInfo_t` SOUND SYSTEM
 - typedef `typedef struct soundShaderParms_t soundShaderParms_t` these options can be overriden from sound shader defaults on a per-emitter and per-channel basis
+- typedef `typedef struct speechShape_t speechShape_t` 0 to 1, see snd_speech.h
 - variable `idSoundSystem *soundSystem`
 - constant `const float DOOM_TO_METERS` unfortunately, our minDistance / maxDistance is specified in meters, and we have far too many of them to change at this time. doom to meters
 - constant `const float METERS_TO_DOOM` meters to doom
@@ -1280,6 +1328,7 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idSoundEmitter`
 - method `idSoundEmitter::~idSoundEmitter( void )`
 - method `virtual bool idSoundEmitter::CurrentlyPlaying( void ) const` returns true if there are any sounds playing from this emitter. There is some conservative slop at the end to remove inconsistent race conditions with the sound thread updates. FIXME: network game: on a dedicated server, this will always be false
+- method `virtual bool idSoundEmitter::SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape )` what the mouth does in the voice playing on this channel, "ahead" seconds from now. False if there is none. The first call for a voice starts its analysis, which takes a few frames.
 - method `virtual float idSoundEmitter::CurrentAmplitude( void )` returns a 0.0 to 1.0 value based on the current sound amplitude, allowing graphic effects to be modified in time with the audio. just samples the raw wav file, it doesn't account for volume overrides in the
 - method `virtual int idSoundEmitter::Index( void ) const` for save games. Index will always be > 0
 - method `virtual int idSoundEmitter::StartSound( const idSoundShader *shader, const s_channelType channel, float diversity, int shaderFlags, bool allowSlow )` returns the length of the started sound in msec
@@ -1367,6 +1416,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int soundShaderParms_t::soundClass` for global fading of sounds
 - member `int soundShaderParms_t::soundShaderFlags` SSF_* bit flags
 - member `struct soundShaderParms_t::q4` Quake 4 pitch shift, appended so Doom 3 code that fills the fields above is unaffected. Only read under the quake4 profile. frequencyShift is the game's per-sound override (0 = none); shiftMin/shiftMax is the shader's random range (0 = none).
+- struct `struct speechShape_t` 0 to 1, see snd_speech.h
+- member `float speechShape_t::closed` 1 = the lips touch, as in m, b and p
+- member `float speechShape_t::jaw` 1 = wide open
+- member `float speechShape_t::lips` -1 = rounded as in "oo", 1 = drawn wide as in "ee"
+- member `float speechShape_t::stress` 1 = this word stands out
+- member `float speechShape_t::talking` 0 in pauses
+- member `float speechShape_t::teeth` 1 = the teeth meet and show, as in s
 
 ## neo/sound/stbvorbis_impl.c
 

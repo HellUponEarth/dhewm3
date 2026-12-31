@@ -119,6 +119,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `ID_TIME_T Sys_FileTimeStamp( FILE *fp )`
 - function `To be used with Sys_GetPath(PATH_SAVE)`
 - function `bool Sys_GetPath(sysPath_t type, idStr &path)`
+- function `bool Sys_IsOnHardDisk( const char *path )` Asks Windows whether the drive needs time to move to another place. Needs no administrator rights.
 - function `bool Sys_IsWindowVisible( void )`
 - function `char * Sys_GetClipboardData( void )`
 - function `const char * Sys_Cwd( void )`
@@ -161,22 +162,14 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/sys/win32/win_net.cpp
 
 - function `bool Net_GetUDPPacket( int netSocket, netadr_t &net_from, char *data, int &size, int maxSize )`
-- function `bool Net_WaitForUDPPacket( int netSocket, int timeout )`
-- function `bool Sys_CompareNetAdrBase( const netadr_t a, const netadr_t b )` Compares without the port
-- function `bool Sys_IsLANAddress( const netadr_t adr )`
-- function `bool Sys_StringToNetAdr( const char *s, netadr_t *a, bool doDNSResolve )`
+- function `bool Net_WaitForUDPPacket( int netSocket, int netSocket6, int timeout )` both sockets
 - function `const char * NET_ErrorString( void )`
-- function `const char * Sys_NetAdrToString( const netadr_t a )`
-- function `int NET_IPSocket( const char *net_interface, int port, netadr_t *bound_to )`
-- function `static bool Net_ExtractPort( const char *src, char *buf, int bufsize, int *port )`
-- function `static bool Net_StringToSockaddr( const char *s, struct sockaddr *sadr, bool doDNSResolve )`
-- function `void Net_NetadrToSockadr( const netadr_t *a, struct sockaddr *s )`
+- function `int NET_IPSocket( int family, const char *net_interface, int port, netadr_t *bound_to )` IPv6
 - function `void Net_SendUDPPacket( int netSocket, int length, const void *data, const netadr_t to )`
-- function `void Net_SockadrToNetadr( struct sockaddr *s, netadr_t *a )`
 - function `void Sys_InitNetworking( void )`
 - function `void Sys_ShutdownNetworking( void )`
-- macro `#define MAX_INTERFACES`
 - macro `#define MAX_UDP_MSG_SIZE`
+- macro `#define SIO_UDP_CONNRESET`
 - method `bool idPort::GetPacket( netadr_t &from, void *data, int &size, int maxSize )`
 - method `bool idPort::GetPacketBlocking( netadr_t &from, void *data, int &size, int maxSize, int timeout )`
 - method `bool idPort::InitForPort( int portNumber )`

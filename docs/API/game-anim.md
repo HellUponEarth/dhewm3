@@ -4,6 +4,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/anim/Anim.cpp
 
+- function `static float KeySpeed( float before, float after )` The speed of a curve at a key, from the steps before and after it. The harmonic mean never lets the curve swing past a key, so feet don't sink into the floor and hands don't leave what they hold.
 - method `const char *idAnimManager::JointName( int index ) const`
 - method `idAnimManager::idAnimManager( void )`
 - method `idAnimManager::~idAnimManager( void )`
@@ -34,6 +35,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idMD5Anim::GetOriginRotation( idQuat &rotation, int time, int cyclecount ) const`
 - method `void idMD5Anim::GetSingleFrame( int framenum, idJointQuat *joints, const int *index, int numIndexes ) const`
 - method `void idMD5Anim::IncreaseRefs( void ) const`
+- method `void idMD5Anim::SmoothKeys( const frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const` The animations have 24 key frames a second, and straight lines between them make every key a small jerk. This bends the straight lines into a curve through the same keys, so nothing changes at the keys themselves. The first joint, the origin, stays as it is: monsters walk by it.
 
 ## neo/game/anim/Anim.h
 
@@ -187,6 +189,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<idJointQuat> idAnimator::AFPoseJointFrame`
 - member `idList<int> idAnimator::AFPoseJoints`
 - member `idList<jointMod_t *> idAnimator::jointMods`
+- member `idPoseInertia idAnimator::inertia` not saved
 - member `int idAnimator::AFPoseTime`
 - member `int idAnimator::lastTransformTime` mutable because the value is updated in CreateFrame
 - member `int idAnimator::numExtraJoints` Deep Cuts
@@ -360,6 +363,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAnimator::SetFrame( int channelNum, int animnum, int frame, int currenttime, int blendtime )`
 - method `void idAnimator::SetJointAxis( jointHandle_t jointnum, jointModTransform_t transform_type, const idMat3 &mat )`
 - method `void idAnimator::SetJointPos( jointHandle_t jointnum, jointModTransform_t transform_type, const idVec3 &pos )`
+- method `void idAnimator::SmoothPose( idJointQuat *pose, int currentTime )` Only for the bodies of living monsters and people. A ragdoll must stay where physics puts it, and in a cutscene the camera may cut to a pose that has nothing to do with the last one.
 - method `void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int currenttime, int blendTime )` copies the current anim from fromChannelNum to channelNum. the copied anim will have frame commands disabled to avoid executing them twice.
 - method `bool idDeclModelDef::HasAnim( const char *name ) const`
 - method `bool idDeclModelDef::ParseAnim( idLexer &src, int numDefaultAnims )`

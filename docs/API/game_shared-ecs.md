@@ -7,7 +7,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct steerBatch_t steerBatch_t` AI_SteeringSystem
 - function `bool AISystems_BatchSteering( void )`
 - function `float AISystems_FullRateDistance( void )` g_aiThinkFullDistance
-- function `int AISystems_TurnPeriod( void )` tics from one turn of a monster to the next, 1 = no turns
+- function `int AISystems_TurnPeriod( void )` 60 Hz tics from one turn of a monster to the next, 1 = no turns
 - function `static void AI_HearingSystem( void )` A noise only counts for one tic, a monster that isn't due in it has to be told later.
 - function `static void AI_SteeringJob( void *data, int begin, int end )`
 - function `static void AI_SteeringSystem( void )`
@@ -61,7 +61,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool aiTurn_s::hadMoveDone` AI_MOVE_DONE at the last tic
 - member `idEntityPtr<idActor> aiTurn_s::heard` who made a noise since its last turn
 - member `int aiTurn_s::everyFrameUntil` gameLocal.time
-- member `int aiTurn_s::lastFrame` gameLocal.framenum of its last turn
+- member `int aiTurn_s::lastFrame` gameLocal.framenum60 of its last turn
 
 ## neo/game_shared/ecs/Ecs.cpp (ours)
 

@@ -4,6 +4,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/sys/posix/posix_main.cpp
 
+- function `bool Sys_IsOnHardDisk( const char *path )` a drive with a moving head; false if unknown
 - function `bool Sys_LockMemory( void *ptr, int bytes )` lock and unlock memory
 - function `bool Sys_UnlockMemory( void *ptr, int bytes )`
 - function `char *Sys_ConsoleInput( void )` Checks for a complete line of text typed in at the console. Return NULL if a complete line is not ready.
@@ -27,8 +28,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `uintptr_t Sys_DLL_Load( const char *dllName )` DLL loading, the path should be a fully qualified OS path to the DLL file to be loaded
 - function `void *Sys_DLL_GetProcAddress( uintptr_t dllHandle, const char *procName )`
 - function `void Posix_Exit( int ret )`
-- function `void Posix_InitConsoleInput( void )` or its own log, because it can run beside the game
-- function `void Posix_InitSignalHandlers( bool effectPreview )` also opens/creates dhewm3log.txt
+- function `void Posix_InitConsoleInput( void )`
+- function `void Posix_InitSignalHandlers( bool effectPreview )` also opens/creates dhewm3log.txt. or its own log, it can run beside the game
 - function `void Posix_SetExitSpawn( const char *exeName )` set the process to be spawned when we quit
 - function `void Posix_Shutdown( void )`
 - function `void Sys_DLL_Unload( uintptr_t dllHandle )`
@@ -79,24 +80,14 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/sys/posix/posix_net.cpp
 
-- typedef `typedef struct net_interface net_interface`
-- function `bool Sys_CompareNetAdrBase( const netadr_t a, const netadr_t b )` Compares without the port
-- function `bool Sys_IsLANAddress( const netadr_t a )`
-- function `bool Sys_StringToNetAdr( const char *s, netadr_t *a, bool doDNSResolve )` parses the port number can also do DNS resolve if you ask for it. NOTE: DNS resolve is a slow/blocking call, think before you use ( could be exploited for server DoS )
-- function `const char *Sys_NetAdrToString( const netadr_t a )`
-- function `static bool ExtractPort( const char *src, char *buf, int bufsize, int *port )`
-- function `static bool StringToSockaddr( const char *s, struct sockaddr_in *sadr, bool doDNSResolve )`
-- function `static int IPSocket( const char *net_interface, int port, netadr_t *bound_to )`
-- function `static void NetadrToSockadr( const netadr_t *a, struct sockaddr_in *s )`
-- function `static void SockadrToNetadr( struct sockaddr_in *s, netadr_t *a )`
+- function `static bool ReadSocket( int netSocket, netadr_t &net_from, void *data, int &size, int maxSize )`
+- function `static int IPSocket( int family, const char *net_interface, int port, netadr_t *bound_to )` family is AF_INET or AF_INET6. An IPv6 socket takes IPv6 only, IPv4 has its own.
 - function `static void got_SIGPIPE( int signum )` idTCP::Write
-- function `void Sys_InitNetworking( void )` NET_InitNetworking
+- function `void Sys_InitNetworking( void )` IPv6 addresses of the network cards too
 - variable `idPort clientPort`
 - variable `idPort serverPort`
-- variable `int num_interfaces`
-- variable `net_interface[32] netint`
-- macro `#define MAX_INTERFACES`
 - cvar `net_ip "localhost"` local IP address
+- cvar `net_ipv6 "1"` use IPv6 as well as IPv4
 - cvar `net_port ""` local IP port number
 - method `bool idPort::GetPacket( netadr_t &from, void *data, int &size, int maxSize )`
 - method `bool idPort::GetPacketBlocking( netadr_t &from, void *data, int &size, int maxSize, int timeout )`
@@ -111,6 +102,3 @@ Made by tools/api/api.py, see [README](README.md).
 - method `int idTCP::Read( void *data, int size )` returns -1 on failure (and closes socket) those are non blocking, can be used for polling there is no buffering, you are not guaranteed to Read or Write everything in a single call (specially on win32, see recv and send documentation)
 - method `int idTCP::Write( void *data, int size )`
 - method `void idTCP::Close( void )`
-- struct `struct net_interface`
-- member `unsigned int net_interface::ip`
-- member `unsigned int net_interface::mask`

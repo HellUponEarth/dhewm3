@@ -5,6 +5,10 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game/AF.cpp
 
 - function `static bool GetJointTransform( void *model, const idJointMat *frame, const char *jointName, idVec3 &origin, idMat3 &axis )`
+- function `static float BodyWeight( const idDeclAF_Body *fb )` what a body weighs as the .af file describes it, before the total mass is applied
+- function `static void SetupBodyModel( const idDeclAF_Body *fb, idTraceModel &trm, idMat3 &axis )` moved out of LoadBody, because the weight of a torn part also needs the shapes of the bodies it no longer has. Turns the axis along a bone.
+- constant `static const float MIN_CARVED_SIZE` units, as in SetCarveBox
+- constant `static const float MIN_CARVED_WEIGHT` a few splinters of a bone still weigh this share of it, because a light part between heavy ones is thrown about by them
 - macro `#define ARTICULATED_FIGURE_ANIM` Articulated figure controller.
 - macro `#define POSE_BOUNDS_EXPANSION` Articulated figure controller.
 - method `bool idAF::IsDropped( const char *bodyName ) const` Carving
@@ -51,7 +55,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idMat3 afJointFrame_s::axis`
 - member `idStr afJointFrame_s::body`
 - member `idVec3 afJointFrame_s::angularVelocity`
-- member `idVec3 afJointFrame_s::linearVelocity`
+- member `idVec3 afJointFrame_s::linearVelocity` of the joint
+- member `idVec3 afJointFrame_s::middle` of the body
 - member `idVec3 afJointFrame_s::origin` of the joint, world space
 - member `int afJointFrame_s::clipMask`
 - member `int afJointFrame_s::contents`
@@ -195,6 +200,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static idClass *idAFEntity_Vehicle::CreateInstance( void )` idAFEntity_Vehicle
 - method `virtual idTypeInfo *idAFEntity_Vehicle::GetType( void ) const` idAFEntity_Vehicle
 - method `void idAFEntity_Vehicle::GetInput( float &velocity, float &force, float &steerAngle )`
+- method `void idAFEntity_Vehicle::ReadSpawnArgs( void )` what a loaded game needs again
 - method `void idAFEntity_Vehicle::RunWheels( idAFBody *const[] wheels, const jointHandle_t[] wheelJoints, float[] wheelAngles, int numWheels, float velocity, float force, float steerAngle )` runs the physics, then turns the joints of the steering wheel and the wheels and raises some dust
 - method `void idAFEntity_Vehicle::Spawn( void )`
 - method `void idAFEntity_Vehicle::Use( idPlayer *player )`
@@ -208,7 +214,11 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static idClass *idAFEntity_VehicleSimple::CreateInstance( void )` idAFEntity_VehicleSimple
 - method `virtual idTypeInfo *idAFEntity_VehicleSimple::GetType( void ) const` idAFEntity_VehicleSimple
 - method `virtual void idAFEntity_VehicleSimple::Think( void )`
+- method `void idAFEntity_VehicleSimple::AddSuspensions( void )`
+- method `void idAFEntity_VehicleSimple::Restore( idRestoreGame *savefile )` Drivable Vehicles
+- method `void idAFEntity_VehicleSimple::Save( idSaveGame *savefile ) const` Drivable Vehicles
 - method `void idAFEntity_VehicleSimple::Spawn( void )`
+- method `void idAFEntity_VehicleSimple::UpdateSuspensions( void )`
 - method `idAFEntity_VehicleSixWheels::idAFEntity_VehicleSixWheels( void )`
 - method `static idClass *idAFEntity_VehicleSixWheels::CreateInstance( void )` idAFEntity_VehicleSixWheels
 - method `virtual idTypeInfo *idAFEntity_VehicleSixWheels::GetType( void ) const` idAFEntity_VehicleSixWheels
@@ -300,13 +310,20 @@ Made by tools/api/api.py, see [README](README.md).
 - member `qhandle_t idAFEntity_SteamPipe::steamModelDefHandle`
 - member `renderEntity_t idAFEntity_SteamPipe::steamRenderEntity`
 - class `class idAFEntity_Vehicle : idAFEntity_Base`
+- method `idPlayer *idAFEntity_Vehicle::GetDriver( void ) const`
+- method `virtual float idAFEntity_Vehicle::GetSteerLimit( void ) const` degrees
 - variable `static idEventFunc<idAFEntity_Vehicle>[] idAFEntity_Vehicle::eventCallbacks`
 - variable `static idTypeInfo idAFEntity_Vehicle::Type`
+- member `bool idAFEntity_Vehicle::drivable` Drivable Vehicles
+- member `bool idAFEntity_Vehicle::exitKey` down since the last frame
 - member `const idDeclParticle *idAFEntity_Vehicle::dustSmoke`
 - member `float idAFEntity_Vehicle::steerAngle`
 - member `float idAFEntity_Vehicle::steerSpeed`
 - member `float idAFEntity_Vehicle::wheelRadius`
+- member `idEntityPtr<idEntity> idAFEntity_Vehicle::runOver` the last one that was hit
 - member `idPlayer *idAFEntity_Vehicle::player`
+- member `idVec3 idAFEntity_Vehicle::eyesOffset` for models without a joint for the eyes
+- member `int idAFEntity_Vehicle::runOverTime`
 - member `jointHandle_t idAFEntity_Vehicle::eyesJoint`
 - member `jointHandle_t idAFEntity_Vehicle::steeringWheelJoint`
 - class `class idAFEntity_VehicleFourWheels : idAFEntity_Vehicle`
@@ -319,9 +336,12 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idAFEntity_VehicleSimple : idAFEntity_Vehicle`
 - variable `static idEventFunc<idAFEntity_VehicleSimple>[] idAFEntity_VehicleSimple::eventCallbacks`
 - variable `static idTypeInfo idAFEntity_VehicleSimple::Type`
+- member `float idAFEntity_VehicleSimple::engineSound` 0 idle, 1 all it has
+- member `float idAFEntity_VehicleSimple::topSpeed` 0: no engine of its own, moved with the g_vehicle cvars as id did
 - member `float[4] idAFEntity_VehicleSimple::wheelAngles`
 - member `idAFConstraint_Suspension *[4] idAFEntity_VehicleSimple::suspension`
 - member `idClipModel *idAFEntity_VehicleSimple::wheelModel`
+- member `idVec3[4] idAFEntity_VehicleSimple::wheelInset` Drivable Vehicles from the middle of a wheel to its joint, in the space of the wheel
 - member `jointHandle_t[4] idAFEntity_VehicleSimple::wheelJoints`
 - class `class idAFEntity_VehicleSixWheels : idAFEntity_Vehicle`
 - variable `static idEventFunc<idAFEntity_VehicleSixWheels>[] idAFEntity_VehicleSixWheels::eventCallbacks`
@@ -532,6 +552,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jointModTransform_t copyJoints_t::mod`
 - class `class idActor : idAFEntity_Gibbable`
 - method `bool idActor::AnimDone( int channel, int blendFrames ) const`
+- method `idEntity *idActor::GetHeadEntity( void )` like d3xp
 - method `void idActor::Event_LookAtEntity( idEntity *ent, float duration )`
 - variable `static idEventFunc<idActor>[] idActor::eventCallbacks`
 - variable `static idTypeInfo idActor::Type`
@@ -547,6 +568,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idAnimState idActor::legsAnim`
 - member `idAnimState idActor::torsoAnim`
 - member `idEntityPtr<idAFAttachment> idActor::head`
+- member `idFaceAnim idActor::face` Talking Faces
 - member `idIK_Walk idActor::walkIK`
 - member `idLinkList<idActor> idActor::enemyList` list of characters that have targeted the player as their enemy
 - member `idLinkList<idActor> idActor::enemyNode` node linked into an entity's enemy list for quick lookups of who is attacking him
@@ -1349,6 +1371,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static int CalcMSec( long long framenum )` dezo2/DG: returns number of milliseconds for this frame, either 1000/gameHz or 1000/gameHz + 1, (16 or 17) so the frametimes of gameHz frames add up to 1000ms. This prevents animations or videos from running slightly to slow or running out of sync with audio in cutscenes (those only worked right at 62.5fps with exactly 16ms frames, but now even without vsync we're enforcing 16.666ms frames for ...
 - function `void TestGameAPI( void )`
 - function `void gameError( const char *fmt )`
+- variable `const screenColorService_t *screenColors` NULL with an engine that doesn't have it
 - variable `static bool (*)() isDemoFnPtr` DG: hack to support the Demo version of Doom3 NOTE: I couldn't just make this a global bool variable that's initialized in idGameLocal::Init(), because we decide whether it's the demo after loading and initializing the game DLL (when loading the main menu)
 - variable `static bool (*)(idInterpreter *, idProgram *, int) updateDebuggerFnPtr`
 - variable `static gameExport_t gameExport`
@@ -1487,6 +1510,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `GAME_RELIABLE_MESSAGE_CALLVOTE = 14`
 - constant `GAME_RELIABLE_MESSAGE_CASTVOTE = 15`
 - constant `GAME_RELIABLE_MESSAGE_CHAT = 4`
+- constant `GAME_RELIABLE_MESSAGE_COOP = 26` new ones go to the end, the numbers are the protocol
 - constant `GAME_RELIABLE_MESSAGE_DB = 8`
 - constant `GAME_RELIABLE_MESSAGE_DELETE_ENT = 3`
 - constant `GAME_RELIABLE_MESSAGE_DROPWEAPON = 10`
@@ -1508,6 +1532,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `GAME_RELIABLE_MESSAGE_TOURNEYLINE = 13`
 - constant `GAME_RELIABLE_MESSAGE_UPDATEVOTE = 17`
 - constant `GAME_RELIABLE_MESSAGE_VCHAT = 20`
+- constant `GAME_RELIABLE_MESSAGE_VIEWDELAY = 25` how far in the past a client draws the others
 - constant `GAME_RELIABLE_MESSAGE_WARMUPTIME = 23`
 - constant `SND_CHANNEL_AMBIENT = 12` internal use only. not exposed to script or framecommands.
 - constant `SND_CHANNEL_ANY = 0`
@@ -1578,10 +1603,12 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idGameLocal::inCinematic` game is playing cinematic (player controls frozen)
 - member `bool idGameLocal::influenceActive` true when a phantasm is happening
 - member `bool idGameLocal::isClient` set if the game is run for a client
+- member `bool idGameLocal::isCoop` the campaign with several players, see Coop.h. isMultiplayer is false then	// Co-op
 - member `bool idGameLocal::isMultiplayer` set if the game is run in multiplayer mode
 - member `bool idGameLocal::isNewFrame` true if this is a new game frame, not a rerun due to prediction
 - member `bool idGameLocal::isServer` set if the game is run for a dedicated or listen server
 - member `bool idGameLocal::mapCycleLoaded`
+- member `bool idGameLocal::newTic60` a 60 Hz tic falls on this step
 - member `bool idGameLocal::skipCinematic`
 - member `bool idGameLocal::sortPushers` true if active lists needs to be reordered to place pushers at the front
 - member `bool idGameLocal::sortTeamMasters` true if active lists needs to be reordered to place physics team masters before their slaves
@@ -1589,6 +1616,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const idMaterial *idGameLocal::globalMaterial` for overriding everything
 - member `entityState_t *[32][4096] idGameLocal::clientEntityStates`
 - member `float idGameLocal::clientSmoothing` smoothing of other clients in the view
+- member `float idGameLocal::msecPrecise` DG: unlike msec (which is varies by +/-1 each frame, see CalcMSec()), msecPrecise remains constant (unless scaled for slowmo) and is not rounded down to an integer, so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case)
+- member `float idGameLocal::stepMsec` 1000 / gameHz, the length of a step without slow motion
+- member `float idGameLocal::ticScale` USERCMD_HZ / gameHz, how much of a 60 Hz tic a step is
 - member `float[12] idGameLocal::globalShaderParms` can be used to automatically effect every material in the world that references globalParms
 - member `gameState_t idGameLocal::gamestate` keeps track of whether we're spawning, shutting down, or normal gameplay
 - member `gameType_t idGameLocal::gameType`
@@ -1640,6 +1670,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idGameLocal::entityDefBits` bits required to store an entity def number
 - member `int idGameLocal::firstFreeIndex` first free index in the entities array
 - member `int idGameLocal::framenum` are kept up to date with changes to serverInfo
+- member `int idGameLocal::framenum60` framenum in 60 Hz tics
+- member `int idGameLocal::gameHz` see game_shared/GameSteps.cpp steps a second, 60 or 120
 - member `int idGameLocal::lastAIAlertTime`
 - member `int idGameLocal::lastGUI` last GUI on the lastGUIEnt
 - member `int idGameLocal::localClientNum` discriminates between the RunFrame path and the ClientPrediction path NOTE: on a listen server, isClient is false number of the local client. MP: -1 on a dedicated
@@ -1660,9 +1692,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `pvsHandle_t idGameLocal::playerPVS` merged pvs of all players
 - member `snapshot_t *[32] idGameLocal::clientSnapshots`
 - member `usercmd_t[32] idGameLocal::usercmds` client input commands
-- constant `static const float idGameLocal::msecPrecise` DG: unlike msec, msecPrecise remains constant (in the base game, in d3xp it might be scaled for slowmo) so it can be used when the correct time for multiple frames must be calculated, or when setting an int-timer for next frame (where it rounds down which is safe for that case) 16.66666
 - constant `static const int idGameLocal::INITIAL_SPAWN_COUNT`
-- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities
+- constant `static const int idGameLocal::INTERNAL_SAVEGAME_VERSION` DG: added this for >= 1305 savegames. 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities. 8 = blocks. Add named blocks from here on and leave this number alone, or older builds refuse the savegame
 - struct `struct snapshot_s`
 - member `entityState_t *snapshot_s::firstEntityState`
 - member `int snapshot_s::sequence`
@@ -1962,7 +1993,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/Light.cpp
 
-- variable `const screenColorService_t *screenColors` NULL with an engine that doesn't have it
 - constant `const idEventDef EV_Light_FadeIn`
 - constant `const idEventDef EV_Light_FadeOut`
 - constant `const idEventDef EV_Light_Off`
@@ -2090,13 +2120,16 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idActivator::Save( idSaveGame *savefile ) const`
 - method `void idActivator::Spawn( void )`
 - method `bool idAnimated::StartRagdoll( void )`
+- method `idAFAttachment *idAnimated::GetHead( void ) const` The head is found among the bound entities instead of being remembered, so savegames stay as they are.
 - method `idAnimated::idAnimated( void )`
 - method `idAnimated::~idAnimated( void )`
 - method `static idClass *idAnimated::CreateInstance( void )`
 - method `virtual bool idAnimated::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis )`
 - method `virtual bool idAnimated::LoadAF( void )`
 - method `virtual idTypeInfo *idAnimated::GetType( void ) const`
+- method `virtual void idAnimated::Hide( void )` "def_head" puts a head on the body, id's people have theirs in a model of its own
 - method `virtual void idAnimated::Present( void )`
+- method `virtual void idAnimated::Show( void )`
 - method `virtual void idAnimated::Think( void )` Bending Metal
 - method `void idAnimated::Event_Activate( idEntity *activator )`
 - method `void idAnimated::Event_AnimDone( int animIndex )`
@@ -2108,6 +2141,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAnimated::PlayNextAnim( void )`
 - method `void idAnimated::Restore( idRestoreGame *savefile )`
 - method `void idAnimated::Save( idSaveGame *savefile ) const`
+- method `void idAnimated::SetupHead( void )` Has to run before the first animation: the head is bound the way it sits on the body's default pose.
 - method `void idAnimated::Spawn( void )`
 - method `idBeam::idBeam( void )`
 - method `static idClass *idBeam::CreateInstance( void )` idBeam
@@ -2566,6 +2600,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/Mover.cpp
 
+- function `static bool IsCrushTic( const idEntity *mover )` Whoever is in the way is hurt in every 60 Hz tic, but at once by a door that turns back at the first touch.
 - variable `static const char *[4] guiBinaryMoverStates` a mover will update any gui entities in it's target list with a key/val pair of "mover" "state" from below.. guis can represent realtime info like this binary only
 - constant `const idEventDef EV_AccelSound`
 - constant `const idEventDef EV_AccelTime`
@@ -3104,6 +3139,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef enum snd_evt_t snd_evt_t`
 - typedef `typedef struct mpChatLine_s mpChatLine_t`
 - typedef `typedef struct mpPlayerState_s mpPlayerState_t`
+- constant `GAME_COOP = 5` behind GAME_COUNT, it has no voting or scores
 - constant `GAME_DM = 1`
 - constant `GAME_LASTMAN = 4`
 - constant `GAME_SP = 0`
@@ -3255,11 +3291,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const idEventDef EV_Player_GetIdealWeapon`
 - constant `const idEventDef EV_Player_GetPreviousWeapon`
 - constant `const idEventDef EV_Player_GetWeaponEntity`
-- constant `const idEventDef EV_Player_HideTip`
 - constant `const idEventDef EV_Player_InPDA`
 - constant `const idEventDef EV_Player_LevelTrigger`
 - constant `const idEventDef EV_Player_OpenPDA`
-- constant `const idEventDef EV_Player_StopAudioLog`
 - constant `const idEventDef EV_Player_StopFxFov`
 - constant `const int HEALTHPULSE_TIME`
 - constant `const int HEALTH_PER_DOSE` amount of health per dose from the health station
@@ -3358,6 +3392,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idPlayer::UpdatePlayerIcons( void )`
 - method `virtual void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const`
 - method `void idPlayer::AddAIKill( void )`
+- method `void idPlayer::AddNetPlace( bool known )` Modern Multiplayer
 - method `void idPlayer::AddProjectileHits( int count )` idPlayer::AddProjectileHites
 - method `void idPlayer::AddProjectilesFired( int count )`
 - method `void idPlayer::AdjustBodyAngles( void )`
@@ -3514,7 +3549,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const idEventDef EV_Player_GetButtons` Player entity.
 - constant `const idEventDef EV_Player_GetMove`
 - constant `const idEventDef EV_Player_GetViewAngles`
+- constant `const idEventDef EV_Player_HideTip` Co-op
 - constant `const idEventDef EV_Player_SelectWeapon`
+- constant `const idEventDef EV_Player_StopAudioLog` Base class for all C++ objects. Provides fast run-time type checking and run-time instancing of objects. Co-op
 - constant `const idEventDef EV_SpectatorTouch`
 - constant `const int ASYNC_PLAYER_INV_AMMO_BITS` 9 bits to cover the range [0, 999]
 - constant `const int ASYNC_PLAYER_INV_CLIP_BITS` -7 bits to cover the range [-1, 60]
@@ -3685,6 +3722,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idInventory idPlayer::inventory`
 - member `idList<aasLocation_t> idPlayer::aasLocation` for AI tracking the player
 - member `idMat3 idPlayer::firstPersonViewAxis`
+- member `idNetTrack idPlayer::netTrack`
 - member `idPhysics_Player idPlayer::physicsObj` player physics
 - member `idPlayerIcon idPlayer::playerIcon`
 - member `idScriptBool idPlayer::AI_ATTACK_HELD`
@@ -3754,6 +3792,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idPlayer::latchedTeam` need to track when team gets changed
 - member `int idPlayer::maxRespawnTime` force respawn after this time
 - member `int idPlayer::minRespawnTime` timers can respawn when time > this, force after g_forcerespawn
+- member `int idPlayer::netViewDelay` server: msec this player sees the others in the past
 - member `int idPlayer::nextHealthPulse`
 - member `int idPlayer::nextHealthTake`
 - member `int idPlayer::numProjectileHits` number of hits on mobs
@@ -3990,12 +4029,17 @@ Made by tools/api/api.py, see [README](README.md).
 - member `qhandle_t idBFGProjectile::secondModelDefHandle`
 - member `renderEntity_t idBFGProjectile::secondModel`
 - class `class idDebris : idEntity`
+- method `bool idDebris::IsPiece( void ) const`
+- method `bool idDebris::IsPieceOf( const idEntity *prop ) const`
+- method `void idDebris::SetPieceOf( idEntity *prop )` it goes when the prop breaks
 - variable `static idEventFunc<idDebris>[] idDebris::eventCallbacks`
 - variable `static idTypeInfo idDebris::Type`
+- member `bool idDebris::pieceChanged` since its bits were drawn
 - member `const idDeclParticle *idDebris::smokeFly`
 - member `const idSoundShader *idDebris::sndBounce`
 - member `idEntityPtr<idEntity> idDebris::owner`
 - member `idPhysics_RigidBody idDebris::physicsObj`
+- member `idPropPiece *idDebris::piece` Breaking Props NULL = a debris of id's
 - member `int idDebris::smokeFlyTime`
 - class `class idGuidedProjectile : idProjectile`
 - method `virtual void idGuidedProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire, const float launchPower, const float dmgPower )`
@@ -4029,6 +4073,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idProjectile::lightOffset`
 - member `int idProjectile::lightEndTime`
 - member `int idProjectile::lightStartTime`
+- member `int idProjectile::netShotTime` when it was fired. Not saved, only used in multiplayer
 - member `int idProjectile::smokeFlyTime`
 - member `int idProjectile::thrust_end`
 - member `projectileState_t idProjectile::state`

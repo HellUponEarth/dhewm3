@@ -12,12 +12,15 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const float CREEP_TIME`
 - constant `static const float DISTURB_ANGULAR`
 - constant `static const float DISTURB_LINEAR` what a resting figure may be moved by before it counts as disturbed (units per second, radians per second): something lying down on it must not start it again, or two bodies would keep each other awake forever
+- constant `static const float DISTURB_MOVER` next to a moving mover, which may also just turn beside it like a fan
 - constant `static const float FREED_DISTANCE`
+- constant `static const float MAX_SPIN` Radians per second. A small part of a torn body that hits an edge would go on at up to 47, seven turns a second.
+- constant `static const float MAX_STUCK_TIME` seconds, it may come to rest like that after all
 - constant `static const float MIN_TIME_SCALE` slower than this the figure keeps its pose instead
-- constant `static const float STUCK_DISTANCE` A limb that hangs behind a wall or under another body, this far out of its joint (units), collides with nothing until the joint pulled it back to the second distance. The game's solver lets the contacts give way there.
+- constant `static const float PRESSED_TIME` a limb is out of its joint for a moment after many falls, too, and that must not turn a lift around
+- constant `static const float SNAP_TIME` after so long it is simply put back
+- constant `static const float STUCK_DISTANCE` A limb that hangs under another body, this far out of its joint (units), collides with no other body until the joint pulled it back to the second distance, and with nothing at all if it hangs behind a wall. The game's solver lets the contacts give way there.
 - constant `static const float TWIST_SLACK` a universal joint keeps a limb from turning around itself; skin gives a little
-- constant `static const int MAX_STUCK_FRAMES` it may come to rest like that after all
-- cvar `g_physicsJoltRagdolls "1"` with g_physicsJolt 1: simulate ragdolls with Jolt Physics, too; 0 = Doom 3's own ragdolls
 - method `virtual bool idAFConstraint::DescribeJoint( physJointDesc_t &desc ) const` the joint for the physics service (JoltRagdoll.cpp); false: it has none like it
 - method `virtual bool idAFConstraint_BallAndSocketJoint::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
 - method `void idAFConstraint_ConeLimit::DescribeHingeLimit( const idVec3 &hinge1, const idVec3 &hinge2, physJointDesc_t &desc ) const` The game limits a hinge with a cone, too: the angle between an axis of the limb and the cone's axis. Only the parts of both across the hinge change with its angle.
@@ -26,22 +29,34 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual bool idAFConstraint_Hinge::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
 - method `void idAFConstraint_PyramidLimit::DescribeLimit( physJointDesc_t &desc ) const` Jolt Ragdolls
 - method `virtual bool idAFConstraint_Spring::DescribeJoint( physJointDesc_t &desc ) const` Only the shortest and longest it may be: idPhysics_AF::JoltBeforeStep adds the force of the spring
+- method `void idAFConstraint_Suspension::DescribeWheel( physWheelDesc_t &desc ) const`
+- method `void idAFConstraint_Suspension::SetWheelState( const physWheelState_t &state )` Leaves what Evaluate leaves for the game's solver
 - method `virtual bool idAFConstraint_UniversalJoint::DescribeJoint( physJointDesc_t &desc ) const` Jolt Ragdolls
+- method `bool idPhysics_AF::IsJoltVehicle( void ) const`
 - method `bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp )` for idJoltWorld, all in JoltRagdoll.cpp hands the changed state to Jolt, false: the game's own solver has this figure
-- method `bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints, float seconds )`
+- method `bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints )`
+- method `bool idPhysics_AF::JoltCreateVehicle( void )`
 - method `bool idPhysics_AF::JoltEvaluate( float timeStep, bool &moved )` false: Jolt did nothing for this figure this frame (it is new, or a cinematic holds the world), the game's solver goes on from the same state
 - method `bool idPhysics_AF::JoltFindJoints( idList<joltFigureJoint_t> &joints ) const` false: this figure needs the game's own solver
 - method `bool idPhysics_AF::JoltFits( const idList<joltFigureJoint_t> &joints ) const`
 - method `bool idPhysics_AF::JoltImpacts( void )` what CollisionImpulse does for the game's solver, without the impulse on the figure: Jolt did that part. true: the figure should come to rest
+- method `bool idPhysics_AF::JoltPressed( void ) const` a mover is forcing it into something
 - method `float idPhysics_AF::JoltTimeScale( int endTimeMSec ) const`
+- method `idVec3 idPhysics_AF::JoltJointGap( const physJointDesc_t &desc ) const` The way the limb would have to go to be back in its joint
 - method `int idPhysics_AF::JoltBodyId( int handle ) const` -1: not one of this figure
+- method `int idPhysics_AF::JoltFindWheels( idList<physWheelDesc_t> &wheels ) const` returns their body, -1: none
 - method `int idPhysics_AF::JoltStamp( void ) const`
+- method `void idPhysics_AF::DriveVehicle( float drive, float steer, float brake, float handBrake )` as idPhysicsService::SetVehicleInput, holds until the next call
 - method `void idPhysics_AF::JoltAddContact( const physContact_t &contact )`
 - method `void idPhysics_AF::JoltAfterStep( void )` Before any entity thinks, so what they do to the figure this frame comes on top of the new state.
-- method `void idPhysics_AF::JoltFindStuck( void )` Finds the limbs that something holds back
+- method `void idPhysics_AF::JoltFindStuck( void )` Finds the limbs that something holds back, and puts them back in place if it does so for long
 - method `void idPhysics_AF::JoltForget( void )` Jolt's world is gone
+- method `void idPhysics_AF::JoltReadWheels( void )`
 - method `void idPhysics_AF::JoltRelease( void )` takes its bodies out of Jolt
+- method `void idPhysics_AF::KeepInside( const idList<idVec3> &inside )` Collision surfaces have one side only: a body with its middle below the floor falls out of the level. That happens when a cut leaves a bone with its middle elsewhere, or when an animation goes through a wall. The whole figure moves until nothing is between each body and a point in the level, because bodies moved one by one would tear at their joints and fly about.
+- method `void idPhysics_AF::SetVehicle( const physVehicleDesc_t &desc )`
 - struct `struct joltFigureBody_t`
+- member `bool joltFigureBody_t::behindWall` and something solid is between the two
 - member `bool joltFigureBody_t::stuck` out of its joint
 - member `const idAFBody *joltFigureBody_t::body` only compared: the figure may have deleted it
 - member `const idClipModel *joltFigureBody_t::clip`
@@ -65,25 +80,36 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool joltFigure_t::pushPose` Jolt may have moved it while the game didn't
 - member `bool joltFigure_t::stepped` this frame has a new state for Evaluate
 - member `float joltFigure_t::creepTime`
+- member `float joltFigure_t::pressedTime` how long a mover has been forcing limbs out of their joints or into walls
+- member `float joltFigure_t::stuckTime` how long limbs have been out of their joints
 - member `float joltFigure_t::timeScale` Jolt's velocities are the figure's times this
 - member `idList<joltFigureBody_t> joltFigure_t::bodies`
 - member `idList<joltFigureJoint_t> joltFigure_t::joints`
 - member `idList<physContact_t> joltFigure_t::contacts`
+- member `idList<physWheelDesc_t> joltFigure_t::wheels`
 - member `int joltFigure_t::stamp` last frame the world saw it
-- member `int joltFigure_t::stuckFrames` how long limbs have been out of their joints
+- member `int joltFigure_t::vehicle` 0: none
+- member `physVehicleDesc_t joltFigure_t::engine` what the vehicle was made from
 
 ## neo/game_shared/physics/JoltWorld.cpp (ours)
 
+- function `static float Reach( const idClipModel *clip, const idVec3 &middle, const idVec3 &dir )` How far a trace model reaches from its middle in this direction (unit length)
 - constant `static const float MAX_MOVE_PER_FRAME` farther than this in one frame (units) is a teleport and must not kick everything on its way
+- constant `static const float SQUEEZE_DEPTH` how deep a mover presses something into the world (units) before it counts as stuck, and through how many others
+- constant `static const int IDLE_FRAMES` Nearly everything in a level just stands there. What doesn't think is looked at once in so many frames, that is soon enough to notice that a script hid or moved it.
 - constant `static const int JOLT_PROXY_CONTENTS` what rigid bodies collide with: the same as the rigid body clip masks of the game's moveables
+- constant `static const int MAX_SQUEEZE_ROW`
 - cvar `g_physicsJolt "1"` simulate rigid bodies (props, barrels, debris, gibs) with Jolt Physics; read at map start (server / single player)
 - cvar `g_physicsJoltStats "0"` print Jolt Physics body counts every second
 - method `bool idJoltWorld::DescribeClipModel( const idClipModel *clip, physBodyDesc_t &desc )` Trace models are convex polytopes (flat polygons become a one triangle fan mesh); other clip models are collision models (brush models, map models) and become triangle meshes, which only static and kinematic bodies can use.
 - method `bool idJoltWorld::DescribeCollisionModel( cmHandle_t model, physBodyDesc_t &desc, int contents )` the surfaces with one of the contents
+- method `bool idJoltWorld::IsHeld( void ) const` no step in this frame: a cinematic holds everything that isn't part of it
 - method `bool idJoltWorld::MoverTouches( const idBounds &bounds ) const` true if a door, lift or other mover moved there in this frame
 - method `idJoltWorld::idJoltWorld( void )`
 - method `int idJoltWorld::CreateWorldBody( int contents )` The surfaces of the map's world model (collision model 0) with the given contents
+- method `static bool idJoltWorld::GoesThroughWall( const idEntity *self, const idClipModel *clip, const idVec3 &oldOrigin, const idMat3 &oldAxis, const idVec3 &origin, const idMat3 &axis )` the middle of the clip model gets behind the world or something fixed on this way. Surfaces only hold what comes from the front, so Jolt must not press anything through: it would fall out of the level
 - method `static bool idJoltWorld::IsSimulated( const idEntity *ent )` Jolt moves this entity, so it already felt every hit
+- method `static bool idJoltWorld::IsSqueezed( const idEntity *ent, const idEntity *pusher, const idVec3 &newOrigin, const idMat3 &newAxis )` Compares the room between the pusher and what doesn't give way, on a line through the middle of each part, with the size of the part. Clip models would not do: what lies on the floor always sinks into it a little.
 - method `static idEntity *idJoltWorld::EntityFromUserData( int userData )`
 - method `static int idJoltWorld::EntityUserData( const idEntity *ent )`
 - method `void idJoltWorld::BeginMap( void )` after the map's collision models were loaded / before they are freed
@@ -101,6 +127,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game_shared/physics/JoltWorld.h (ours)
 
+- variable `idCVar g_physicsJoltRagdolls` with g_physicsJolt 1: simulate ragdolls with Jolt Physics, too; 0 = Doom 3's own ragdolls
 - variable `idJoltWorld gameJolt`
 - constant `const float JOLT_DEFAULT_FRICTION` DescribeClipModel gives this to everything; Jolt uses the root of the product of two bodies' frictions
 - constant `const float JOLT_WAKE_SPEED` Slower than this (units per second) nothing wakes what lies on it. Without it two things that touch keep each other awake forever; with it they still notice when their support moves away.
@@ -129,6 +156,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idJoltWorld::freeProxy`
 - member `int idJoltWorld::worldBody`
 - member `int[4096] idJoltWorld::entityProxies` first proxy of each entity, -1: none
+- member `int[4096] idJoltWorld::knownSpawnIds` what was in each entity slot when it was looked at
+- member `int[4096] idJoltWorld::lookFrames` frameSyncCount of the next frame in which each entity must be looked at
 - member `physicsServiceFunc_t idJoltWorld::serviceFunc`
 - struct `struct idJoltWorld::proxy_t`
 - member `bool idJoltWorld::proxy_t::enabled`
@@ -145,4 +174,3 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idJoltWorld::proxy_t::group` parts bound to a simulated entity don't hit it
 - member `int idJoltWorld::proxy_t::next` next proxy of the entity, or in the free list
 - member `int idJoltWorld::proxy_t::spawnId`
-- member `int idJoltWorld::proxy_t::stamp` frame it was last seen

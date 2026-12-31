@@ -68,6 +68,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - enum `enum benchmarkState_t`
 - typedef `typedef enum benchmarkState_t benchmarkState_t`
+- typedef `typedef struct benchmarkPicture_t benchmarkPicture_t`
 - typedef `typedef struct benchmarkResult_t benchmarkResult_t`
 - typedef `typedef struct benchmarkView_t benchmarkView_t`
 - typedef `typedef struct benchmark_t benchmark_t`
@@ -79,14 +80,20 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void Benchmark_f( const idCmdArgs &args )`
 - function `static void Finish( const char *why )`
 - function `static void GoToView( const benchmarkView_t &view )`
-- function `static void MakeViews( void )` A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each other as possible, looking in four directions.
+- function `static void MakeViews( int maxSpots )` A tour for levels without a list: places where somebody stands (monsters, items, players), as far apart from each other as possible, looking in four directions.
 - function `static void ReadViews( void )` One view per line: x y z pitch yaw roll "name" ["console commands"]
 - function `static void SetState( benchmarkState_t state )`
+- function `static void ShowConsole( void )` The player started vrTest from a menu button, and the console is where the numbers are
 - function `static void SpawnMonsters( const benchmarkView_t &view )`
+- function `static void Start( void )`
+- function `static void VrTest_f( const idCmdArgs &args )`
 - function `static void WriteResults( void )`
+- function `static void WriteVrResults( idFile *file )` The averages of each picture, over the views that were measured in all of them
 - function `void Benchmark_Frame( void )` call once per frame, outside of the game frame
-- function `void Benchmark_Init( void )` Measures how long each drawing step takes in the heavy places of a level. See docs/Benchmark.md benchmark &lt;map> [monsters] runs the views of a level benchmarkAdd [name] adds the current view to the level's list benchmarkStop ends a run early adds the console commands
+- function `void Benchmark_Init( void )` Measures how long each drawing step takes in the heavy places of a level. See docs/Benchmark.md benchmark &lt;map> [monsters] runs the views of a level vrTest [map] the same with both eyes of a headset, side by side in the window benchmarkAdd [name] adds the current view to the level's list benchmarkStop ends a run early adds the console commands
 - variable `static benchmark_t bench`
+- variable `static const benchmarkPicture_t[4] vrPictures` each one is measured over all views before the next, because a new size makes all render targets anew
+- variable `static const char *VR_MAP`
 - constant `BENCHMARK_GO = 2` jump to the view
 - constant `BENCHMARK_LOADING = 1`
 - constant `BENCHMARK_MEASURE = 4`
@@ -96,6 +103,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const float BENCHMARK_TARGET_MS`
 - constant `static const int BENCHMARK_CINEMATIC_SECONDS`
 - constant `static const int BENCHMARK_LOAD_SECONDS`
+- constant `static const int VR_MAX_VIEWS`
+- constant `static const int VR_PICTURES`
+- constant `static const int VR_SPOTS`
 - cvar `com_benchmarkFrames "60"` benchmark: how many frames to measure per view
 - cvar `com_benchmarkMonster "monster_zombie_maint"` benchmark: which monster 'benchmark &lt;map> &lt;number>' fills the last view with
 - cvar `com_benchmarkQuit "0"` benchmark: quit the game when it is done, for runs from a script
@@ -106,6 +116,11 @@ Made by tools/api/api.py, see [README](README.md).
 - command `benchmark = Benchmark_f` measures what each drawing step costs in a level: benchmark &lt;map> [number of monsters]
 - command `benchmarkAdd = BenchmarkAdd_f` adds the current view to the level's benchmark
 - command `benchmarkStop = BenchmarkStop_f` ends the benchmark and writes down what it has
+- command `vrTest = VrTest_f` measures the frame rate with both eyes of a headset drawn into the window, takes a few minutes: vrTest [map]
+- struct `struct benchmarkPicture_t`
+- member `const char *benchmarkPicture_t::name`
+- member `float benchmarkPicture_t::scale`
+- member `int benchmarkPicture_t::eyes` R_Stats_SetEyes
 - struct `struct benchmarkResult_t`
 - member `bool benchmarkResult_t::valid`
 - member `float benchmarkResult_t::frameMs` real time from frame to frame
@@ -113,7 +128,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float benchmarkResult_t::memoryRequests` per frame
 - member `float benchmarkResult_t::tics` per frame
 - member `float[18] benchmarkResult_t::steps` per frame, of the recording
-- member `float[7] benchmarkResult_t::times` per frame
+- member `float[8] benchmarkResult_t::times` per frame
 - member `idList<renderPassTime_t> benchmarkResult_t::passes`
 - member `idStr benchmarkResult_t::name`
 - member `int benchmarkResult_t::memoryHeld`
@@ -126,10 +141,12 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 benchmarkView_t::origin`
 - struct `struct benchmark_t`
 - member `benchmarkState_t benchmark_t::state`
+- member `bool benchmark_t::showConsole` once the menu is back, which closes it
+- member `bool benchmark_t::vr` the views are there once per vrPictures
 - member `double benchmark_t::measureStart`
 - member `double benchmark_t::startMemoryMs`
 - member `double[18] benchmark_t::startSteps`
-- member `double[7] benchmark_t::startTimes`
+- member `double[8] benchmark_t::startTimes`
 - member `idList<benchmarkResult_t> benchmark_t::results`
 - member `idList<benchmarkView_t> benchmark_t::views`
 - member `idStr benchmark_t::map`
@@ -481,12 +498,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool TestGuiParm( const char *parm, const char *value, idStrList &excludeList )`
 - function `bool TestMapVal( idStr &str )`
 - function `float Com_TicFraction( int tic )` How far the clock is into the given tic, 0 to 1. A tic that is not the newest one (the game is behind, or paused) is over: 1.
+- function `int Com_GameTics( int tics60 )` a number of 60 hz tics, in tics of com_gameHz
 - function `int LocalizeMap( const char *mapName, idLangDict &langDict, ListHash &listHash, idStrList &excludeList, bool writeFile )`
 - function `static bool checkForHelp( int argc, char **argv )`
 - function `static bool isDemo( void )`
 - function `static bool updateDebugger( idInterpreter *interpreter, idProgram *program, int instructionPointer )`
 - function `static void AppendQuoted( idStr &out, const idStr &text )` Tabs and line ends are written as \t and \n again.
 - function `static void Com_Crash_f( const idCmdArgs &args )` A way to force a bus error for development reasons
+- function `static void Com_DelayFrame( void )` While the processor is faster than the graphics card, it finishes a frame early and the frame then waits for the card, with input that gets old. Here the processor waits first and reads the input afterwards. The wait of the back end tells how much time there is. When it is longer than the game logic takes, the two needn't run side by side: the back end is finished first, and the frame starts ...
 - function `static void Com_Error_f( const idCmdArgs &args )` Just throw a fatal error to test error shutdown procedures.
 - function `static void Com_Freeze_f( const idCmdArgs &args )` Just freeze in place for a given number of seconds to test error recovery.
 - function `static void Com_LimitFrameRate( void )` com_maxFPS while frames are not tied to the tics
@@ -499,6 +518,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void Com_LocalizeMaps_f( const idCmdArgs &args )` LocalizeMaps_f
 - function `void Com_ReloadEngine_f( const idCmdArgs &args )`
 - function `void Com_ReloadLanguage_f( const idCmdArgs &args )` ReloadLanguage_f
+- function `void Com_SetGameHz( int hz )` The game library decides how many steps a second it wants (gameRateService_t), because everything in it that counts steps has to know. One that never asks, like the original one, gets the 60 it was written for. Multiples of 60 only: a frame of a 60 Hz display then always holds the same number of steps.
 - function `void Com_SetMachineSpec_f( const idCmdArgs &args )` Com_SetMachineSpecs_f
 - function `void Com_StartBuild_f( const idCmdArgs &args )`
 - function `void Com_UpdateFrameTime( void )` DG: updates com_frameTime based on the current tic number (which is also updated if necessary) and com_preciseFrameLengthMS
@@ -513,13 +533,13 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCommonLocal commonLocal`
 - variable `int com_frameNumber` variable frame number
 - variable `int com_numConsoleLines` COMMAND LINE FUNCTIONS + characters separate the commandLine string into multiple console command lines. All of these are valid: doom +set test blah +map test doom set test blah+map test doom set test blah + map test
+- variable `static double com_preciseFrameLengthMS`
 - variable `static double nextTicTime`
 - variable `struct version_s version`
 - constant `ERP_DISCONNECT = 3` don't kill server
 - constant `ERP_DROP = 2` print to console and disconnect from game
 - constant `ERP_FATAL = 1` exit the entire game with a popup window
 - constant `ERP_NONE = 0`
-- constant `const double com_preciseFrameLengthMS` in the high-fps branch, the next three values will be set based on com_gameHz here (in the old 60fps-only code) they're const and just to reduce difference to the other branch const int com_gameHzVal = 60; const int com_gameFrameLengthMS = 16; // length of one frame in msec, 1000 / com_gameHz
 - macro `#define ASYNCSOUND_INFO`
 - macro `#define BUILD_DEBUG`
 - macro `#define MAX_CONSOLE_LINES` COMMAND LINE FUNCTIONS + characters separate the commandLine string into multiple console command lines. All of these are valid: doom +set test blah +map test doom set test blah+map test doom set test blah + map test
@@ -529,7 +549,9 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define WriteString(s)` write it to the Windows-only console window
 - cvar `com_forceGenericSIMD "0"` force generic platform independent SIMD
 - cvar `com_goreVersion "0"` internal: version of the gore levels this config was moved to
+- cvar `com_lowDelay "1"` 1 = when the graphics card or the display limits the frame rate, start a frame only when they are nearly ready for it, so that finished frames with old input don't queue up, 0 = start every frame at once. Single player only
 - cvar `com_maxFPS "0"` with com_uncapFPS: the most frames per second to draw, 0 = no limit. Vsync limits it to the display's rate too
+- cvar `com_physicsVersion "0"` internal: version of the physics settings this config was moved to
 - cvar `com_product_lang_ext "1"` Extension to use when creating language files.
 - cvar `com_timestampPrints "0"` print time with each console print, 1 = msec, 2 = sec
 - cvar `timescale "1"` scales the time
@@ -541,6 +563,7 @@ Made by tools/api/api.py, see [README](README.md).
 - command `exit = Com_Quit_f` exits the game
 - command `finishBuild = Com_FinishBuild_f` finishes the build process
 - command `freeze = Com_Freeze_f` freezes the game for a number of seconds
+- command `graphicsPreset = GraphicsPreset_f` sets the graphics to what fits a card: auto, or one of the names it lists
 - command `help = Com_Help_f` shows help
 - command `listDictKeys = idDict::ListKeys_f` lists all keys used by dictionaries
 - command `listDictValues = idDict::ListValues_f` lists all values used by dictionaries
@@ -554,6 +577,7 @@ Made by tools/api/api.py, see [README](README.md).
 - command `reloadLanguage = Com_ReloadLanguage_f` reload language dict
 - command `renderbump = RenderBump_f` renders a bump map
 - command `renderbumpFlat = RenderBumpFlat_f` renders a flat bump map
+- command `restoreSettings = SettingsBackup_Restore_f` lists the backups of the settings, or loads one of them
 - command `roq = RoQFileEncode_f` encodes a roq file
 - command `runAAS = RunAAS_f` compiles an AAS file for a map
 - command `runAASDir = RunAASDir_f` compiles AAS files for all maps in a folder
@@ -665,11 +689,12 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCommon *common`
 - variable `int com_editors` currently opened editor(s)
 - variable `int com_frameTime` time (since start) for the current frame in milliseconds
+- variable `int com_gameHz` in the high-fps branch, the next three values will be set based on com_gameHz here (in the old 60fps-only code) they're const and just to reduce difference to the other branch const int com_gameHzVal = 60; const int com_gameFrameLengthMS = 16; // length of one frame in msec, 1000 / com_gameHz no longer const, see Com_SetGameHz
 - variable `int time_backend` renderSystem backend time
 - variable `int time_frontend` renderSystem frontend time
 - variable `int time_gameDraw` game present time
 - variable `int time_gameFrame` com_speeds times
-- variable `volatile int com_ticNumber` 60 hz tics, incremented by async function
+- variable `volatile int com_ticNumber` com_gameHz tics
 - constant `EDITOR_AAS = 2048`
 - constant `EDITOR_AF = 256`
 - constant `EDITOR_DEBUGGER = 8`
@@ -2174,6 +2199,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - enum `enum BindingEntrySelectionState`
 - enum `enum OptionType`
+- function `bool NamedCombo( const char *label, args_t... args )` ImGui's combos and sliders with a name that can be spoken. Use these here instead of ImGui::Combo, ImGui::SliderFloat and ImGui::SliderInt.
 - function `const char *GetKeyName( int keyNum, bool localized )`
 - function `const char *GetLocalizedString( const char *id, const char *fallback )`
 - function `const idDict *GetEntityDefDict( const char *name )`
@@ -2183,6 +2209,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool IsClearKeyPressed( void )` is Delete, Backspace or gamepad Y (or equivalent on non-xinput-devices) pressed?
 - function `static bool IsConfirmKeyPressed( void )` is Enter (or Keypad Enter) or gamepad A (or equivalent on non-xinput-devices) pressed? used for confirmation in popup dialogs, and to initiate key binding in the binding tables
 - function `static bool IsKeyPressed( ImGuiKey key )`
+- function `static bool NamedSliderFloat( const char *label, float *v, float minVal, float maxVal, const char *format, ImGuiSliderFlags flags )`
+- function `static bool NamedSliderInt( const char *label, int *v, int minVal, int maxVal, const char *format, ImGuiSliderFlags flags )`
 - function `static bool VideoHasApplyableChanges( void )`
 - function `static bool VideoHasResettableChanges( void )`
 - function `static const char *GetGamepadBindNowButtonName( void )` TODO: rename to confirm or sth
@@ -2197,9 +2225,11 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void ApplyVideoSettings( void )`
 - function `static void DrawAudioOptionsMenu( void )`
 - function `static void DrawBindingsMenu( void )`
+- function `static void DrawMultiplayerMenu( void )` Modern Multiplayer
 - function `static void DrawOptions( CVarOption[] options, int numOptions )`
-- function `static void DrawOtherOptionsMenu( void )`
+- function `static void DrawOtherOptionsMenu( bool &showSettingsWindow )`
 - function `static void DrawRunOption( idCVar &cvar, const char *label, const char *otherCVar, const char *desc )` Always run and toggle run do nothing in single player without in_allowAlwaysRunInSP, so one tick sets both and the box shows what really happens in the game.
+- function `static void DrawSettingsBackups( void )`
 - function `static void DrawVideoOptionsMenu( void )`
 - function `static void InitAudioOptionsMenu( void )`
 - function `static void InitBindingEntries( void )`
@@ -2217,9 +2247,10 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar imgui_style` Which ImGui style to use. 0: Dhewm3 theme, 1: Default ImGui theme, 2: User theme
 - variable `idList<VidMode> vidModes`
 - variable `static BindingEntry *rebindOtherEntry` ditto
-- variable `static CVarOption[110] videoOptionsImmediately`
-- variable `static CVarOption[114] gameOptions`
-- variable `static CVarOption[19] controlOptions`
+- variable `static CVarOption[117] gameOptions`
+- variable `static CVarOption[117] videoOptionsImmediately`
+- variable `static CVarOption[21] controlOptions`
+- variable `static CVarOption[6] multiplayerOptions` Modern Multiplayer
 - variable `static ImU32 displayNameBGColor` background color for the first column of the binding table, that contains the name of the command
 - variable `static ImVec2 settingsMenuDefaultPos`
 - variable `static ImVec2 settingsMenuDefaultSize`
@@ -2234,11 +2265,11 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static idList<BindingEntry> bindingEntries`
 - variable `static idStrList alDevices`
 - variable `static int firstObscureEntryIndex`
+- variable `static int graphicsPreset` instead of com_machineSpec, which only knows 2004's cards
 - variable `static int initialMode`
 - variable `static int initialUseCompression`
 - variable `static int initialUseNormalCompr`
 - variable `static int initialUsePrecomprTextures`
-- variable `static int qualityPreset`
 - variable `static int rebindKeyNum` only used for HandleRebindPopup()
 - variable `static int selAlDevice`
 - variable `static int[2] initialCustomVidRes`
@@ -2674,6 +2705,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool excludePathPrefixAndExtension( const pureExclusion_t &excl, int l, const idStr &name )`
 - function `idFile *FileSystem_OpenNearest( const char *first, const char *second, bool &openedSecond )` opens the one of two files that comes first in the search path, so a mod's .dds still replaces a .ktx2 of the game and the other way round. first wins inside the same folder or pack. A free function, because the game libraries share the layout of idFileSystem.
 - function `int BackgroundDownloadThread( void *pexit )` BackgroundDownload Reads part of a file from a background thread.
+- function `int FileSystem_ReadThrough( const char *relativePath )` reads a file through and throws it away, so that it comes from memory when it is opened for real. Any thread. Returns its size, -1 if there is no such file.
 - function `static void ListDir( const idCmdArgs &args, bool tree )`
 - function `static void PrintPurePaks( const idList<pack_t *> &found, const idList<int> &left )` What a restart for a pure server has found so far and what it still looks for.
 - variable `idFileSystemLocal fileSystemLocal`
@@ -2770,7 +2802,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual int idFileSystemLocal::ReadFile( const char *relativePath, void **buffer, time_t *timestamp )` Filename are relative to the search path a null buffer will just return the file length and time without loading timestamp can be NULL if not required
 - method `virtual int idFileSystemLocal::ValidateDownloadPakForChecksum( int checksum, char[1024] path )`
 - method `virtual int idFileSystemLocal::WriteFile( const char *relativePath, const void *buffer, int size, const char *basePath )` Filenames are relative to the search path
-- method `virtual void idFileSystemLocal::AddToReadCount( int c )`
+- method `virtual void idFileSystemLocal::AddToReadCount( int c )` the loading bar counts a file once
 - method `virtual void idFileSystemLocal::BackgroundDownload( backgroundDownload_t *bgl )`
 - method `virtual void idFileSystemLocal::ClearDirCache( void )`
 - method `virtual void idFileSystemLocal::ClearPureChecksums( void )`
@@ -2816,30 +2848,33 @@ Made by tools/api/api.py, see [README](README.md).
 - member `backgroundDownload_t *idFileSystemLocal::backgroundDownloads`
 - member `backgroundDownload_t idFileSystemLocal::defaultBackgroundDownload`
 - member `bool idFileSystemLocal::backgroundThread_exit`
-- member `bool idFileSystemLocal::loadedFileFromDir` set to true once a file was loaded from a directory - can't switch to pure anymore
 - member `idDEntry[6] idFileSystemLocal::dir_cache` fifo
 - member `idDict idFileSystemLocal::mapDict` for GetMapDecl
 - member `idList<int> idFileSystemLocal::addonChecksums` list of checksums that should go to the search list directly ( for restarts )
 - member `idList<int> idFileSystemLocal::restartChecksums` used during a restart to set things in right order
 - member `idList<pack_t *> idFileSystemLocal::serverPaks`
-- member `idStr idFileSystemLocal::gameFolder` this will be a single name without separators
+- member `idStr idFileSystemLocal::gameFolder`
 - member `int idFileSystemLocal::d3xp` 0: didn't check, -1: not installed, 1: installed
 - member `int idFileSystemLocal::dir_cache_count`
 - member `int idFileSystemLocal::dir_cache_index`
-- member `int idFileSystemLocal::loadCount` total files read
-- member `int idFileSystemLocal::loadStack` total files in memory
-- member `int idFileSystemLocal::readCount` total bytes read
 - member `searchpath_t *idFileSystemLocal::addonPaks` not loaded up, but we saw them
 - member `searchpath_t *idFileSystemLocal::searchPaths`
+- member `std::atomic<bool> idFileSystemLocal::loadedFileFromDir` set to true once a file was loaded from a directory - can't switch to pure anymore
+- member `std::atomic<int> idFileSystemLocal::loadCount` total files read
+- member `std::atomic<int> idFileSystemLocal::loadStack` total files in memory
+- member `std::atomic<int> idFileSystemLocal::readCount` any thread reads files total bytes read
+- member `std::mutex idFileSystemLocal::dirCacheLock` guards dir_cache
 - member `xthreadInfo idFileSystemLocal::backgroundThread`
 - class `class idInitExclusions` ensures that lengths for pure exclusions are correct
 - method `idInitExclusions::idInitExclusions( void )`
+- class `class idReadsOnHold` keeps the I/O threads out while the search path changes
+- method `idReadsOnHold::idReadsOnHold( void )`
+- method `idReadsOnHold::~idReadsOnHold( void )`
 - struct `struct pack_t`
 - member `addonInfo_t *pack_t::addon_info`
 - member `bool pack_t::addon` this is an addon pack - addon_search tells if it's 'active'
 - member `bool pack_t::addon_search` is in the search list
 - member `bool pack_t::isNew` for downloaded paks
-- member `bool pack_t::referenced`
 - member `fileInPack_t *[1024] pack_t::hashTable`
 - member `fileInPack_t *pack_t::buildBuffer`
 - member `idStr pack_t::pakFilename` c:\doom\base\pak0.pk4
@@ -2847,6 +2882,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int pack_t::length`
 - member `int pack_t::numfiles`
 - member `pureStatus_t pack_t::pureStatus`
+- member `std::atomic<bool> pack_t::referenced` any thread sets it
 - member `unzFile pack_t::handle`
 - struct `struct pureExclusion_s`
 - member `const char *pureExclusion_s::ext`
@@ -3162,10 +3198,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool SlowLog_Measuring( void )` The same for the render thread's scene step: what a model took there, and how much of it was copied for this frame alone because its mesh isn't on the graphics card. Only counted while SlowLog_Measuring().
 - function `const char *RenderStep_Name( renderStep_t step )`
 - function `double FrameTimes_Ms( frameTime_t what )` since the program started: take the difference
+- function `double MouseDelay_TakeRead( void )` 0 = the frame shows no view of the player
 - function `double RenderStep_Ms( renderStep_t step )` since the program started
 - function `int FrameTimes_Tics( void )`
 - function `static const char *Slowest( const double *ms )` what the frame had to wait for most; the threads work side by side, so the longest one decides
 - function `static idStr StepLine( const double *before, int first, int end, double frames )`
+- function `static void AddWaySecond( double fps )`
 - function `static void CountLevelFrame( double ms )`
 - function `static void MeasureScene( bool on )`
 - function `static void StartWindow( slowWindow_t &w, double now )`
@@ -3173,8 +3211,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void WriteSceneModels( double frames )`
 - function `static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t &stats, const idList<renderPassTime_t> &passes )`
 - function `static void WriteStop( double frameMs, frameSums_t &before )` One long frame between fast ones hardly shows in the averages of a window, and often no window is open at all, so it gets its own line. The render thread is a frame behind: what it did can be in the line of the next frame.
+- function `static void WriteWay( void )` The blocks only know the slow places. The way, with the speed of every second of it, also tells which places are fast and which were never visited; tools/perf/slowmap.py draws it.
 - function `void FrameTimes_Add( frameTime_t what, double ms )` from any thread; a few atomic additions per frame
 - function `void FrameTimes_AddTic( void )`
+- function `void MouseDelay_Finished( double time )` a frame with this mouse position is done
+- function `void MouseDelay_HandOver( void )` the view goes to the back end, which has finished the frame before
+- function `void MouseDelay_Read( double time )` How old the mouse position is that a picture shows, when the graphics card has finished it. The main thread says when the mouse was read for the view it builds, the back end takes that along with the frame.
 - function `void RenderStep_Add( renderStep_t step, double ms )`
 - function `void SceneStep_Model( const char *name, double ms, size_t copiedBytes )`
 - function `void SlowLog_File( const char *name )` a file was opened; from any thread
@@ -3182,14 +3224,20 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void SlowLog_LevelStarts( void )` a level is loaded, its first frame comes next
 - function `void ViewStep_Model( const char *name, double ms )` A single model can cost more than all others together, so the slowest one is remembered by name. Main thread only.
 - variable `static bool slowLogFresh` what was measured so far doesn't count
+- variable `static double mouseRead` of the frame that is being made, main thread
 - variable `static double slowestModelMs`
 - variable `static idStr slowestModel` since the window started
+- variable `static idStr way` not written yet
+- variable `static int waySeconds`
 - variable `static levelTotals_t level`
 - variable `static std::atomic<bool> sceneMeasuring`
+- variable `static std::atomic<double> mouseReadDrawn` of the frame the back end draws
 - variable `static std::atomic<int> filesOpened` Files opened since the last frame. The first name is enough to see what was loaded: a monster's model comes before its textures and sounds.
+- variable `static std::atomic<int> mouseDelayFrames`
 - variable `static std::atomic<int> ticSum`
+- variable `static std::atomic<long long> mouseDelaySum` microseconds
 - variable `static std::atomic<long long>[18] stepSums` microseconds
-- variable `static std::atomic<long long>[7] timeSums` microseconds
+- variable `static std::atomic<long long>[8] timeSums` microseconds
 - variable `static std::mutex firstFileLock`
 - variable `static std::mutex sceneMutex` the render thread writes, the main thread reads
 - variable `static std::string firstFile`
@@ -3204,11 +3252,14 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const int SLOWLOG_PASSES`
 - constant `static const int SLOWLOG_SCENE_MODELS`
 - constant `static const int SLOWLOG_STOPS` ... this often per run of the program
+- constant `static const int SLOWLOG_WAY_SECONDS` seconds of the player's way in one line
 - cvar `com_slowLog "1"` while the game is slower than com_slowLogFps, write to the log every few seconds where the time goes
 - cvar `com_slowLogFps "50"` com_slowLog: frames per second below which the game counts as slow
 - struct `struct frameSums_t`
+- member `double frameSums_t::shaderMs`
 - member `double[18] frameSums_t::steps`
-- member `double[7] frameSums_t::sums`
+- member `double[8] frameSums_t::sums`
+- member `int frameSums_t::shaders`
 - member `int frameSums_t::tics`
 - method `idStepWatch::idStepWatch( void )`
 - method `void idStepWatch::Step( renderStep_t step )`
@@ -3217,11 +3268,13 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idViewStepWatch::Step( renderStep_t step )`
 - struct `struct levelTotals_t` The blocks and stops only show the bad moments. This line says how much of the time in a level they were, and it comes every minute, so that a crash takes little of it away.
 - member `double levelTotals_t::longestStop`
+- member `double levelTotals_t::mouseDelay` ms, all frames since the program started, at the last line
 - member `double levelTotals_t::ms`
 - member `double levelTotals_t::second` the second that is being counted
 - member `double levelTotals_t::written` ms at the last line
 - member `idStr levelTotals_t::map` kept, because the line may be written when the next level is already named
 - member `int levelTotals_t::frames`
+- member `int levelTotals_t::mouseFrames`
 - member `int levelTotals_t::secondFrames`
 - member `int levelTotals_t::seconds`
 - member `int levelTotals_t::stops`
@@ -3237,7 +3290,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `double slowWindow_t::start`
 - member `double slowWindow_t::worst`
 - member `double[18] slowWindow_t::steps`
-- member `double[7] slowWindow_t::sums`
+- member `double[8] slowWindow_t::sums`
 - member `int slowWindow_t::frames`
 - member `int slowWindow_t::memoryRequests`
 - member `int slowWindow_t::tics`
@@ -3249,7 +3302,8 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef enum frameTime_t frameTime_t`
 - typedef `typedef enum renderStep_t renderStep_t` what FRAMETIME_BACKEND is made of. Its sum alone left open which part of the renderer was slow on a player's machine, where nobody can attach a profiler.
 - constant `FRAMETIME_BACKEND = 2` recording and submitting them, waits not included; runs beside the game logic
-- constant `FRAMETIME_COUNT = 7`
+- constant `FRAMETIME_COUNT = 8`
+- constant `FRAMETIME_DELAY = 7` waited before the frame so that it needn't wait for the graphics card, see Com_DelayFrame()
 - constant `FRAMETIME_DISPLAY = 4` the back end waited for the display (vsync)
 - constant `FRAMETIME_FRONTEND = 1` building the views
 - constant `FRAMETIME_GAME = 0` game logic, all tics of the frame
@@ -3293,6 +3347,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct gameExport_t gameExport_t`
 - typedef `typedef struct gameImportEx_s gameImportEx_t`
 - typedef `typedef struct gameImport_t gameImport_t`
+- typedef `typedef struct gameRateService_t gameRateService_t`
 - typedef `typedef struct gameReturn_t gameReturn_t` Public game interface with methods to run the game.
 - typedef `typedef struct prstack_s prstack_t`
 - typedef `typedef struct refSound_t refSound_t` Public game interface with methods for in-game editing.
@@ -3312,6 +3367,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `TEST_PARTICLE_SELECTED = 4`
 - constant `const int GAME_API_VERSION` Game API.
 - constant `const int GAME_IMPORT_EX_VERSION` Game Profiles
+- constant `const int GAME_RATE_VERSION`
+- macro `#define GAME_RATE_EXTENSION` an engine extension. The library calls it while it loads a level, the engine goes back to 60 when the level ends. An engine without it always runs 60 steps, so the library then has to do so too.
 - struct `struct gameExport_t`
 - member `idGame *gameExport_t::game` interface to run the game
 - member `idGameEdit *gameExport_t::gameEdit` interface for in-game editing
@@ -3338,6 +3395,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idSys *gameImport_t::sys` non-portable system services
 - member `idUserInterfaceManager *gameImport_t::uiManager` user interface manager
 - member `int gameImport_t::version` API version
+- struct `struct gameRateService_t`
+- member `void (*)(int) gameRateService_t::SetGameHz` calls of idGame::RunFrame a second: 60, 120, 180 or 240
 - struct `struct gameReturn_t` Public game interface with methods to run the game.
 - member `bool gameReturn_t::syncNextGameFrame` used when cinematics are skipped to prevent session from simulating several game frames to
 - member `char[1024] gameReturn_t::sessionCommand` "map", "disconnect", "victory", etc
@@ -3456,6 +3515,51 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const char *gameProfileInfo_t::mpGameLibName` separate multiplayer library (Quake 4), or NULL when gameLibName does both
 - member `const char *gameProfileInfo_t::name` value of com_gameProfile
 - member `const char *gameProfileInfo_t::title` shown to the player
+
+## neo/framework/GraphicsPresets.cpp (ours)
+
+- function `int GraphicsPreset_ForCard( const char *cardName, int memoryMB )` The preset for a card, by the name its driver gives, or by its memory if the name isn't known. memoryMB: 0 = not known. Returns -1 if neither says anything.
+- function `int GraphicsPreset_ForThisCard( void )` The same for the card the renderer runs on.
+- function `static int FindSpeed( int number, const char *suffix )`
+- function `static int SpeedOfCard( const char *cardName )` In percent of an RTX 4060 Ti, 0 if the name isn't known. Names look like "NVIDIA GeForce RTX 4070 Ti SUPER" and "NVIDIA GeForce RTX 3060 Laptop GPU". OpenGL adds "/PCIe/SSE2". Workstation cards count differently ("NVIDIA RTX 4000 Ada Generation"), so GeForce has to be there.
+- function `void GraphicsPreset_Apply( int preset, bool picked )` Sets the cvars. picked: by the player, so the launcher's saved rows change too, if it sets the graphics at every start.
+- function `void GraphicsPreset_QualityCvars( graphicsQuality_t quality, int level, idStrList &names, idStrList &values )` Appends the cvars of a quality level, 1 = low to 4 = ultra. The launcher's sliders use it too.
+- function `void GraphicsPreset_f( const idCmdArgs &args )`
+- variable `static const cardSpeed_t[35] cardSpeeds` Averages of ray traced and other games at 1080p, from https://www.tomshardware.com/reviews/gpu-hierarchy,4388.html (June 2026). The 20 series and the 4050 are not in there, those are estimates.
+- variable `static const int[6] presetSpeeds` the slowest card of each preset, in percent of an RTX 4060 Ti
+- variable `static const qualityCvar_t[13] qualityCvars` medium is the renderer's own default, but for the gas (high) and r_vkGIQuality
+- constant `static const float NOTEBOOK_SPEED` notebooks have the names of faster desktop cards
+- constant `static const int NEWEST_SERIES`
+- struct `struct cardSpeed_t`
+- member `const char *cardSpeed_t::suffix`
+- member `int cardSpeed_t::number`
+- member `int cardSpeed_t::percent` of an RTX 4060 Ti
+- struct `struct qualityCvar_t`
+- member `const char *[4] qualityCvar_t::values` low, medium, high, ultra
+- member `const char *qualityCvar_t::name`
+- member `graphicsQuality_t qualityCvar_t::quality`
+
+## neo/framework/GraphicsPresets.h (ours)
+
+- enum `enum graphicsQuality_t` Graphics settings that fit a card, for 60 frames a second at 1920x1080. There is one preset for each class of speed, named after a card in it. A preset only sets what costs time on the graphics card, never what is a matter of taste, such as brightness, fog density or motion blur. Dynamic resolution stays on in all of them and covers what a preset gets wrong. docs/GraphicsPresets.md says where ...
+- variable `const graphicsPreset_t[6] graphicsPresets` Only the RTX 4060 Ti was measured, the rest is worked out from how fast the cards are next to it.
+- constant `GRAPHICS_FOG = 1`
+- constant `GRAPHICS_GAS = 3`
+- constant `GRAPHICS_GI = 0`
+- constant `GRAPHICS_REFLECTIONS = 2`
+- constant `GRAPHICS_SHADOWRAYS = 4`
+- constant `const int NUM_GRAPHICS_PRESETS`
+- struct `struct graphicsPreset_t`
+- member `bool graphicsPreset_t::rayTracedReflections`
+- member `bool graphicsPreset_t::variableRate` r_vkVRCS
+- member `const char *graphicsPreset_t::cards` the others it is meant for
+- member `const char *graphicsPreset_t::name`
+- member `int graphicsPreset_t::fog`
+- member `int graphicsPreset_t::fsr` r_vkFSR
+- member `int graphicsPreset_t::gas`
+- member `int graphicsPreset_t::gi` these five are levels, 1 = low to 4 = ultra
+- member `int graphicsPreset_t::reflections`
+- member `int graphicsPreset_t::shadowRays`
 
 ## neo/framework/JobSystem.cpp (ours)
 
@@ -3676,6 +3780,8 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idPhysicsServiceJolt : idPhysicsService, JPH::ContactListener, JPH::SimShapeFilter` SimShapeFilter rather than Jolt's GroupFilter: that one has its code in the library, which is built without RTTI, so a class derived from it here would not link.
 - method `JPH::RefConst<JPH::Shape> idPhysicsServiceJolt::BuildShape( const physBodyDesc_t &desc )`
 - method `bodySlot_t *idPhysicsServiceJolt::Slot( int handle )`
+- method `bool idPhysicsServiceJolt::BodiesCollide( int h1, int h2 ) const` What SetBodyFilter and SeparateBodies say about two bodies
+- method `bool idPhysicsServiceJolt::WheelRollsOn( const JPH::Body &ground, int hull, int wheelMask ) const`
 - method `const JPH::PhysicsMaterial *idPhysicsServiceJolt::Material( const idMaterial *m )`
 - method `const bodySlot_t *idPhysicsServiceJolt::Slot( int handle ) const`
 - method `const constraintSlot_t *idPhysicsServiceJolt::FindConstraint( int handle ) const`
@@ -3782,6 +3888,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idPhysicsServiceJolt::vehicleSlot_t::used`
 - member `int idPhysicsServiceJolt::vehicleSlot_t::body`
 - member `int idPhysicsServiceJolt::vehicleSlot_t::generation`
+- member `std::unique_ptr<wheelFilter_t> idPhysicsServiceJolt::vehicleSlot_t::filter`
+- class `class idPhysicsServiceJolt::wheelFilter_t : JPH::BodyFilter` Jolt casts the wheels apart from the collision of the hull, so they need the filter of the bodies, too
+- method `idPhysicsServiceJolt::wheelFilter_t::wheelFilter_t( const idPhysicsServiceJolt &s, int hullBody, int mask )`
+- method `virtual bool idPhysicsServiceJolt::wheelFilter_t::ShouldCollideLocked( const JPH::Body &ground ) const`
+- member `const idPhysicsServiceJolt &idPhysicsServiceJolt::wheelFilter_t::service`
+- member `int idPhysicsServiceJolt::wheelFilter_t::hull`
+- member `int idPhysicsServiceJolt::wheelFilter_t::wheelMask`
 
 ## neo/framework/KeyInput.cpp
 
@@ -4035,7 +4148,6 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/framework/Launcher.cpp (ours)
 
 - enum `enum gfxEffect_t` Graphics options Each effect gets one on/off switch and at most one slider. The slider drives several of the effect's cvars at once with values that work well together, so players don't have to know every tuning cvar. Everything else keeps its default (or whatever the player set in the console/config).
-- enum `enum gfxPreset_t`
 - enum `enum gfxSlider_t`
 - enum `enum launcherResult_t` User interface
 - function `bool Com_ApplyLauncherGraphics( void )` Sets the graphics/performance cvars chosen in the launcher. Must run after the config files were executed (they would overwrite the archived cvars otherwise) and before the command line is re-applied. Returns true if anything was set. Does nothing after the first call.
@@ -4044,6 +4156,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool Com_RunStartupLauncher( bool commandLineSelectsGame )` Runs the launcher if it should be shown. Must be called after the command line was applied to the cvars and before fileSystem->Init(). commandLineSelectsGame: the command line already chose a game/mod or runs a command (+map, +connect, +dmap, ...), in which case the launcher stays out of the way. Returns false if the player chose to quit.
 - function `static bool FileExists( const idStr &path )`
 - function `static bool GameLibraryExists( const char *modDir )` Same places LoadGameDLLbyName() looks in, so "has game code" matches what will really be loaded.
+- function `static bool GfxLeftAlone( const launcherState_t &st, int row )` These rows came after players had set the same in the F10 menu, so the launcher only sets them once they were changed here.
 - function `static bool IsReservedDir( const idStr &dir )`
 - function `static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName )` The file system reads loose files in a game folder just like files inside pk4s, so a mod can ship without any pk4 (e.g. the d3remaster folder: only textures/, materials/ and cfg files). A folder counts as a mod when it has a pk4, a description.txt or game code, or when it holds Doom 3 asset folders or an autoexec.cfg. Requiring those markers keeps unrelated folders of a store install ...
 - function `static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod )` Mods that can't run on the selected game are hidden instead of shown disabled.
@@ -4066,11 +4179,13 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void AddSteamLibraries( const idStr &steamRoot, idStrList &libraries )` Reads the "path" entries of Steam's libraryfolders.vdf, so games installed in secondary Steam libraries are found too.
 - function `static void AddStoreInstallPaths( idStrList &roots )` Default install locations of the store versions of Doom 3. Only folders that exist are scanned.
 - function `static void AddUniquePath( idStrList &list, const idStr &path )`
+- function `static void AppendGfxRows( const launcherState_t &st, idStr &text )`
 - function `static void ApplySelection( launcherState_t &st )`
 - function `static void DrawGraphicsTab( launcherState_t &st )`
-- function `static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset )` Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
+- function `static void GfxApplyCardPreset( launcherState_t &st, int preset )` The same as GraphicsPreset_Apply, on the launcher's rows. All others stay as they are.
 - function `static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrList &values )` Translates the switches and sliders into cvar values. Effects that are off are set to off explicitly, so the launcher's view is what the game uses.
-- function `static void GfxSetDefaults( launcherState_t &st )`
+- function `static void GfxSetDefaults( launcherState_t &st )` The renderer without a config.
+- function `static void InitGraphics( launcherState_t &st )`
 - function `static void ListDirs( const idStr &path, idStrList &out )`
 - function `static void ListPk4s( const idStr &path, idStrList &out )`
 - function `static void LoadSettings( launcherState_t &st )`
@@ -4079,45 +4194,40 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void SaveSettings( const launcherState_t &st )`
 - function `static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames )`
 - function `static void SortMods( launcherState_t &st )` Keeps enabled mods at the top, in their load order.
+- function `void Com_SaveLauncherPreset( int preset )` Puts a preset of GraphicsPresets.h, picked in the game, into the launcher's saved rows. Without it the launcher would bring its former ones back at the next start. Does nothing if the launcher leaves the graphics alone.
 - variable `static bool launcherEditorIsStudio` which editor the button opens (Studio in builds without the MFC tools)
 - variable `static bool launcherStartsEditor` set when the player picked "Editor" instead of "Play"
 - variable `static const char *[4] gfxQualityNames`
-- variable `static const char *[5] gfxPresetNames`
-- variable `static const gfxEffectDef_t[32] gfxDefs`
+- variable `static const gfxEffectDef_t[33] gfxDefs`
 - variable `static const int[9] gfxFpsSteps` the frame rates the Target FPS slider offers
 - variable `static idStrList launcherGfxNames` The launcher runs before the config files are executed, and almost all effect cvars are archived, so values set right away would be overwritten by dhewm.cfg. They are kept here and applied by Com_ApplyLauncherGraphics() after the configs ran (see idCommonLocal::InitGame()).
 - variable `static idStrList launcherGfxValues`
-- constant `GFX_ASYNCCOMPUTE = 30`
-- constant `GFX_AUTOEXPOSURE = 13`
-- constant `GFX_BLOOM = 12`
-- constant `GFX_CINEMATIC = 17`
-- constant `GFX_CLOTH = 23`
-- constant `GFX_COUNT = 32`
-- constant `GFX_DOF = 15`
-- constant `GFX_DYNRES = 26`
-- constant `GFX_EDGEAA = 11`
-- constant `GFX_FOG = 5`
-- constant `GFX_FSR = 27`
-- constant `GFX_FSRSHARPNESS = 28`
-- constant `GFX_GAS = 21`
-- constant `GFX_GI = 3`
-- constant `GFX_GODRAYS = 6`
-- constant `GFX_JOBS = 25`
-- constant `GFX_MOTIONBLUR = 14`
-- constant `GFX_PARALLELRECORDING = 31`
-- constant `GFX_PARTICLECOLLISIONS = 20`
-- constant `GFX_PATHTRACING = 4`
-- constant `GFX_PRESET_COUNT = 5`
-- constant `GFX_PRESET_HIGH = 3`
-- constant `GFX_PRESET_LOW = 1`
-- constant `GFX_PRESET_MEDIUM = 2`
-- constant `GFX_PRESET_ORIGINAL = 0`
-- constant `GFX_PRESET_ULTRA = 4`
-- constant `GFX_PROCANIM = 24`
-- constant `GFX_REFLECTIONS = 7`
-- constant `GFX_REFLRT = 9`
+- constant `GFX_ASYNCCOMPUTE = 31`
+- constant `GFX_AUTOEXPOSURE = 14`
+- constant `GFX_BLOOM = 13`
+- constant `GFX_CINEMATIC = 18`
+- constant `GFX_CLOTH = 24`
+- constant `GFX_COUNT = 33`
+- constant `GFX_DOF = 16`
+- constant `GFX_DYNRES = 27`
+- constant `GFX_EDGEAA = 12`
+- constant `GFX_FOG = 6`
+- constant `GFX_FSR = 28`
+- constant `GFX_FSRSHARPNESS = 29`
+- constant `GFX_GAS = 22`
+- constant `GFX_GI = 4`
+- constant `GFX_GODRAYS = 7`
+- constant `GFX_JOBS = 26`
+- constant `GFX_MOTIONBLUR = 15`
+- constant `GFX_PARALLELRECORDING = 32`
+- constant `GFX_PARTICLECOLLISIONS = 21`
+- constant `GFX_PATHTRACING = 5`
+- constant `GFX_PROCANIM = 25`
+- constant `GFX_REFLECTIONS = 8`
+- constant `GFX_REFLRT = 10`
+- constant `GFX_SHADOWRAYS = 1`
 - constant `GFX_SHADOWS = 0` rows for the Vulkan renderer's effects. The old OpenGL renderer and its cvars are gone, so the old rows (shadow maps, r_postProcess chain, GPU driven GL paths, ...) are replaced by these. Rows in launcher.cfg with old keys are simply ignored.
-- constant `GFX_SHARPEN = 16`
+- constant `GFX_SHARPEN = 17`
 - constant `GFX_SLIDER_FPS = 4` target frame rate
 - constant `GFX_SLIDER_FSR = 6` 1..4, the values of r_vkFSR
 - constant `GFX_SLIDER_NONE = 0`
@@ -4125,14 +4235,14 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `GFX_SLIDER_SAMPLES = 5` 1..4: 4x, 8x, 16x, 32x
 - constant `GFX_SLIDER_STRENGTH = 2` 0..1, shown in percent
 - constant `GFX_SLIDER_THREADS = 3` 0 = automatic, else worker thread count
-- constant `GFX_SSAO = 2`
-- constant `GFX_SSDO = 1`
-- constant `GFX_SSR = 8`
-- constant `GFX_SSS = 18`
-- constant `GFX_TAA = 10`
-- constant `GFX_VIRTUALTEXTURE = 19`
-- constant `GFX_VRCS = 29`
-- constant `GFX_WATER = 22`
+- constant `GFX_SSAO = 3`
+- constant `GFX_SSDO = 2`
+- constant `GFX_SSR = 9`
+- constant `GFX_SSS = 19`
+- constant `GFX_TAA = 11`
+- constant `GFX_VIRTUALTEXTURE = 20`
+- constant `GFX_VRCS = 30`
+- constant `GFX_WATER = 23`
 - constant `LAUNCHER_EDITOR = 2` like Play, then open the level editor
 - constant `LAUNCHER_PLAY = 1`
 - constant `LAUNCHER_QUIT = 3`
@@ -4160,6 +4270,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idStr launcherGame_t::title`
 - member `int launcherGame_t::profile` gameProfile_t of this installation
 - struct `struct launcherGfx_t`
+- member `bool launcherGfx_t::chosen` see GfxLeftAlone()
 - member `bool launcherGfx_t::on`
 - member `float launcherGfx_t::value`
 - struct `struct launcherMod_t`
@@ -4176,7 +4287,6 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct launcherState_t`
 - member `bool launcherState_t::basePathFromCommandLine`
 - member `bool launcherState_t::editorClassic` builds with the id tools can still open Radiant (their original Editor button); this remembers the choice. Builds without them only have Studio.
-- member `bool launcherState_t::fsrChosen` false = leave what the F10 menu has set
 - member `bool launcherState_t::gfxApply` false = leave the graphics cvars alone (original behaviour)
 - member `bool launcherState_t::originalDoom3` ticked; only counts while a Doom 3 game is selected
 - member `bool launcherState_t::showAtStartup`
@@ -4188,8 +4298,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idStr launcherState_t::wantedGameRoot` from launcher.cfg, used to restore the selection
 - member `idStrList launcherState_t::searchPaths` user-added folders
 - member `idStrList launcherState_t::wantedMods`
+- member `int launcherState_t::cardPreset` of GraphicsPresets.h, -1 = card not known
 - member `int launcherState_t::selectedGame`
-- member `launcherGfx_t[32] launcherState_t::gfx`
+- member `launcherGfx_t[33] launcherState_t::gfx`
 
 ## neo/framework/Licensee.h
 
@@ -4358,7 +4469,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool IsNumberedPak( const char *name, const char *prefix, int numDigits )` name = prefix, then exactly numDigits digits, then ".pk4"
 - function `void Com_ApplyOriginalDoom3( void )` Overrides the cvars. Must run after the config files were executed and before the command line is re-applied, so "+set" still wins. Does nothing when the mode is off.
 - function `void Com_EndOriginalDoom3( void )` Leaves the mode and gives all cvars their real values back (a mod was picked in the main menu).
-- variable `static const originalValue_t[60] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
+- variable `static const originalValue_t[68] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
 - cvar `com_originalDoom3 "0"` play Doom 3 as shipped: only the game's own files, without our gameplay and gore changes. Graphics stay as set. Command line or launcher only; your own settings are kept
 - struct `struct originalValue_t`
 - member `const char *originalValue_t::name`
@@ -4411,6 +4522,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `PHYS_SHAPE_CYLINDER = 3` halfExtents[0]: radius, halfExtents[2]: half height, along local z
 - constant `PHYS_SHAPE_MESH = 5` points + indexes: triangle mesh (static or kinematic bodies only)
 - constant `PHYS_SHAPE_SPHERE = 1` halfExtents[0]: radius
+- constant `const float PHYS_FIRST_GEAR` turns of the engine for one of the gearbox, in the lowest and the highest gear
+- constant `const float PHYS_LAST_GEAR`
 - constant `const int PHYSICS_SERVICE_VERSION` Version 2 added everything from SetBodyFilter on. New functions go to the END of the class and the structs of version 1 never change, so a game DLL built against an older version keeps working; a new struct starts with its size, set by its Init function.
 - constant `const int PHYS_LAYERS_ALL`
 - constant `const int PHYS_MAX_WHEELS`
@@ -4531,6 +4644,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void physVehicleDesc_s::Init( int hull )`
 - member `const physWheelDesc_t *physVehicleDesc_s::wheels`
 - member `float physVehicleDesc_s::engineTorque`
+- member `float physVehicleDesc_s::gearRatio` since here smaller sizes are accepted, too turns of the gearbox for one of the driven wheels, 0: that of a car
 - member `float physVehicleDesc_s::maxRPM`
 - member `float physVehicleDesc_s::maxTilt` radians the vehicle may lean at most, 0: it may roll over
 - member `float[3] physVehicleDesc_s::forward` local space of the body
@@ -4538,6 +4652,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int physVehicleDesc_s::body` a dynamic body: the hull
 - member `int physVehicleDesc_s::numWheels`
 - member `int physVehicleDesc_s::size` sizeof( physVehicleDesc_t )
+- member `int physVehicleDesc_s::wheelMask` contents (SetBodyFilter) the wheels roll on, 0: whatever the hull collides with
 - struct `struct physWheelDesc_s`
 - member `bool physWheelDesc_s::driven` the engine turns it; driven wheels go in pairs, left then right
 - member `float physWheelDesc_s::brakeTorque` mass * units^2 / seconds^2, like every torque here
@@ -4570,11 +4685,69 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define D3P_ScopedCPUSample(NAME)`
 - macro `#define D3_PROFILING_ENABLED`
 
+## neo/framework/SafeFile.cpp (ours)
+
+- typedef `typedef std::chrono::steady_clock safeClock_t`
+- function `bool SafeFile_IsDamaged( idFile *file, bool edited )` True if the file isn't what was written. If a player may have edited it, only a missing end counts. The file is read from its start and set back to it.
+- function `bool SafeFile_Replace( const char *osPath, const char *text )` Replaces a file at once, for code that runs before the file system.
+- function `idFile *SafeFile_OpenWrite( const char *relativePath, safeFile_t type, const char *basePath )` Never NULL. The file is written once it is closed. One that is not closed, because an error came up, changes nothing.
+- function `static bool IsDamaged( const char *data, size_t size, bool edited )`
+- function `static bool ReadAll( const std::string &path, std::string &data )`
+- function `static bool WriteThrough( const std::string &path, const std::string &data )` Returns once the drive has the data, not just Windows. Otherwise a power cut could leave the new name with nothing behind it.
+- function `static std::string Replace( const std::string &path, const std::string &data, const std::string &backup )` At every moment there is a complete file under the name. Returns what went wrong, or nothing.
+- function `static std::string WriteJob( const safeJob_t &job )`
+- function `static void AddJob( safeJob_t &job )`
+- function `static void SafeFile_Thread( safeFiles_t *files )`
+- function `void SafeFile_Finish( void )` until all are
+- function `void SafeFile_Frame( void )`
+- function `void SafeFile_Tell( const char *message )` shows the player a message in the next frame
+- function `void SafeFile_WaitFor( const char *relativePath )` until this file is written, if it is on its way
+- function `void WaitWhile( condition_t condition )`
+- variable `static const char[18] SAFEFILE_END` end of file, ";	// a comment, because settings are run as commands
+- variable `static idStrList messages` main thread only
+- variable `static std::atomic<safeFiles_t *> safeFiles` never freed: the thread may still hang in a write when the process ends
+- constant `static const int SAFEFILE_BEGIN_WITHIN`
+- constant `static const int SAFEFILE_DELAY_MSEC`
+- constant `static const int SAFEFILE_END_MAX`
+- constant `static const int SAFEFILE_LOCKED_MSEC` OneDrive and virus scanners hold on to new files for a moment
+- constant `static const int SAFEFILE_MIN_SAVEGAME` cut off before the mark if it is smaller
+- cvar `com_saveBackups "1"` keep the previous version of a savegame that is overwritten, and load it if the new one is damaged
+- class `class idFile_Safe : idFile_Memory`
+- method `idFile_Safe::idFile_Safe( const char *relativePath, safeFile_t type, const char *basePath )`
+- method `idFile_Safe::~idFile_Safe( void )` the file is complete, off it goes
+- member `safeJob_t idFile_Safe::job`
+- struct `struct safeFiles_t`
+- member `int safeFiles_t::numInHurry` how many wait for a file, so don't delay any
+- member `std::condition_variable safeFiles_t::wake` for the thread
+- member `std::condition_variable safeFiles_t::written` for whoever waits for a file
+- member `std::deque<safeJob_t> safeFiles_t::waiting`
+- member `std::mutex safeFiles_t::lock`
+- member `std::string safeFiles_t::writing` name of the file that is being written
+- member `std::vector<std::string> safeFiles_t::errors`
+- member `std::vector<std::string> safeFiles_t::saveErrors`
+- struct `struct safeJob_t`
+- member `safeClock_t::time_point safeJob_t::due`
+- member `safeFile_t safeJob_t::type`
+- member `std::string safeJob_t::backup` empty for none
+- member `std::string safeJob_t::data`
+- member `std::string safeJob_t::name` relative path
+- member `std::string safeJob_t::path`
+
+## neo/framework/SafeFile.h (ours)
+
+- enum `enum safeFile_t`
+- typedef `typedef enum safeFile_t safeFile_t`
+- constant `SAFEFILE_PLAIN = 0` written after a second, so that many changes in a row are written once
+- constant `SAFEFILE_SAVEGAME = 2` written at once, with a checksum. The file it replaces goes to the folder "backup" beside it
+- constant `SAFEFILE_SETTINGS = 1` the same, with a last line that shows it is complete
+- macro `#define SAFEFILE_BEGIN` Has to stand near the start of a savegame. Tells a file that has lost its end from one made before there were ends.
+
 ## neo/framework/Session.cpp
 
 - function `bool Com_UncappedFrames( void )` Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos, AVI captures and the debug pacing cvars need one frame per tic.
 - function `static const idDict *Q4_LoadingMapDefDict( const char *mapName )` Quake 4 picks its loading screen from the map's mapDef instead of guis/map/&lt;map>.gui. A mapDef either names its own gui ("loadgui") or only a picture ("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
 - function `static idFile *OpenQuickSave( int index )` NULL if there is none with that number yet.
+- function `static idFile *OpenSaveGame( const char *fileName, const char *gameDir )` Reads all of it into memory. Takes the previous version if the savegame is damaged.
 - function `static idStr FindUnusedFileName( const char *format )`
 - function `static idStr QuickSaveName( int index )` The first one is just called "QuickSave" without a number, the others "QuickSave2", "QuickSave3" etc.
 - function `static void LoadMap( const char *command, idStr map, bool developer )` Starts a new game on the map. If it is in an addon pak the engine reloads first and then runs the command again.
@@ -4618,6 +4791,7 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define XPKEY_FILEPATH`
 - cvar `com_skipIntroVideos "0"` start a new game without the intro movie
 - cvar `com_uncapFPS "1"` 1 = draw as many frames as the machine manages, smoothed between the game's 60 updates a second (shows the world up to 1/60 s later, costs CPU time for every extra frame), 0 = one frame per game update, 60 at most
+- cvar `in_lateLook "1"` 1 = read the mouse once more right before each picture and turn the view and the weapon by it, 0 = the view comes from the game's last update. Single player only
 - command `aviCmdDemo = Session_AVICmdDemo_f` writes AVIs for a command demo
 - command `aviDemo = Session_AVIDemo_f` writes AVIs for a demo
 - command `aviGame = Session_AVIGame_f` writes AVIs for the current game
@@ -4782,8 +4956,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `TD_YES = 1`
 - constant `TD_YES_THEN_QUIT = 2`
 - constant `const int CONNECT_TRANSMIT_TIME`
-- constant `const int MAX_LOGGED_USERCMDS` one hour of single player, 15 minutes of four player
-- constant `const int USERCMD_PER_DEMO_FRAME`
+- constant `const int MAX_LOGGED_USERCMDS` one hour of single player, 15 minutes of four player	// was 60*60*60
+- constant `const int USERCMD_PER_DEMO_FRAME` at 60 steps a second
 - struct `struct fileTIME_T`
 - method `int fileTIME_T::operator int( void )`
 - member `int fileTIME_T::index`
@@ -4863,6 +5037,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idSessionLocal::lastSaveIndex`
 - member `int idSessionLocal::latchedTicNumber` set to com_ticNumber each frame
 - member `int idSessionLocal::logIndex`
+- member `int idSessionLocal::loggedGameHz` com_gameHz of loggedUsercmds
 - member `int idSessionLocal::msgRetIndex`
 - member `int idSessionLocal::numClients` from serverInfo
 - member `int idSessionLocal::numDemoFrames` for timeDemo and demoShot
@@ -4870,7 +5045,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idSessionLocal::statIndex`
 - member `int idSessionLocal::timeDemoStartTime`
 - member `int idSessionLocal::timeHitch`
-- member `logCmd_t[216000] idSessionLocal::loggedUsercmds`
+- member `logCmd_t[432000] idSessionLocal::loggedUsercmds`
 - member `logStats_t[7200] idSessionLocal::loggedStats`
 - member `mapSpawnData_t idSessionLocal::mapSpawnData` this is the information required to be set before ExecuteMapChange() is called, which can be saved off at any time with the following commands so it can all be played back
 - member `renderView_t idSessionLocal::currentDemoRenderView`
@@ -4927,12 +5102,27 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idSessionLocal::SetSaveGameGuiVars( void )`
 - method `void idSessionLocal::UpdateMPLevelShot( void )`
 
+## neo/framework/SettingsBackup.cpp (ours)
+
+- function `idStr SettingsBackup_FileToLoad( void )` Call it before the settings are loaded. Makes a backup of them and returns the file to load: the settings, or the newest good backup if they are damaged.
+- function `static bool IsDamaged( const char *relativePath, bool ifMissing )`
+- function `static void MakeBackup( void )`
+- function `void SettingsBackup_List( idStrList &names )` Newest first, named after the time the settings were written, such as 2026-12-30_19-35-24.
+- function `void SettingsBackup_Restore( const char *name )` Loads one of them, after making a backup of the settings as they are now.
+- function `void SettingsBackup_Restore_f( const idCmdArgs &args )`
+- variable `static const char[17] BACKUP_FOLDER`
+- cvar `com_settingsBackups "100"` how many backups of the settings to keep, 0 = make none
+
 ## neo/framework/StreamingIO.cpp (ours)
 
+- typedef `typedef struct aheadFile_t aheadFile_t`
 - typedef `typedef struct streamIORequest_t streamIORequest_t`
+- function `bool StreamIO_IsReadingAhead( void )` any thread: is this read for ReadAhead
+- function `bool StreamIO_ReadsInParallel( void )` false: every file is read when it is needed, one after the other
 - function `int StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority )` file: opened by the caller, owned by the streaming system until the request is released (it is closed then). Returns a handle > 0, or 0 when the queue is full (the file is still the caller's then).
 - function `int StreamIO_ReadWith( idFile *file, int length, void *dest, int priority, streamIOReader_t reader, void *data )`
 - function `static bool StreamIO_DoRead( const streamIORequest_t &r, double &msec )` Any thread, without the lock: only the thread that set STREAMIO_READING touches the request
+- function `static int StreamIO_CountThreads( bool &hardDisk )`
 - function `static int StreamIO_Handle( int slot )`
 - function `static int StreamIO_Queue( idFile *file, int offset, int length, void *dest, int priority, streamIOReader_t reader, void *readerData )`
 - function `static int StreamIO_TakeQueued( void )`
@@ -4940,26 +5130,55 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static streamIORequest_t *StreamIO_Find( int handle )`
 - function `static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec )`
 - function `static void StreamIO_Lock( void )`
+- function `static void StreamIO_StartThreads( int count )`
 - function `static void StreamIO_Unlock( void )`
 - function `streamIOStatus_t StreamIO_Status( int handle )`
+- function `streamIOStatus_t StreamIO_Wait( int handle )` until it is done or failed; reads it right here if no thread has begun yet
+- function `void StreamIO_BeginLevelLoad( const char *mapName )` A level load may read with all threads. mapName without extension: its own files, models and animations are read ahead.
+- function `void StreamIO_EndLevelLoad( void )`
 - function `void StreamIO_GetStats( int &reads, double &megabytes, double &readMsec )` statistics since StreamIO_Init(): finished reads, their megabytes and the I/O thread's time reading
+- function `void StreamIO_Hold( bool hold )` While the search path changes no thread may look for files: waits for the reads in progress and keeps the queued ones.
 - function `void StreamIO_Init( void )`
+- function `void StreamIO_ReadAhead( const char *first, const char *second )` Has the operating system get a file from the drive before somebody opens it. Nothing is kept here, so whoever opens it finds the same file in the same place as always, only without the wait. second is read if first doesn't exist.
 - function `void StreamIO_Release( int handle )` cancels a queued read, waits for one in progress
 - function `void StreamIO_Shutdown( void )` waits for the read in progress, closes all files
+- function `void StreamIO_StopReadingAhead( void )`
+- variable `static bool readingAhead`
+- variable `static std::deque<aheadFile_t> aheadFiles` guarded by sio.lock
+- variable `static std::unordered_set<std::string> aheadBefore` main thread: in the last one, what it had is still loaded
+- variable `static std::unordered_set<std::string> aheadNames` main thread: asked for in this level
 - variable `static struct sio`
-- member `SDL_Thread *thread`
+- member `SDL_Thread *[16] threads`
 - member `bool initialized`
 - member `bool quit`
+- member `double aheadMB`
 - member `double megabytes`
 - member `double readMsec`
+- member `double waitMsec` the main thread in StreamIO_Wait()
+- member `int aheadFiles` since StreamIO_BeginLevelLoad()
+- member `int hold` StreamIO_Hold() calls
+- member `int limit` threads that may read at the same time
+- member `int numThreads`
 - member `int pending` queued + reading
+- member `int reading` threads that do
 - member `int reads` statistics (written under the lock)
 - member `sdlCond_t *done` the main thread waits for a read in progress
-- member `sdlCond_t *wake` the I/O thread waits for queued requests or quit
+- member `sdlCond_t *wake` the I/O threads wait for queued requests or quit
 - member `sdlMutex_t *lock`
 - member `streamIORequest_t[512] requests`
 - member `unsigned int nextOrder`
+- constant `const int MAX_AHEAD_MB` read ahead per level: more would push the first files out of memory again
+- constant `const int MAX_READ_THREADS`
 - macro `#define SIO_HAVE_THREADS`
+- cvar `fs_readThreads "0"` threads that read files while a level loads: 0 = by the drive and the processor (two for a hard disk), 1 = the game reads every file itself when it needs it, one after the other
+- struct `struct aheadFile_t`
+- member `std::string aheadFile_t::first` second only if there is no first
+- member `std::string aheadFile_t::second` second only if there is no first
+- class `class idLevelFiles` The files of a level that can be told from its .map: the models of its entities, and those and the animations of the monsters, weapons and things that these are or carry. Only the text of the declarations is read, nothing is parsed or loaded earlier than before. A name too many costs a read, one too few is read when it is needed.
+- method `void idLevelFiles::AddDecl( declType_t type, const char *name )`
+- method `void idLevelFiles::AddMap( const char *text, int length )` Lines of "key" "value"; the brushes and patches between them are skipped, they are most of the file.
+- method `void idLevelFiles::AddValue( idStr &key, idStr &value )`
+- member `std::unordered_set<std::string> idLevelFiles::decls`
 - struct `struct streamIORequest_t`
 - member `idFile *streamIORequest_t::file`
 - member `int streamIORequest_t::generation` part of the handle, so a released slot's old handle is unknown
@@ -4974,9 +5193,9 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/framework/StreamingIO.h (ours)
 
-- enum `enum streamIOStatus_t` Streaming I/O: ranged file reads on an I/O thread, for the streaming systems (texture mips now, geometry and acceleration structures later). The file system has no lock, so the main thread finds and opens the file and hands the idFile over; the I/O thread only seeks and reads it (every opened file, also one inside a .pk4, has its own handle). The main thread closes it again. Requests are taken ...
-- typedef `typedef bool (*)(idFile *, void *, void *) streamIOReader_t` The same for data that has to be unpacked: reader does all the reading, on the I/O thread. It returns false when the data is damaged. data must stay valid until the request is released. length is for the statistics.
-- typedef `typedef enum streamIOStatus_t streamIOStatus_t` Streaming I/O: ranged file reads on an I/O thread, for the streaming systems (texture mips now, geometry and acceleration structures later). The file system has no lock, so the main thread finds and opens the file and hands the idFile over; the I/O thread only seeks and reads it (every opened file, also one inside a .pk4, has its own handle). The main thread closes it again. Requests are taken ...
+- enum `enum streamIOStatus_t` Streaming I/O: file reads on I/O threads, for texture streaming in play and for everything a level load reads. A request reads an opened file, or runs a function that opens its files itself: any thread may open and read files (every opened file, also one inside a .pk4, has its own handle), but only the main thread writes them. Requests are taken by priority (higher first), then in order. One ...
+- typedef `typedef bool (*)(idFile *, void *, void *) streamIOReader_t` The same for data that has to be unpacked: reader does all the reading, on the I/O thread. It returns false when the data is damaged. data must stay valid until the request is released. length is for the statistics. file may be NULL: the reader then opens what it needs. No reader may touch the renderer or the game, or raise an error.
+- typedef `typedef enum streamIOStatus_t streamIOStatus_t` Streaming I/O: file reads on I/O threads, for texture streaming in play and for everything a level load reads. A request reads an opened file, or runs a function that opens its files itself: any thread may open and read files (every opened file, also one inside a .pk4, has its own handle), but only the main thread writes them. Requests are taken by priority (higher first), then in order. One ...
 - constant `STREAMIO_DONE = 3`
 - constant `STREAMIO_FAILED = 4`
 - constant `STREAMIO_NONE = 0` unknown or released handle
@@ -5108,6 +5327,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idUsercmdGenLocal::AlwaysRunAllowed( void ) const` DG: if in_allowAlwaysRunInSP is set, you can use always run or toggle run even in SP. Why not, we're all adults here, if you run out of stamina it's your problem (though I'll probably add another CVar to disable stamina in SP)
 - method `bool idUsercmdGenLocal::Inhibited( void )` is user cmd generation inhibited
 - method `idUsercmdGenLocal::idUsercmdGenLocal( void )`
+- method `virtual bool idUsercmdGenLocal::LateLook( mouseLook_t &look )`
 - method `virtual const char *idUsercmdGenLocal::GetUserCommandName( int index )` idUsercmdGenLocal::GetNumUserCommands
 - method `virtual int idUsercmdGenLocal::ButtonState( int key )` Returns (the fraction of the frame) that the key was down
 - method `virtual int idUsercmdGenLocal::CommandStringUsercmdData( const char *cmdString )` Returns the button if the command string is used by the async usercmd generator.
@@ -5117,6 +5337,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual usercmd_t idUsercmdGenLocal::TicCmd( int ticNumber )` Returns a buffered usercmd
 - method `virtual void idUsercmdGenLocal::Clear( void )`
 - method `virtual void idUsercmdGenLocal::ClearAngles( void )`
+- method `virtual void idUsercmdGenLocal::CommandLook( mouseLook_t &look )` Late Look
 - method `virtual void idUsercmdGenLocal::InhibitUsercmd( inhibit_t subsystem, bool inhibit )`
 - method `virtual void idUsercmdGenLocal::Init( void )`
 - method `virtual void idUsercmdGenLocal::InitForNewMap( void )`
@@ -5137,6 +5358,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idUsercmdGenLocal::MakeCurrent( void )` creates the current command for this frame
 - method `void idUsercmdGenLocal::Mouse( void )`
 - method `void idUsercmdGenLocal::MouseMove( void )`
+- method `void idUsercmdGenLocal::MouseTurn( float mx, float my, float &pitch, float &yaw ) const` Degrees the view turns for a mouse movement that sensitivity has been applied to
 - variable `static idCVar idUsercmdGenLocal::in_allowAlwaysRunInSP` DG: I don't care, I'm not a cop
 - variable `static idCVar idUsercmdGenLocal::in_alwaysRun`
 - variable `static idCVar idUsercmdGenLocal::in_angleSpeedKey`
@@ -5165,6 +5387,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `buttonState_t idUsercmdGenLocal::toggled_zoom`
 - member `float idUsercmdGenLocal::lastLookValuePitch`
 - member `float idUsercmdGenLocal::lastLookValueYaw`
+- member `float[2] idUsercmdGenLocal::joyMouseRest` Game Steps
 - member `float[6] idUsercmdGenLocal::joystickAxis` set by joystick events
 - member `idVec3 idUsercmdGenLocal::viewangles`
 - member `int idUsercmdGenLocal::continuousMouseX` for gui event generatioin, never zerod
@@ -5179,6 +5402,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idUsercmdGenLocal::mouseDy` added to by mouse events
 - member `int idUsercmdGenLocal::pollTime`
 - member `int[89] idUsercmdGenLocal::buttonState`
+- member `mouseLook_t idUsercmdGenLocal::commandLook` Late Look
 - member `usercmd_t idUsercmdGenLocal::cmd` the current cmd being built
 - member `usercmd_t[64] idUsercmdGenLocal::buffered`
 - struct `struct userCmdString_t`
@@ -5191,6 +5415,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - enum `enum inhibit_t`
 - typedef `typedef enum inhibit_t inhibit_t`
+- typedef `typedef struct mouseLook_s mouseLook_t` how far the mouse has turned the view since the program started
 - variable `idUsercmdGen *usercmdGen`
 - constant `INHIBIT_ASYNC = 1`
 - constant `INHIBIT_SESSION = 0`
@@ -5239,6 +5464,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int USERCMD_MSEC`
 - class `class idUsercmdGen`
 - method `idUsercmdGen::~idUsercmdGen( void )`
+- method `virtual bool idUsercmdGen::LateLook( mouseLook_t &look )` The same with everything the mouse did since then; the next command still gets that movement. Returns false if the mouse doesn't simply turn the view right now.
 - method `virtual const char *idUsercmdGen::GetUserCommandName( int index )` Returns the name of a user command via index.
 - method `virtual int idUsercmdGen::ButtonState( int key )` Directly sample a button.
 - method `virtual int idUsercmdGen::CommandStringUsercmdData( const char *cmdString )` Set a value that can safely be referenced by UsercmdInterrupt() for each key binding.
@@ -5248,12 +5474,17 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual usercmd_t idUsercmdGen::TicCmd( int ticNumber )` Returns a buffered command for the given game tic.
 - method `virtual void idUsercmdGen::Clear( void )` Clears all key states and face straight.
 - method `virtual void idUsercmdGen::ClearAngles( void )` Clears view angles.
+- method `virtual void idUsercmdGen::CommandLook( mouseLook_t &look )` Late Look What the mouse has added to the view angles in all commands so far.
 - method `virtual void idUsercmdGen::InhibitUsercmd( inhibit_t subsystem, bool inhibit )` When the console is down or the menu is up, only emit default usercmd, so the player isn't moving around. Each subsystem (session and game) may want an inhibit will OR the requests.
 - method `virtual void idUsercmdGen::Init( void )` Sets up all the cvars and console commands.
 - method `virtual void idUsercmdGen::InitForNewMap( void )` Prepares for a new map.
 - method `virtual void idUsercmdGen::MouseState( int *x, int *y, int *button, bool *down )` Continuously modified, never reset. For full screen guis.
 - method `virtual void idUsercmdGen::Shutdown( void )` Shut down.
 - method `virtual void idUsercmdGen::UsercmdInterrupt( void )` Called async at regular intervals.
+- struct `struct mouseLook_s` how far the mouse has turned the view since the program started
+- member `double mouseLook_s::pitch` degrees
+- member `double mouseLook_s::time` Sys_MillisecondsPrecise() when the mouse was read
+- member `double mouseLook_s::yaw` degrees
 - class `class usercmd_t`
 - member `byte usercmd_t::buttons` buttons
 - member `byte usercmd_t::flags` additional flags
@@ -5268,3 +5499,293 @@ Made by tools/api/api.py, see [README](README.md).
 - member `signed char usercmd_t::impulse` impulse command
 - member `signed char usercmd_t::rightmove` left/right movement
 - member `signed char usercmd_t::upmove` up/down movement
+
+## neo/framework/VoiceControl.cpp (ours)
+
+- enum `enum voiceDo_t`
+- typedef `typedef enum voiceDo_t voiceDo_t`
+- typedef `typedef struct imguiTarget_t imguiTarget_t` something to click in an ImGui window
+- typedef `typedef struct ownPhrase_t ownPhrase_t`
+- typedef `typedef struct voiceCommand_t voiceCommand_t`
+- typedef `typedef struct voicePhrase_t voicePhrase_t`
+- typedef `typedef struct voiceStep_t voiceStep_t`
+- function `bool Voice_KeyEvent( const sysEvent_t *event )` true if the key was meant for the voice control
+- function `const char *ImGuiTestEngine_FindItemDebugLabel( ImGuiContext *ctx, ImGuiID id )`
+- function `float Voice_SliderStep( const char *label )` Call right after the slider: how far the player asked it to move, as a share of its range
+- function `static bool ContainsAny( const char *text, const char *const *words, int count )`
+- function `static idStr FirstWords( const idStr &text, int count )`
+- function `static idStr SayNumber( int number )` 0 - 99 in words, larger ones in pairs of digits, as in "nineteen twenty by ten eighty".
+- function `static void VoiceFile_f( const idCmdArgs &args )`
+- function `static void VoicePhrase_f( const idCmdArgs &args )`
+- function `static void VoicePhrases_f( const idCmdArgs &args )`
+- function `static void VoiceSettings_f( const idCmdArgs &args )`
+- function `static void VoiceTalk_f( const idCmdArgs &args )`
+- function `void ImGuiTestEngineHook_ItemAdd( ImGuiContext *ctx, ImGuiID id, const ImRect &bb, const ImGuiLastItemData *item_data )`
+- function `void ImGuiTestEngineHook_ItemInfo( ImGuiContext *ctx, ImGuiID id, const char *label, ImGuiItemStatusFlags flags )`
+- function `void ImGuiTestEngineHook_Log( ImGuiContext *ctx, const char *fmt )`
+- function `void Voice_Draw( void )` on top of the finished screen
+- function `void Voice_DrawSettings( void )` the page of the F10 menu
+- function `void Voice_Frame( void )` once per frame, where console commands run too
+- function `void Voice_ImGuiFrame( void )` after ImGui::NewFrame, before the windows
+- function `void Voice_Init( void )` FOR THE REST OF THE ENGINE
+- function `void Voice_NameCombo( const char *label )` ImGui tells what its widgets are called, except for these two kinds. Call right before the widget.
+- function `void Voice_NameSlider( const char *label )`
+- function `void Voice_Shutdown( void )`
+- variable `static ImGuiID lastItemId`
+- variable `static ImGuiID namedId` see Voice_NameCombo
+- variable `static ImGuiID tabId` tabs are the only ones that give their label before their place
+- variable `static ImRect lastItemRect`
+- variable `static bool lastItemUsable`
+- variable `static bool namedSlider`
+- variable `static const char *PHRASES_FILE`
+- variable `static const char *TALK_COMMAND`
+- variable `static const char *[15] loseMore`
+- variable `static const char *[17][2] otherSpellings` the model spells some words of games differently or doesn't know them
+- variable `static const char *[7] loseProgress` words of commands that lose progress or settings
+- variable `static const char *[8] loseLabels` the same for the labels of the F10 menu, where only the name is known
+- variable `static const char *tabLabel`
+- variable `static const voiceCommand_t[29] voiceCommands` The built-in phrases. Commands that lose something are recognised by NeedsAsking, so they need no mark here.
+- variable `static const voiceStep_t[5] voiceSteps`
+- variable `static idStr namedLabel`
+- variable `static idVoiceControl voiceControl` zero before anything runs, like every static
+- constant `DO_COMMAND = 1` console command
+- constant `DO_CONSOLE = 3` open or close
+- constant `DO_CVAR = 4` step
+- constant `DO_GUI = 6` click, or step for a value
+- constant `DO_HELP = 10`
+- constant `DO_IMGUI = 7`
+- constant `DO_IMGUI_SCROLL = 8`
+- constant `DO_KEY = 2` key press for the menu or console
+- constant `DO_NO = 13`
+- constant `DO_NOTHING = 0` several things have this name
+- constant `DO_NUMBERS = 9` show or hide
+- constant `DO_SLEEP = 11` stop listening by itself
+- constant `DO_UNDO = 5`
+- constant `DO_YES = 12`
+- constant `IN_CONSOLE = 2` only while the console is open
+- constant `IN_GAME = 1` needs a level
+- constant `NOT_IN_CONSOLE = 4`
+- constant `static const float STEP_SHARE` "up" and "down" move a slider by a tenth of its range
+- constant `static const idVec4 colorAsk`
+- constant `static const idVec4 colorListening`
+- constant `static const idVec4 colorNumber`
+- constant `static const idVec4 colorPanel`
+- constant `static const idVec4 colorSpoken`
+- constant `static const int ASK_MSEC`
+- constant `static const int MAX_SPOKEN_WORDS` a long label can be shortened to its first words
+- constant `static const int MESSAGE_MSEC`
+- constant `static const int PHRASES_MSEC` how often the menus are read again
+- constant `static const int RETRY_MSEC` after a microphone could not be opened
+- constant `static const int STALL_MSEC` words from before a loading screen are outdated
+- constant `static const int TAP_LISTEN_MSEC`
+- constant `static const int TAP_MSEC` a shorter press is a tap: listen until something was said
+- macro `#define CONTAINS_ANY( text, words )`
+- cvar `voice_device ""` microphone for the voice control, empty = the system's default
+- cvar `voice_minConfidence "0.7"` voice control: ask before doing something that was understood with less certainty than this
+- cvar `voice_mode "0"` voice control: 0 = off, 1 = listens while the talk key (voiceTalk) is held or after a tap on it, 2 = also listens by itself while a menu or the console is open
+- command `voiceFile = VoiceFile_f` recognises a wav file as if it had been spoken
+- command `voicePhrase = VoicePhrase_f` makes the voice control run a console command at your own words
+- command `voicePhrases = VoicePhrases_f` lists what the voice control understands at the moment
+- command `voiceSettings = VoiceSettings_f` 1 opens the settings menu, 0 closes it
+- class `class idVoiceCanvas` Draws in 640 x 480: through the renderer normally, through ImGui while the F10 menu would cover that.
+- method `idVoiceCanvas::~idVoiceCanvas( void )`
+- method `virtual void idVoiceCanvas::Box( float x, float y, float w, float h, const idVec4 &color )`
+- method `virtual void idVoiceCanvas::Text( float x, float y, const char *text, const idVec4 &color )`
+- class `class idVoiceControl`
+- method `bool idVoiceControl::KeyEvent( const sysEvent_t *event )` Menus and the console swallow all keys, but this one has to work there too.
+- method `bool idVoiceControl::MenuOpen( void ) const`
+- method `bool idVoiceControl::NeedsAsking( const char *command, bool menu ) const` menu: the command is everything that a button can lead to. Those in the main menu can only lose progress if there is a game.
+- method `bool idVoiceControl::SettingsOpen( void ) const`
+- method `bool idVoiceControl::WantsToListen( int now )`
+- method `const voicePhrase_t *idVoiceControl::FindPhrase( const char *heard, bool talkKey ) const` With the talk key the player means the game, so a command with an "um" around it counts. Without it only the exact words do, somebody may just be talking.
+- method `float idVoiceControl::TakeSliderStep( unsigned int id )`
+- method `idStr idVoiceControl::Speakable( const char *label )` The words of a label as the recogniser knows them. Empty if there are none, which happens with names and with languages other than English; the numbers are there for those.
+- method `void idVoiceControl::AddImGuiItem( unsigned int id, const char *label, const struct ImRect &rect, struct ImGuiWindow *window, bool slider )`
+- method `void idVoiceControl::AddLevels( void )` "load level" and the name the level has in the loading screen, or in the level list where several share one.
+- method `void idVoiceControl::AddPhrase( const char *say, const char *shown, voiceDo_t what, const char *command, int value, float step, bool ask )` The first one with a name keeps it. That is why menus come before the commands.
+- method `void idVoiceControl::AddTarget( const char *label, voiceDo_t what, int index, bool value, bool ask )` index is also its number on the screen. value: has a "up" and "down".
+- method `void idVoiceControl::Answer( bool yes )`
+- method `void idVoiceControl::Ask( const voicePhrase_t &phrase, bool sure )`
+- method `void idVoiceControl::BindTalkKey( void )` Finds a free key, so that turning the voice control on is all there is to do. Function keys also work in the menus.
+- method `void idVoiceControl::BuildPhrases( void )`
+- method `void idVoiceControl::DrawHelp( idVoiceCanvas &canvas )`
+- method `void idVoiceControl::DrawNumbers( idVoiceCanvas &canvas )`
+- method `void idVoiceControl::DrawSettings( void )`
+- method `void idVoiceControl::DrawTo( idVoiceCanvas &canvas )`
+- method `void idVoiceControl::Execute( const voicePhrase_t &phrase )`
+- method `void idVoiceControl::ExecuteGui( const voicePhrase_t &phrase )` Moves the menu's own cursor there and clicks, so the menu's scripts, sounds and effects run as they do with a mouse.
+- method `void idVoiceControl::Frame( void )`
+- method `void idVoiceControl::Heard( const voiceHeard_t &heard )`
+- method `void idVoiceControl::ListPhrases( void )`
+- method `void idVoiceControl::LoadOwnPhrases( void )`
+- method `void idVoiceControl::Message( const idVec4 &color, const char *fmt )`
+- method `void idVoiceControl::NewImGuiFrame( void )`
+- method `void idVoiceControl::OwnPhrase( const idCmdArgs &args )`
+- method `void idVoiceControl::PlayFile( const char *name )` Recognises a sound file as if it had been spoken with the talk key.
+- method `void idVoiceControl::Restart( void )`
+- method `void idVoiceControl::SaveOwnPhrases( void ) const`
+- method `void idVoiceControl::SendKey( int key )`
+- method `void idVoiceControl::Shutdown( void )`
+- method `void idVoiceControl::StepCVar( const char *name, float step )`
+- method `void idVoiceControl::TalkKeyDown( void )`
+- member `bool idVoiceControl::askSure`
+- member `bool idVoiceControl::asleep` "stop listening"
+- member `bool idVoiceControl::help`
+- member `bool idVoiceControl::levelsKnown`
+- member `bool idVoiceControl::microphonesListed`
+- member `bool idVoiceControl::numbers`
+- member `bool idVoiceControl::ownPhrasesLoaded`
+- member `bool idVoiceControl::running` voice_mode as it was applied
+- member `bool idVoiceControl::talkHeard` anything since the talk key was pressed
+- member `bool idVoiceControl::tryOut` settings page: show, but don't do anything
+- member `char[128] idVoiceControl::newSay`
+- member `char[256] idVoiceControl::newCommand`
+- member `float idVoiceControl::sliderStep`
+- member `idList<guiTarget_t> idVoiceControl::guiTargets`
+- member `idList<imguiTarget_t> idVoiceControl::imguiItems` being collected
+- member `idList<imguiTarget_t> idVoiceControl::imguiTargets` of the last finished ImGui frame
+- member `idList<ownPhrase_t> idVoiceControl::ownPhrases`
+- member `idList<voicePhrase_t> idVoiceControl::levels` "load level ...", does not change
+- member `idList<voicePhrase_t> idVoiceControl::phrases` what can be said now
+- member `idStr idVoiceControl::message`
+- member `idStr idVoiceControl::undoCVar`
+- member `idStr idVoiceControl::undoValue`
+- member `idStrList idVoiceControl::microphones`
+- member `idVec4 idVoiceControl::messageColor`
+- member `idVoiceRecognizer idVoiceControl::recognizer`
+- member `int idVoiceControl::askEnd`
+- member `int idVoiceControl::lastFrame`
+- member `int idVoiceControl::messageEnd`
+- member `int idVoiceControl::nextPhrases`
+- member `int idVoiceControl::retryTime`
+- member `int idVoiceControl::talkEnd` after a tap
+- member `int idVoiceControl::talkKey` held, 0 = none
+- member `int idVoiceControl::talkResultEnd` a phrase that ends with the key arrives a little later
+- member `int idVoiceControl::talkStart`
+- member `int idVoiceControl::tryOutFrame`
+- member `struct ImGuiWindow *idVoiceControl::scrollWindow`
+- member `unsigned int idVoiceControl::sliderId`
+- member `voicePhrase_t idVoiceControl::asked` waits for yes or no
+- class `class idVoiceImGui : idVoiceCanvas`
+- method `idVoiceImGui::idVoiceImGui( void )`
+- method `virtual void idVoiceImGui::Box( float x, float y, float w, float h, const idVec4 &color )`
+- method `virtual void idVoiceImGui::Text( float x, float y, const char *text, const idVec4 &color )`
+- member `ImDrawList *idVoiceImGui::list`
+- member `ImVec2 idVoiceImGui::size`
+- class `class idVoiceScreen : idVoiceCanvas`
+- method `virtual void idVoiceScreen::Box( float x, float y, float w, float h, const idVec4 &color )`
+- method `virtual void idVoiceScreen::Text( float x, float y, const char *text, const idVec4 &color )`
+- struct `struct imguiTarget_t` something to click in an ImGui window
+- member `bool imguiTarget_t::popup`
+- member `bool imguiTarget_t::slider`
+- member `float imguiTarget_t::left` screen, 640 x 480
+- member `float imguiTarget_t::y` screen, 640 x 480
+- member `idStr imguiTarget_t::label`
+- member `unsigned int imguiTarget_t::id`
+- struct `struct ownPhrase_t`
+- member `idStr ownPhrase_t::command`
+- member `idStr ownPhrase_t::say`
+- struct `struct voiceCommand_t`
+- member `const char *voiceCommand_t::command`
+- member `const char *voiceCommand_t::say`
+- member `const char *voiceCommand_t::shown`
+- member `int voiceCommand_t::value`
+- member `int voiceCommand_t::when`
+- member `voiceDo_t voiceCommand_t::what`
+- struct `struct voicePhrase_t`
+- member `bool voicePhrase_t::ask`
+- member `float voicePhrase_t::step` direction
+- member `idStr voicePhrase_t::command` console command or cvar
+- member `idStr voicePhrase_t::say` the words to say, as the recogniser spells them
+- member `idStr voicePhrase_t::shown` what the player reads about it
+- member `int voicePhrase_t::value` key, index of the target, on / off
+- member `voiceDo_t voicePhrase_t::what`
+- struct `struct voiceStep_t`
+- member `const char *voiceStep_t::cvar`
+- member `const char *voiceStep_t::say` followed by "up" or "down"
+- member `float voiceStep_t::max`
+- member `float voiceStep_t::min`
+- member `float voiceStep_t::step`
+
+## neo/framework/VoiceRecognizer.cpp (ours)
+
+- function `static bool LoadVosk( const std::string &folder )` Sys_DLL_Load can't be used: it prints through common, and it doesn't find the libraries next to libvosk.dll that libvosk.dll needs itself. The library stays loaded, it doesn't expect to be thrown out.
+- function `static std::string JsonString( const char *json, const char *key )` The value of a key in Vosk's answers. They hold only plain words, so there is nothing to unescape.
+- variable `static struct vosk` the part of vosk_api.h that is used here
+- member `bool loaded`
+- member `const char *(*)(void *) recognizer_final_result`
+- member `const char *(*)(void *) recognizer_partial_result`
+- member `const char *(*)(void *) recognizer_result`
+- member `int (*)(void *, const char *) model_find_word`
+- member `int (*)(void *, const short *, int) recognizer_accept_waveform_s`
+- member `void (*)(int) set_log_level`
+- member `void (*)(void *) model_free`
+- member `void (*)(void *) recognizer_free`
+- member `void (*)(void *, int) recognizer_set_words`
+- member `void *(*)(const char *) model_new`
+- member `void *(*)(void *, float, const char *) recognizer_new_grm`
+- constant `static const float SILENT_SECONDS`
+- constant `static const int ACCEPT_SAMPLES` Vosk waits up to two seconds for more words. A phrase that is complete doesn't need that, only long enough for the "two" of "mars city two"
+- constant `static const int CAPTURE_SAMPLES` how much OpenAL keeps while the thread is busy
+- constant `static const int CHUNK_SAMPLES` short enough to react at once, long enough to be cheap
+- constant `static const int END_SILENCE_SAMPLES`
+- constant `static const int SAMPLE_RATE` what the model was trained with
+- macro `#define ALC_CONNECTED` ALC_EXT_disconnect
+- macro `#define VOSK_FIND( name )`
+- method `bool idVoiceRecognizer::KnowsWord( const char *word )` Looks into a table of the model that never changes, so this is safe while the thread works.
+- method `bool idVoiceRecognizer::Load( void )`
+- method `bool idVoiceRecognizer::NextHeard( voiceHeard_t &heard )`
+- method `idVoiceRecognizer::idVoiceRecognizer( void )`
+- method `idVoiceRecognizer::~idVoiceRecognizer( void )`
+- method `static std::vector<std::string> idVoiceRecognizer::Microphones( void )`
+- method `std::string idVoiceRecognizer::Error( void )`
+- method `std::string idVoiceRecognizer::Partial( void )` what it has understood so far
+- method `void idVoiceRecognizer::AddResult( const char *json )`
+- method `void idVoiceRecognizer::Fail( const std::string &why )`
+- method `void idVoiceRecognizer::Feed( const short *samples, int count )`
+- method `void idVoiceRecognizer::Listen( bool on )` The microphone is open only while this is on
+- method `void idVoiceRecognizer::NewGrammar( void )` Vosk can't change the phrases of a recogniser that has already heard something. A new one costs about a millisecond.
+- method `void idVoiceRecognizer::PlaySamples( const std::vector<short> &samples )` recognises 16 kHz mono sound as if it had been spoken, for tests
+- method `void idVoiceRecognizer::Run( void )`
+- method `void idVoiceRecognizer::SetPhrases( const std::vector<std::string> &phrases )` what can be said now. Takes effect between two phrases, never inside one
+- method `void idVoiceRecognizer::Start( const std::string &folder, const std::string &microphone )` folder holds the library and the folder "model"
+- method `void idVoiceRecognizer::Stop( void )` closes the microphone, frees the model and waits for the thread
+
+## neo/framework/VoiceRecognizer.h (ours)
+
+- enum `enum voiceState_t` Turns what the microphone hears into words, on this computer. No sound leaves it and none is saved. The recogniser is Vosk (Apache 2.0). It is loaded from the folder "voice" when voice control is turned on, so the game neither needs it to be built nor to run. It hears only the phrases it was given, which is what makes a small model good enough. Everything slow happens on a thread of its own. ...
+- typedef `typedef enum voiceState_t voiceState_t` Turns what the microphone hears into words, on this computer. No sound leaves it and none is saved. The recogniser is Vosk (Apache 2.0). It is loaded from the folder "voice" when voice control is turned on, so the game neither needs it to be built nor to run. It hears only the phrases it was given, which is what makes a small model good enough. Everything slow happens on a thread of its own. ...
+- typedef `typedef struct voiceHeard_t voiceHeard_t`
+- constant `VOICE_FAILED = 3` see Error()
+- constant `VOICE_LOADING = 1`
+- constant `VOICE_READY = 2`
+- constant `VOICE_STOPPED = 0`
+- class `class idVoiceRecognizer`
+- method `bool idVoiceRecognizer::Hearing( void ) const` true once sound really arrives, opening a microphone takes a moment
+- method `bool idVoiceRecognizer::Silent( void ) const` open for a while, but no sound came in yet
+- method `float idVoiceRecognizer::Level( void ) const` 0 - 1
+- method `voiceState_t idVoiceRecognizer::State( void ) const`
+- member `bool idVoiceRecognizer::phrasesChanged`
+- member `bool idVoiceRecognizer::speaking` of the thread: inside a phrase
+- member `int idVoiceRecognizer::unchangedSamples` of the thread: since the last new word
+- member `std::atomic<bool> idVoiceRecognizer::hearing`
+- member `std::atomic<bool> idVoiceRecognizer::listen`
+- member `std::atomic<bool> idVoiceRecognizer::quit`
+- member `std::atomic<bool> idVoiceRecognizer::silent`
+- member `std::atomic<float> idVoiceRecognizer::level`
+- member `std::atomic<voiceState_t> idVoiceRecognizer::state`
+- member `std::condition_variable idVoiceRecognizer::wake`
+- member `std::mutex idVoiceRecognizer::lock` guards everything down to "partial"
+- member `std::string idVoiceRecognizer::error`
+- member `std::string idVoiceRecognizer::folder`
+- member `std::string idVoiceRecognizer::microphone`
+- member `std::string idVoiceRecognizer::partial`
+- member `std::thread idVoiceRecognizer::thread`
+- member `std::vector<short> idVoiceRecognizer::played`
+- member `std::vector<std::string> idVoiceRecognizer::phrases`
+- member `std::vector<voiceHeard_t> idVoiceRecognizer::results`
+- member `void *idVoiceRecognizer::model` VoskModel, read by both threads once VOICE_READY
+- member `void *idVoiceRecognizer::recognizer` VoskRecognizer, of the thread
+- struct `struct voiceHeard_t`
+- member `float voiceHeard_t::confidence` of the least certain word, 0 - 1
+- member `std::string voiceHeard_t::text` lower case words, "[unk]" where something else was said

@@ -4,11 +4,13 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/framework/async/AsyncClient.cpp
 
+- constant `const int CONNECT_HINT_TIME` Modern Multiplayer
 - constant `const int EMPTY_RESEND_TIME`
 - constant `const int PREDICTION_FAST_ADJUST`
 - constant `const int SETUP_CONNECTION_RESEND_TIME`
 - method `bool idAsyncClient::CheckTimeout( void )`
 - method `bool idAsyncClient::InitPort( void )`
+- method `bool idAsyncClient::IsCandidate( const netadr_t &from ) const` Modern Multiplayer
 - method `bool idAsyncClient::SendAuthCheck( const char *cdkey, const char *xpkey )` pass NULL for the keys you don't care to auth for returns false if internet link doesn't appear to be available
 - method `bool idAsyncClient::ValidatePureServerChecksums( const netadr_t from, const idBitMsg &msg )`
 - method `const char *idAsyncClient::HandleGuiCommandInternal( const char *cmd )`
@@ -28,7 +30,8 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAsyncClient::ClearServers( void )`
 - method `void idAsyncClient::ClosePort( void )`
 - method `void idAsyncClient::ConnectToServer( const char *address )`
-- method `void idAsyncClient::ConnectToServer( const netadr_t adr )`
+- method `void idAsyncClient::ConnectToServer( const netadr_t *list, int num, const char *introCode )` all addresses of one host at once, the first that answers is used
+- method `void idAsyncClient::ConnectToServer( const netadr_t adr )` several addresses
 - method `void idAsyncClient::ConnectionlessMessage( const netadr_t from, const idBitMsg &msg )`
 - method `void idAsyncClient::DisconnectFromServer( void )`
 - method `void idAsyncClient::DuplicateUsercmds( int frame, int time )`
@@ -39,6 +42,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAsyncClient::HandleDownloads( void )`
 - method `void idAsyncClient::Idle( void )`
 - method `void idAsyncClient::InitGame( int serverGameInitId, int serverGameFrame, int serverGameTime, const idDict &serverSI )`
+- method `void idAsyncClient::Join( const char *text )` an invite, the six letters of a host, or an address
 - method `void idAsyncClient::ListServers( void )`
 - method `void idAsyncClient::PacifierUpdate( void )`
 - method `void idAsyncClient::ProcessAuthKeyMessage( const netadr_t from, const idBitMsg &msg )`
@@ -67,6 +71,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAsyncClient::SendVersionCheck( bool fromMenu )`
 - method `void idAsyncClient::SendVersionDLUpdate( int state )` sending those packets is not strictly necessary. just a way to tell the update server about what is going on. allows the update server to have a more precise view of the overall network load for the updates
 - method `void idAsyncClient::SetupConnection( void )`
+- method `void idAsyncClient::ShowConnectProblem( void )` Keeps trying, but says why it may take forever.
 - method `void idAsyncClient::Shutdown( void )`
 
 ## neo/framework/async/AsyncClient.h
@@ -109,15 +114,18 @@ Made by tools/api/api.py, see [README](README.md).
 - member `clientState_t idAsyncClient::clientState` client state
 - member `clientUpdateState_t idAsyncClient::updateState`
 - member `dlMime_t idAsyncClient::updateMime`
+- member `idIntroduction idAsyncClient::introduction`
 - member `idList<pakDlEntry_t> idAsyncClient::dlList` list of paks to download, with url and name
 - member `idMsgChannel idAsyncClient::channel` message channel to server
 - member `idPort idAsyncClient::clientPort` UDP port
 - member `idServerScan idAsyncClient::serverList`
+- member `idStr idAsyncClient::joinCode` to reconnect
 - member `idStr idAsyncClient::updateFallback`
 - member `idStr idAsyncClient::updateFile`
 - member `idStr idAsyncClient::updateMSG`
 - member `idStr idAsyncClient::updateURL`
 - member `idUserInterface *idAsyncClient::guiNetMenu`
+- member `int idAsyncClient::challengeStartTime`
 - member `int idAsyncClient::clientDataChecksum` checksum of the data used by the client
 - member `int idAsyncClient::clientId` client identification
 - member `int idAsyncClient::clientNum` client number on server
@@ -139,9 +147,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idAsyncClient::lastPacketTime` last time a packet was received from the server
 - member `int idAsyncClient::lastRconTime` when last rcon emitted
 - member `int idAsyncClient::lastSnapshotTime` last time a snapshot was received
+- member `int idAsyncClient::numCandidates`
 - member `int idAsyncClient::realTime` absolute time
 - member `int idAsyncClient::serverChallenge` challenge from server
-- member `int idAsyncClient::serverId` server identification
+- member `int idAsyncClient::serverId`
 - member `int idAsyncClient::serverMessageSequence` sequence number of last server message
 - member `int idAsyncClient::snapshotGameFrame` game frame number of the last received snapshot
 - member `int idAsyncClient::snapshotGameTime` game time of the last received snapshot
@@ -151,6 +160,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int[128] idAsyncClient::dlChecksums` 0-terminated, first element is the game pak checksum or 0
 - member `netadr_t idAsyncClient::lastRconAddress` last rcon address we emitted to
 - member `netadr_t idAsyncClient::serverAddress` IP address of server
+- member `netadr_t[8] idAsyncClient::candidates` Modern Multiplayer where the server may be, until one answers
 - member `usercmd_t[256][32] idAsyncClient::userCmds`
 - struct `struct pakDlEntry_t`
 - member `idStr pakDlEntry_t::filename`
@@ -164,6 +174,8 @@ Made by tools/api/api.py, see [README](README.md).
 - command `checkNewVersion = CheckNewVersion_f` check if a new version of the game is available
 - command `connect = Connect_f` connects to a server
 - command `heartbeat = Heartbeat_f` send a heartbeat to the the master servers
+- command `invite = Invite_f` copies the invite to your game, to send to friends
+- command `join = Join_f` joins a friend's game: join &lt;invite, code or address>, without anything it takes the copied text
 - command `kick = Kick_f` kick a client by connection number
 - command `listServers = ListServers_f` lists scanned servers
 - command `nextMap = NextMap_f` loads the next map on the server
@@ -180,6 +192,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static bool idAsyncNetwork::IsSafeRedirectURL( const char *url )` Only allow web links when a server asks the client to open a download page, never file:// or other local handlers.
 - method `static bool idAsyncNetwork::UsercmdInputChanged( const usercmd_t &previousUserCmd, const usercmd_t &currentUserCmd )`
 - method `static idStr idAsyncNetwork::SanitizeCommandArg( const char *text )` Names and reasons sent over the network get embedded into console command text ( e.g. addChatLine "name reason" ). Strip anything that could close the quoted argument or start a new command, so a remote peer can never inject commands.
+- method `static int idAsyncNetwork::GetMaxRate( const idCVar &rate )` 16000 was id's default for the telephone lines of 2004, and old config files still hold it although nobody chose it.
 - method `static netadr_t idAsyncNetwork::GetMasterAddress( void )` get the hardcoded idnet master, equivalent to GetMasterAddress( 0, .. )
 - method `static void idAsyncNetwork::BuildInvalidKeyMsg( idStr &msg, bool[2] valid )` same message used for offline check and network reply
 - method `static void idAsyncNetwork::CheckNewVersion_f( const idCmdArgs &args )`
@@ -190,6 +203,8 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static void idAsyncNetwork::GetServerInfo_f( const idCmdArgs &args )`
 - method `static void idAsyncNetwork::Heartbeat_f( const idCmdArgs &args )`
 - method `static void idAsyncNetwork::Init( void )`
+- method `static void idAsyncNetwork::Invite_f( const idCmdArgs &args )` Modern Multiplayer
+- method `static void idAsyncNetwork::Join_f( const idCmdArgs &args )` Modern Multiplayer
 - method `static void idAsyncNetwork::Kick_f( const idCmdArgs &args )`
 - method `static void idAsyncNetwork::ListServers_f( const idCmdArgs &args )`
 - method `static void idAsyncNetwork::NextMap_f( const idCmdArgs &args )`
@@ -258,6 +273,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static idCVar idAsyncNetwork::master2` 2nd master server
 - variable `static idCVar idAsyncNetwork::master3` 3rd master server
 - variable `static idCVar idAsyncNetwork::master4` 4th master server
+- variable `static idCVar idAsyncNetwork::portMapping` Modern Multiplayer ask the home router for an open port
 - variable `static idCVar idAsyncNetwork::serverAllowServerMod` let a pure server start with a different game code than what is referenced in game code
 - variable `static idCVar idAsyncNetwork::serverClientTimeout` time out in seconds for connected clients
 - variable `static idCVar idAsyncNetwork::serverDedicated` if set run a dedicated server
@@ -296,6 +312,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idAsyncServer::ConnectionlessMessage( const netadr_t from, const idBitMsg &msg )`
 - method `bool idAsyncServer::InitPort( void )`
 - method `bool idAsyncServer::IsClientInGame( int clientNum ) const`
+- method `bool idAsyncServer::MayAnswerStranger( const netadr_t &from )` The answer to getInfo is much longer than the question, and anybody can write somebody else's address on a question. A limit keeps a home that hosts a game from being used to flood others.
 - method `bool idAsyncServer::ProcessMessage( const netadr_t from, idBitMsg &msg )`
 - method `bool idAsyncServer::SendEmptyToClient( int clientNum, bool force )`
 - method `bool idAsyncServer::SendPingToClient( int clientNum )`
@@ -307,6 +324,8 @@ Made by tools/api/api.py, see [README](README.md).
 - method `float idAsyncServer::GetClientIncomingPacketLoss( int clientNum ) const`
 - method `float idAsyncServer::GetClientOutgoingCompression( int clientNum ) const`
 - method `idAsyncServer::idAsyncServer( void )`
+- method `idStr idAsyncServer::GetInvite( void ) const` Modern Multiplayer the text to send to friends, "" if there is no way in from the internet
+- method `idStr idAsyncServer::GetReachability( void ) const` one sentence for the player about whether friends can get in
 - method `int idAsyncServer::GetClientIncomingRate( int clientNum ) const`
 - method `int idAsyncServer::GetClientOutgoingRate( int clientNum ) const`
 - method `int idAsyncServer::GetClientPing( int clientNum ) const`
@@ -362,6 +381,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idAsyncServer::SendUserInfoToClient( int clientNum, int userInfoNum, const idDict &info )`
 - method `void idAsyncServer::Spawn( void )`
 - method `void idAsyncServer::UpdateAsyncStatsAvg( void )`
+- method `void idAsyncServer::UpdateReachability( void )`
 - method `void idAsyncServer::UpdateUI( int clientNum )` if the game modifies userInfo, it will call this through command system we then need to get the info from the game, and broadcast to clients ( using DeltaDict and our current mapSpawnData as a base )
 - struct `struct rconFailure_s`
 - member `int rconFailure_s::failures`
@@ -419,17 +439,23 @@ Made by tools/api/api.py, see [README](README.md).
 - member `netadr_t challenge_s::address` client address
 - class `class idAsyncServer`
 - method `bool idAsyncServer::IsActive( void ) const`
+- method `const char *idAsyncServer::GetIntroCode( void ) const`
 - method `int idAsyncServer::GetDelay( void ) const`
 - method `int idAsyncServer::GetLocalClientNum( void ) const`
 - member `bool idAsyncServer::active` true if server is active
 - member `bool idAsyncServer::noRconOutput` for default rcon response when command is silent
 - member `bool idAsyncServer::serverReloadingEngine` flip-flop to not loop over when net_serverReloadEngine is on
+- member `bool idAsyncServer::toldReachability`
 - member `challenge_t[1024] idAsyncServer::challenges` to prevent invalid IPs from connecting
+- member `idIntroduction idAsyncServer::introduction` a way in with the help of an introduction server
 - member `idPort idAsyncServer::serverPort` UDP port
+- member `idRouterPort idAsyncServer::routerPort` Modern Multiplayer a way in through the player's own router
 - member `int idAsyncServer::gameFrame` local game frame
 - member `int idAsyncServer::gameInitId` game initialization identification
 - member `int idAsyncServer::gameTime` local game time
 - member `int idAsyncServer::gameTimeResidual` left over time from previous frame
+- member `int idAsyncServer::infoReplies` budget for answers to strangers
+- member `int idAsyncServer::infoReplyTime`
 - member `int idAsyncServer::lastAuthTime` global for auth server timeout
 - member `int idAsyncServer::localClientNum` local client on listen server
 - member `int idAsyncServer::nextAsyncStatsTime`
@@ -468,6 +494,83 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int serverClient_s::numDuplicatedUsercmds`
 - member `int serverClient_s::snapshotSequence`
 - member `serverClientState_t serverClient_s::clientState`
+
+## neo/framework/async/Introduction.cpp (ours)
+
+- function `bool Invite_IsInvite( const char *text )`
+- function `idStr Invite_Encode( const netadr_t *list, int num )` the invite for these addresses, "" if there is none among them. At most one of each kind
+- function `int Invite_Decode( const char *text, netadr_t *list, int maxAdrs )` returns the number of addresses, 0 if the text is no invite or has a typing mistake
+- function `static bool Intro_ReadAddress( const idBitMsg &msg, const netadr_t &server, netadr_t &a )` A byte for the kind: 4, 6, or 0 for the introduction server's own address, which it may not know itself.
+- function `static int Invite_LetterValue( char c )`
+- variable `static const char[33] inviteLetters` no I, L, O and U: easily mixed up, or words nobody wants to send
+- constant `static const int INTRO_ASK_MSEC`
+- constant `static const int INTRO_KEEP_MSEC` routers forget a way out after 30 seconds without packets
+- constant `static const int INTRO_NO_ANSWER_MSEC`
+- constant `static const int INTRO_PADDED_SIZE` questions are longer than the answers, so nobody gains by faking them
+- constant `static const int INTRO_PUNCHES`
+- constant `static const int INTRO_PUNCH_MSEC`
+- constant `static const int INTRO_RELAY_MSEC` give the direct way this long
+- constant `static const int INTRO_VERSION`
+- constant `static const int INVITE_HAS_IP4`
+- constant `static const int INVITE_HAS_IP6`
+- constant `static const int INVITE_VERSION`
+- constant `static const int MAX_INVITE_BYTES`
+- cvar `net_introRelay "1"` let the introduction server pass on the game's packets if there is no direct way to the host
+- cvar `net_introServer ""` address of an introduction server, which helps players behind home routers find each other. Empty: nobody is contacted
+- method `bool idIntroduction::ProcessMessage( const netadr_t &from, const char *name, const idBitMsg &msg )` true if the message was from the introduction server or a hole punch and is dealt with
+- method `bool idIntroduction::Start( idPort *port )`
+- method `idIntroduction::idIntroduction( void )`
+- method `int idIntroduction::GetPeers( netadr_t *list, int maxAdrs ) const` guest: where the host may be, in the order they came
+- method `static bool idIntroduction::IsAvailable( void )` a server is set
+- method `static bool idIntroduction::IsCode( const char *text )` looks like the six letters of a host
+- method `void idIntroduction::AddPeer( const netadr_t &a )`
+- method `void idIntroduction::AddPunch( const netadr_t &to, const byte[8] token )`
+- method `void idIntroduction::Ask( link_t &link )`
+- method `void idIntroduction::RunFrame( void )` asks, asks again, keeps the way open
+- method `void idIntroduction::StartGuest( idPort *port, const char *code )`
+- method `void idIntroduction::StartHost( idPort *port )`
+- method `void idIntroduction::Stop( void )` The server forgets a host by itself a minute after the last question.
+
+## neo/framework/async/Introduction.h (ours)
+
+- enum `enum introState_t`
+- typedef `typedef enum introState_t introState_t`
+- constant `INTRO_ASKING = 1`
+- constant `INTRO_NO_SERVER = 3` no answer
+- constant `INTRO_OFF = 0`
+- constant `INTRO_READY = 2` host: friends can use the code. Guest: got an address to try
+- constant `INTRO_REFUSED = 5` the server is full
+- constant `INTRO_UNKNOWN_CODE = 4`
+- constant `const int MAX_PEER_ADDRESSES` ways to one host that are tried at once
+- constant `const int PORT_INTROSERVER` Ways to find a friend's game without a list of servers. Invite A line of letters like D3-7K2M9-..., that the host sends to friends in any chat. It holds the addresses and the port of the host and nothing else, and works without anybody's server. idIntroduction For homes whose router opens no port. Both sides talk to a small server on the internet (net_introServer, tools/introserver) from the ...
+- class `class idIntroduction`
+- method `bool idIntroduction::IsRunning( void ) const`
+- method `const char *idIntroduction::GetCode( void ) const`
+- method `introState_t idIntroduction::GetState( void ) const`
+- member `bool idIntroduction::host`
+- member `byte[16] idIntroduction::secret` which host or guest this is, for the server only
+- member `byte[8] idIntroduction::number` repeated in every answer
+- member `idPort *idIntroduction::port`
+- member `idStr idIntroduction::code`
+- member `int idIntroduction::numLinks`
+- member `int idIntroduction::numPeers`
+- member `int idIntroduction::startTime`
+- member `introState_t idIntroduction::state`
+- member `link_t[2] idIntroduction::links`
+- member `netadr_t[8] idIntroduction::peers`
+- member `punch_t[32] idIntroduction::punches`
+- constant `static const int idIntroduction::MAX_PUNCHES`
+- struct `struct idIntroduction::link_t` IPv6 and IPv4 are asked separately, the server sees another address of us for each
+- member `bool idIntroduction::link_t::haveCookie`
+- member `byte[8] idIntroduction::link_t::cookie`
+- member `int idIntroduction::link_t::lastAnswer`
+- member `int idIntroduction::link_t::lastAsk`
+- member `netadr_t idIntroduction::link_t::server`
+- struct `struct idIntroduction::punch_t`
+- member `byte[8] idIntroduction::punch_t::token`
+- member `int idIntroduction::punch_t::left`
+- member `int idIntroduction::punch_t::next`
+- member `netadr_t idIntroduction::punch_t::to`
 
 ## neo/framework/async/MsgChannel.cpp
 
@@ -583,6 +686,53 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idNetworkSystem *networkSystem`
 - class `class idNetworkSystem` Network System.
 - method `idNetworkSystem::~idNetworkSystem( void )`
+
+## neo/framework/async/RouterPort.cpp (ours)
+
+- function `static bool Router_ParseIP4( const char *s, netadr_t &a )`
+- function `static void Router_Thread( std::shared_ptr<routerJob_t> job )`
+- constant `static const int ROUTER_CLOSE_MSEC` how long quitting may wait for the router
+- constant `static const int ROUTER_LEASE_SEC`
+- constant `static const int ROUTER_OTHER_PORTS` tried if another game in the house already has the port
+- constant `static const int ROUTER_RENEW_SEC` twice within a lease, one renewal may fail
+- constant `static const int ROUTER_RETRY_SEC`
+- constant `static const int ROUTER_SEARCH_MSEC`
+- macro `#define MINIUPNP_STATICLIB` part of the engine, not a DLL
+- method `idRouterPort::idRouterPort( void )`
+- method `idRouterPort::~idRouterPort( void )`
+- method `routerPort_t idRouterPort::GetStatus( void ) const`
+- method `void idRouterPort::Close( void )` gives the port back
+- method `void idRouterPort::Open( int port, int port6 )` returns at once. Asking for the same ports again does nothing
+- struct `struct routerJob_t` Everything the thread touches. It never uses common, va or Sys_NetAdrToString, which are for the main thread
+- member `bool routerJob_t::finished`
+- member `bool routerJob_t::quit`
+- member `char[64] routerJob_t::own6Text`
+- member `int routerJob_t::port`
+- member `int routerJob_t::port6`
+- member `netadr_t routerJob_t::own6`
+- member `routerPort_t routerJob_t::status`
+- member `std::condition_variable routerJob_t::wake`
+- member `std::mutex routerJob_t::lock`
+- struct `struct routerWork_s`
+- member `std::shared_ptr<routerJob_t> routerWork_s::job`
+
+## neo/framework/async/RouterPort.h (ours)
+
+- enum `enum routerState_t` Asks the home router of the player who hosts a game for an open port, so that friends can join without anybody setting up the router by hand. Uses UPnP, which games and consoles have used for this for twenty years. Talks only to the router in the player's own home, on a thread of its own because a router can take seconds to answer. The port is asked for an hour at a time and given back when ...
+- typedef `typedef enum routerState_t routerState_t` Asks the home router of the player who hosts a game for an open port, so that friends can join without anybody setting up the router by hand. Uses UPnP, which games and consoles have used for this for twenty years. Talks only to the router in the player's own home, on a thread of its own because a router can take seconds to answer. The port is asked for an hour at a time and given back when ...
+- typedef `typedef struct routerPort_t routerPort_t`
+- constant `ROUTER_ASKING = 1`
+- constant `ROUTER_FAILED = 3`
+- constant `ROUTER_IDLE = 0`
+- constant `ROUTER_OPEN = 2` at least one way in, see routerPort_t
+- class `class idRouterPort`
+- member `struct routerWork_s *idRouterPort::work` shared with the thread
+- struct `struct routerPort_t`
+- member `bool routerPort_t::mapped` IPv4: the router passes on what arrives at that port
+- member `bool routerPort_t::pinhole` IPv6: the router's firewall lets the port through
+- member `bool routerPort_t::shared` IPv4: the router itself has no address of its own on the internet, so nobody gets in
+- member `netadr_t routerPort_t::address` the home's address on the internet and the open port, NA_BAD if unknown
+- member `routerState_t routerPort_t::state`
 
 ## neo/framework/async/ServerScan.cpp
 

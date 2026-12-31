@@ -141,13 +141,17 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/cm/CollisionModel_load.cpp
 
 - function `int CM_GetNodeContents( cm_node_t *node )`
+- function `int CM_NumRefGroups( const ref_t *refs )`
 - function `static int CM_ComparePolygonPointers( const void *a, const void *b )`
 - function `static int CM_CountNodeBrushes( const cm_node_t *node )`
 - function `static int CM_FindSplitter( const cm_node_t *node, const idBounds &bounds, int *planeType, float *planeDist )`
 - function `static int CM_R_InsideAllChildren( cm_node_t *node, const idBounds &bounds )`
 - function `static void CM_CollectPolygons( const cm_node_t *node, idList<const cm_polygon_t *> &list )` Polygons are shared between the nodes of the model's spatial tree, so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked against the polygon plane rather than assumed, so the triangles face like the polygons.
+- function `static void CM_CountRefGroups_r( const cm_node_t *node, int &numLists, int &numGroups )`
 - function `static void CM_EstimateVertsAndEdges( const idMapEntity *mapEnt, int *numVerts, int *numEdges )`
+- function `static void CM_FillRefGroups_r( cm_node_t *node, cm_refGroups_t *&lists, boxGroupSoA_t *&boxes, void **&items )` takes the memory for the groups of each node from lists, boxes and items
 - function `static void CM_R_GetNodeBounds( idBounds *bounds, cm_node_t *node )` CM_R_GetModelBounds
+- function `static void CM_SetGroupItem( const cm_refGroups_t *groups, int num, void *item, const idBounds &bounds, const idPlane &plane, int contents )`
 - function `void CM_GetNodeBounds( idBounds *bounds, cm_node_t *node )` Writing of collision model file
 - variable `cm_windingList_t *cm_outList`
 - variable `cm_windingList_t *cm_tmpList`
@@ -221,6 +225,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idCollisionModelManagerLocal::FreePolygonReference( cm_polygonRef_t *pref )`
 - method `void idCollisionModelManagerLocal::FreeTree_r( cm_model_t *model, cm_node_t *headNode, cm_node_t *node )`
 - method `void idCollisionModelManagerLocal::FreeTrmModelStructure( void )`
+- method `void idCollisionModelManagerLocal::GroupReferences( cm_model_t *model )` Call this when the polygons, brushes and nodes of a model are final: nothing may change them afterwards.
 - method `void idCollisionModelManagerLocal::LoadProcBSP( const char *name )` FIXME: if the nodes would be at the start of the .proc file it would speed things up considerably
 - method `void idCollisionModelManagerLocal::MergeTreePolygons( cm_model_t *model, cm_node_t *node )` try to merge any two polygons with the same surface flags and the same contents
 - method `void idCollisionModelManagerLocal::OptimizeArrays( cm_model_t *model )` due to polygon merging and polygon removal the vertex and edge array can have a lot of unused entries.
@@ -253,6 +258,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct cm_polygonRef_s cm_polygonRef_t`
 - typedef `typedef struct cm_polygon_s cm_polygon_t`
 - typedef `typedef struct cm_procNode_s cm_procNode_t` Collision Map
+- typedef `typedef struct cm_refGroups_s cm_refGroups_t`
 - typedef `typedef struct cm_traceWork_s cm_traceWork_t`
 - typedef `typedef struct cm_trmEdge_s cm_trmEdge_t`
 - typedef `typedef struct cm_trmPolygon_s cm_trmPolygon_t`
@@ -262,7 +268,9 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar cm_debugCollision` debug the collision detection
 - macro `#define CHOP_EPSILON`
 - macro `#define CIRCLE_APPROXIMATION_LENGTH`
+- macro `#define CM_GROUPS_PER_CULL` groups culled in one go, before the bounds of the trace are read again
 - macro `#define CM_MAX_POLYGON_EDGES`
+- macro `#define CM_MIN_GROUP_REFS` a trace looks at every polygon and brush of the nodes it passes, and nearly all of them are thrown out again. The groups keep what decides that in the order of the node's list, eight side by side, so that idSIMDSoA::CullBoxGroups throws out eight at a time without touching the polygons themselves. What passes takes id's tests as before. Built by GroupReferences once a model is complete; NULL ...
 - macro `#define EDGE_HASH_SIZE`
 - macro `#define INTEGRAL_EPSILON`
 - macro `#define MAX_NODE_POLYGONS`
@@ -331,12 +339,15 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int cm_model_s::numVertices` number of vertices
 - member `int cm_model_s::polygonMemory`
 - member `int cm_model_s::usedMemory`
+- member `void *cm_model_s::refGroups` memory block with the groups of all nodes
 - struct `struct cm_nodeBlock_s`
 - member `cm_node_t *cm_nodeBlock_s::nextNode` next node in block
 - member `struct cm_nodeBlock_s *cm_nodeBlock_s::next` next block with nodes
 - struct `struct cm_node_s`
 - member `cm_brushRef_t *cm_node_s::brushes` brushes in node
 - member `cm_polygonRef_t *cm_node_s::polygons` polygons in node
+- member `cm_refGroups_t *cm_node_s::brushGroups` the brushes once more, or NULL
+- member `cm_refGroups_t *cm_node_s::polygonGroups` Wide Collision the polygons once more, or NULL
 - member `float cm_node_s::planeDist` node plane distance
 - member `int cm_node_s::planeType` node axial plane type
 - member `struct cm_node_s *[2] cm_node_s::children` node children
@@ -361,6 +372,10 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct cm_procNode_s` Collision Map
 - member `idPlane cm_procNode_s::plane`
 - member `int[2] cm_procNode_s::children` negative numbers are (-1 - areaNumber), 0 = solid
+- struct `struct cm_refGroups_s`
+- member `boxGroupSoA_t *cm_refGroups_s::boxes` bounds, planes and contents
+- member `int cm_refGroups_s::numGroups`
+- member `void **cm_refGroups_s::items` SOA_BOX_GROUP polygons or brushes for each group
 - struct `struct cm_traceWork_s`
 - member `bool cm_traceWork_s::axisIntersectsTrm` true if the rotation axis intersects the trace model
 - member `bool cm_traceWork_s::getContacts` true if retrieving contacts
@@ -369,6 +384,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool cm_traceWork_s::positionTest` true if not tracing but doing a position test
 - member `bool cm_traceWork_s::quickExit` set to quickly stop the collision detection calculations
 - member `bool cm_traceWork_s::rotation` true if calculating rotational collision
+- member `bool cm_traceWork_s::wide` set by SetupWideTrace and SetupWideTrm false on processors without SSE4.1 and with com_simdSoA 0
+- member `boxGroupQuery_t cm_traceWork_s::groupQuery` what the polygons and brushes of a node are tested against
 - member `cm_model_t *cm_traceWork_s::model` model colliding with
 - member `cm_trmEdge_t[33] cm_traceWork_s::edges` trm edges
 - member `cm_trmPolygon_t[16] cm_traceWork_s::polys` trm polygons
@@ -400,7 +417,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int cm_traceWork_s::numEdges`
 - member `int cm_traceWork_s::numPolys`
 - member `int cm_traceWork_s::numVerts`
+- member `linesSoA_t cm_traceWork_s::edgeLines` trm edges, place = edge number & 31, like the sidedness bits
+- member `linesSoA_t cm_traceWork_s::vertexLines` movement of the trm vertices, place = vertex number
 - member `trace_t cm_traceWork_s::trace` collision detection result
+- member `unsigned int[32] cm_traceWork_s::edgeVertexBits` the bits of both vertices of each trm edge, 0 if not used
 - struct `struct cm_trmEdge_s`
 - member `idBounds cm_trmEdge_s::rotationBounds` rotation bounds for this edge
 - member `idPluecker cm_trmEdge_s::pl` pluecker coordinate for edge
@@ -480,6 +500,10 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/cm/CollisionModel_trace.cpp
 
+- function `static int CM_CullGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups, int first, byte[8] passed )` A polygon in several nodes is thrown out in each of them without setting its checkcount. That gives the same result: the bounds of a trace only get smaller on the way, all else stays, so it would not pass later on either. (Rounding may move them out by a hair when they shrink. What passes only because of that is still about CM_BOX_EPSILON away from the movement, too far to be hit.)
+- method `bool idCollisionModelManagerLocal::TestTrmVertsInBrushGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups )` returns true if any of the trm vertices is inside a brush
+- method `bool idCollisionModelManagerLocal::TraceTrmThroughPolygonGroups( cm_traceWork_t *tw, const cm_refGroups_t *groups )` returns true if the trace is done
+- method `void idCollisionModelManagerLocal::SetupWideTrace( cm_traceWork_t *tw )` Prepares the test that throws out eight polygons or brushes at a time. It repeats the first tests of TranslateTrmThroughPolygon, RotateTrmThroughPolygon, TestTrmInPolygon and TestTrmVertsInBrush with some slack, and whatever passes still goes through those, so the result of a trace never depends on it. Call this right before TraceThroughModel, when the trace is set up.
 - method `void idCollisionModelManagerLocal::TraceThroughAxialBSPTree_r( cm_traceWork_t *tw, cm_node_t *node, float p1f, float p2f, idVec3 &p1, idVec3 &p2 )`
 - method `void idCollisionModelManagerLocal::TraceThroughModel( cm_traceWork_t *tw )`
 - method `void idCollisionModelManagerLocal::TraceTrmThroughNode( cm_traceWork_t *tw, cm_node_t *node )`
@@ -492,9 +516,11 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void CM_SetVertexSidedness( cm_vertex_t *v, const idPluecker &vpl, const idPluecker &epl, const int bitNum )` stores for the given model vertex at which side of one of the trm edges it passes
 - method `bool idCollisionModelManagerLocal::TranslateTrmThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *p )` returns true if the polygon blocks the complete translation
 - method `int idCollisionModelManagerLocal::TranslateEdgeThroughEdge( idVec3 &cross, idPluecker &l1, idPluecker &l2, float *fraction )` calculates fraction of the translation completed at which the edges collide
+- method `unsigned int idCollisionModelManagerLocal::FindCrossingTrmEdges( cm_traceWork_t *tw, const cm_polygon_t *p )` Returns a bit for each trm edge that passes through one of the polygon edges as seen along the movement: only those can hit one, TranslateTrmEdgeThroughPolygon would skip the others. The sides are the same numbers CM_SetEdgeSidedness and CM_SetVertexSidedness calculate one by one, so they are stored for all tests after this.
 - method `virtual void idCollisionModelManagerLocal::Translation( trace_t *results, const idVec3 &start, const idVec3 &end, const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis )` translates a trm and reports the first collision if any
 - method `void idCollisionModelManagerLocal::SetupTranslationHeartPlanes( cm_traceWork_t *tw )`
 - method `void idCollisionModelManagerLocal::SetupTrm( cm_traceWork_t *tw, const idTraceModel *trm )`
+- method `void idCollisionModelManagerLocal::SetupWideTrm( cm_traceWork_t *tw )` Puts the lines of the trm side by side: which vertex passes an edge at which side is then found for eight at a time.
 - method `void idCollisionModelManagerLocal::TranslatePointThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v )`
 - method `void idCollisionModelManagerLocal::TranslateTrmEdgeThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmEdge_t *trmEdge )`
 - method `void idCollisionModelManagerLocal::TranslateTrmVertexThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v, int bitNum )`

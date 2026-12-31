@@ -230,6 +230,9 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/gamesys/SaveGame.cpp
 
+- method `bool idRestoreBlock::Enter( int name )` the block at this place in the file, if it has that name
+- method `idRestoreBlock::idRestoreBlock( idRestoreGame *savefile, const char *name )`
+- method `idRestoreBlock::~idRestoreBlock( void )` Must not raise an error, since it also runs when one ends the loading.
 - method `idRestoreGame::idRestoreGame( idFile *savefile )` idRestoreGame::RestoreGame
 - method `idRestoreGame::~idRestoreGame( void )`
 - method `int idRestoreGame::GetBuildNumber( void )` Used to retrieve the saved game buildNumber from within class Restore methods
@@ -277,6 +280,8 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idRestoreGame::ReadVec6( idVec6 &vec )`
 - method `void idRestoreGame::ReadWinding( idWinding &winding )`
 - method `void idRestoreGame::RestoreObjects( void )` void idRestoreGame::RestoreObjects
+- method `idSaveBlock::idSaveBlock( idSaveGame *savefile, const char *name )` name and length, then the data
+- method `idSaveBlock::~idSaveBlock( void )`
 - method `idSaveGame::idSaveGame( idFile *savefile )`
 - method `idSaveGame::~idSaveGame( void )`
 - method `void idSaveGame::AddObject( const idClass *obj )`
@@ -326,13 +331,26 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game/gamesys/SaveGame.h
 
 - constant `const int INITIAL_RELEASE_BUILD_NUMBER` Save game related helper classes.
+- constant `const int SAVE_BLOCKS_VERSION` Save Blocks the first INTERNAL_SAVEGAME_VERSION with blocks
+- class `class idRestoreBlock` Reads what an idSaveBlock of the same name wrote. When it goes away, the file stands behind the block, however much of it was read.
+- method `bool idRestoreBlock::Found( void ) const`
+- member `bool idRestoreBlock::found`
+- member `bool idRestoreBlock::inFile` false in savegames from before there were blocks
+- member `idRestoreGame *idRestoreBlock::savefile`
+- member `int idRestoreBlock::outerEnd`
+- member `int idRestoreBlock::outerFirstNamed`
 - class `class idRestoreGame`
 - method `int idRestoreGame::GetInternalSavegameVersion( void ) const` if it's 0, this is from a GetBuildNumber() &lt; 1305 savegame otherwise, compare it to idGameLocal::INTERNAL_SAVEGAME_VERSION
 - method `void idRestoreGame::ReadInternalSavegameVersion( void )` DG: added these methods, internalSavegameVersion makes us independent of the global BUILD_NUMBER
 - member `idFile *idRestoreGame::file`
 - member `idList<idClass *> idRestoreGame::objects`
+- member `int idRestoreGame::blockEnd` the block that is being read
 - member `int idRestoreGame::buildNumber`
+- member `int idRestoreGame::firstNamed` where its named blocks start, -1 until one is asked for
 - member `int idRestoreGame::internalSavegameVersion` DG added this
+- class `class idSaveBlock` Everything written while it exists is one block, stored with its name and length. A build that doesn't know the name skips the block, and a savegame without it leaves the defaults. So data can be added without raising INTERNAL_SAVEGAME_VERSION, which would lock out older builds. Named blocks must come after all data of a Save function that has no name. Their order doesn't matter. Without a ...
+- member `idSaveGame *idSaveBlock::savefile`
+- member `int idSaveBlock::start`
 - class `class idSaveGame`
 - member `idFile *idSaveGame::file`
 - member `idList<const idClass *> idSaveGame::objects`
@@ -441,6 +459,9 @@ Made by tools/api/api.py, see [README](README.md).
 - command `clientVote = idMultiplayerGame::Vote_f` cast your vote: clientVote yes | no
 - command `closeViewNotes = Cmd_CloseViewNotes_f` close the view showing any notes for this map
 - command `collisionModelInfo = Cmd_CollisionModelInfo_f` shows collision model info
+- command `coop = idCoop::Host_f` host the campaign for several players: coop [map|new]. new = from the first level, nothing = where the last co-op game reached a level
+- command `coopDump = idCoop::Dump_f` co-op: write all entities to a file, to compare server and client
+- command `coopRegroup = idCoop::Regroup_f` co-op: go to the nearest other player
 - command `corpseTest = Cmd_CorpseTest_f` the closest dead body moves: corpseTest die|twitch|scare
 - command `damage = Cmd_Damage_f` apply damage to an entity
 - command `deleteSelected = Cmd_DeleteSelected_f` deletes selected entity
@@ -581,7 +602,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/gamesys/SysCvar.h
 
-- variable `const char *[] si_gameTypeArgs` All game cvars should be defined here.
+- variable `const char *[] si_gameTypeArgs` All game cvars should be defined here. Co-op
 - variable `const char *[] ui_skinArgs`
 - variable `idCVar aas_goalArea`
 - variable `idCVar aas_pullPlayer`
@@ -779,6 +800,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar si_fragLimit` frag limit
 - variable `idCVar si_gameType`
 - variable `idCVar si_map` map to be played next on server
+- variable `idCVar si_skill` co-op: skill of the campaign, 0 to 3
 - variable `idCVar si_spectators` allow spectators or require all clients to play
 - variable `idCVar si_timeLimit` time limit in minutes
 

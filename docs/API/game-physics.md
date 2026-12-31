@@ -980,16 +980,23 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idAFConstraint_Spring::anchor1` anchor in body1 space
 - member `idVec3 idAFConstraint_Spring::anchor2` anchor in body2 space
 - class `class idAFConstraint_Suspension : idAFConstraint` vehicle suspension
+- method `bool idAFConstraint_Suspension::IsOnGround( void ) const`
+- method `const contactInfo_t &idAFConstraint_Suspension::GetGround( void ) const` only valid on the ground
+- method `const physWheelDesc_t &idAFConstraint_Suspension::GetWheel( void ) const`
+- method `float idAFConstraint_Suspension::GetSpin( void ) const` radians per second, positive rolls forward
+- method `float idAFConstraint_Suspension::GetSteerAngle( void ) const`
 - method `void idAFConstraint_Suspension::EnableMotor( const bool enable )`
 - method `void idAFConstraint_Suspension::SetEpsilon( const float e )`
 - method `void idAFConstraint_Suspension::SetMotorForce( const float force )`
 - method `void idAFConstraint_Suspension::SetMotorVelocity( const float vel )`
 - method `void idAFConstraint_Suspension::SetSteerAngle( const float degrees )`
+- method `void idAFConstraint_Suspension::SetWheel( const physWheelDesc_t &desc )` what Jolt needs beyond the above, see idPhysics_AF::SetVehicle position, suspensionMin and suspensionMax are filled in from Setup and SetSuspension
 - member `bool idAFConstraint_Suspension::motorEnabled` whether the motor is enabled or not
 - member `float idAFConstraint_Suspension::epsilon` lcp epsilon
 - member `float idAFConstraint_Suspension::friction` friction
 - member `float idAFConstraint_Suspension::motorForce` motor force
 - member `float idAFConstraint_Suspension::motorVelocity` desired velocity
+- member `float idAFConstraint_Suspension::spin`
 - member `float idAFConstraint_Suspension::steerAngle` desired steer angle in degrees
 - member `float idAFConstraint_Suspension::suspensionDamping` spring damping
 - member `float idAFConstraint_Suspension::suspensionDown` suspension down movement
@@ -999,6 +1006,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idMat3 idAFConstraint_Suspension::localAxis` orientation of suspension relative to body1
 - member `idVec3 idAFConstraint_Suspension::localOrigin` position of suspension relative to body1
 - member `idVec3 idAFConstraint_Suspension::wheelOffset` wheel position relative to body1
+- member `physWheelDesc_t idAFConstraint_Suspension::wheel` Drivable Vehicles
 - member `trace_t idAFConstraint_Suspension::trace` contact point with the ground
 - class `class idAFConstraint_UniversalJoint : idAFConstraint` universal, Cardan or Hooke joint which allows 2 degrees of freedom like a ball and socket joint but also constrains the rotation about the cardan shafts
 - method `void idAFConstraint_UniversalJoint::GetShafts( idVec3 &cardanShaft1, idVec3 &cardanShaft2 )`
@@ -1072,6 +1080,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idPhysics_AF::timeScaleRampEnd` end of time scale change
 - member `float idPhysics_AF::timeScaleRampStart` start of time scale change
 - member `float idPhysics_AF::totalMass` total mass of articulated figure
+- member `float[4] idPhysics_AF::vehicleInput` drive, steer, brake, hand brake
 - member `idAFBody *idPhysics_AF::masterBody` master body
 - member `idLCP *idPhysics_AF::lcp` linear complementarity problem solver
 - member `idList<AFCollision_t> idPhysics_AF::collisions` collisions
@@ -1087,6 +1096,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec2 idPhysics_AF::suspendAcceleration` simulation may not be suspended if a body has more acceleration
 - member `idVec2 idPhysics_AF::suspendVelocity` simulation may not be suspended if a body has more velocity
 - member `joltFigure_t *idPhysics_AF::joltFigure` simulated by the code below
+- member `physVehicleDesc_t idPhysics_AF::vehicle` none
 - struct `struct idPhysics_AF::muscle_t` Ragdoll Tension
 - member `const idAFBody *idPhysics_AF::muscle_t::body1`
 - member `const idAFConstraint *idPhysics_AF::muscle_t::joint` only compared: torn bodies delete joints
@@ -1895,7 +1905,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `float idPush::ClipPush( trace_t &results, idEntity *pusher, const int flags, const idVec3 &oldOrigin, const idMat3 &oldAxis, idVec3 &newOrigin, idMat3 &newAxis )` Try to push other entities by moving the given entity.
 - method `float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int flags, const idMat3 &newAxis, const idRotation &rotation )` Try to push other entities by moving the given entity.
 - method `float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const int flags, const idVec3 &newOrigin, const idVec3 &move )` Try to push other entities by moving the given entity. If results.fraction &lt; 1.0 the move was blocked by results.c.entityNum Returns total mass of all pushed entities.
-- method `int idPush::DiscardEntities( idEntity *[] entityList, int numEntities, int flags, idEntity *pusher )`
+- method `int idPush::DiscardEntities( idEntity *[] entityList, int numEntities, int flags, idEntity *pusher, const idVec3 &newOrigin, const idMat3 &newAxis )` where the pusher goes
 - method `int idPush::TryRotatePushEntity( trace_t &results, idEntity *check, idClipModel *clipModel, const int flags, const idMat3 &newAxis, const idRotation &rotation )`
 - method `int idPush::TryTranslatePushEntity( trace_t &results, idEntity *check, idClipModel *clipModel, const int flags, const idVec3 &newOrigin, const idVec3 &move )`
 - method `void idPush::ClipEntityRotation( trace_t &trace, const idEntity *ent, const idClipModel *clipModel, idClipModel *skip, const idRotation &rotation )`

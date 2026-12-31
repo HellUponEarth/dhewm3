@@ -51,6 +51,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - function `ID_TIME_T Sys_FileTimeStamp(FILE * fp)`
 - function `bool Sys_FPU_StackIsEmpty( void )`
+- function `bool Sys_IsOnHardDisk( const char * )` Parallel File Reads
 - function `char * Sys_ConsoleInput( void )` Checks for a complete line of text typed in at the console. Return NULL if a complete line is not ready.
 - function `const char * Sys_FPU_GetState( void )`
 - function `double Sys_MillisecondsPrecise()`

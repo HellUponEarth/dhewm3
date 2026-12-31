@@ -11,10 +11,16 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/sys/OldLogs.cpp (ours)
 
-- function `static bool IsOldLog( const std::string &name )` only files named by OldLogs_Keep are ever deleted, whatever else the player puts into the folder
-- function `static void DeleteOldest( const fs::path &logs )`
+- function `static bool IsEqual( const fs::path &a, const fs::path &b )`
+- function `static bool IsOldFile( const std::string &name, const char *extension )` only files named by OldFiles_Keep are ever deleted, whatever else the player puts into the folder
+- function `std::vector<std::string> OldFiles_List( const char *folder, const char *extension )` The names of these copies, oldest first.
+- function `void OldFiles_Keep( const char *file, const char *folder, const char *extension, int numKept )` The same for any file: copies it into a folder, named after the time it was last written to, unless the newest copy there is equal. Only the newest numKept copies stay.
 - function `void OldLogs_Keep( const char *folder, const char *logName )` Call it before a new log is started: puts a copy of the finished one into the folder "logs" beside it, named after the time it was last written to, such as 2026-12-29_19-39-05.txt. The game itself only keeps the last two sessions, which is too few to look back on a whole playthrough. Never fails the start of the game: what can't be copied is left out.
-- constant `static const size_t OLDLOGS_KEPT` a playthrough in short sittings, at some hundred KB each
+- constant `static const int OLDLOGS_KEPT` a playthrough in short sittings, at some hundred KB each
+
+## neo/sys/ProfileLearning.h (ours)
+
+- function `void ProfileLearning_Save( void )`
 
 ## neo/sys/cpu.cpp
 
@@ -170,6 +176,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void Sys_GrabMouseCursor( bool grabIt )` Note: Usually grabbing is handled in idCommonLocal::Frame() -> Sys_GenerateEvents() -> handleMouseGrab() This function should only be used to release the mouse before long operations where common->Frame() won't be called for a while
 - function `void Sys_InitInput( void )` input is tied to windows, so it needs to be started up and shut down whenever the main window is recreated
 - function `void Sys_InitScanTable( void )`
+- function `void Sys_PeekMouseMotion( int &dx, int &dy )` all of it that wasn't polled yet, which stays to be polled
 - function `void Sys_SetInteractiveIngameGuiActive( bool active, idUserInterface *ui )`
 - function `void Sys_SetRumble( int device, int low, int hi )` joystick input polling
 - function `void Sys_ShutdownInput( void )`
@@ -498,6 +505,44 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class is_same`
 - constant `static const bool is_same::value`
 
+## neo/sys/net_address.cpp (ours)
+
+- typedef `typedef struct netInterface_t netInterface_t`
+- function `bool Sys_CompareNetAdr( const netadr_t &a, const netadr_t &b )` with the port
+- function `bool Sys_CompareNetAdrBase( const netadr_t a, const netadr_t b )` Compares without the port
+- function `bool Sys_CompareNetAdrHousehold( const netadr_t &a, const netadr_t &b )` one household: the same IPv4 address, or the same first 64 bits of an IPv6 one. A single machine picks freely among those 2^64 addresses, so limits have to count per household
+- function `bool Sys_IsLANAddress( const netadr_t a )`
+- function `bool Sys_IsPublicAddress( const netadr_t &a )` reachable from the internet, unless something blocks it
+- function `bool Sys_StringToNetAdr( const char *s, netadr_t *a, bool doDNSResolve )` parses the port number can also do DNS resolve if you ask for it. NOTE: DNS resolve is a slow/blocking call, think before you use ( could be exploited for server DoS )
+- function `const char *Sys_NetAdrToString( const netadr_t a )` Main thread only, and the text is good until the fourth call after it.
+- function `int Net_NetadrToSockadr( const netadr_t &a, struct sockaddr_storage &s )` returns the length of the socket address, 0 if the type can't be sent to
+- function `int Sys_GetLocalAddresses( netadr_t *list, int maxAdrs )` Asks the system which of its addresses it would use towards the internet. Connecting a UDP socket only looks up the way, no packet leaves the machine. The targets are addresses reserved for documentation.
+- function `int Sys_StringToNetAdrs( const char *s, netadr_t *list, int maxAdrs, bool doDNSResolve )` sys/net_address.cpp every address a name stands for, IPv6 first. Slow like Sys_StringToNetAdr
+- function `static bool Net_ParsePort( const char *s, int &port )`
+- function `static bool Net_SamePrefix( const unsigned char *a, const unsigned char *b, int bits )`
+- function `static bool Net_SplitHostPort( const char *s, char *host, int hostSize, int &port )` "host" gets the part in front of the port. Without a port, port is 0.
+- function `static void Net_PrintIP6( const unsigned char[16] ip6, char *s, int size )` The short form of RFC 5952: the longest run of zeros becomes "::".
+- function `void Net_AddInterface( const netadr_t &a, int prefixBits )`
+- function `void Net_ClearInterfaces( void )` the network cards, for Sys_IsLANAddress. prefixBits = how much of the address names the network
+- function `void Net_SockadrToNetadr( const struct sockaddr *s, netadr_t &a )` Clears all of it first: addresses of the other kind must not leave old bytes behind.
+- function `void Sys_RandomBytes( void *data, int size )` from the system's generator for keys. For ids and secrets an attacker must not guess
+- variable `static const unsigned char[12] mapped4` ::ffff:1.2.3.4
+- variable `static const unsigned char[16] loopback6`
+- variable `static const unsigned char[4] loopback4`
+- variable `static int numInterfaces`
+- variable `static netInterface_t[64] interfaces`
+- constant `static const int MAX_INTERFACES`
+- macro `#define CloseSocket`
+- macro `#define INVALID_SOCKET`
+- macro `#define SOCKET`
+- struct `struct netInterface_t`
+- member `int netInterface_t::prefixBits`
+- member `netadr_t netInterface_t::adr`
+
+## neo/sys/net_address.h (ours)
+
+- macro `#define IPV6_V6ONLY` left out of the headers for old versions of Windows
+
 ## neo/sys/platform.h
 
 - typedef `typedef int qhandle_t`
@@ -722,6 +767,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `NA_BAD = 0` an address lookup failed
 - constant `NA_BROADCAST = 2`
 - constant `NA_IP = 3`
+- constant `NA_IP6 = 4` Modern Multiplayer
 - constant `NA_LOOPBACK = 1`
 - constant `PATH_BASE = 0`
 - constant `PATH_CONFIG = 1`
@@ -743,12 +789,15 @@ Made by tools/api/api.py, see [README](README.md).
 - macro `#define PORT_ANY`
 - class `class idPort`
 - method `int idPort::GetPort( void ) const`
+- method `int idPort::GetPort6( void ) const` 0 without IPv6
 - method `netadr_t idPort::GetAdr( void ) const`
 - member `int idPort::bytesRead`
 - member `int idPort::bytesWritten`
 - member `int idPort::netSocket` OS specific socket
+- member `int idPort::netSocket6` one socket for each kind of address, both on the same port if possible
 - member `int idPort::packetsRead`
 - member `int idPort::packetsWritten`
+- member `int idPort::port6`
 - member `netadr_t idPort::bound_to` interface and port
 - class `class idSys`
 - method `virtual bool idSys::LockMemory( void *ptr, int bytes )`
@@ -772,7 +821,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `netadr_t idTCP::address` remote address
 - struct `struct netadr_t`
 - member `netadrtype_t netadr_t::type`
+- member `unsigned char[16] netadr_t::ip6` IPv6 NA_IP6 only, network order
 - member `unsigned char[4] netadr_t::ip`
+- member `unsigned int netadr_t::scopeId` network card a link local address (fe80::) belongs to, 0 = any
 - member `unsigned short netadr_t::port`
 - struct `struct sysEvent_t`
 - member `int sysEvent_t::evPtrLength` bytes of data pointed to by evPtr, for journaling

@@ -5,6 +5,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/shaders/alpha_test.glsl (ours)
 
 - shader function `bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx, vec2 dy )` lod: textureQueryLod().y, dx and dy: the texture coordinates' screen space derivatives
+- shader function `bool HairPasses( float alpha, float reference, float lod )` Dots would make hair look like felt. Its strips lie over each other in many layers, so nothing vanishes when the strands of one run together: the reference only sinks a little, which makes up for the thin ones
 - shader function `float AlphaHash( vec2 p )`
 
 ## neo/renderer/Vulkan/shaders/bc_compress.comp (ours)
@@ -152,6 +153,8 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/shaders/fog_inject.comp (ours)
 
 - shader function `bool FroxelHidden( uvec3 f )` Is the froxel behind everything the view shows around it? Indoors most of the grid is: it reaches 4096 units far, and the next wall is a few hundred away. Lighting them all, with their shadow rays, was the most expensive step of the frame in the halls of Recycling.
+- shader function `float Dust( vec3 p )` How thick the dust is at p, in shares of what the weather brings; it blows by in gusts
+- shader function `float FroxelDice( uvec3 f )` 0 to 1, another number for every froxel, and one that fills the range evenly from frame to frame
 - shader function `float ShaftVisibility( uvec3 f, vec3 target, uint mask )` How much of a light with shafts gets to a froxel. A blade's shadow is about as wide as a froxel, so a single ray made its edge a staircase: four, one in each quarter of the froxel. They move on every frame by a sequence that fills the quarter evenly (R3), the history adds them up; plain random numbers left blotches.
 - shader function `vec4 FroxelHistory( vec3 p )` Last frame's froxel at a world position, less than 0 in a: there is none
 
@@ -205,7 +208,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/shaders/gas_shade.comp (ours)
 
 - shader function `bool Cell( ivec3 cell, out vec4 density, out float heat )`
-- shader function `vec3 LightAt( ivec3 cell )`
+- shader function `vec3 LightAt( ivec3 cell )` Samples without smoke hardly count: they may lie behind a wall, and dark specks would show in front of a bright sky
 
 ## neo/renderer/Vulkan/shaders/gas_sprites.comp (ours)
 
@@ -312,6 +315,17 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float FastAcos( float x )` Acos with an error below 0.0003 rad, for the horizon angles
 - shader function `float ScreenVisibility( ivec2 half_, ivec2 pixel, float w, vec3 p, vec3 n )` w: view distance of the pixel, p: its world position, n: its normal. 1 = open
 
+## neo/renderer/Vulkan/shaders/hair_surface.glsl (ours)
+
+- shader function `float HAIR_Along( float width, float theta )` How much light arrives at this angle along the strand
+- shader function `float HAIR_Fresnel( float cosTheta )`
+- shader function `vec3 HAIR_DirectLight( vec3 strand, vec3 n, vec3 l, vec3 v, vec3 albedo, float roughness, float which, float specularScale )` strand: from root to tip; which: 0..1, a number of the strand's own that keeps the highlights from being one smooth band
+
+## neo/renderer/Vulkan/shaders/half.glsl (ours)
+
+- shader function `half3 DecodeNormal( half2 e )`
+- shader function `half3 OctDecode( half2 e )`
+
 ## neo/renderer/Vulkan/shaders/halfres_composite.frag (ours)
 
 - shader function `float ViewDistance( float d )` The stored depth is (z_ndc + 1) / 2 of the Doom projection (see stage.frag)
@@ -343,19 +357,24 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/shaders/lighting.comp (ours)
 
+- shader function `LightMemory RememberedLight( Light l )`
 - shader function `Lit LightPixel( ivec2 pixel, uint numPixels )` Lit
 - shader function `float GIPlaneDistance( ivec2 q, vec4 s, vec3 p, int scale )` How far a point is from the plane of a gather sample. gi_fast.comp traced from another pixel of the block every frame.
+- shader function `float RememberedShare( uint slot )` The share of a light's rays that got through in this tile, half of them where nothing is known
 - shader function `float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penumbra )` A shadow ray towards the light's disc, see LightPixel() every lamp has its own disc (l.origin.w), it was the same one for all + penumbra: the width of the half shadow here in world units
+- shader function `ivec2 LastTile( ivec2 center )` Where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
 - shader function `vec3 AOMultiBounce( float visibility, vec3 albedo )` Jimenez et al. 2016: light bouncing inside the occluded crease gives back some of what the visibility takes away, more for bright albedos (their cubic fit), so occlusion doesn't grey out light surfaces
 - shader function `vec3 GIIrradiance( ivec2 pixel, float w, vec3 n )` Cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
-- shader function `void ReadShadowMemory( ivec2 center )` Where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
+- shader function `void ReadShadowMemory( ivec2 tile, uint word )` One word of the masks, 32 lights
 - shader function `void ReservoirAdd( vec4 color, uint light, float sum, inout float pick, inout vec4 pickedColor, inout uint pickedLight )` The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray) are traced as always. The last ray goes to one of the others, picked at random by brightness and weighted up by how unlikely the pick was, so the average over the frames TAA blends is the same light as with every ray. A pixel with no more lights than rays is lit exactly as before. ...
-- shader function `void WriteShadowMemory()`
+- shader function `void WriteShadowMemory( uint word )`
+- shader function `void WriteShares( uint word )`
 
 ## neo/renderer/Vulkan/shaders/lighting_common.glsl (ours)
 
 - shader function `bool Broken( vec3 v )`
 - shader function `bool Broken( vec4 v )` Infinite or not a number. Everything that averages over time has to ask: one such value stays in an average for good, the blurs hand it to its neighbors, and walls turn white or black patch by patch. By the bits, as compilers may assume that isnan() is never true.
+- shader function `bool CastsShadows( Light l )` Lamps that id marked "noshadows" cast shadows in the direct light as well.
 - shader function `bool LightContains( Light l, vec4 p4 )` The light images are clamped, so a light whose images aren't black at their edges has a color at any distance. The light tiles and the light grid only list a light near its volume: without this test, whatever shares a tile or cell with the volume gets that light and its neighbors don't, which showed as bright 16 pixel steps on the far wall around everything standing in front of it.
 - shader function `float InterleavedGradientNoise( vec2 pixel, uint frame )` Interleaved gradient noise (Jimenez 2014): per pixel rotation of sample patterns
 - shader function `float LampOverlap( float shown, vec3 sum )` How many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones. id's levels were lit with sums of display values, where two equal lamps show twice as bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the level designers left them. This gives most of that back (lc.penumbra.w, r_vkLampOverlap), ...
@@ -364,6 +383,7 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float ToLinear( float c )`
 - shader function `vec2 PixelToNdc( ivec2 pixel )`
 - shader function `vec3 ReconstructPosition( vec2 ndc, float w )` Clip x = row0 . p + w0.x, clip y = row1 . p + w0.y, clip w = row3 . p + w0.z: solved for p
+- shader function `vec3 ShadowRayEnd( Light l, vec3 from, vec3 lamp )` Where a shadow ray towards a lamp ends. id put the "noshadows" lamps into their fixtures and grates, as nothing blocked them, so those rays stop short of the lamp. The sun's volume has all that can stand in its way; without an end at its border the ray would cross the whole level.
 - shader function `vec3 ToDisplay( vec3 c )`
 - shader function `vec3 ToLinear( vec3 c )` Doom 3 multiplied and added the values of its textures and lights as they are stored, which is the gamma encoded scale of a monitor. A product survives that, a sum doesn't: two lamps of 0.5 gave 1.0, four times the light, so rooms with several lights burned out and surfaces fell off to black too early. The lighting passes convert each texture and light color where they read it, add up amounts ...
 
@@ -588,7 +608,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/shaders/reflect_resolve.comp (ours)
 
 - shader function `bool SameSurface( vec4 ps, vec4 s )`
-- shader function `float GuideWeight( vec4 center, vec4 other )`
+- shader function `half1 GuideWeight( vec4 center, vec4 other )`
 
 ## neo/renderer/Vulkan/shaders/reflect_trace.comp (ours)
 
@@ -637,6 +657,26 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `vec3 Position( SkinJob job, uint v )`
 - shader function `vec3 SafeNormalize( vec3 v )`
 - shader function `void SumTriangles( SkinJob job, uint v, inout vec3 n, inout vec3 t0, inout vec3 t1 )` The triangles around vertex v; tangents only when asked for
+
+## neo/renderer/Vulkan/shaders/sky_common.glsl (ours)
+
+- shader function `vec2 SkyMapUV( vec3 dir )` Where the map for the rays has a direction
+- shader function `vec3 SkyAir( SkyState s, vec3 dir )` The haze itself: bright along the horizon, brightest under the sun
+- shader function `vec3 SkyDisc( SkyState s, vec3 dir )` The sun is smaller there than here
+- shader function `vec3 SkyLight( SkyState s, vec3 dir )`
+- shader function `vec4 SkyClouds( SkyState s, vec3 dir, vec3 air )` Veils of dust high above: a = how much of the sky behind them is left
+- shader function `vec4 SkyLand( SkyState s, vec3 dir, vec3 horizon )` The landscape at the horizon and the base on it, seen through the haze: a = what is left of the sky behind it
+- shader function `vec4 SkyNoise( SkyState s, vec2 uv )`
+- shader function `vec4 SkyWall( SkyState s, vec3 dir )` The storm comes as a wall of dust that rises over the horizon until there is nothing else: a = what is left behind it
+
+## neo/renderer/Vulkan/shaders/sky_land.comp (ours)
+
+- shader function `float Building( vec2 p, out uint which )` Height of the building at a place, 0 = none. Boxes, and chimneys whose tops are far above the rest.
+- shader function `float Ground( vec2 p )`
+- shader function `float Noise( vec2 p )` Value noise, -1 to 1
+- shader function `float Random( uvec2 p )`
+- shader function `float Ridges( vec2 p )` 0 to 1, sharp at the top, as wind and slides leave a slope
+- shader function `float SunOn( vec2 p, float h )` 1 = nothing between this place and the sun
 
 ## neo/renderer/Vulkan/shaders/sp_common.glsl (ours)
 

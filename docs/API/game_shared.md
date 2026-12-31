@@ -378,7 +378,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idBloodTracks::Clear( void )`
 - method `void idBloodTracks::Drag( const idEntity *ent, int part, const idVec3 &point, float width, bool bleeds )` Something drags along the floor. Call it whenever the thing moves, for every spot that touches the floor: part tells them apart. point may be 10 units above the floor. bleeds: it leaves blood of its own; otherwise it only spreads what it was dragged through. Works at any speed, also for a whole way at once; after a jump of more than 60 units a new smear begins.
 - method `void idBloodTracks::DrawSplash( const splash_t &splash, const renderEntity_t *re ) const` From a splash in the space of its joint to the model as it is posed now
-- method `void idBloodTracks::FindWalkers( void )` Who came to blood. Looks at a quarter of them per frame: nobody crosses a pool in less.
+- method `void idBloodTracks::FindWalkers( void )` Who came to blood. Looks at a quarter of them per 60 Hz tic: nobody crosses a pool in less.
 - method `void idBloodTracks::InitWalker( walker_t &walker, idActor *actor )`
 - method `void idBloodTracks::Precache( bloodKind_t kind ) const` while a level loads ( idGoreManager::Precache )
 - method `void idBloodTracks::Project( const idMaterial *material, const idVec3 &pos, const idVec3 &normal, const idVec3 &ahead, float length, float width, bool mirrored )` The top of the picture points ahead. idGameLocal::ProjectDecal only knows squares that are turned at random.
@@ -526,6 +526,209 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idCloth::clothPusher_t::radius`
 - member `idVec3 idCloth::clothPusher_t::center`
 
+## neo/game_shared/Coop.cpp (ours)
+
+- function `static bool IsWeaponWorldModel( const idEntity *ent )` The weapon in the hands of a player as others see it. idWeapon spawns it without a def and sets it up itself.
+- function `static float FiniteFloat( float f, float limit )`
+- function `static idEntity *FindSpawnId( int spawnId )` The entity with this spawn id, or NULL. Takes anything the network may bring.
+- function `static idMat3 ReadAxis( const idBitMsgDelta &msg )`
+- function `static idPlayer *GetPlayer( int clientNum )`
+- function `static idVec3 ReadVec3( const idBitMsgDelta &msg )`
+- function `static void WriteAxis( const idMat3 &axis, idBitMsgDelta &msg )` / ReadAxis
+- function `static void WriteVec3( const idVec3 &v, idBitMsgDelta &msg )` / ReadVec3
+- variable `static const char *COOP_FIRST_MAP`
+- variable `static const char *COOP_PROGRESS_FILE`
+- variable `static const char *[18] serverOnlyArgs` spawn arguments that only mean something to the server, or that a snapshot sends anyway
+- constant `COOP_CLIENT_ACK = 0`
+- constant `COOP_CLIENT_PDA = 1`
+- constant `COOP_CLIENT_REGROUP = 2`
+- constant `COOP_SERVER_LEVEL = 0`
+- constant `COOP_SERVER_RECORD = 1`
+- constant `static const float GATHER_DISTANCE` players further apart than this are brought together after a cutscene
+- constant `static const float MAX_COORD`
+- constant `static const float MOVE_SMOOTH_TIME` ms
+- constant `static const float MOVE_SNAP_DISTANCE` a monster this far from its new place was teleported
+- constant `static const float SNAPSHOT_HUGE_MODEL` idCoop::InSnapshot A lamp is seen long before the room it hangs in, and heard sounds need no line of sight. A ship that flies across the sky is in more areas than an entity can remember, and it takes everything along that hangs on it.
+- constant `static const int BIND_BITS` idCoop::BindInfo What an entity hangs on, as one number: master, kind of bind, joint or body.
+- constant `static const int COOP_PROGRESS_VERSION`
+- constant `static const int MAX_CARRIED_ITEMS`
+- constant `static const int MAX_STRING`
+- constant `static const int MOVE_MAX_LEAD` ms a monster keeps its speed without news
+- constant `static const int RECORDS_IN_FLIGHT` bytes of records a client hasn't confirmed; the channel holds 16384
+- constant `static const int SNAPSHOT_FULL` MAX_MESSAGE_SIZE is 16384, the reliable messages and the pvs need room too
+- constant `static const int SNAPSHOT_NEW_ENTITIES` entities a client doesn't know yet, per snapshot
+- cvar `g_coopDebug "0"` co-op: print what is sent and received
+- cvar `g_coopFriendlyFire "0"` co-op: 1 = players hurt each other
+- cvar `g_coopShareWeapons "1"` co-op: 1 = a weapon somebody picks up is given to everybody
+- method `bool idCoop::AllowsDamage( const idEntity *victim, const idEntity *attacker ) const`
+- method `bool idCoop::AllowsFrameCommand( const idEntity *ent, int command ) const` Animations call these on both sides. A client only takes what is seen and heard, attacks and triggers are the server's, and its effects are entities of their own.
+- method `bool idCoop::BroadcastsSound( const idEntity *ent ) const` The campaign's code never asks for its sounds to be sent. Those of players, weapons, doors and projectiles are made by the client itself, and so are those of animations.
+- method `bool idCoop::HasOwnPhysicsState( const idEntity *ent ) const` id's snapshot code says where these are.
+- method `bool idCoop::HasOwnState( const idEntity *ent ) const` id's snapshot code says everything about these.
+- method `bool idCoop::HidesStale( idEntity *ent )` The server has nothing to say about an entity this player should see: true if it isn't there any more. Walls and doors stay, a monster has walked away.
+- method `bool idCoop::InSnapshot( idEntity *ent ) const` sent even if no player is near
+- method `bool idCoop::IsClient( void ) const` true if this game is only the picture of the server's
+- method `bool idCoop::IsLocal( const idEntity *ent ) const`
+- method `bool idCoop::IsRemote( const idPlayer *player ) const` on the server: a player at another computer
+- method `bool idCoop::IsSent( const idEntity *ent ) const`
+- method `bool idCoop::IsServer( void ) const`
+- method `bool idCoop::LoadProgress( idStr &map )`
+- method `bool idCoop::Predicts( const idEntity *ent ) const` These run again for every frame the client is ahead of the server; all others are only drawn where they were.
+- method `bool idCoop::RunsScript( const idEntity *ent ) const` Players and their weapons are predicted by the client, with their scripts.
+- method `bool idCoop::SendsEntity( int clientNum, const idEntity *ent, bool known, int snapshotSize )` Everything a client knows is sent as soon as it changes. New entities come a few at a time, or the first snapshot of a level would not fit into a message.
+- method `bool idCoop::Share( idPlayer *player, coopCall_t call, const char *text, const char *text2, const char *text3, const idDict *dict )` The campaign gives "the player" a PDA, a key or an objective. Here everybody gets it: two players can't open a door whose key went out of the game with a third.
+- method `bool idCoop::SpawnNear( idPlayer *player, idVec3 &origin, idAngles &angles )` Next to somebody who is alive; players walk through each other, so there is always room. Only the first one takes the level's start and sets off what is waiting there.
+- method `coopRecord_t *idCoop::NewRecord( coopRecordType_t type, idBitMsg &msg, const char *key, int client )` Write into msg, then call EndRecord.
+- method `idCoop::idCoop( void )`
+- method `idPlayer *idCoop::FirstPlayer( void ) const`
+- method `idVec3 idCoop::BesidePlayer( const idPlayer *player, const idPlayer *other ) const` Players don't block each other, but nobody wants to look out of somebody else's head. The first place next to the other player with a floor and nothing in between, their own place if there is none.
+- method `int idCoop::BindInfo( const idEntity *ent ) const`
+- method `int idCoop::LocalEntityNumber( void )` The server counts from the bottom, so what only the client has (heads, things in monsters' hands) goes to the top.
+- method `static bool idCoop::HasGui( const idEntity *ent )`
+- method `static bool idCoop::IsCosmeticFrameCommand( int command )`
+- method `static bool idCoop::IsSharedKey( const char *key )` Of idInventory::GetPersistantData: what all players have together.
+- method `static void idCoop::Dump_f( const idCmdArgs &args )` Run it on the server and on a client: what differs between the files is what the client shows wrongly.
+- method `static void idCoop::Host_f( const idCmdArgs &args )`
+- method `static void idCoop::Regroup_f( const idCmdArgs &args )`
+- method `void idCoop::AddSpawnArgs( int spawnId, idDict &args )` client: before an entity is spawned
+- method `void idCoop::ApplyCall( idPlayer *player, int call, const char *text, const char *text2, const char *text3, const idDict *dict )` The same on the server and on the computer of the player.
+- method `void idCoop::BeforeSpawn( int clientNum )` What a player starts with: what they had in the last level, else what the saved game says about them, else the same as the others.
+- method `void idCoop::BeginMap( void )` the level
+- method `void idCoop::BeginSnapshot( int clientNum )` snapshots
+- method `void idCoop::ChangeLevel( const char *map )`
+- method `void idCoop::CinematicChanged( bool begins )` A cutscene moves the player who started it. The others must not stay behind on the wrong side of it.
+- method `void idCoop::ClientBegin( int clientNum )` messages server: right after the player was spawned
+- method `void idCoop::ClientLeft( int clientNum )`
+- method `void idCoop::ClientReadLevel( const idBitMsg &msg )`
+- method `void idCoop::ClientReadMessage( const idBitMsg &msg )`
+- method `void idCoop::ClientReadRecord( const idBitMsg &msg )`
+- method `void idCoop::ClientThink( void )` What the server's entities do in between snapshots, once per frame.
+- method `void idCoop::Died( idPlayer *player )`
+- method `void idCoop::EndRecord( coopRecord_t *record, const idBitMsg &msg )`
+- method `void idCoop::EndSnapshot( int clientNum )`
+- method `void idCoop::EntityRemoved( idEntity *ent )`
+- method `void idCoop::EntitySpawned( idEntity *ent )` entities
+- method `void idCoop::Fade( const idVec4 &color, int msec )`
+- method `void idCoop::Free( void )` The game library goes away. Its strings do so before this object.
+- method `void idCoop::GuiClick( const idPlayer *player, const idEntity *ent, idUserInterface *gui, bool down )`
+- method `void idCoop::GuiParm( const idEntity *ent, const char *key, const char *value )`
+- method `void idCoop::GuiTrigger( const idEntity *ent )` The time goes along: for somebody who joins later, a film on a screen is already halfway through.
+- method `void idCoop::MapPopulated( void )` Whatever the entities of a client still wanted to do on their own, the server does it.
+- method `void idCoop::MapSpawned( void )` Client and server must have come to the same entities by now, or every number after the difference is wrong.
+- method `void idCoop::Message( const char *text )`
+- method `void idCoop::ModelChanged( const idEntity *ent, const char *model )`
+- method `void idCoop::MoveActor( idActor *actor )` idAI::Think without the thinking.
+- method `void idCoop::Music( const char *name )`
+- method `void idCoop::PDAToggled( idPlayer *player )` The PDA is a screen on the player's own computer. The server has to know that the player stands still.
+- method `void idCoop::ReadAnim( idAnimator *animator, int channel, const idBitMsgDelta &msg )`
+- method `void idCoop::ReadEntity( idEntity *ent, const idBitMsgDelta &msg )`
+- method `void idCoop::ReadGameState( const idBitMsgDelta &msg )`
+- method `void idCoop::Regroup( idPlayer *player )` For whoever is behind a door that won't open again.
+- method `void idCoop::RemoveRecord( const char *key )`
+- method `void idCoop::Respawn( idPlayer *player )` Back with everything they had. The level goes on as it is, there is no saved game to go back to.
+- method `void idCoop::RunFrame( void )` server, at the end of a game frame
+- method `void idCoop::SaveProgress( const char *map )`
+- method `void idCoop::SendInventory( int clientNum )` Everything a player owns, as RestoreInventory reads it. Ammo and weapons are in every snapshot, the rest only changes through Share.
+- method `void idCoop::SendRecords( int clientNum )`
+- method `void idCoop::SendSpawnArgs( const idEntity *ent )`
+- method `void idCoop::ServerReadMessage( int clientNum, const idBitMsg &msg )`
+- method `void idCoop::SetBind( idEntity *ent, int info )`
+- method `void idCoop::SetCamera( int entityNum, int startTime )` idGameLocal::SetCamera without what only the server may do: ending the fight and starting what comes next.
+- method `void idCoop::ShareWeapons( idPlayer *finder, const idDict &item )`
+- method `void idCoop::ShareWith( idPlayer *other, coopCall_t call, const idStr[3] copy, idDict *inv )` One player gets it, on the server and on their own computer.
+- method `void idCoop::Shutdown( void )` The level is over. What the players carry stays for the next one.
+- method `void idCoop::WriteAnim( const idAnimator *animator, int channel, idBitMsgDelta &msg ) const` The newest animation of a channel. The older ones only fade out, the client has them from before.
+- method `void idCoop::WriteEntity( const idEntity *ent, idBitMsgDelta &msg ) const` Comes after the entity's own WriteToSnapshot. One entity has MAX_ENTITY_STATE_SIZE bytes for all of it.
+- method `void idCoop::WriteGameState( idBitMsgDelta &msg ) const`
+
+## neo/game_shared/Coop.h (ours)
+
+- enum `enum coopCall_t` what the campaign does to "the player", done to every player instead
+- enum `enum coopRecordType_t`
+- typedef `typedef enum coopCall_t coopCall_t` what the campaign does to "the player", done to every player instead
+- typedef `typedef enum coopRecordType_t coopRecordType_t`
+- variable `idCoop coop`
+- constant `COOP_CALL_COMPLETE_OBJECTIVE = 7`
+- constant `COOP_CALL_GIVE_EMAIL = 2`
+- constant `COOP_CALL_GIVE_ITEM = 4` something to carry, like a key card
+- constant `COOP_CALL_GIVE_OBJECTIVE = 6`
+- constant `COOP_CALL_GIVE_PDA = 3`
+- constant `COOP_CALL_GIVE_SECURITY = 1`
+- constant `COOP_CALL_GIVE_VIDEO = 0`
+- constant `COOP_CALL_HIDE_OBJECTIVE = 8`
+- constant `COOP_CALL_HIDE_TIP = 10`
+- constant `COOP_CALL_INFLUENCE_LEVEL = 11` the visions of hell
+- constant `COOP_CALL_INFLUENCE_VIEW = 12`
+- constant `COOP_CALL_REMOVE_ITEM = 5`
+- constant `COOP_CALL_SET_PDA = 13`
+- constant `COOP_CALL_SHOW_TIP = 9`
+- constant `COOP_NUM_CALLS = 14`
+- constant `COOP_NUM_RECORDS = 10`
+- constant `COOP_RECORD_CALL = 7` coopCall_t for this player
+- constant `COOP_RECORD_FADE = 5` the picture fades to a colour
+- constant `COOP_RECORD_GUICLICK = 4` another player used a screen
+- constant `COOP_RECORD_GUIPARM = 2` a script wrote to a screen
+- constant `COOP_RECORD_GUITRIGGER = 3` a trigger started what a screen shows
+- constant `COOP_RECORD_INVENTORY = 8` the whole inventory, in pieces
+- constant `COOP_RECORD_MESSAGE = 9` a line of text
+- constant `COOP_RECORD_MODEL = 1` an entity got another model
+- constant `COOP_RECORD_MUSIC = 6`
+- constant `COOP_RECORD_SPAWNARGS = 0` what an entity was spawned with beyond its def, sent before its first snapshot
+- struct `struct coopRecord_t`
+- member `byte[1024] coopRecord_t::data`
+- member `idStr coopRecord_t::key` empty = happens once, later joiners never hear of it
+- member `int coopRecord_t::client` -1 = every player
+- member `int coopRecord_t::sequence` records are sent in this order
+- member `int coopRecord_t::size`
+- class `class idCoop`
+- method `void idCoop::BeginAttachments( void )` attachments belong to their body on both sides and are never sent
+- method `void idCoop::EndAttachments( void )`
+- member `bool idCoop::applying` a shared call is being done to one player
+- member `bool idCoop::changingLevel`
+- member `bool idCoop::hasSafeOrigin`
+- member `bool idCoop::inFrameCommand` an animation is calling: every computer does it for itself
+- member `bool idCoop::ready` the level is populated
+- member `bool[32] idCoop::hasCarried`
+- member `bool[4096] idCoop::stale` client: hidden, because the server has nothing to say about it
+- member `idAngles idCoop::safeAngles`
+- member `idDict idCoop::inventory` client: pieces of the inventory so far
+- member `idDict[32] idCoop::carried` what the players take along to the next level
+- member `idHashTable<idDict> idCoop::spawnArgsFor` client: spawn arguments that arrived ahead of the entity
+- member `idHashTable<int> idCoop::argsSequence` spawn id -> sequence of its spawn arguments
+- member `idList<byte> idCoop::local` client: entity numbers that exist only here
+- member `idList<coopRecord_t *> idCoop::records`
+- member `idList<int> idCoop::mapSpawnIds` which entities the level started with
+- member `idList<move_t> idCoop::moves`
+- member `idList<savedPlayer_t> idCoop::saved` from the file of the last co-op game
+- member `idVec3 idCoop::safeOrigin` where somebody last stood alive
+- member `int idCoop::attaching`
+- member `int idCoop::bytesConfirmed`
+- member `int idCoop::bytesReceived` client
+- member `int idCoop::cameraEntity`
+- member `int idCoop::cameraStart`
+- member `int idCoop::gatherTime` a cutscene ended: bring everybody together, 0 = no
+- member `int idCoop::mapChecksum`
+- member `int idCoop::newInSnapshot`
+- member `int idCoop::nextSafeTime`
+- member `int idCoop::nextSequence`
+- member `int idCoop::ownSkill` client: g_skill before the game was joined, -1 = not changed
+- member `int idCoop::snapshotIndex`
+- member `int[32] idCoop::bytesAcked`
+- member `int[32] idCoop::bytesSent` of records; what isn't confirmed yet is limited
+- member `int[32] idCoop::firstInSnapshot` entities that didn't fit take turns
+- member `int[32] idCoop::joinSequence` older records without a key are none of its business
+- member `int[32] idCoop::sentSequence` this client has every record before it
+- constant `idCoop::CLIENTS = 32` checked against MAX_CLIENTS in Coop.cpp, this header comes before it
+- struct `struct idCoop::move_t` client: where a monster was in the newest snapshot, it walks there
+- member `idQuat idCoop::move_t::axis`
+- member `idVec3 idCoop::move_t::origin`
+- member `idVec3 idCoop::move_t::velocity`
+- member `int idCoop::move_t::spawnId`
+- member `int idCoop::move_t::time`
+- struct `struct idCoop::savedPlayer_t`
+- member `idDict idCoop::savedPlayer_t::info`
+- member `idStr idCoop::savedPlayer_t::name`
+
 ## neo/game_shared/DeathThroes.cpp (ours)
 
 - variable `static const char *PASSED_KEY` the player walked past already: one chance per body
@@ -611,16 +814,204 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jerk_t[8] idDeathThroes::throes_t::jerks`
 - member `kind_t idDeathThroes::throes_t::kind`
 
+## neo/game_shared/FaceAnim.cpp (ours)
+
+- constant `static const float FACE_AHEAD` seconds: the smoothing's delay, and lips move before one hears them
+- constant `static const float FACE_DRIFTS` of the movement of a talking mouth
+- constant `static const float FACE_FADE` seconds
+- constant `static const float FACE_JAW_ANGLE` degrees at the widest vowel
+- constant `static const float FACE_LIPS_MEET` between the joints of lips that touch, 1 = half the width of the mouth
+- constant `static const float FACE_SMOOTH` seconds
+- constant `static const float FACE_STILL` units; a mouth that moves less all through an animation wasn't animated
+- constant `static const int FACE_ACTIVITY_STEP` frames of an animation, 24 of them are a second
+- cvar `g_talkingFaces "1"` mouths and expressions follow the recorded voices; scales the movement, 0 = original faces
+- cvar `g_talkingFacesBlend "0.6"` where a mouth was animated by hand: how much of its movement follows the voice instead
+- method `idFaceAnim::idFaceAnim( void )`
+- method `idVec3 idFaceAnim::JointOffset( const faceJoint_t &joint ) const` The poses: how far the joint moves in the space of the model (x forward, y left, z up), 1 = half the width of the mouth. The lower lip also goes down with the jaw it hangs on
+- method `void idFaceAnim::Clear( idAnimator *animator )`
+- method `void idFaceAnim::FindJoints( const idAnimator *animator )` Measures the head in the pose it was modelled in, looking along the x axis with the left side on y
+- method `void idFaceAnim::MeasureLipGap( void )` id's artists left the mouth of some heads and in some animations further open than of others
+- method `void idFaceAnim::StudyAnim( const idMD5Anim *md5anim )` Finds out what id's animator did with the mouth, once for each animation that is spoken over
+- method `void idFaceAnim::Update( idAnimatedEntity *head, idEntity *body, bool fierce )` once a frame. head is what has the face, body what else may play the voice; fierce = in a fight or in pain
+
+## neo/game_shared/FaceAnim.h (ours)
+
+- constant `const int FACE_MAX_JOINTS` idFaceAnim Moves the mouth, cheeks and brows of a character with the voice that plays, on top of the head's animation. What the mouth has to do comes from the recording itself (sound/snd_speech.cpp). id animated many lines by hand, a few heads don't move their mouth at all. A still mouth is moved completely by this layer. Where id's mouth moves, the layer takes over part of the movement and ...
+- class `class idFaceAnim`
+- enum `enum idFaceAnim::faceJointType_t`
+- typedef `typedef enum faceJointType_t idFaceAnim::faceJointType_t`
+- typedef `typedef struct faceJoint_t idFaceAnim::faceJoint_t`
+- member `bool idFaceAnim::animStill` id didn't move the mouth
+- member `bool idFaceAnim::modified` the joints have modifiers of ours
+- member `bool idFaceAnim::stressed`
+- member `const idMD5Anim *idFaceAnim::anim` what is below belongs to this one
+- member `const idRenderModel *idFaceAnim::model` the joints below belong to this one
+- member `faceJoint_t[32] idFaceAnim::joints`
+- member `float idFaceAnim::brow` 1 up, -1 knitted
+- member `float idFaceAnim::lipGap` what is between the lips there and has to go to close them, 1 = half the width of the mouth
+- member `float idFaceAnim::mouthWidth` half of it, in units
+- member `float idFaceAnim::weight` fades in and out with the voice
+- member `idList<byte> idFaceAnim::activity` how much id's mouth moves, every FACE_ACTIVITY_STEP frames
+- member `idList<int> idFaceAnim::animJoints` the same joints and the jaw, for reading animations
+- member `idQuat idFaceAnim::jawAverage`
+- member `idVec3 idFaceAnim::jawAxis` opens the mouth, in the space of the jaw
+- member `idVec3 idFaceAnim::jawOrigin`
+- member `int idFaceAnim::numJoints`
+- member `jointHandle_t idFaceAnim::jaw`
+- member `speechShape_t idFaceAnim::shape` smoothed
+- constant `idFaceAnim::FACE_BROW = 7`
+- constant `idFaceAnim::FACE_CHEEK = 4`
+- constant `idFaceAnim::FACE_CORNER = 2`
+- constant `idFaceAnim::FACE_LOWER_LIP = 1`
+- constant `idFaceAnim::FACE_NOSTRIL = 6`
+- constant `idFaceAnim::FACE_SMILE = 3`
+- constant `idFaceAnim::FACE_SNEER = 5`
+- constant `idFaceAnim::FACE_UPPER_LID = 8`
+- constant `idFaceAnim::FACE_UPPER_LIP = 0`
+- struct `struct idFaceAnim::faceJoint_t`
+- member `faceJointType_t idFaceAnim::faceJoint_t::type`
+- member `float idFaceAnim::faceJoint_t::height` how much of the up and down movement is left there, 0 at the corners
+- member `float idFaceAnim::faceJoint_t::side` 0 = middle of the face, 1 = left corner of the mouth, -1 = right one
+- member `idMat3 idFaceAnim::faceJoint_t::toParent` from the space of the model to the one the joint's position is in
+- member `idVec3 idFaceAnim::faceJoint_t::average` position in the current animation
+- member `int idFaceAnim::faceJoint_t::index` of the brows, 0 is next to the nose
+- member `jointHandle_t idFaceAnim::faceJoint_t::num`
+
+## neo/game_shared/FireSpread.cpp (ours)
+
+- typedef `typedef struct fuel_t fuel_t`
+- function `static bool IsHot( const char *damageDefName )` Explosions of gunpowder and fuel, and what is thrown as a ball of fire. Not blows on the ground and bursting spiders.
+- function `static const idMaterial *OilMaterial( void )` Made here, so that it works without a pack of its own. NULL = the gore pack isn't there, then no oil is seen or made.
+- function `static float Gap( const idBounds &fire, const idBounds &other )` between two boxes, 0 if they touch. Up counts half, since heat rises, and down double.
+- function `static fuel_t Fuel( propMaterial_t material )`
+- function `static idBounds PropBounds( idEntity *ent )` Many static props collide by brushes around them and have no body of their own.
+- function `static void MakeFlames( const char *model, float scale )` id's fires either burn on a point or fill a room, and give white smoke. These cover the top of a prop, with the black smoke of oil and cloth. The pictures are id's. The live gas takes both over by the names of their materials.
+- constant `const float BARREL_OIL` what one hole lets out
+- constant `const float COLLAPSE_FORCE` units per second, what is burnt through falls and isn't thrown
+- constant `const float FIRE_REACH` sideways; upwards it's twice as far
+- constant `const float FLAME_SPACE` between two flames on something long
+- constant `const float MAX_POOL_RADIUS`
+- constant `const float MOVED`
+- constant `const float OIL_SPEED` square units per second
+- constant `const float POOL_SECONDS`
+- constant `const int COOL_MSEC` what was warmed longer ago is cold again
+- constant `const int FADE_MSEC`
+- constant `const int HEAT_MSEC` a fire looks around that often
+- constant `const int HURT_MSEC`
+- constant `const int MAX_BURNT` the oldest ones forget that they are black, long out of sight
+- constant `const int MAX_POOLS`
+- constant `const int POOL_MSEC`
+- constant `static const char *const FIRE_DAMAGE` 5, no knockback
+- constant `static const char *const FIRE_LIGHT` flickers by itself
+- constant `static const char *const FIRE_SOUND`
+- constant `static const char *const FLAMES_LARGE`
+- constant `static const char *const FLAMES_SMALL`
+- constant `static const char *const OIL_MATERIAL`
+- constant `static const char *const OIL_PICTURE` the outline and ripples of a puddle, from the gore pack
+- constant `static const char *const SCORCH`
+- cvar `g_fireSpread "1"` oil, cloth, paper and wood catch fire from each other, barrels leak oil when they are shot
+- cvar `g_fireSpreadDebug "0"` print what catches fire and what ends
+- cvar `g_fireSpreadLights "3"` how many of them, the nearest ones, light up what is around them
+- cvar `g_fireSpreadMax "10"` how many things burn at the same time; the live smoke and fire of each costs frame time
+- struct `struct fuel_t`
+- member `float fuel_t::seconds` in the middle of a fire until it burns too, 0 = doesn't burn
+- member `int fuel_t::msec` it burns for
+- method `bool idFireSpread::Ignite( idEntity *ent, idEntity *attacker )` Sets something on fire at once. False if it can't burn, has burnt already, or enough is burning.
+- method `bool idFireSpread::IsBurning( const idEntity *ent ) const`
+- method `bool idFireSpread::IsBurnt( const idEntity *ent ) const`
+- method `bool idFireSpread::Place( const fire_t &fire, idBounds &bounds )` false = what burnt is gone
+- method `bool idFireSpread::Start( idEntity *ent, int pool, propMaterial_t material, int msec, idEntity *attacker )`
+- method `idFireSpread::idFireSpread( void )`
+- method `int idFireSpread::AddOil( const idVec3 &above, float area )` Like the pools of blood, but it gathers faster and stays an even disc.
+- method `pool_t *idFireSpread::FindPool( int id )`
+- method `static bool idFireSpread::CanBurn( const idEntity *ent, propMaterial_t &material )` Only props. Items are left alone, or the player loses what they need.
+- method `static bool idFireSpread::Enabled( void )` The clients of a multiplayer or co-op game would be burnt by flames they can't see.
+- method `static void idFireSpread::FreePicture( fire_t &fire )`
+- method `static void idFireSpread::Precache( void )` while a level loads
+- method `void idFireSpread::BulletHit( const char *damageDefName, const trace_t &collision, idEntity *attacker )`
+- method `void idFireSpread::Char( idEntity *ent, float charred )`
+- method `void idFireSpread::Clear( void )`
+- method `void idFireSpread::DrainPool( pool_t &pool, float done )` The oil burns away from the rim inwards; nothing but the scorched floor is left of it.
+- method `void idFireSpread::End( int index )` What is burnt through falls apart, if it is something that breaks and may. The rest stays there, black.
+- method `void idFireSpread::Explosion( const idVec3 &origin, const char *damageDefName, const idDict &damageDef, idEntity *inflictor, idEntity *attacker )`
+- method `void idFireSpread::FindLevelFires( void )` id's fires are emitters with a flame in their name. Some start later, so the search never ends, a few entities per tic.
+- method `void idFireSpread::Heat( idEntity *ent, float heat, idEntity *attacker )`
+- method `void idFireSpread::HeatAround( const idBounds &bounds, float seconds, const idEntity *from, int fromPool, idEntity *attacker, bool onlyMoved )` What a fire does in that many seconds. onlyMoved leaves out what stands where the level put it: id's own fires have burnt next to it all the time, and would have eaten it before the player comes.
+- method `void idFireSpread::HeatPool( pool_t &pool, float heat, idEntity *attacker )`
+- method `void idFireSpread::Hurt( fire_t &fire, const idBounds &bounds )`
+- method `void idFireSpread::PassOn( idEntity *from, idEntity *to, bool burn )` Only a few pieces of one thing should go on burning, or they use up all the fires there may be.
+- method `void idFireSpread::Restore( idRestoreGame *savefile )` The next Think() makes the picture of it again.
+- method `void idFireSpread::Save( idSaveGame *savefile ) const`
+- method `void idFireSpread::Show( fire_t &fire, const idBounds &bounds, bool light, bool sound )`
+- method `void idFireSpread::Splash( const idVec3 &origin, idEntity *attacker )` A barrel burst: some of its oil lands around it, burning.
+- method `void idFireSpread::Think( void )` once per game frame
+- method `void idFireSpread::ThinkOil( void )`
+
+## neo/game_shared/FireSpread.h (ours)
+
+- variable `idFireSpread fireSpread`
+- class `class idFireSpread` Spreading Fire Oil, cloth, paper and wood catch fire, and pass it on. What burns heats what is near it, more above it than beside it and nothing behind a wall. Heat that comes faster than it is lost lights the next thing. PropMaterial() says what a thing is made of, Fuel() how easily that burns and for how long. Fire starts at explosions, burning projectiles and exploding barrels, which throw ...
+- typedef `typedef struct burnt_t idFireSpread::burnt_t`
+- typedef `typedef struct fire_t idFireSpread::fire_t`
+- typedef `typedef struct leak_t idFireSpread::leak_t`
+- typedef `typedef struct pool_t idFireSpread::pool_t` oil on the floor
+- typedef `typedef struct warm_t idFireSpread::warm_t` something that gets warm
+- member `idList<burnt_t> idFireSpread::burnt`
+- member `idList<fire_t> idFireSpread::fires`
+- member `idList<leak_t> idFireSpread::leaks`
+- member `idList<pool_t> idFireSpread::pools`
+- member `idList<warm_t> idFireSpread::warm`
+- member `idRandom idFireSpread::random` never gameLocal.random, that would change the game
+- member `int idFireSpread::lastPool`
+- member `int idFireSpread::nextSearch` entity to look at next for a fire of the level
+- constant `static const int idFireSpread::MAX_FLAMES`
+- struct `struct idFireSpread::burnt_t`
+- member `float idFireSpread::burnt_t::charred`
+- member `idEntityPtr<idEntity> idFireSpread::burnt_t::ent`
+- member `qhandle_t idFireSpread::burnt_t::modelDef` that knows it already
+- struct `struct idFireSpread::fire_t`
+- member `idEntityPtr<idEntity> idFireSpread::fire_t::attacker` who gets the blame
+- member `idEntityPtr<idEntity> idFireSpread::fire_t::ent`
+- member `idSoundEmitter *idFireSpread::fire_t::emitter`
+- member `int idFireSpread::fire_t::endTime`
+- member `int idFireSpread::fire_t::nextHeat`
+- member `int idFireSpread::fire_t::nextHurt`
+- member `int idFireSpread::fire_t::numFlames` not saved, Show() makes them again
+- member `int idFireSpread::fire_t::pool` id of the oil that burns, 0 = ent does
+- member `int idFireSpread::fire_t::startTime`
+- member `propMaterial_t idFireSpread::fire_t::material`
+- member `qhandle_t idFireSpread::fire_t::lightDef`
+- member `qhandle_t[3] idFireSpread::fire_t::flames`
+- struct `struct idFireSpread::leak_t`
+- member `float idFireSpread::leak_t::oil` square units of floor that are left in it
+- member `idEntityPtr<idEntity> idFireSpread::leak_t::barrel`
+- member `idVec3 idFireSpread::leak_t::hole` in the space of the barrel
+- struct `struct idFireSpread::pool_t` oil on the floor
+- member `bool idFireSpread::pool_t::burnt`
+- member `float idFireSpread::pool_t::drawn`
+- member `float idFireSpread::pool_t::full` the radius it spreads to
+- member `float idFireSpread::pool_t::heat`
+- member `float idFireSpread::pool_t::radius`
+- member `idVec3 idFireSpread::pool_t::normal`
+- member `idVec3 idFireSpread::pool_t::origin`
+- member `int idFireSpread::pool_t::id`
+- struct `struct idFireSpread::warm_t` something that gets warm
+- member `float idFireSpread::warm_t::heat` 1 = it catches fire
+- member `idEntityPtr<idEntity> idFireSpread::warm_t::ent`
+- member `int idFireSpread::warm_t::time`
+
 ## neo/game_shared/Flesh.cpp (ours)
 
 - variable `idCVar g_tearDangle` how much torn flesh stays dangling from the body by a strand (0 = all of it falls off)
 - constant `static const float FLESH_PULL` of a strand while the piece is torn off, 1/s^2
 - constant `static const float FLESH_RADIUS` of a corner against the level
+- constant `static const float SETTLED_MOVE` units: flesh whose middle stays within this for SETTLED_TIME lies there, even if it creeps
 - constant `static const float SPLAT_SPEED` units/s that the level has to take off a piece for it to be heard
 - constant `static const int FLESH_ITERATIONS`
 - constant `static const int FLESH_STILL_FRAMES`
 - constant `static const int LOOSE_TIME` ms until loose flesh falls off by its own weight
 - constant `static const int MAX_SPLATS` per piece: the landing, and where it slaps down after that
+- constant `static const int SETTLED_TIME` ms
 - constant `static const int STRAND_SHRINK` ms
 - constant `static const int SWING_TIME` ms that dangling flesh swings at most after what it hangs on has moved
 - cvar `g_tearStretch "1"` how far flesh stretches before it splits: lower = small lumps, higher = long strips and big flaps
@@ -697,6 +1088,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idTornFlesh::hook` where that is now
 - member `idVec3 idTornFlesh::localHinge` loose flesh hangs on this side
 - member `idVec3 idTornFlesh::localOut`
+- member `idVec3 idTornFlesh::settledAt` where its middle was when it last went anywhere, and when that was; not saved
 - member `idVec3[32] idTornFlesh::homes` where the corners would be if nothing had happened
 - member `idVec3[72] idTornFlesh::points`
 - member `idVec3[72] idTornFlesh::velocities`
@@ -705,6 +1097,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idTornFlesh::hookTime` when it moved the last time
 - member `int idTornFlesh::nextSplat`
 - member `int idTornFlesh::numFaces`
+- member `int idTornFlesh::settledTime`
 - member `int idTornFlesh::splats` how often it was heard landing, and when it may be again; not saved
 - member `int idTornFlesh::startTime` of the state
 - member `int idTornFlesh::state`
@@ -730,6 +1123,17 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idTornFlesh::strand_s::local` where it points to after it snapped, in the space of its cell
 - member `int idTornFlesh::strand_s::holds`
 - member `int idTornFlesh::strand_s::snapTime` or then
+
+## neo/game_shared/GameSteps.cpp (ours)
+
+- variable `const gameRateService_t *gameRate` NULL with an engine that doesn't have it
+- variable `static const char *[3] gameHzValues` not as its list of values: a number with one, set by the config before the game library is loaded, becomes the place in the list
+- cvar `g_gameHz "120"` steps of the game logic a second, from the next level start or load on: 120, or 60 = the original rate, about half the processor time. Everything takes the same time with both. Multiplayer always runs at 60
+- method `float idGameLocal::StepFactor( float factor60 ) const` what a value multiplied by factor60 in every 60 Hz tic is multiplied by in this step
+- method `float idGameLocal::Tic60Seconds( void ) const` how long what only runs with newTic60 has to go on by
+- method `void idGameLocal::InitStepLength( int hz )`
+- method `void idGameLocal::SetGameHz( bool fromSaveGame )` Before a level is loaded. Savegames hold times and the number of the step, both go on from there at the new rate.
+- method `void idGameLocal::UpdateTic60( void )` Wherever framenum changes. The steps with newTic60 fall on the very milliseconds the 60 Hz ones had.
 
 ## neo/game_shared/GlassBits.cpp (ours)
 
@@ -763,6 +1167,7 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idGlassBits`
 - typedef `typedef struct glassBit_s idGlassBits::glassBit_t`
 - typedef `typedef struct glassPoly_s idGlassBits::glassPoly_t` a flat convex piece: x and y in the plane of the glass, z and w = the texture coordinates
+- method `bool idGlassBits::IsMoving( void ) const`
 - method `const idBounds &idGlassBits::GetBounds( void ) const`
 - method `int idGlassBits::Num( void ) const`
 - member `idBounds idGlassBits::bounds`
@@ -989,6 +1394,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - function `static bool SkinTrace( idEntity *ent, const idVec3 &from, const idVec3 &to, modelTrace_t &tr )` Where a line meets the skin of an animated model
 - function `static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind )` Lit and wet; older gore packs only have the unlit ones
+- function `static const idMaterial *GroundDecalMaterial( const char *name, bloodKind_t kind )` A scanned stain for the floor, NULL without the pack
 - function `static idVec3 GoreGravityDir( void )` Direction of gravity (maps can change it)
 - function `static int MaxDecals( void )` Decals projected per frame: each one costs CPU time
 - function `static void SkinStain( idEntity *ent, const idMaterial *material, const idVec3 &point, const idVec3 &normal, const idVec3 &down, float width, float length, int joint, int shape, int id )` One stain on the skin at a point. down: the long side of it, in world space like the rest
@@ -1000,6 +1406,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const float SPRAY_SPEED` units per second
 - constant `static const float TRAIL_PIECE` longest straight piece
 - constant `static const float TRAIL_STEP` units
+- constant `static const int GROUND_DROPS` scanned stains in their pack, see tools/gore/scanned_stains.py
+- constant `static const int GROUND_FLOORS`
 - constant `static const int MAX_BODY_SOAKS`
 - constant `static const int MAX_BODY_TRAILS` on one body
 - constant `static const int MAX_POOLS` that can still grow; their stains stay
@@ -1012,6 +1420,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_bloodExitWounds "1"` blood spurts out of the far side of a body, where the shot leaves it (0 = out of the side that was hit)
 - cvar `g_bloodKinds "1"` spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)
 - cvar `g_bloodPools "1"` how large the pools get that spread under bleeding bodies (0 = none)
+- cvar `g_bloodScannedStains "1"` blood leaves stains with scanned shapes on floors (needs zz_d3r_blood_stains.pk4; 0, or without the pack = the drawn ones, as on walls)
 - cvar `g_bodyBlood "1"` how much blood runs down bodies from their wounds and stains skin and clothes, living or dead (0 = only a streak where liquid blood touches a dead body)
 - cvar `g_bodySoak "1"` how far blood spreads over a body around each wound while it bleeds (0 = a small stain that doesn't grow)
 - cvar `g_gore "1"` how much gore there is, blood, wounds and guts: 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x
@@ -1255,48 +1664,93 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game_shared/Horror.cpp (ours)
 
+- typedef `typedef struct attacker_t attacker_t` what the director knows about a monster that is after the player
+- variable `static idEcsPool<attacker_t> attackers`
 - constant `static const float HORROR_AMBUSH_DIST` an unseen monster this close makes a lamp fail
 - constant `static const float HORROR_FIGHT_DIST` an attacker further away hasn't begun the fight yet, or has lost the player
 - constant `static const float HORROR_LAMP_FAR`
 - constant `static const float HORROR_LAMP_NEAR` a lamp right over the player leaves him blind
 - constant `static const float HORROR_LAMP_OTHER` another lamp must be this close, or the first one only flickers
 - constant `static const float HORROR_THREAT_DIST`
+- constant `static const float PACE_CLOSE_DIST` who stands this close waits less long, it would look foolish
+- constant `static const float PACE_DESPERATE` strength longest pauses
+- constant `static const float PACE_FULL_CLIPS` this many full clips are plenty
+- constant `static const float PACE_HARM_SEC` how long a hit is remembered
+- constant `static const float PACE_HUNT_DIST`
+- constant `static const float PACE_HUNT_WAY`
+- constant `static const float PACE_STRONG` attacks come sooner
+- constant `static const float PACE_WELL_OFF` no pauses, the original game's pace
 - constant `static const float PEACE_GAP` minutes without a scare once the invasion has begun
 - constant `static const float SCARE_CALM` tension: half a minute after a fight
 - constant `static const float SCARE_PATIENCE` minutes that a scare may wait for its moment
 - constant `static const int HORROR_CHECK_MSEC`
+- constant `static const int PACE_AIM_MSEC` a turn without a shot is over after this
+- constant `static const int PACE_APART_MSEC` between a scare and a hunter, either way
+- constant `static const int PACE_ASKING_MSEC` one that has asked so lately still wants to
+- constant `static const int PACE_CLOSE_WAIT`
+- constant `static const int PACE_DONE_MSEC` or sooner, if it doesn't ask for more
+- constant `static const int PACE_FORGET_MSEC` one that hasn't asked for so long has lost sight of the player
+- constant `static const int PACE_GAP_MSEC` attacks from the start of one attack to the next, for a desperate player
+- constant `static const int PACE_HUNT_MSEC` between two, up to twice as long
+- constant `static const int PACE_LOOK_MSEC` how often one is looked for
+- constant `static const int PACE_LULL_MSEC` a strong player gets no longer pause
+- constant `static const int PACE_MAX_WAIT`
+- constant `static const int PACE_OVER_MSEC` and one with shots this long after the last
+- constant `static const int PACE_QUIET_MSEC` hunters
+- constant `static const int PACE_REACH_MSEC`
+- constant `static const int PACE_STRIKE_MSEC` from one strike at a desperate player to the next, whoever strikes
+- constant `static const int PACE_TURN_MSEC` gunmen stop firing at a desperate player after this
 - constant `static const int PEACE_FADE_MSEC` how long the light takes to go when the invasion begins
 - constant `static const int SCARE_CHECK_MSEC`
 - constant `static const int SCARE_LEVEL_MSEC` the start of a level belongs to the level
 - cvar `g_fear "1"` tells the renderer how hurt and threatened the player is (r_vkFearEffects sets the strength)
+- cvar `g_fightPace "1"` fights follow the player's health and ammunition: pauses between attacks when both run low, sooner attacks when there is plenty; 0 = monsters attack as often as they like, the original behavior
 - cvar `g_inCutscene "0"` internal: a cutscene is playing (r_vkCinematicDOF)
 - cvar `g_lampFailures "1"` lamps buzz and die for a few seconds near unseen monsters and when it has been quiet for too long: 0 = never, 1 = now and then, 2 = twice as often. Lamps that a level's scripts control are left alone
 - cvar `g_scareClock ""` internal: minutes played, when the next scare is due, when each one was last
 - cvar `g_scares "1"` scares in quiet moments (g_scare*): 0 = never, 1 = about every ten minutes, 2 = twice as often
 - cvar `g_showScares "0"` prints what the horror director plans and does
+- struct `struct attacker_t` what the director knows about a monster that is after the player
+- member `bool attacker_t::fired` in this turn
+- member `bool attacker_t::mayWait` it can come closer meanwhile
+- member `int attacker_t::lastAsked`
+- member `int attacker_t::lastSign` last time it was seen attacking
+- member `int attacker_t::nextReachCheck`
+- member `int attacker_t::seenAttack` its lastAttackTime when looked at
+- member `int attacker_t::turnStart` 0 = it isn't attacking
+- member `int attacker_t::waitStart` since when it wants to attack and may not, 0 = it doesn't
 - method `bool idHorrorDirector::IsDeadEnd( idPlayer *player ) const`
 - method `bool idHorrorDirector::IsPeace( void ) const` The stories begin on a base where everything still works, and the first fright belongs to them. Looks at what is in the level, not at something noted earlier, so that it is right in a loaded game too.
 - method `bool idHorrorDirector::IsQuiet( idPlayer *player ) const`
+- method `bool idHorrorDirector::MayAttack( idAI *ai )` asked by a monster that wants to shoot, throw or leap at its enemy and could do it now; false = not yet
+- method `bool idHorrorDirector::MayHunt( idAI *ai, idPlayer *player ) const` A monster that stands or walks about and would come if it heard a shot. Those that a level holds back for a moment of its own stay where they are.
+- method `bool idHorrorDirector::MayStrike( const idAI *ai )` the same for claws, teeth and clubs
 - method `bool idHorrorDirector::StartFailure( idPlayer *player )` Picks a lamp the player can see the light of. False when there is none that may fail.
 - method `float idHorrorDirector::Readiness( int scare ) const` 0 = not yet or switched off
 - method `idHorrorDirector::idHorrorDirector( void )`
 - method `int idHorrorDirector::PickScare( void ) const` The longer ago the likelier, never one that has been a short while ago.
+- method `static bool idHorrorDirector::IsBoss( const idAI *ai )`
 - method `static bool idHorrorDirector::IsOn( int scare )`
+- method `static bool idHorrorDirector::IsWayOpen( const idAI *ai, idPlayer *player )` The map of ways only knows about locked doors. A panel that a script opens later looks open to it, so the way is walked along here.
 - method `static float idHorrorDirector::LightAt( const idVec3 &point )` the light of the lamps that reaches a point, about 0..1 per lamp; without the player's flashlight
 - method `void idHorrorDirector::Begin( idPlayer *player )` The first frame of a level, new or loaded. Still behind the loading screen.
 - method `void idHorrorDirector::Clear( void )` new map, loaded game
 - method `void idHorrorDirector::Direct( idPlayer *player )`
+- method `void idHorrorDirector::HurryAttack( idPlayer *player )` The scripts note in nextAttack when they want to shoot or throw again. Monsters without it only strike or leap.
 - method `void idHorrorDirector::Plan( bool missed )` When the next one is due. Now and then nothing happens for a very long time.
 - method `void idHorrorDirector::PlayerStepped( idPlayer *player, const idSoundShader *sound )`
 - method `void idHorrorDirector::PrintState( void ) const`
 - method `void idHorrorDirector::ReadClock( void )`
 - method `void idHorrorDirector::RunFrame( idPlayer *player )`
+- method `void idHorrorDirector::SendHunter( idPlayer *player )` It has been quiet for long and the player is well off: somebody nearby has heard them.
 - method `void idHorrorDirector::Started( int scare )`
 - method `void idHorrorDirector::TestScare( const char *name, const char *how )` "scare": as soon as it can happen here
 - method `void idHorrorDirector::UpdateFear( idPlayer *player )`
 - method `void idHorrorDirector::UpdateLamps( void )`
 - method `void idHorrorDirector::UpdatePeaceLight( void )` Tells the renderer how much of the light from before the invasion is left (r_vkPeaceLight). A game that was saved after the invasion has no peaceEnd, so it is dark from its first frame.
+- method `void idHorrorDirector::UpdateStrength( idPlayer *player )`
 - method `void idHorrorDirector::UpdateTension( idPlayer *player )`
+- method `void idHorrorDirector::WatchAttacker( idAI *ai )` For everyone who is after the player. Attacks that nobody asked for, like strikes and shots from behind cover, count too.
 - method `void idHorrorDirector::WatchPeace( void )`
 - method `void idHorrorDirector::WriteClock( void )` The engine saves its settings each time one of them changes, so not often.
 
@@ -1317,22 +1771,33 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idHorrorDirector::due`
 - member `float idHorrorDirector::fear` 0..1, shown
 - member `float idHorrorDirector::giveUp` minute in which another one is tried
+- member `float idHorrorDirector::recentHarm` health lost lately
+- member `float idHorrorDirector::relief` 0 = attacks come as they like .. 1 = as few as possible
 - member `float idHorrorDirector::sentFear`
 - member `float idHorrorDirector::sentPeace`
+- member `float idHorrorDirector::strength` the pace of fights 0..1, how well the player is off
 - member `float idHorrorDirector::tension` 0..2, rises in a fight, falls afterwards
 - member `float idHorrorDirector::threat` 0..1, wanted
 - member `float idHorrorDirector::written`
 - member `float[6] idHorrorDirector::last`
 - member `int idHorrorDirector::company` NOT_ALONE, BOSS
+- member `int idHorrorDirector::hunterSent` 0 = none yet
+- member `int idHorrorDirector::lastAttack` on the player, by anybody
 - member `int idHorrorDirector::lastDanger` last time an attacker or damage was around
 - member `int idHorrorDirector::lastHealth`
+- member `int idHorrorDirector::lastHurry` when an attack was last brought forward
 - member `int idHorrorDirector::levelStart`
 - member `int idHorrorDirector::nextCheck`
 - member `int idHorrorDirector::nextFailure` not before
+- member `int idHorrorDirector::nextHunter`
 - member `int idHorrorDirector::nextPeaceCheck`
 - member `int idHorrorDirector::nextScareCheck`
+- member `int idHorrorDirector::nextStrike` not before
+- member `int idHorrorDirector::nextTurn` not before
+- member `int idHorrorDirector::numTurns` monsters that are attacking
 - member `int idHorrorDirector::peaceEnd` when that was seen to happen, 0 = not in this session
 - member `int idHorrorDirector::running` index into scares, -1 = none
+- member `int idHorrorDirector::scareEnd` 0 = none yet
 - member `int idHorrorDirector::test` index, -1 = none
 - member `int idHorrorDirector::wanted` the one that waits for its moment, -1 = none
 - constant `idHorrorDirector::BOSS = 2` scares
@@ -1356,11 +1821,91 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const char *mapGlass_s::entity`
 - member `const char *mapGlass_s::map`
 
+## neo/game_shared/NetSmooth.cpp (ours)
+
+- typedef `typedef struct movedBody_s movedBody_t` The physics stay where they are: only what bullets are tested against moves, so nobody gets pushed, stuck or triggers anything in the past.
+- function `static void NetSmooth_Show( int delay, int age )` the same on the server and on a client, to compare the two
+- function `static void Rewind_Move( idEntity *ent, const idVec3 &center, const idVec3 &place, const idMat3 &turn )` turns the body by turn around center and puts center at place
+- function `static void Rewind_Place( idEntity *ent, const idVec3 &origin, const idMat3 &axis )`
+- variable `static int numMoved`
+- variable `static movedBody_t[64] moved` body and head
+- constant `static const float ERROR_KEEP` of a wrong guess, per frame
+- constant `static const float ERROR_MAX` more than that is shown at once
+- constant `static const float JUMP_DISTANCE` a teleport or respawn is farther than this plus
+- constant `static const float JUMP_SPEED` this many units per msec
+- constant `static const float REWIND_MIN_MOVE` units, less isn't worth moving the body
+- constant `static const float REWIND_MIN_TURN` degrees
+- constant `static const int DELAY_DOWN`
+- constant `static const int DELAY_SNAP`
+- constant `static const int DELAY_UP` msec per frame, slow enough that nobody sees the time bend
+- constant `static const int SEND_AGAIN` the server forgets it at a new map
+- constant `static const int SEND_DIFFERENCE` msec
+- constant `static const int SEND_SOON`
+- cvar `net_clientInterpolate "1"` draw the other players between known places, a little in the past. 0 = guess ahead and correct like the original game
+- cvar `net_showSmoothing "0"` print where the other players are drawn
+- cvar `si_rewind "250"` bullets are tested against where the shooter saw the others, up to so many milliseconds ago. 0 = like the original game
+- method `static void idNetRewind::Begin( const idEntity *shooter, int time )` puts the bodies of the other players where the shooter saw them at that time. Always followed by End
+- method `static void idNetRewind::End( void )`
+- method `static void idNetRewind::ReadViewDelay( int clientNum, const idBitMsg &msg )` a client says how far in the past it draws the others
+- method `static void idNetRewind::Record( void )` the server, after each frame
+- method `bool idNetTrack::Draw( int time )` call for each new frame. Corrects guesses that were wrong without a jerk
+- method `bool idNetTrack::Get( int time, idVec3 &origin, idAngles &angles ) const` where it was, false if nothing is known
+- method `idNetTrack::idNetTrack( void )`
+- method `void idNetTrack::Add( int time, bool known, const idVec3 &origin, const idAngles &angles, const idEntity *carrier )` a place later than the ones after it replaces them: the prediction starts again at every snapshot
+- method `void idNetTrack::Clear( void )`
+- method `void idNetTrack::Resolve( const netPlace_t &place, idVec3 &origin ) const` Lifts are drawn where they are now, so who stands on one is drawn on it and not where the lift was.
+- method `bool idNetView::IsActive( void ) const` Without the server's help everybody would have to aim ahead of what they see, so the original way is the better one there.
+- method `idNetView::idNetView( void )`
+- method `void idNetView::Clear( void )`
+- method `void idNetView::Observe( int age )` how old the newest known place of something is that is drawn in this frame
+- method `void idNetView::Think( void )` after each new frame of the client
+- struct `struct movedBody_s` The physics stay where they are: only what bullets are tested against moves, so nobody gets pushed, stuck or triggers anything in the past.
+- member `idMat3 movedBody_s::oldAxis`
+- member `idVec3 movedBody_s::newOrigin`
+- member `idVec3 movedBody_s::oldOrigin`
+- member `int movedBody_s::entityNumber`
+- member `int movedBody_s::spawnId`
+
+## neo/game_shared/NetSmooth.h (ours)
+
+- typedef `typedef struct netPlace_s netPlace_t` Smooth movement of what other computers control, and fair shots at it. A client is ahead of the newest it knows about the others, so id's code guesses where they are and corrects the guess with every snapshot. That shows as jerks. Here they are drawn a little in the past instead, between places that are known: idNetTrack where one thing was, and where to draw it idNetView how far in the past, ...
+- variable `idNetView netView`
+- class `class idNetRewind`
+- class `class idNetTrack`
+- method `const idAngles &idNetTrack::GetDrawAngles( void ) const`
+- method `const idVec3 &idNetTrack::GetDrawOrigin( void ) const`
+- method `int idNetTrack::GetKnownTime( void ) const`
+- member `idAngles idNetTrack::anglesError`
+- member `idAngles idNetTrack::drawAngles`
+- member `idVec3 idNetTrack::drawOrigin`
+- member `idVec3 idNetTrack::originError` what is left of a wrong guess
+- member `int idNetTrack::drawTime` -1 = not drawn yet
+- member `int idNetTrack::knownTime` of the newest known place
+- member `int idNetTrack::numPlaces`
+- member `netPlace_t[64] idNetTrack::places` oldest first
+- constant `static const int idNetTrack::MAX_PLACES` about a second
+- class `class idNetView`
+- method `int idNetView::GetDelay( void ) const`
+- member `int idNetView::delay` msec
+- member `int idNetView::frameAge` the oldest of this frame, -1 = none
+- member `int idNetView::numAges` all frames so far
+- member `int idNetView::sentDelay` what the server knows
+- member `int idNetView::sentTime`
+- member `int[128] idNetView::ages`
+- constant `static const int idNetView::MAX_AGES` frames, about two seconds
+- struct `struct netPlace_s` Smooth movement of what other computers control, and fair shots at it. A client is ahead of the newest it knows about the others, so id's code guesses where they are and corrects the guess with every snapshot. That shows as jerks. Here they are drawn a little in the past instead, between places that are known: idNetTrack where one thing was, and where to draw it idNetView how far in the past, ...
+- member `bool netPlace_s::known` false: only guessed by the prediction
+- member `idAngles netPlace_s::angles`
+- member `idVec3 netPlace_s::origin` relative to the lift if there is one
+- member `int netPlace_s::carrier` entity number of the lift it stands on, or ENTITYNUM_NONE
+- member `int netPlace_s::time`
+
 ## neo/game_shared/Organs.cpp (ours)
 
 - typedef `typedef struct organType_s organType_t`
 - function `static const idDeclModelDef *OrganModel( const idDict *def )`
 - function `static const idDict *OrganDef( int type )`
+- variable `idCVar g_tearDebug` prints every tear and every cut
 - variable `static const char *OUT_KEY` bits of organTypes
 - variable `static const char *SCALE_KEY`
 - variable `static const organType_t[9] organTypes` Their order is the order of the bits in organs_out, which is in savegames: add new ones at the end.
@@ -1440,6 +1985,367 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `idOrgan::MAX_POINTS = 20`
 - constant `idOrgan::NOWHERE = 3`
 
+## neo/game_shared/PlayBot.cpp (ours)
+
+- enum `enum botGoalType_t`
+- enum `enum botState_t`
+- typedef `typedef enum botGoalType_t botGoalType_t`
+- typedef `typedef enum botState_t botState_t`
+- typedef `typedef struct botGoal_s botGoal_t`
+- typedef `typedef struct botMemory_s botMemory_t` what the bot remembers of something it has tried
+- typedef `typedef struct botPress_t botPress_t` a button that has to be pressed at the right moment, or instead of another one
+- typedef `typedef struct botStage_s botStage_t`
+- variable `const screenButtonsService_t *screenButtons` NULL with an engine that doesn't have it
+- variable `static idPlayBotLocal playBot`
+- constant `BOTGOAL_HUNT = 4` a monster, some doors open when it dies
+- constant `BOTGOAL_NONE = 0`
+- constant `BOTGOAL_PLACE = 5` the next place on the route
+- constant `BOTGOAL_SCREEN = 2`
+- constant `BOTGOAL_TALK = 3`
+- constant `BOTGOAL_TOUCH = 1` a trigger or an item
+- constant `BOTSTATE_CHOOSE = 0`
+- constant `BOTSTATE_GO = 1`
+- constant `BOTSTATE_REST = 3` nothing to do right now
+- constant `BOTSTATE_USE = 2` at the goal
+- constant `static const float FIGHT_DIST`
+- constant `static const float USE_DIST` idPlayer::UpdateFocus reaches 80
+- constant `static const int MAX_BUTTONS`
+- constant `static const int MAX_CINEMATIC` seconds, the longest of id's takes about three minutes
+- constant `static const int NODES_PER_TIC`
+- cvar `g_playBot "0"` a bot plays the level instead of you, to find crashes and dead ends, see docs/PlaytestBot.md
+- cvar `g_playBotDebug "0"` prints everything the bot decides
+- cvar `g_playBotFight "1"` the bot shoots at monsters, 0 = it runs past them
+- cvar `g_playBotPatience "150"` seconds of game time without any progress until the bot calls it a dead end
+- cvar `g_playBotSave "60"` the bot saves the game this often, in seconds of game time, 0 = only at a dead end
+- struct `struct botGoal_s`
+- member `botGoalType_t botGoal_s::type`
+- member `idEntityPtr<idEntity> botGoal_s::ent`
+- member `idVec3 botGoal_s::look`
+- member `int botGoal_s::cost`
+- member `int botGoal_s::key` spawnId of the entity, or minus the number of the place
+- member `int botGoal_s::node`
+- member `int botGoal_s::screen` renderEntity_t::gui
+- struct `struct botMemory_s` what the bot remembers of something it has tried
+- method `botMemory_s::botMemory_s( void )`
+- member `int botMemory_s::fought` milliseconds of shooting at it
+- member `int botMemory_s::nextTime`
+- member `int botMemory_s::tries`
+- member `std::map<std::string, int> botMemory_s::pressed` buttons of a screen
+- struct `struct botPress_t` a button that has to be pressed at the right moment, or instead of another one
+- member `float botPress_t::at`
+- member `float botPress_t::hold` seconds
+- member `float botPress_t::wait` seconds until the next one
+- member `int botPress_t::axis`
+- member `std::string botPress_t::button`
+- member `std::string botPress_t::ent`
+- member `std::string botPress_t::mover` held down until this entity is at the place, "" = just the time
+- struct `struct botStage_s`
+- member `idStr botStage_s::on` entity that opens this part of the route, may be empty
+- member `std::vector<idVec3> botStage_s::points`
+- method `static bool idPlayBot::MayShoot( const idPlayer *player )`
+- method `static idAI *idPlayBot::FocusedCharacter( const idPlayer *player )`
+- method `static idUserInterface *idPlayBot::FocusedScreen( const idPlayer *player )`
+- method `static void idPlayBot::SessionCommand( const char *command )` the game is about to leave the level
+- method `static void idPlayBot::Think( idPlayer *player )` replaces the player's usercmd for this tic
+- class `class idPlayBotLocal`
+- method `bool idPlayBotLocal::FindPlace( const idVec3 &origin, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindPrey( idEntity *ent, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindScreen( idEntity *ent, int screen, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindTalk( idEntity *ent, botGoal_t &option )`
+- method `bool idPlayBotLocal::FindTouch( idEntity *ent, botGoal_t &option )`
+- method `bool idPlayBotLocal::FloorAt( idVec3 &origin ) const` Moves a place of the route to the floor. Some are written down a little too low, below the floor.
+- method `bool idPlayBotLocal::IsEnemy( idEntity *ent ) const` The people of scripted scenes don't count before they attack, even when they are possessed: a scene may wait for them
+- method `bool idPlayBotLocal::IsOnMover( void ) const`
+- method `bool idPlayBotLocal::IsRiding( void ) const` Not if the lift has jammed, with the player between it and the ceiling for example
+- method `bool idPlayBotLocal::IsStanding( void ) const` A slope too steep to walk on touches the player as well, but whoever is put back there only slides down again.
+- method `bool idPlayBotLocal::NextPlace( idVec3 &origin ) const`
+- method `bool idPlayBotLocal::RepeatPresses( const botPress_t &missing )` The button that comes next isn't there, so a step before it failed: the crane missed the barrel. Does everything since the last time that button was pressed again.
+- method `bool idPlayBotLocal::Waiting( void )` True while a player has to wait as well
+- method `const botPress_t *idPlayBotLocal::NextPress( idEntity *ent ) const` The button of this screen that the route asks for next, or NULL
+- method `float idPlayBotLocal::MoverDist( const botPress_t &press ) const` How far the thing that this button moves still has to go, the sign says in which direction
+- method `int idPlayBotLocal::CurrentNode( void )`
+- method `int idPlayBotLocal::WeaponSlot( const char *name ) const`
+- method `static bool idPlayBotLocal::ScreenPoint( idEntity *ent, int screen, float x, float y, idVec3 &point, idVec3 &normal )` Where a point of a screen is in the level. The reverse of idRenderWorldLocal::GuiTrace.
+- method `static int idPlayBotLocal::Digit( const screenButton_t &button )` The digit that a button of a door's keypad enters, -1 = none
+- method `void idPlayBotLocal::Choose( void )`
+- method `void idPlayBotLocal::Consider( botGoal_t &best, const botGoal_t &option, int extraCost )` What was tried already comes back later, after everything else
+- method `void idPlayBotLocal::DeadEnd( void )`
+- method `void idPlayBotLocal::Done( bool worked )` The goal was reached, or can't be
+- method `void idPlayBotLocal::Fight( idAI *prey )` Shoots at the prey, or at the nearest monster in sight if there is none
+- method `void idPlayBotLocal::Finding( const char *kind, const char *text )` Something the person has to look at. text is a complete sentence without quotes.
+- method `void idPlayBotLocal::Follow( void )` Walks along the path, one place after the other
+- method `void idPlayBotLocal::GiveUpWay( const char *why )`
+- method `void idPlayBotLocal::Go( void )`
+- method `void idPlayBotLocal::Hold( void )` Stays exactly at the goal. Some triggers are no larger than a footprint, and may only start to work later.
+- method `void idPlayBotLocal::LoadRoute( void )` playbot/&lt;level>.route holds places on the way to the exit, the bot goes for them before it tries anything else. Lines "stage" or "stage &lt;entity>", each followed by lines "x y z". Without the file the bot looks around by itself. "press &lt;entity> &lt;button> &lt;hold> &lt;wait>" is for puzzles: these buttons of a screen in this order, seconds held down and until the next one. All other buttons of that ...
+- method `void idPlayBotLocal::Log( const char *kind, const char *fmt )` One line of JSON, fmt holds the fields that belong to this kind of message
+- method `void idPlayBotLocal::LookAt( const idVec3 &point )`
+- method `void idPlayBotLocal::MoveSlowly( const idVec3 &to )` The nearer the slower, to stop right there
+- method `void idPlayBotLocal::MoveTo( const idVec3 &dir, bool run )` Moves without turning, so the bot can shoot at something else meanwhile
+- method `void idPlayBotLocal::NextPoint( void )`
+- method `void idPlayBotLocal::OpenWay( void )` Gets the bot past a dead end, so that it doesn't hide everything behind it
+- method `void idPlayBotLocal::Outfit( void )` The bot can't be killed and doesn't run out of ammunition: it looks for faults in the level, not for a challenge. Weapons are handed out only where the level allows any.
+- method `void idPlayBotLocal::Progress( const char *what )`
+- method `void idPlayBotLocal::PutPlayer( const idVec3 &origin )`
+- method `void idPlayBotLocal::Reset( void )` A level has started or a savegame was loaded
+- method `void idPlayBotLocal::SaveGame( const char *name )`
+- method `void idPlayBotLocal::SessionCommand( const char *command )`
+- method `void idPlayBotLocal::SetState( botState_t newState )`
+- method `void idPlayBotLocal::SkipHoles( void )` The routes were written down roughly, some of their places lie outside of the level
+- method `void idPlayBotLocal::Think( idPlayer *player )`
+- method `void idPlayBotLocal::Use( void )`
+- method `void idPlayBotLocal::UseScreen( void )` Presses the buttons one after the other. When one of them sets something in motion the bot looks at the level again first, because the next button may undo it.
+- member `bool idPlayBotLocal::cinematicReported`
+- member `bool idPlayBotLocal::dropped` and it got there by falling, an airlock is no trap
+- member `bool idPlayBotLocal::routeDone`
+- member `botGoal_t idPlayBotLocal::goal`
+- member `botPress_t idPlayBotLocal::pressing` the one that is being done
+- member `botState_t idPlayBotLocal::state`
+- member `float idPlayBotLocal::climbLeft` and how far that was when it last got on
+- member `float idPlayBotLocal::holdTime`
+- member `float idPlayBotLocal::moverSide` where the mover came from
+- member `float idPlayBotLocal::waitTime`
+- member `idAngles idPlayBotLocal::view`
+- member `idPlayBotGrid idPlayBotLocal::grid`
+- member `idPlayer *idPlayBotLocal::player`
+- member `idVec3 idPlayBotLocal::aim`
+- member `idVec3 idPlayBotLocal::airOrigin`
+- member `idVec3 idPlayBotLocal::detourOrigin`
+- member `idVec3 idPlayBotLocal::fallOrigin` put back here after the last fall
+- member `idVec3 idPlayBotLocal::hopDir` the way down from something the bot stands on
+- member `idVec3 idPlayBotLocal::lastOrigin`
+- member `idVec3 idPlayBotLocal::rideOrigin`
+- member `idVec3 idPlayBotLocal::safeOrigin` the last place the bot stood at, see Think
+- member `idVec3 idPlayBotLocal::wideOrigin` where it was before it fell into something
+- member `int idPlayBotLocal::airTime`
+- member `int idPlayBotLocal::changes` grid.NumChanges when the bot came to the screen
+- member `int idPlayBotLocal::cinematicTime` waiting
+- member `int idPlayBotLocal::climbNode` the end of the ladder it is on
+- member `int idPlayBotLocal::digit`
+- member `int idPlayBotLocal::doorState` grid.DoorState before the button
+- member `int idPlayBotLocal::doorTime`
+- member `int idPlayBotLocal::focusTime`
+- member `int idPlayBotLocal::hopTime` until then
+- member `int idPlayBotLocal::jumpTime`
+- member `int idPlayBotLocal::lastFrame`
+- member `int idPlayBotLocal::lastTime`
+- member `int idPlayBotLocal::mostReached`
+- member `int idPlayBotLocal::nextLogTime`
+- member `int idPlayBotLocal::nextSaveTime`
+- member `int idPlayBotLocal::numDetours` had to choose another way without getting anywhere
+- member `int idPlayBotLocal::numFalls`
+- member `int idPlayBotLocal::numFindings`
+- member `int idPlayBotLocal::numNew` buttons of the screen that were never pressed
+- member `int idPlayBotLocal::numPresses`
+- member `int idPlayBotLocal::numSaves`
+- member `int idPlayBotLocal::pathIndex`
+- member `int idPlayBotLocal::pathTime` when the last place on it was reached
+- member `int idPlayBotLocal::pdaTime`
+- member `int idPlayBotLocal::point`
+- member `int idPlayBotLocal::pressRetries`
+- member `int idPlayBotLocal::pressTime`
+- member `int idPlayBotLocal::progressTime`
+- member `int idPlayBotLocal::rideTime` when the lift below the player last made way
+- member `int idPlayBotLocal::safeTime`
+- member `int idPlayBotLocal::stage`
+- member `int idPlayBotLocal::startTime`
+- member `int idPlayBotLocal::stateTime` when it began
+- member `int idPlayBotLocal::targetHealth`
+- member `int idPlayBotLocal::targetKey` fighting
+- member `int idPlayBotLocal::targetTime`
+- member `int idPlayBotLocal::trapped` how many times in a row there was nothing to do in a small part of the level
+- member `int idPlayBotLocal::weaponSlot`
+- member `int idPlayBotLocal::weaponTime`
+- member `int idPlayBotLocal::wideReached` places it could reach from there
+- member `std::map<int, botMemory_t> idPlayBotLocal::memory`
+- member `std::map<std::string, int> idPlayBotLocal::seen` for idea of what counts as progress
+- member `std::string idPlayBotLocal::button` using a screen
+- member `std::vector<botPress_t> idPlayBotLocal::pressed` the ones done, to repeat a part of a puzzle that failed
+- member `std::vector<botPress_t> idPlayBotLocal::presses` in the order they are needed, gone once done
+- member `std::vector<botStage_t> idPlayBotLocal::stages` the route
+- member `std::vector<int> idPlayBotLocal::path` the way
+- member `usercmd_t idPlayBotLocal::cmd`
+
+## neo/game_shared/PlayBot.h (ours)
+
+- class `class idPlayBot` Plays a level from start to exit instead of the player (g_playBot 1), to find crashes and dead ends. It only uses the controls a player has: it walks, looks, clicks and shoots. Where it can't go on, it writes down where and why, saves the game there, then opens the way by force so that the rest of the level is tested as well. Everything it has to say starts with PLAYBOT in the console; ...
+
+## neo/game_shared/PlayBotGrid.cpp (ours)
+
+- variable `static const int[5] moveCost` on top of the distance, by botMove_t
+- constant `static const float WALKABLE` the steepest floor, as in idPhysics_Player
+- constant `static const int WATCH_TIME` milliseconds between two looks at what moves
+- method `bool idPlayBotGrid::IsDoorLocked( int node ) const` ... and walking up to it doesn't open it
+- method `bool idPlayBotGrid::IsDoorShut( int node ) const` the door is in the way now
+- method `bool idPlayBotGrid::IsLadderShaft( const idVec3 &pos ) const`
+- method `bool idPlayBotGrid::Step( int index, const idVec3 &raised, bool crouch, int height, int dx, int dy, int side )` Tries to get into the cell beside a place, height units above its floor. Returns true if nothing is left to try.
+- method `botLand_t idPlayBotGrid::Land( const idVec3 &from, float depth, bool crouch, idVec3 &origin ) const` Lets the player down from a point in the air. BOTLAND_HOLE = there is no floor, BOTLAND_STEEP = none to stand on.
+- method `class idDoor *idPlayBotGrid::DoorAt( int node, doorState_t *state ) const` The door in the way at a place. If several leaves are, the one that doesn't open.
+- method `idPlayBotGrid::idPlayBotGrid( void )`
+- method `int idPlayBotGrid::AddNode( const idVec3 &origin, bool crouch, bool always )` Returns the place that is already there, if there is one. -1 = it kills, only a player who is there already gets it (always).
+- method `int idPlayBotGrid::DoorState( void ) const` A number that changes when a door nearby moves, is locked or is unlocked
+- method `int idPlayBotGrid::Nearest( const idVec3 &origin, float maxDist, float maxHeight ) const`
+- method `int idPlayBotGrid::NearestReached( const idVec3 &origin ) const`
+- method `int idPlayBotGrid::Search( int from, bool throughLocked )` cost of the way from there to every place. With throughLocked the locked doors are treated as open. returns the number of places reached
+- method `int idPlayBotGrid::Seed( const idVec3 &origin )` adds a place that nothing leads to yet
+- method `static bool idPlayBotGrid::IsLocked( class idDoor *door )`
+- method `static bool idPlayBotGrid::IsPassable( idEntity *ent )` True for what gets out of the player's way sooner or later
+- method `static class idDoor *idPlayBotGrid::DoorEntity( const botDoor_t &door )`
+- method `static idBounds idPlayBotGrid::PlayerBounds( bool crouch )`
+- method `void idPlayBotGrid::AddEdge( int from, int to, botMove_t move, int extraCost )`
+- method `void idPlayBotGrid::Changed( const idBounds &bounds )` Something appeared, vanished or moved here: forgets the places it blocks and tries the ones around it again
+- method `void idPlayBotGrid::Clear( void )`
+- method `void idPlayBotGrid::DisablePassable( void )`
+- method `void idPlayBotGrid::EnablePassable( void )`
+- method `void idPlayBotGrid::Expand( int index )`
+- method `void idPlayBotGrid::Gap( int index, int dx, int dy )` Looks for a floor behind a hole, at about the same height or as low as the player can fall unhurt
+- method `void idPlayBotGrid::Init( void )` call once the level has spawned
+- method `void idPlayBotGrid::Inside( const idBounds &bounds, std::vector<int> &list ) const` player's box touches the bounds
+- method `void idPlayBotGrid::Ladder( int index, int dx, int dy )` Looks for a ladder and follows it up to the first floor beside it
+- method `void idPlayBotGrid::Path( int to, std::vector<int> &path ) const`
+- method `void idPlayBotGrid::Queue( int node )`
+- method `void idPlayBotGrid::Shaft( int index, int dx, int dy )` A hatch above a ladder may have railings, and the only place to get down between two cells
+- method `void idPlayBotGrid::Update( idPlayer *player, int maxNodes )` fills in more of the level
+- method `void idPlayBotGrid::Watch( void )` Finds what has moved since the last time and stands still again
+- method `void idPlayBotGrid::Write( const char *fileName ) const` To look at outside the game. One line for each place: position, whether the last search reached it, crouching, door, where it leads. Then the doors, each after a #.
+
+## neo/game_shared/PlayBotGrid.h (ours)
+
+- enum `enum botMove_t` Where the player can go, found out by trying it. idAAS can't answer that: its areas are made for monsters 48 units wide, and know no jumps, ladders or vents of the player. So the level is filled with places 16 units apart, starting where the player stands. From each place the player's box is moved to the eight around it with the traces that move the player. Doors, characters and loose things ...
+- typedef `typedef enum botMove_t botMove_t` Where the player can go, found out by trying it. idAAS can't answer that: its areas are made for monsters 48 units wide, and know no jumps, ladders or vents of the player. So the level is filled with places 16 units apart, starting where the player stands. From each place the player's box is moved to the eight around it with the traces that move the player. Doors, characters and loose things ...
+- typedef `typedef struct botEdge_s botEdge_t`
+- typedef `typedef struct botNode_s botNode_t`
+- constant `BOTMOVE_DROP = 1` down a ledge, there may be no way back
+- constant `BOTMOVE_GAP = 3` a running jump over a hole
+- constant `BOTMOVE_JUMP = 2` onto something up to 44 units high
+- constant `BOTMOVE_LADDER = 4`
+- constant `BOTMOVE_WALK = 0`
+- struct `struct botEdge_s`
+- member `botMove_t botEdge_s::move`
+- member `int botEdge_s::cost`
+- member `int botEdge_s::to`
+- struct `struct botNode_s`
+- member `bool botNode_s::crouch` too low to stand
+- member `bool botNode_s::dead` something moved into it
+- member `bool botNode_s::edge` beside a drop: slowly here
+- member `bool botNode_s::hurts` inside a trigger_hurt
+- member `bool botNode_s::queued` waits for Expand
+- member `bool botNode_s::slide` look for ways that aren't straight too
+- member `botEdge_t[16] botNode_s::edges`
+- member `botMove_t botNode_s::parentMove`
+- member `idVec3 botNode_s::foot` where to stand to climb the ladder beside it
+- member `idVec3 botNode_s::pos` origin of a player standing here
+- member `int botNode_s::bannedUntil` the bot got stuck on the way here
+- member `int botNode_s::cost`
+- member `int botNode_s::door` index of a door that goes through this place, -1 = none
+- member `int botNode_s::numEdges`
+- member `int botNode_s::parent`
+- member `int botNode_s::search` last search
+- member `int[2] botNode_s::cell`
+- constant `static const int botNode_s::MAX_EDGES`
+- class `class idPlayBotGrid`
+- enum `enum idPlayBotGrid::botLand_t`
+- enum `enum idPlayBotGrid::doorState_t`
+- typedef `typedef enum botLand_t idPlayBotGrid::botLand_t`
+- typedef `typedef enum doorState_t idPlayBotGrid::doorState_t`
+- typedef `typedef struct botDoor_s idPlayBotGrid::botDoor_t`
+- typedef `typedef struct botHurt_s idPlayBotGrid::botHurt_t`
+- typedef `typedef struct botWatch_s idPlayBotGrid::botWatch_t`
+- method `bool idPlayBotGrid::IsBusy( void ) const`
+- method `bool idPlayBotGrid::IsReached( int node ) const`
+- method `class idDoor *idPlayBotGrid::DoorAt( int node ) const` NULL if there is none
+- method `const botNode_t &idPlayBotGrid::Node( int index ) const`
+- method `int idPlayBotGrid::Num( void ) const`
+- method `int idPlayBotGrid::NumChanges( void ) const` how often something moved nearby
+- method `static int idPlayBotGrid::Key( int x, int y )` neighbours far apart, unlike idHashIndex::GenerateKey
+- method `void idPlayBotGrid::Ban( int node, int until )`
+- member `idHashIndex idPlayBotGrid::hash`
+- member `int idPlayBotGrid::firstQueued`
+- member `int idPlayBotGrid::nextWatchTime`
+- member `int idPlayBotGrid::numChanges`
+- member `int idPlayBotGrid::searchCount`
+- member `std::vector<botDoor_t> idPlayBotGrid::doors`
+- member `std::vector<botHurt_t> idPlayBotGrid::hurts`
+- member `std::vector<botNode_t> idPlayBotGrid::nodes`
+- member `std::vector<botWatch_t> idPlayBotGrid::watches` by entity number
+- member `std::vector<class idClipModel *> idPlayBotGrid::disabled`
+- member `std::vector<int> idPlayBotGrid::queue`
+- constant `idPlayBotGrid::BOTLAND_FLOOR = 0`
+- constant `idPlayBotGrid::BOTLAND_HOLE = 2`
+- constant `idPlayBotGrid::BOTLAND_STEEP = 1`
+- constant `idPlayBotGrid::DOOR_LOCKED = 2`
+- constant `idPlayBotGrid::DOOR_OPEN = 0`
+- constant `idPlayBotGrid::DOOR_SHUT = 1`
+- constant `static const int idPlayBotGrid::CELL`
+- constant `static const int idPlayBotGrid::JUMP` pm_jumpheight
+- constant `static const int idPlayBotGrid::MAX_FALL` a longer fall kills, see idPlayer::CrashLand
+- constant `static const int idPlayBotGrid::MAX_SHAFT` the same with a ladder in it
+- constant `static const int idPlayBotGrid::NEARBY`
+- constant `static const int idPlayBotGrid::STEP` pm_stepsize and a bit
+- struct `struct idPlayBotGrid::botDoor_s`
+- member `bool idPlayBotGrid::botDoor_s::wasOpen` openBounds is known
+- member `idBounds idPlayBotGrid::botDoor_s::bounds` when the level started
+- member `idBounds idPlayBotGrid::botDoor_s::lastBounds` where it was at the last look
+- member `idBounds idPlayBotGrid::botDoor_s::openBounds` where it stands when it is open
+- member `int idPlayBotGrid::botDoor_s::spawnId`
+- struct `struct idPlayBotGrid::botHurt_s`
+- member `bool idPlayBotGrid::botHurt_s::deadly`
+- member `idBounds idPlayBotGrid::botHurt_s::bounds`
+- member `int idPlayBotGrid::botHurt_s::spawnId`
+- struct `struct idPlayBotGrid::botWatch_s`
+- member `idBounds idPlayBotGrid::botWatch_s::bounds`
+- member `idVec3 idPlayBotGrid::botWatch_s::forward`
+- member `idVec3 idPlayBotGrid::botWatch_s::lastForward`
+- member `idVec3 idPlayBotGrid::botWatch_s::lastOrigin` a quarter of a second ago, to see whether it has come to rest
+- member `idVec3 idPlayBotGrid::botWatch_s::origin`
+- member `int idPlayBotGrid::botWatch_s::contents`
+- member `int idPlayBotGrid::botWatch_s::spawnId`
+
+## neo/game_shared/PoseInertia.cpp (ours)
+
+- function `static idQuat Turn( const idQuat &from, const idVec3 &turn )`
+- function `static idVec3 TurnBetween( const idQuat &from, const idQuat &to )` The rotation that leads from one orientation to the other, the short way, as axis * radians.
+- constant `static const float INERTIA_END` rate * time after which nothing is left to see
+- constant `static const float INERTIA_MAX_MOVE` units a joint may jump, more is meant to be a jump
+- constant `static const float INERTIA_MAX_MOVEVEL`
+- constant `static const float INERTIA_MAX_TURNVEL` radians per second
+- constant `static const float INERTIA_RATE` per second; half of the difference is gone after 60 ms, nearly all after 200
+- constant `static const int INERTIA_MAX_GAP` msec without a pose, then the old one says nothing any more
+- constant `static const int INERTIA_MIN_AGE` msec; a monster that just appeared must not ease out of its default pose
+- method `idPoseInertia::idPoseInertia( void )`
+- method `void idPoseInertia::Begin( idJointQuat *pose )` Goes on for one more tic as before, and remembers how far that is from the new animation.
+- method `void idPoseInertia::Decay( idJointQuat *pose )` A critically damped spring pulls the difference to zero, without swinging past it.
+- method `void idPoseInertia::Reset( void )` forgets the pose: a camera cut, a teleport
+- method `void idPoseInertia::Smooth( idJointQuat *pose, int numJoints, int time, int start )` changes the pose the animations give at that time. start is any number that changes when another animation starts. More than one call per tic is fine. The first joint, the origin, keeps its position: monsters walk by it.
+- method `void idPoseInertia::SubtractSpeed( const idJointQuat *pose )`
+
+## neo/game_shared/PoseInertia.h (ours)
+
+- variable `idCVar g_smoothAnims` idPoseInertia A monster that changes from one animation to the next used to snap: scripts ask for blends of 0 to 4 frames, and a blend that is interrupted jumps to another mix of poses. With this the new animation starts exactly when it always did, but the body arrives with the pose and the speed it had. The difference between the two dies out in about a fifth of a second. It works on the ...
+- class `class idPoseInertia`
+- typedef `typedef struct jointOffset_t idPoseInertia::jointOffset_t`
+- member `bool idPoseInertia::active`
+- member `bool idPoseInertia::needSpeed` the speed of the new animation is known one tic after it starts
+- member `idList<idJointQuat> idPoseInertia::firstTarget` what the animations gave in the tic of the change
+- member `idList<idJointQuat>[3] idPoseInertia::poses` as shown in this tic and in the two before
+- member `idList<jointOffset_t> idPoseInertia::offsets`
+- member `int idPoseInertia::firstTime` of the first pose
+- member `int idPoseInertia::numPoses`
+- member `int idPoseInertia::offsetTime`
+- member `int[2] idPoseInertia::starts` of this tic and the one before
+- member `int[3] idPoseInertia::times`
+- struct `struct idPoseInertia::jointOffset_t`
+- member `idVec3 idPoseInertia::jointOffset_t::move` units
+- member `idVec3 idPoseInertia::jointOffset_t::moveVel`
+- member `idVec3 idPoseInertia::jointOffset_t::turn` axis * radians
+- member `idVec3 idPoseInertia::jointOffset_t::turnVel` per second
+
+## neo/game_shared/PrecacheSpawns.cpp (ours)
+
+- function `static bool PrecacheSpawn( const char *name )` Returns true if the name was that of an entityDef that wasn't loaded yet
+- cvar `g_precacheSpawns "1"` load the monsters and items that the scripts of a level can spawn together with the level, 0 = when they are spawned
+- method `void idProgram::PrecacheSpawns( const idMapFile *map )` what the scripts of this level can spawn (PrecacheSpawns.cpp)
+
 ## neo/game_shared/ProcAnim.cpp (ours)
 
 - function `static jointHandle_t FindFirstJoint( const idAnimator *animator, const char *override, const char *const *names )`
@@ -1491,6 +2397,180 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idProceduralAnim::shiftVel`
 - member `jointHandle_t idProceduralAnim::headJoint`
 - member `jointHandle_t idProceduralAnim::spineJoint`
+
+## neo/game_shared/PropBreak.cpp (ours)
+
+- enum `enum cutKind_t`
+- typedef `typedef enum cutKind_t cutKind_t`
+- typedef `typedef idList<cutTri_t> chunk_t`
+- typedef `typedef struct breakStyle_t breakStyle_t`
+- typedef `typedef struct cutShape_s cutShape_t` Where to cut: a plane, or a ball if it has a radius. A ragged one wanders by that much, but the chunk needs corners that are close enough for it, see Refine().
+- typedef `typedef struct cutTri_t cutTri_t`
+- typedef `typedef struct fold_s fold_t` How a piece of cardboard is bent: it curls, and has a few creases. In the space of the piece, where it lies flat.
+- function `static bool BlocksWay( const idEntity *prop )` Loose props can be pushed out of the way, so the level can't rely on them. One that is fixed may be there to close a way, unless a player gets over it anyway.
+- function `static bool IsPipe( const idEntity *ent, const idMaterial *material )`
+- function `static bool MustStay( const idEntity *prop )` Whatever a level or a script may still want something from.
+- function `static bool SplitChunk( idList<chunk_t *> &chunks, const int num, const idVec3 &normal, const idVec3 &through, const float ragged, const float phase )` Replaces a chunk of the list by its two halves. False if there was nothing to divide.
+- function `static const breakStyle_t *CanBreak( const idEntity *prop )` Not in co-op: the pieces only exist on the server, the others would see the prop vanish.
+- function `static const breakStyle_t *StyleOf( const propMaterial_t material )`
+- function `static float AreaOf( const chunk_t &chunk )`
+- function `static float SizeOf( const idEntity *prop )` 1 = a crate
+- function `static float Toughness( const breakStyle_t &style, const idEntity *prop )` A higher gore level takes less for the same.
+- function `static idBounds BoundsOf( const chunk_t &chunk )`
+- function `static idDebris *SpawnPiece( const renderEntity_t *looks )`
+- function `static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, const idVec3 &middle, const idVec3 &origin, const idMat3 &axis, const fold_t *fold )` Gives the skin of the prop the thickness its material has: an inside, and a rim where it broke.
+- function `static idVec3 BoxSize( const idBounds &bounds )`
+- function `static idVec3 FaceNormal( const cutTri_t &tri )` Its length is twice the area.
+- function `static int CornerKey( idList<idVec3> &corners, idHashIndex &hash, const idVec3 &p )` The same for corners in the same place, which can have several texture coordinates.
+- function `static int LongestAxis( const idVec3 &size )`
+- function `static void CrumbleTri( idGlassBits &bits, const cutTri_t &tri, const idMat3 &entAxis, const idVec3 &entOrigin, const idVec3 &grain, const float bitArea, const float bitLength, const idVec3 &velocity, const float scatter, idRandom2 &random )` Squeezed while it is cut, for bits that are longer than wide. x of the frame is the grain.
+- function `static void CutChunk( const chunk_t &chunk, const cutShape_t &shape, chunk_t &front, chunk_t &back )`
+- function `static void CutUp( const chunk_t &whole, const breakStyle_t &style, const int numPieces, idRandom2 &random, idList<chunk_t *> &chunks )`
+- function `static void FindFlatScreens( const idBounds &bounds, idList<idEntity *> &screens )` A trace goes through the surface of a screen, so what it finds is the case or the wall behind it.
+- function `static void FrameOf( const chunk_t &chunk, idVec3 &origin, idMat3 &axis )` A piece lies flat in the first two axes of its own space, so that the box it collides with fits.
+- function `static void PunchHole( idList<chunk_t *> &chunks, const idVec3 &center, const float radius, const float phase )`
+- function `static void Refine( chunk_t &chunk, const float longest )` Smaller triangles until no edge is longer. An edge is halved for its length alone, so both its triangles do the same.
+- function `static void TakeSides( const chunk_t &whole, idList<chunk_t *> &chunks, int[6] sideAxis )` One chunk for each side of the box around the prop. By place more than by direction, or the grooves of a detailed model would go with the wrong side.
+- variable `static const breakStyle_t[6] breakStyles`
+- variable `static const char *SCREEN_BACK` behind the glass of a screen, and the glass itself
+- variable `static const char *SCREEN_GLASS`
+- constant `CUT_ANYHOW = 0` shards of any shape
+- constant `CUT_GRAIN = 2` and splits into planks along its longer way
+- constant `CUT_SIDES = 1` each side of a box comes off, tears, gets holes and bends
+- constant `static const float CRATE_SIZE` what the table above is about
+- constant `static const float HOLE_RADIUS` of a shot through cardboard
+- constant `static const float LEAK_CHANCE` of a shot into a pipe
+- constant `static const float MAX_STEP_OVER` a player jumps over this
+- constant `static const float TEAR_STEP` between two corners of a torn edge or a fold
+- constant `static const int MAX_BREAK_BITS` of one prop, a trace or so each
+- constant `static const int MAX_BURNING_PIECES` of a prop that burnt when it broke
+- constant `static const int MAX_PROP_TRIS` cutting more would be a hitch
+- cvar `g_propBreak "1"` crates, boxes and other props break by their material, screens shatter, pipes leak steam (0 = as in the original)
+- cvar `g_propPieces "160"` pieces of broken props that stay in the level, the oldest make room
+- struct `struct breakStyle_t`
+- member `const char *breakStyle_t::bounceSound`
+- member `const char *breakStyle_t::breakSound`
+- member `cutKind_t breakStyle_t::cut`
+- member `float breakStyle_t::bitArea`
+- member `float breakStyle_t::bitLength` how many times longer than wide a bit is
+- member `float breakStyle_t::bounce`
+- member `float breakStyle_t::crumble` share of it that ends up as bits
+- member `float breakStyle_t::mass` of a piece
+- member `float breakStyle_t::thickness` of the walls. 0 = solid
+- member `float breakStyle_t::toughness` damage that a crate of it takes
+- member `int breakStyle_t::numPieces` with a body, of something the size of a crate
+- member `propMaterial_t breakStyle_t::material`
+- struct `struct cutShape_s` cutShape_t Where to cut: a plane, or a ball if it has a radius. A ragged one wanders by that much, but the chunk needs corners that are close enough for it, see Refine().
+- method `float cutShape_s::Distance( const idVec3 &p ) const`
+- member `float cutShape_s::phase`
+- member `float cutShape_s::radius`
+- member `float cutShape_s::ragged`
+- member `idPlane cutShape_s::plane`
+- member `idVec3 cutShape_s::center`
+- struct `struct cutTri_t`
+- member `const idMaterial *cutTri_t::material`
+- member `idDrawVert[3] cutTri_t::v`
+- struct `struct fold_s` fold_t How a piece of cardboard is bent: it curls, and has a few creases. In the space of the piece, where it lies flat.
+- method `void fold_s::Bend( idDrawVert &v ) const`
+- method `void fold_s::Init( const float size, idRandom2 &random )`
+- member `float fold_s::curl` height at one unit from the middle, grows with the square
+- member `float[3] fold_s::creaseAt`
+- member `float[3] fold_s::creaseSlope`
+- member `idVec2 fold_s::curlDir`
+- member `idVec2[3] fold_s::creaseDir`
+- constant `static const int fold_s::NUM_CREASES`
+- method `bool idPropBreaker::Break( idEntity *prop, const idVec3 &point, const idVec3 &dir, const float force )` Breaks it no matter how much it takes. False if it has to stay, or isn't something that breaks
+- method `bool idPropBreaker::ShatterScreens( idEntity *prop, const idVec3 &point, const float reach, const idVec3 &dir, const float force )` The screens of an entity within reach. Its glass falls out except for the jagged rest around the edge, and behind it is nothing but black. True if one broke.
+- method `bool idPropBreaker::Wear( idEntity *prop, const float damage, const idVec3 *hit )` True once it has had enough.
+- method `void idPropBreaker::Clear( void )`
+- method `void idPropBreaker::Explosion( const idVec3 &origin, const idDict &damageDef, const float damageScale )`
+- method `void idPropBreaker::Hit( const trace_t &collision, const idVec3 &dir, const char *damageDefName, const float damageScale )` a shot or a blow. Call it after the damage was done
+- method `void idPropBreaker::Litter( idDebris *piece )` The oldest pieces make room for new ones.
+- method `void idPropBreaker::Restore( idRestoreGame *savefile )`
+- method `void idPropBreaker::Save( idSaveGame *savefile ) const`
+
+## neo/game_shared/PropBreak.h (ours)
+
+- function `bool PropBreak_Break( idEntity *prop, const idVec3 &point, const idVec3 &dir, const float force )`
+- variable `idPropBreaker propBreaker`
+- class `class idPropBreaker`
+- typedef `typedef struct wear_t idPropBreaker::wear_t`
+- member `idList<idEntityPtr<idDebris>> idPropBreaker::pieces` oldest first
+- member `idList<wear_t> idPropBreaker::worn` hit, but not broken yet
+- constant `static const int idPropBreaker::MAX_HITS` remembered of one prop
+- struct `struct idPropBreaker::wear_t`
+- member `float idPropBreaker::wear_t::damage`
+- member `idEntityPtr<idEntity> idPropBreaker::wear_t::prop`
+- member `idList<idVec3> idPropBreaker::wear_t::hits` in the space of the prop, cardboard has holes there
+
+## neo/game_shared/PropMaterial.cpp (ours)
+
+- typedef `typedef struct propWord_t propWord_t`
+- function `const char *PropMaterialName( propMaterial_t material )`
+- function `propMaterial_t PropMaterial( const idEntity *ent )` Of a whole thing. Here the name of the model goes before the surface type: a barrel of fuel has metal surfaces.
+- function `propMaterial_t PropMaterial( const idMaterial *material )` Of a surface. Its type is what an artist said, so it goes before the name.
+- function `static bool HasWord( const char *name, const propWord_t &word )` A number or an underscore after a whole word is fine, models are called tbox4 and flag_mars.
+- function `static bool IsLetter( char c )`
+- function `static const idMaterial *LargestSurface( const idRenderModel *model )` The one with the most area, that is what somebody would say the thing is made of.
+- function `static propMaterial_t FromName( const char *name, bool fuel )`
+- function `static propMaterial_t FromSurfaceType( const idMaterial *material )`
+- variable `static const char *const[11] names` in the order of propMaterial_t
+- variable `static const propWord_t[63] words` The first one that is found counts. The folder is part of the name, so the exceptions of a folder come first.
+- struct `struct propWord_t`
+- member `bool propWord_t::whole` not as part of another word: "oil" is in "soil" and "coil"
+- member `const char *propWord_t::text`
+- member `propMaterial_t propWord_t::material`
+
+## neo/game_shared/PropMaterial.h (ours)
+
+- enum `enum propMaterial_t` Prop Material What a thing is made of, for all that depends on it: how it breaks, whether it burns, whether it dents. There is one answer for all of them, so wood that splinters is also wood that catches fire. id's levels hardly say it. Boxes and paper have a surface type, a few hell textures are wood, and nearly all the rest has none. So the name of the model or the material decides, see ...
+- typedef `typedef enum propMaterial_t propMaterial_t` Prop Material What a thing is made of, for all that depends on it: how it breaks, whether it burns, whether it dents. There is one answer for all of them, so wood that splinters is also wood that catches fire. id's levels hardly say it. Boxes and paper have a surface type, a few hell textures are wood, and nearly all the rest has none. So the name of the model or the material decides, see ...
+- constant `PROP_CARDBOARD = 3` and paper
+- constant `PROP_CLOTH = 4` and upholstery, mattresses, carpets
+- constant `PROP_FLESH = 10`
+- constant `PROP_FUEL = 9` a barrel full of it, only for entities: its surfaces are metal
+- constant `PROP_GLASS = 6`
+- constant `PROP_METAL = 1`
+- constant `PROP_NUM_MATERIALS = 11`
+- constant `PROP_PLASTIC = 5`
+- constant `PROP_SCREEN = 7` monitors and computers
+- constant `PROP_STONE = 8` rock, concrete, tiles
+- constant `PROP_UNKNOWN = 0` nothing says it. In a base that is nearly always metal.
+- constant `PROP_WOOD = 2`
+
+## neo/game_shared/PropPiece.cpp (ours)
+
+- variable `static const char *PROP_PIECE_MODEL`
+- method `static bool idDebris::PieceCallback( renderEntity_s *renderEntity, const renderView_s *renderView )`
+- method `static idBounds idDebris::PieceClipBounds( const idBounds &bounds )` The solver has trouble with anything as thin as cardboard. The other way the box is a little smaller than the piece, or nothing that broke out of a prop would have room between the floor and the props beside it.
+- method `void idDebris::FreePiece( void )`
+- method `void idDebris::LaunchPiece( idPropPiece *newPiece, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity, const idVec3 &spin, const float mass, const float bounce, const idSoundShader *bounceSound )` Launch() for a piece: nothing about it comes from a def, and it stays where it comes to rest. Bits are in the space of the level and move themselves.
+- method `void idDebris::RestorePiece( idRestoreGame *savefile )`
+- method `void idDebris::SavePiece( idSaveGame *savefile ) const`
+- method `void idDebris::SetPiece( idPropPiece *newPiece )` Takes over the piece.
+- method `void idDebris::ThinkPiece( void )`
+- method `idBounds idPropPiece::GetBounds( void ) const`
+- method `idPropPiece::idPropPiece( void )`
+- method `idPropPiece::~idPropPiece( void )`
+- method `piecePart_t *idPropPiece::PartFor( const idMaterial *material )`
+- method `static int idPropPiece::AddVert( piecePart_t *part, idHashIndex &hash, const idDrawVert &v )` a corner that is there already is used again
+- method `void idPropPiece::FillModel( idRenderModel *model ) const`
+- method `void idPropPiece::Restore( idRestoreGame *savefile )`
+- method `void idPropPiece::Save( idSaveGame *savefile ) const`
+
+## neo/game_shared/PropPiece.h (ours)
+
+- class `class idPropPiece` Prop Piece What an idDebris looks like when it is a piece of something that broke, and not a model from the disk. Either one solid piece that tumbles, or a heap of small bits (GlassBits.h) that fly on their own. PropBreak.cpp cuts them.
+- typedef `typedef struct piecePart_s idPropPiece::piecePart_t`
+- method `bool idPropPiece::HasBits( void ) const`
+- member `const idMaterial *idPropPiece::bitMaterial` NULL = there are none
+- member `idGlassBits idPropPiece::bits`
+- member `idList<piecePart_t *> idPropPiece::parts`
+- member `idRandom2 idPropPiece::random`
+- struct `struct idPropPiece::piecePart_s`
+- member `const idMaterial *idPropPiece::piecePart_s::material`
+- member `idList<idDrawVert> idPropPiece::piecePart_s::verts` only place, texture and normal count
+- member `idList<int> idPropPiece::piecePart_s::indexes`
 
 ## neo/game_shared/RemasterExplore.cpp (ours)
 
@@ -1863,7 +2943,6 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game_shared/Sinew.cpp (ours)
 
-- variable `idCVar g_tearDebug` prints every tear and every cut
 - constant `static const int MAX_SINEWS` entities in a level, the oldest one goes
 - constant `static const int SINEW_ITERATIONS`
 - constant `static const int SINEW_SHRINK` ms
@@ -2024,6 +3103,40 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] softTie_s::weight`
 - member `idVec3 softTie_s::target`
 - member `int softTie_s::tet` the point that is held
+
+## neo/game_shared/SteamLeaks.cpp (ours)
+
+- constant `const float SAME_HOLE`
+- constant `const int LAST_STEAM_MSEC` that long the last particle still flies
+- constant `const int LEAK_MSEC` at strength 1
+- constant `static const char *const STEAM_MODEL` takes its colour from the entity, so it can fade
+- constant `static const char *const STEAM_SOUND`
+- cvar `g_steamLeaks "6"` how many broken pipes blow out steam at the same time (0 = none)
+- method `bool idSteamLeaks::Show( leak_t &leak )` false = its pipe is gone
+- method `static void idSteamLeaks::Free( leak_t &leak )`
+- method `static void idSteamLeaks::Precache( void )` while a level loads
+- method `void idSteamLeaks::Add( const idVec3 &origin, const idVec3 &dir, float strength, idEntity *pipe )` dir points out of the hole, strength 1 = a pipe as thick as an arm. The jet moves with pipe, NULL = the level's own.
+- method `void idSteamLeaks::Clear( void )`
+- method `void idSteamLeaks::Restore( idRestoreGame *savefile )` The picture and the sound start with the next Think().
+- method `void idSteamLeaks::Save( idSaveGame *savefile ) const`
+- method `void idSteamLeaks::Think( void )` once per game frame
+
+## neo/game_shared/SteamLeaks.h (ours)
+
+- variable `idSteamLeaks steamLeaks`
+- class `class idSteamLeaks` Steam Leaks Steam that blows out of a pipe somebody shot a hole into. A leak is one of id's steam particles, which the renderer's live gas takes over by itself (see Vulkan/vk_gas_effects.cpp), so it bends around what stands in its way. The pressure drops until nothing comes out any more. Who breaks a pipe calls Add(), and decides what a pipe is. Only a few leaks blow at the same time, a new ...
+- typedef `typedef struct leak_t idSteamLeaks::leak_t`
+- member `idList<leak_t> idSteamLeaks::leaks`
+- struct `struct idSteamLeaks::leak_t`
+- member `bool idSteamLeaks::leak_t::bound` it had a pipe, so it ends with it
+- member `float idSteamLeaks::leak_t::strength`
+- member `idEntityPtr<idEntity> idSteamLeaks::leak_t::pipe`
+- member `idSoundEmitter *idSteamLeaks::leak_t::emitter`
+- member `idVec3 idSteamLeaks::leak_t::dir`
+- member `idVec3 idSteamLeaks::leak_t::origin` in the space of the pipe
+- member `int idSteamLeaks::leak_t::startTime`
+- member `int idSteamLeaks::leak_t::stopTime` when the last steam leaves the hole
+- member `qhandle_t idSteamLeaks::leak_t::modelDef` -1 = not shown yet, also after loading a game
 
 ## neo/game_shared/Tear.cpp (ours)
 
@@ -2403,13 +3516,56 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3[75] idTetFlesh::nodeHomes` not saved where the nodes would be if nothing had happened
 - member `tetraFlesh_t idTetFlesh::tetra`
 
+## neo/game_shared/Vehicle.cpp (ours)
+
+- function `static bool IsTimeFor( int interval )` Once per interval, however long a step of the game is
+- constant `static const float CAMERA_SIZE`
+- constant `static const float DUST_SPEED`
+- constant `static const float ENGINE_SOUND_SPEED` how fast it follows the engine, share per second
+- constant `static const float EXIT_GAP` between the hull and who got out
+- constant `static const float HAND_BRAKE_FORCE` of the rear wheels, times the brakes
+- constant `static const float PARKING_SPEED` slower than this the hand brake holds a vehicle nobody moves
+- constant `static const float ROLLING_BRAKE` share of the brakes that slows it down without any key
+- constant `static const float RUN_OVER_LEAD` seconds it looks ahead, a standing actor stops it like a wall
+- constant `static const float STEER_FAST` share of the steering angle that is left at top speed
+- constant `static const float TURN_AROUND_SPEED` faster than this the key for the other direction brakes
+- constant `static const float WHEEL_WIDTH` of its radius, unless the entityDef says it
+- constant `static const int DUST_INTERVAL` milliseconds
+- constant `static const int ENGINE_SOUND_INTERVAL` milliseconds
+- constant `static const int RUN_OVER_AGAIN` milliseconds until the same actor is hurt again
+- cvar `g_vehicleChaseCamera "1"` 1 = see the vehicle you drive from behind, 0 = look out of it; attack switches while driving
+- cvar `g_vehicles "1"` look at a vehicle and press attack to drive it; 0 = vehicles are only scenery
+- method `bool idAFEntity_Vehicle::FindExit( idVec3 &origin ) const` A free place beside the vehicle with nothing solid on the way there, the driver's door first
+- method `bool idAFEntity_Vehicle::GetOut( void )` false: there is no room beside it
+- method `bool idAFEntity_Vehicle::HasChaseCamera( void ) const`
+- method `bool idAFEntity_Vehicle::IsDrivable( void ) const` id's own suspension only stands, there is no engine without Jolt
+- method `float idAFEntity_Vehicle::GetDamageShare( void ) const` what the hull lets through to the driver
+- method `idAFEntity_Vehicle::~idAFEntity_Vehicle( void )` Drivable Vehicles
+- method `static idAFEntity_Vehicle *idAFEntity_Vehicle::DrivenBy( const idEntity *ent )` the vehicle this entity drives, or NULL
+- method `virtual void idAFEntity_Vehicle::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location )` A shot at the vehicle is a shot at who sits in it, idPlayer::CalcDamagePoints takes off what the hull keeps
+- method `void idAFEntity_Vehicle::DriverKeys( const usercmd_t &cmd, int oldButtons )` Called by the driver every frame
+- method `void idAFEntity_Vehicle::GetChaseView( const idAngles &viewAngles, idVec3 &origin, idMat3 &axis ) const` Behind the vehicle, where the driver looks. They turn along with it (idEntity::UpdateFromPhysics).
+- method `void idAFEntity_Vehicle::GetIn( idPlayer *driver )`
+- method `void idAFEntity_Vehicle::Restore( idRestoreGame *savefile )`
+- method `void idAFEntity_Vehicle::RunOver( void )` Living actors are obstacles that nothing moves, so those in the way are hurt just before the hull reaches them. The dead ones are ragdolls, which it hits by itself.
+- method `void idAFEntity_Vehicle::Save( idSaveGame *savefile ) const` game_shared/Vehicle.cpp
+- method `void idAFEntity_Vehicle::SpawnHeadlights( void )`
+- method `void idAFEntity_Vehicle::SwitchLights( bool on )`
+- method `virtual float idAFEntity_VehicleSimple::GetSteerLimit( void ) const` Full lock at full speed only ends in a spin
+- method `void idAFEntity_VehicleSimple::Drive( void )` the keys, or the hand brake if nobody sits in it
+- method `void idAFEntity_VehicleSimple::RaiseDust( void )`
+- method `void idAFEntity_VehicleSimple::SpawnEngine( void )` From what one can imagine, top speed and accelerations in units, to the torques of an engine and brakes
+- method `bool idActor::IsOutOfSight( void ) const` Hidden from its enemies. A driver is hidden, too, but everybody can see the vehicle.
+- method `void idPlayer::FocusVehicle( idAFEntity_Vehicle *oldVehicle )` Says how to drive the vehicle the player looks at, once per look
+- method `void idPlayer::Weapon_Vehicle( void )` The gun is down, attack gets in
+
 ## neo/game_shared/WallDamage.cpp (ours)
 
 - function `static bool CanDent( const idEntity *entity )` What has joints is bent by them, and glass has its own way to break.
 - function `static bool Fits( const wallHole_t &hole, float radius, float depth, bool wall, const idEntity *entity )` Is there wall all around at this depth? Next to an edge the inside of a hole would stick out into the air.
 - function `static bool Flat( const wallHole_t &hole, float depth, bool wall, const idEntity *entity )` Is the wall there everywhere behind a dent, or nowhere in front of it?
 - function `static bool InWall( const idVec3 &p, const idEntity *entity )` Inside of the solid part of the level, or outside of the level. With an entity inside of that, in its own space. Curved surfaces and what isn't made of brushes have no inside.
-- function `static bool IsMetal( const idMaterial *material )` Hardly any wall of the levels says what it is made of. Those of the base are metal, so what isn't is told by its name.
+- function `static bool IsMetal( const idMaterial *material )` Hardly any wall of the levels says what it is made of. Those of the base are metal.
 - function `static bool IsPliable( const idMaterial *material )` gives way like metal, but doesn't tear like it
 - function `static bool NameHas( const idMaterial *material, const char *const *words, int num )`
 - function `static const idDict *BulletDef( const idProjectile *projectile, const char *damageDefName )` The damage def of a shot from a gun, NULL = not a gun, or an explosion does the work.
