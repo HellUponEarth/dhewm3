@@ -574,6 +574,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/vk_device.cpp (ours)
 
 - typedef `typedef vk::StructureChain<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features, vk::PhysicalDeviceAccelerationStructureFeaturesKHR, vk::PhysicalDeviceRayQueryFeaturesKHR, vk::PhysicalDeviceMeshShaderFeaturesEXT> vkFeatureChain_t` the feature structs the renderer enables (also used to query support)
+- function `bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB )` Also used to keep the textures inside the card's memory (ImageStreaming.cpp). The driver asks the operating system, which took almost half of the scene step when every view did it, so the answer is kept for a while. Main and render thread.
 - function `bool VK_Init( void *sdlWindow )` creates instance, device and swapchain for an SDL window; false = the system can't run the renderer
 - function `bool VK_IsActive( void )` true between a successful VK_Init() and VK_Shutdown()
 - function `bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost )` NVRHI asks the driver how far a queue is with a call that throws when the device is lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
@@ -1971,6 +1972,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
 - function `void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed )` What VK_Glass_Draw can ask for
 - function `void VK_Glass_Shutdown( void )`
+- variable `idCVar r_vkReflRayLength` length of the reflection rays (world units)
 - variable `static struct vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
@@ -2601,6 +2603,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar r_vkHDRPaperWhite` r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits
 - variable `idCVar r_vkHDRPeak` r_vkHDROutput: the brightest the monitor can show, in nits
 - variable `idCVar r_vkValidation` Vulkan renderer: enable the Khronos validation layer and NVRHI's validation (slow, needs vid_restart)
+- variable `idCVar r_vkVertexMotion` motion vectors follow vertexes that move inside their model: animated models, cloth, plants and banners in the wind. 0 = only the camera's and the entity's motion, as before
 - variable `vkState_t vkr`
 - constant `VKQ_ASYNC = 1`
 - constant `VKQ_GRAPHICS = 0`
@@ -2774,7 +2777,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkGpuGeometry_t::numIndexes`
 - member `uint32_t vkGpuGeometry_t::numMeshlets` clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
 - member `uint32_t vkGpuGeometry_t::numVerts`
+- member `uint32_t vkGpuGeometry_t::prevVertex` VK_Motion_EndView(): last frame's positions + 1, 0 = none
 - member `uint32_t vkGpuGeometry_t::restVertex` VK_Decals_RestVertex()
+- member `uint32_t[3] vkGpuGeometry_t::pad`
 - struct `struct vkGpuInstance_t`
 - member `float vkGpuInstance_t::alphaRef` perforated: alpha test reference
 - member `float[12] vkGpuInstance_t::model` rows 0..2 of the object to world matrix
@@ -3299,6 +3304,72 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint16_t micromapTriangle_t::format`
 - member `uint16_t micromapTriangle_t::level`
 - member `uint32_t micromapTriangle_t::dataOffset`
+
+## neo/renderer/Vulkan/vk_motion.cpp (ours)
+
+- function `nvrhi::IBuffer *VK_Motion_History( void )` last frame's positions, 3 floats each, for MotionVector() in material_eval.glsl; never NULL after Init
+- function `static void VK_Motion_Clear( void )`
+- function `static void VK_Motion_CreateHistory( uint32_t positions )` The contents of an older one are lost: every mesh starts over
+- function `static void VK_Motion_FreeRanges( vkMotionEntry_t &e )`
+- function `static void VK_Motion_Sweep( void )` Once a frame: meshes that left the view go, meshes that came to rest give their room back
+- function `void VK_Motion_BeginView( bool historyView )` the GPU scene, per view, like the wind deformation above. Track: the geometry (an index in the view's table) has vertexes that move; key names the mesh in every frame, version its positions (0 = new in every frame)
+- function `void VK_Motion_EndView( std::vector<vkGpuGeometry_t> &geometries )` The geometries of the view have their place in the dynamic pool: says where each tracked one finds last frame's positions, and lists what the upload pass has to save for the next frame
+- function `void VK_Motion_Init( void )` Motion vectors of vertexes that move inside their model (vk_motion.cpp)
+- function `void VK_Motion_PrepareView( nvrhi::IBuffer *dynamicVertices )` Main thread, after the view's scene is built: buffers and the binding set for the upload pass
+- function `void VK_Motion_Record( nvrhi::ICommandList *cmd )` In the scene upload pass, after everything that writes this frame's positions into the dynamic pool
+- function `void VK_Motion_Shutdown( void )`
+- function `void VK_Motion_Track( int geometry, uint64_t key, uint64_t version )` The view draws geometry (an index in its table, from the dynamic pool) whose vertexes move inside the model. key: the same for the same mesh of the same entity in every frame. version: changes when the positions do; 0 = they do in every frame.
+- variable `static struct vkmo`
+- member `bool active` this view's
+- member `bool initialized`
+- member `bool ready` the view's set and buffers exist
+- member `idVkRangeAllocator alloc` of positions in the history
+- member `int numRead`
+- member `int numTracked`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc` what the set was made from
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::BufferHandle chunks`
+- member `nvrhi::BufferHandle history` 3 floats a position
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::ShaderHandle shader`
+- member `std::unordered_map<uint64_t, int> occurrences` key -> how many surfaces of the view had it
+- member `std::unordered_map<uint64_t, vkMotionEntry_t> entries`
+- member `std::vector<vkMotionChunk_t> viewChunks`
+- member `std::vector<vkMotionRequest_t> requests`
+- member `uint32_t missing` what found no room in the last view
+- member `uint32_t numSaved`
+- member `uint64_t chunkCapacity`
+- member `uint64_t sweepSerial`
+- member `uint64_t unique` versions of meshes that change in every frame
+- constant `const int VK_MOTION_IDLE_FRAMES` unchanged for so long: its room goes to others
+- constant `const int VK_MOTION_UNSEEN_FRAMES`
+- constant `const uint32_t VK_MOTION_CHUNK` vertexes, the workgroup size
+- constant `const uint32_t VK_MOTION_FIRST_VERTEXES` positions to start with
+- constant `const uint32_t VK_MOTION_GROUPS_PER_ROW`
+- constant `const uint32_t VK_MOTION_POSITION_BYTES`
+- cvar `r_vkShowVertexMotion "0"` print how many meshes and vertexes have motion vectors of their own in every frame
+- cvar `r_vkVertexMotionMB "64"` most video memory for last frame's vertex positions, in MB; meshes that find no room keep the entity's motion alone
+- struct `struct vkMotionChunk_t` mirrored in motion_save.comp
+- member `uint32_t vkMotionChunk_t::count`
+- member `uint32_t vkMotionChunk_t::dest`
+- member `uint32_t vkMotionChunk_t::source`
+- member `uint32_t vkMotionChunk_t::unused`
+- struct `struct vkMotionEntry_t`
+- member `int vkMotionEntry_t::newest` the set that holds savedVersion, -1 = neither
+- member `uint32_t vkMotionEntry_t::numVerts`
+- member `uint64_t vkMotionEntry_t::savedSerial`
+- member `uint64_t vkMotionEntry_t::savedVersion`
+- member `uint64_t vkMotionEntry_t::seenSerial` frame of that
+- member `uint64_t vkMotionEntry_t::version` what the mesh was drawn with when it was seen last
+- member `vkRange_t[2] vkMotionEntry_t::range` count 0 = none
+- struct `struct vkMotionPush_t`
+- member `uint32_t vkMotionPush_t::groupsPerRow`
+- member `uint32_t vkMotionPush_t::numChunks`
+- struct `struct vkMotionRequest_t`
+- member `int vkMotionRequest_t::geometry` index in the view's table
+- member `uint64_t vkMotionRequest_t::key`
+- member `uint64_t vkMotionRequest_t::version`
 
 ## neo/renderer/Vulkan/vk_particles.cpp (ours)
 
@@ -4008,7 +4079,6 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
 - cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
 - cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
-- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
 - cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
 - cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
 - cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
@@ -4360,6 +4430,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static uint32_t VK_DecalFlags( const drawSurf_t *surf )` What the decal volumes need to know
 - function `static uint32_t VK_PersistentId( uint32_t entity, uint32_t material )` The persistent id of a surface: entity, material and how many surfaces with that material the entity had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
 - function `static uint64_t VK_DepthKey( const drawSurf_t *surf )`
+- function `static uint64_t VK_MotionKey( const drawSurf_t *surf, uint64_t mesh, const glIndex_t *indexes, int numIndexes )` Names a mesh whose vertexes move for vk_motion.cpp: the same value in every frame for the same mesh of the same entity. mesh: what tells the entity's meshes apart. indexes: of a mesh without a skeleton, whose vertexes are only the same ones as long as its triangles are (cloth and water keep them, blood doesn't).
 - function `static uint64_t VK_PoolBytes( void )`
 - function `static uint64_t VK_PoolLimit( void )`
 - function `static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags )` An instance that only rays see: something off screen that casts a shadow or is mirrored

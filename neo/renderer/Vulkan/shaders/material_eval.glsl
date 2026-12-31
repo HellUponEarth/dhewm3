@@ -17,6 +17,9 @@ layout( local_size_x = 64 ) in;
 layout( std430, set = 0, binding = 11 ) readonly buffer Tiles { uint tiles[]; };
 layout( std430, set = 0, binding = 12 ) readonly buffer TileCounts { uint tileCounts[]; };
 layout( set = 0, binding = 13 ) uniform utexture2D ids;
+// last frame's object space positions of meshes whose vertexes move inside the model, 3 floats each
+// (vk_motion.cpp); Geometry::prevVertex says where a mesh has them
+layout( std430, set = 0, binding = 17 ) readonly buffer MotionHistory { float motionHistory[]; };
 
 layout( set = 0, binding = 384, rgba8 ) uniform writeonly image2D gAlbedo;			// rgb albedo, a occlusion
 layout( set = 0, binding = 385, rg16 ) uniform writeonly image2D gNormal;			// octahedral world normal
@@ -386,8 +389,15 @@ MotionVector
 
 	Motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
 	also returns the point's clip w (view distance)
+	A mesh that is posed, blown by the wind or simulated has last frame's positions of its vertexes in
+	the motion history: the point was where the same barycentrics put it between those.
 ====================
 */
+vec3 PreviousPosition( uint index ) {
+	uint o = index * 3u;
+	return vec3( motionHistory[o], motionHistory[o + 1u], motionHistory[o + 2u] );
+}
+
 vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];
@@ -404,6 +414,10 @@ vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
 	Barycentrics b = ComputeBarycentrics( c0, c1, c2, ndc, vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
 	vec3 object = p0 * b.lambda.x + p1 * b.lambda.y + p2 * b.lambda.z;
 	viewDepth = dot( b.lambda, vec3( c0.w, c1.w, c2.w ) );	// w is affine
+	if ( geo.prevVertex != 0u ) {
+		uvec3 pi = vi - uvec3( geo.firstVertex ) + uvec3( geo.prevVertex - 1u );
+		object = PreviousPosition( pi.x ) * b.lambda.x + PreviousPosition( pi.y ) * b.lambda.y + PreviousPosition( pi.z ) * b.lambda.z;
+	}
 	vec4 prev = view.prevViewProj * vec4( TransformPoint( inst.prevModel, object ), 1.0 );
 	if ( prev.w <= 1e-4 ) {
 		return vec2( 0.0 );

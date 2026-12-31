@@ -36,9 +36,9 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [idlib-geometry](idlib-geometry.md) | 10 | 6 | 1 | 8 | 2 | 211 |  | 70 | 10 | 12 |  |  |  |
 | [idlib-hashing](idlib-hashing.md) |  | 2 |  | 5 | 17 |  | 2 | 6 |  | 26 |  |  |  |
 | [idlib-math](idlib-math.md) | 58 | 6 | 3 | 14 | 136 | 1373 | 36 | 193 | 53 | 346 | 1 |  |  |
-| [renderer](renderer.md) | 67 | 287 | 40 | 302 | 883 | 1214 | 667 | 2732 | 695 | 246 | 91 | 42 |  |
-| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 216 | 5 | 182 | 1061 | 52 | 140 | 2398 | 520 | 16 | 356 | 4 |  |
-| [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 410 |
+| [renderer](renderer.md) | 67 | 287 | 40 | 302 | 883 | 1214 | 667 | 2733 | 695 | 246 | 91 | 42 |  |
+| [renderer-Vulkan](renderer-Vulkan.md) | 8 | 220 | 5 | 182 | 1075 | 52 | 143 | 2438 | 526 | 16 | 357 | 4 |  |
+| [shaders](shaders.md) |  |  |  |  |  |  |  |  |  |  |  |  | 411 |
 | [sound](sound.md) | 34 | 44 | 3 | 49 | 59 | 395 | 64 | 540 | 110 | 33 | 16 | 7 |  |
 | [sys](sys.md) | 5 | 15 | 13 | 25 | 113 | 67 | 46 | 167 | 179 | 168 | 7 | 1 |  |
 | [sys-aros](sys-aros.md) |  |  |  |  | 73 | 11 |  |  |  | 14 |  |  |  |
@@ -46,7 +46,7 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [sys-linux-setup](sys-linux-setup.md) |  |  |  |  | 4 |  |  |  |  | 5 |  |  |  |
 | [sys-osx](sys-osx.md) |  |  |  |  | 10 | 1 |  |  |  | 1 |  |  |  |
 | [sys-posix](sys-posix.md) |  |  |  |  | 52 | 14 | 21 |  |  | 3 | 5 |  |  |
-| [sys-stub](sys-stub.md) |  |  |  |  | 381 |  |  |  |  |  |  |  |  |
+| [sys-stub](sys-stub.md) |  |  |  |  | 406 |  |  |  |  |  |  |  |  |
 | [sys-win32](sys-win32.md) |  |  |  |  | 140 | 11 |  |  |  | 31 |  |  |  |
 | [tools-compilers-aas](tools-compilers-aas.md) | 24 | 13 |  | 15 | 13 | 331 | 6 | 200 |  | 86 |  |  |  |
 | [tools-compilers-dmap](tools-compilers-dmap.md) |  | 30 | 1 | 31 | 184 |  | 52 | 157 | 10 | 33 |  |  |  |
@@ -54,4 +54,4 @@ Made from the source by `tools/api/api.py make`, so change the comment in the co
 | [tools-compilers-roqvq](tools-compilers-roqvq.md) | 4 | 6 |  | 6 | 5 | 74 | 1 | 133 | 2 | 58 |  |  |  |
 | [tools-debugger](tools-debugger.md) | 2 |  | 1 |  | 5 | 30 | 4 | 26 | 19 | 6 |  |  |  |
 | [ui](ui.md) | 53 | 20 | 6 | 20 | 26 | 933 | 38 | 546 | 166 | 33 | 9 |  |  |
-| **All** | 738 | 1078 | 223 | 1122 | 4518 | 14291 | 2281 | 13768 | 4912 | 1570 | 780 | 292 | 410 |
+| **All** | 738 | 1082 | 223 | 1122 | 4557 | 14291 | 2284 | 13809 | 4918 | 1570 | 781 | 292 | 411 |

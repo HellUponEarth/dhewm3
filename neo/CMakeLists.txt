@@ -766,6 +766,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
+	renderer/Vulkan/vk_motion.cpp		# Code Modification - Vertex Motion Vectors
 	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
 	renderer/Vulkan/vk_meshlod.cpp
 	renderer/Vulkan/vk_decals.cpp

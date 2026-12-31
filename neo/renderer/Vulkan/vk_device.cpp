@@ -2041,6 +2041,7 @@ static void VK_Cleanup( void ) {
 	VK_Gas_Shutdown();
 	VK_Fluid_Shutdown();
 	VK_Deform_Shutdown();
+	VK_Motion_Shutdown();
 	VK_Skin_Shutdown();
 	VK_Relief_Shutdown();
 	VK_PoseClusters_Shutdown();
@@ -2226,6 +2227,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Gas_Init();
 	VK_Fluid_Init();
 	VK_Deform_Init();
+	VK_Motion_Init();
 	VK_Skin_Init();
 	VK_Micromap_Init();
 	VK_Lod_Init();

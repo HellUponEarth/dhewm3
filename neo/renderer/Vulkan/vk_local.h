@@ -617,6 +617,8 @@ typedef struct {
 	uint32_t	numFullMeshlets;
 	uint32_t	firstBounds;	// VK_GEOMETRY_POSED_CLUSTERS
 	uint32_t	restVertex;		// VK_Decals_RestVertex()
+	uint32_t	prevVertex;		// VK_Motion_EndView(): last frame's positions + 1, 0 = none
+	uint32_t	pad[3];
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
@@ -1392,6 +1394,26 @@ void					VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[1
 void					VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices );
 void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 
+/*
+================================================================================================
+
+	Motion vectors of vertexes that move inside their model (vk_motion.cpp)
+
+================================================================================================
+*/
+
+void					VK_Motion_Init( void );
+void					VK_Motion_Shutdown( void );
+// the GPU scene, per view, like the wind deformation above. Track: the geometry (an index in the view's table)
+// has vertexes that move; key names the mesh in every frame, version its positions (0 = new in every frame)
+void					VK_Motion_BeginView( bool historyView );
+void					VK_Motion_Track( int geometry, uint64_t key, uint64_t version );
+void					VK_Motion_EndView( std::vector<vkGpuGeometry_t> &geometries );
+void					VK_Motion_PrepareView( nvrhi::IBuffer *dynamicVertices );
+void					VK_Motion_Record( nvrhi::ICommandList *cmd );
+// last frame's positions, 3 floats each, for MotionVector() in material_eval.glsl; never NULL after Init
+nvrhi::IBuffer *		VK_Motion_History( void );
+
 void					VK_Skin_Init( void );
 void					VK_Skin_Shutdown( void );
 // the GPU scene, per view, like the wind deformation above
@@ -1699,6 +1721,7 @@ void					VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc );	// the world light
 
 void					VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height );
 
+extern idCVar r_vkVertexMotion;	// vk_motion.cpp
 extern idCVar r_vkHDROutput;
 extern idCVar r_vkHDRPaperWhite;
 extern idCVar r_vkHDRPeak;

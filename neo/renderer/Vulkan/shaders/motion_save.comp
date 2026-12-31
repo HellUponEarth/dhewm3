@@ -1,0 +1,42 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// keeps the object space positions of meshes whose vertexes move inside their model (animated models, wind,
+// cloth) for the next frame's motion vectors, see vk_motion.cpp. One workgroup copies up to 64 positions
+// (a chunk) out of the view's dynamic vertex pool, after everything that writes the pool in this frame.
+#extension GL_GOOGLE_include_directive : require
+layout( local_size_x = 64 ) in;
+
+#include "vertex_format.glsl"
+
+struct MotionChunk {
+	uint	source;		// first vertex in the dynamic pool
+	uint	dest;		// first position in the history
+	uint	count;
+	uint	unused;
+};
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Chunks { MotionChunk chunks[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer DynamicVertices { float dynamicVertices[]; };
+layout( std430, set = 0, binding = 384 ) writeonly buffer History { float history[]; };
+
+layout( push_constant ) uniform Push {
+	uint	numChunks;
+	uint	groupsPerRow;
+} pc;
+
+void main() {
+	uint chunkIndex = gl_WorkGroupID.y * pc.groupsPerRow + gl_WorkGroupID.x;
+	if ( chunkIndex >= pc.numChunks ) {
+		return;
+	}
+	MotionChunk chunk = chunks[chunkIndex];
+	if ( gl_LocalInvocationID.x >= chunk.count ) {
+		return;
+	}
+	uint src = ( chunk.source + gl_LocalInvocationID.x ) * SCENE_VERTEX_WORDS;
+	uint dst = ( chunk.dest + gl_LocalInvocationID.x ) * 3u;
+	history[dst] = dynamicVertices[src];
+	history[dst + 1u] = dynamicVertices[src + 1u];
+	history[dst + 2u] = dynamicVertices[src + 2u];
+}

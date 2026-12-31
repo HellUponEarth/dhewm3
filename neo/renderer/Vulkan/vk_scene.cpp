@@ -1185,6 +1185,32 @@ static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b ) {
 
 /*
 ====================
+VK_MotionKey
+
+	Names a mesh whose vertexes move for vk_motion.cpp: the same value in every frame for the same mesh of
+	the same entity. mesh: what tells the entity's meshes apart. indexes: of a mesh without a skeleton, whose
+	vertexes are only the same ones as long as its triangles are (cloth and water keep them, blood doesn't).
+====================
+*/
+static uint64_t VK_MotionKey( const drawSurf_t *surf, uint64_t mesh, const glIndex_t *indexes, int numIndexes ) {
+	// only an identity: with r_renderThread the game may be freeing the entityDef right now
+	uint64_t key = (uint64_t)(uintptr_t)surf->space->entityDef * 0x9E3779B97F4A7C15ull;
+	key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
+	key ^= ( mesh + 1 ) * 0x165667B19E3779F9ull;
+	if ( indexes ) {
+		// a sample is enough to notice another triangulation and cheap enough for every frame
+		const int step = Max( 1, numIndexes / 61 );
+		uint64_t hash = (uint64_t)numIndexes;
+		for ( int i = 0; i < numIndexes; i += step ) {
+			hash = ( hash ^ (uint64_t)(uint32_t)indexes[i] ) * 0x100000001B3ull;
+		}
+		key ^= hash * 0x9E3779B97F4A7C15ull;
+	}
+	return key;
+}
+
+/*
+====================
 VK_DeformedGeometry
 
 	A wind deformed copy of a static geometry for one entity of this
@@ -1222,6 +1248,8 @@ static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *in
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );
 	vks.deformedGeometry[key] = index;
+	// the wind moves it in every frame
+	VK_Motion_Track( index, VK_MotionKey( surf, (uint64_t)slot, NULL, 0 ), 0 );
 	return index;
 }
 
@@ -1385,10 +1413,13 @@ static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *
 	if ( !r_vkStreamAnimated.GetBool() || !surf->space || !surf->space->hModel ) {
 		return false;
 	}
-	if ( surf->space->hModel->IsDynamicModel() == DM_STATIC ) {
-		return false;
-	}
 	const int age = tr.frameCount - block->allocFrame;
+	if ( surf->space->hModel->IsDynamicModel() == DM_STATIC ) {
+		// a mesh the game makes anew in a callback (cloth) is no dynamic model, but it changes like one. It was
+		// copied into the static pools with meshlets and a new BLAS in every frame, and nothing could follow its
+		// vertexes from one frame to the next (vk_motion.cpp).
+		return surf->space->callbackMesh && r_vkVertexMotion.GetBool() && age >= 0 && age <= VK_REMADE_SETTLE_FRAMES;
+	}
 	if ( age >= 0 && age <= VK_REMADE_SETTLE_FRAMES && VK_IsRemadeModel( surf ) ) {
 		return true;
 	}
@@ -1901,6 +1932,17 @@ static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 		vks.refitKeys[index] = VK_IsRemadeModel( surf ) ? 0 : ( key ? key : 1 );	// 0 = nothing to refit, the per frame pool
 		// which skinned snapshot the copy came from
 		vks.refitVersions[index] = (uint64_t)(uintptr_t)block * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)block->allocFrame;
+		// where its vertexes were in the last frame, for the motion vectors. A level of
+		// detail only has another index list, the vertexes stay. What is see-through writes no vectors.
+		if ( def && surf->material->Coverage() != MC_TRANSLUCENT ) {
+			const bool skeleton = !VK_IsRemadeModel( surf );
+			VK_Motion_Track( index, VK_MotionKey( surf, posed ? tri->pose->mesh->id : 0,
+				skeleton ? NULL : (const glIndex_t *)indexes, tri->numIndexes ), vks.refitVersions[index] | 1 );
+		}
+	} else if ( block->tag == TAG_TEMP && surf->space && surf->space->entityDef
+			&& ( surf->material->Deform() == DFRM_EXPAND || surf->material->Deform() == DFRM_MOVE ) ) {
+		// id's deforms that keep every vertex and only push it (R_DeformDrawSurf)
+		VK_Motion_Track( index, VK_MotionKey( surf, 0, (const glIndex_t *)indexes, tri->numIndexes ), 0 );
 	}
 	return index;
 }
@@ -2088,6 +2130,7 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	if ( vks.fluidIndexes > 0 ) {
 		VK_Fluid_CopySet( cmd, vks.dynamicVertexBuffer, vks.fluidFirstVertex, vks.dynamicIndexBuffer, vks.fluidFirstIndex );
 	}
+	VK_Motion_Record( cmd );	// keeps this frame's positions for the next one's motion vectors
 }
 
 /*
@@ -3002,6 +3045,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	vks.deformedGeometry.clear();
 	VK_Deform_BeginView();
+	VK_Motion_BeginView( historyView );
 	vks.posedGeometry.clear();
 	vks.numPosedVertices = 0;
 	VK_Skin_BeginView();
@@ -3281,6 +3325,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	RenderStep_Add( RENDERSTEP_RELIEF, Sys_MillisecondsPrecise() - reliefStart );
 	VK_PlacePosedGeometry();
 	VK_PlaceFluidGeometry();	// behind the posed vertexes
+	VK_Motion_EndView( vks.geometries );	// every geometry has its place now
 
 	// remember this frame's transforms; entities gone for a while are dropped
 	// the history view only
@@ -3344,6 +3389,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );
 	VK_Skin_PrepareView( vks.dynamicVertexBuffer );
 	VK_PoseClusters_PrepareView( vks.dynamicVertexBuffer );
+	VK_Motion_PrepareView( vks.dynamicVertexBuffer );
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 

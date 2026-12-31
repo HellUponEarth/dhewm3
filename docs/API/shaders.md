@@ -411,9 +411,10 @@ Made by tools/api/api.py, see [README](README.md).
 - shader function `float SkinTone( vec3 c )`
 - shader function `float WetHash( vec2 p )`
 - shader function `float WetNoise( vec2 p )`
-- shader function `vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth )` Motion of a pixel's surface point: where it was on screen last frame (object and camera motion) also returns the point's clip w (view distance)
+- shader function `vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth )`
 - shader function `vec2 PixelToNdc( ivec2 pixel )` Pixel center in NDC (clip y up, rows go down)
 - shader function `vec2 WetMask( vec3 world, vec3 face, float floorAmount, float wallAmount, float grooves )` x: standing water, y: damp
+- shader function `vec3 PreviousPosition( uint index )` MotionVector Motion of a pixel's surface point: where it was on screen last frame (object and camera motion) also returns the point's clip w (view distance) A mesh that is posed, blown by the wind or simulated has last frame's positions of its vertexes in the motion history: the point was where the same barycentrics put it between those.
 - shader function `vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy, inout vec3 n, inout vec4 diffuse, inout vec4 specular )` The layers and wetness painted at a world position; returns the weights for the debug tint
 - shader function `void BlendLayer( Surface surf, uint layer, vec2 st, vec2 stdx, vec2 stdy, float w, inout vec3 n, inout vec4 diffuse, inout vec4 specular )`
 
