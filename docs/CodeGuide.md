@@ -113,6 +113,7 @@ for people who want the original game.
 | Real 3D from flat textures | `renderer/ReliefMesh.cpp`; models in place of wall pictures: `renderer/WallPanels.cpp` |
 | Holes and dents in walls | what a shot does: `game_shared/WallDamage.cpp`; how the wall is cut: `renderer/WallHoles.cpp` |
 | Spreading fire | what burns and how fast: `Fuel()` in `game_shared/FireSpread.cpp`; what a prop is made of: `game_shared/PropMaterial.cpp`; see [SpreadingFire.md](SpreadingFire.md) |
+| Drops, blood, frost on the visor | how drops run and dry: `renderer/Visor.cpp`; the look: `renderer/Vulkan/shaders/post_visor.comp`; what hits the glass: `game_shared/VisorDrops.cpp`; see [Visor.md](Visor.md) |
 | What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
 | Copying the next rooms to the card before they are seen | `renderer/MeshesAhead.cpp`, `VK_Scene_MeshesAhead` in `renderer/Vulkan/vk_scene.cpp` |
 | Order of the passes | `renderer/Vulkan/vk_backend.cpp` |

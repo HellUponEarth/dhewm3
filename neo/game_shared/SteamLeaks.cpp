@@ -13,9 +13,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound.h"
 
 #include "Entity.h"
+#include "Player.h"
 #include "Game_local.h"
 
 #include "SteamLeaks.h"
+#include "VisorDrops.h"
 
 static idCVar g_steamLeaks( "g_steamLeaks", "6", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"how many broken pipes blow out steam at the same time (0 = none)", 0, 16 );
@@ -192,6 +194,17 @@ void idSteamLeaks::Think( void ) {
 		if ( gameLocal.time > leaks[i].stopTime + LAST_STEAM_MSEC || !Show( leaks[i] ) ) {
 			Free( leaks[i] );
 			leaks.RemoveIndex( i );
+			continue;
+		}
+		// a player who stands in the jet gets it on the visor
+		const leak_t &leak = leaks[i];
+		if ( gameLocal.time < leak.stopTime ) {
+			const idEntity *pipe = leak.pipe.GetEntity();
+			const idVec3 origin = pipe ? pipe->GetPhysics()->GetOrigin() + leak.origin * pipe->GetPhysics()->GetAxis() : leak.origin;
+			const idVec3 dir = pipe ? leak.dir * pipe->GetPhysics()->GetAxis() : leak.dir;
+			const idPlayer *player = gameLocal.GetLocalPlayer();
+			const float along = player ? idMath::ClampFloat( 0.0f, 96.0f, ( player->firstPersonViewOrigin - origin ) * dir ) : 0.0f;
+			visorDrops.Water( origin + dir * along, 1.5f * leak.strength * MS2SEC( gameLocal.msec ) );
 		}
 	}
 }

@@ -709,6 +709,7 @@ set(src_renderer
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
 	renderer/MarsSky.cpp # Code Modification - Mars Sky
 	renderer/WallHoles.cpp # Code Modification - Wall Holes
+	renderer/Visor.cpp # Code Modification - Visor
 	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
@@ -762,6 +763,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
 	renderer/Vulkan/vk_fsr.cpp			# Code Modification - FSR Upscaling
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
+	renderer/Vulkan/vk_visor.cpp		# Code Modification - Visor
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
@@ -1117,6 +1119,7 @@ set(src_game_shared
 	game_shared/Bleeding.cpp
 	game_shared/BloodFluid.cpp
 	game_shared/BloodTracks.cpp
+	game_shared/VisorDrops.cpp
 	game_shared/Cloth.cpp
 	game_shared/Coop.cpp
 	game_shared/DeathThroes.cpp
