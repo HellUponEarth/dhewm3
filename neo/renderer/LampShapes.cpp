@@ -576,6 +576,7 @@ const float LAMP_FIXTURE_REACH	= 32.0f;	// nor from the glass of its fixture
 const float LAMP_MAX_LENGTH		= 128.0f;
 const float LAMP_MAX_RADIUS		= 12.0f;
 const float LAMP_FIT			= 0.8f;		// of the way to a wall
+const float LAMP_FIXTURE_NEAR	= 8.0f;		// a light this near to a lamp's glass is that lamp's, however small the glass
 const float LAMP_SURE_AHEAD		= 4.0f;		// the glass of a lamp is no further than this on the room's side of its light
 const float LAMP_MAX_GLASS		= 96.0f;	// a model with more glowing surface than this is a wall, a floor or a screen
 
@@ -675,7 +676,7 @@ static const idRenderEntityLocal *FindFixture( const idRenderLightLocal *light, 
 	const idRenderWorldLocal *world = light->world;
 	const idVec3 &origin = light->globalLightOrigin;
 	const idRenderEntityLocal *best = NULL;
-	float bestDistance = LAMP_FIXTURE_REACH;
+	float bestDistance = LAMP_FIXTURE_REACH, nextDistance = idMath::INFINITY;
 	for ( int i = 0; i < world->entityDefs.Num(); i++ ) {
 		const idRenderEntityLocal *def = world->entityDefs[i];
 		if ( !def || !def->parms.hModel || def->parms.hModel->IsDynamicModel() != DM_STATIC ) {
@@ -697,11 +698,24 @@ static const idRenderEntityLocal *FindFixture( const idRenderLightLocal *light, 
 			nearest[a] = idMath::ClampFloat( box[0][a], box[1][a], local[a] );
 		}
 		const float distance = ( local - nearest ).Length();
+		// A light belongs to a lamp it sits at: no further from the glass than the glass is large. The lights in the
+		// middle of a lift took one of the four small lamps in its corners for their own and shone away from the door.
+		if ( distance > Max( ( box[1] - box[0] ).Length() * 0.5f, LAMP_FIXTURE_NEAR ) ) {
+			nextDistance = Min( nextDistance, distance );
+			continue;
+		}
 		if ( distance < bestDistance ) {
+			nextDistance = Min( nextDistance, bestDistance );
 			bestDistance = distance;
 			best = def;
 			glowCenter = center;
+		} else {
+			nextDistance = Min( nextDistance, distance );
 		}
+	}
+	// between two lamps it belongs to neither
+	if ( best && nextDistance < bestDistance * 2.0f + LAMP_FIXTURE_NEAR ) {
+		return NULL;
 	}
 	return best;
 }
@@ -713,8 +727,7 @@ FindMount
 	The direction a lamp shines in is away from what it hangs on: the nearest wall, floor or ceiling of the level
 ====================
 */
-static bool FindMount( const idRenderLightLocal *light, idVec3 &aim ) {
-	const idVec3 &origin = light->globalLightOrigin;
+static bool FindMount( const idRenderLightLocal *light, const idVec3 &origin, idVec3 &aim ) {
 	float nearest = LAMP_MOUNT_REACH;
 	bool found = false;
 	for ( int i = 0; i < 26; i++ ) {
@@ -866,7 +879,7 @@ void R_Lamps_Resolve( idRenderLightLocal *light ) {
 			return;
 		}
 	} else {
-		mounted = FindMount( light, lamp.aim );
+		mounted = FindMount( light, origin, lamp.aim );
 		if ( !mounted && fixture ) {
 			// a lamp on a pole or a chain: out of its fixture
 			lamp.aim = origin - glowCenter;
@@ -952,6 +965,11 @@ void R_Lamps_Resolve( idRenderLightLocal *light ) {
 	bool sure = def != NULL;
 	if ( !sure && fixture && mounted ) {
 		sure = ( glowCenter - origin ) * lamp.aim <= LAMP_SURE_AHEAD;
+		// the lamp itself must hang on the same wall as its light: seen from its glass, the room lies the same way
+		idVec3 glassAim;
+		if ( sure && light->world->PointInArea( glowCenter ) >= 0 ) {
+			sure = FindMount( light, glowCenter, glassAim ) && glassAim * lamp.aim > 0.7f;
+		}
 	}
 	if ( !mounted || !sure ) {
 		lamp.aim.Zero();

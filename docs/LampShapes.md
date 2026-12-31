@@ -37,7 +37,8 @@ The direction a lamp shines in is away from the nearest wall, floor or ceiling w
 where it points. A lamp further from everything shines all around, as before.
 
 **Only a lamp we are sure of gets a profile**: one with a block in `lamps/*.txt`, or a lamp model (1 above) with its
-light at or in front of the glass. Most lights of a level are no lamp: mappers put them a hand's width in front of a
+light at or in front of the glass, no further from it than the glass is large, no second lamp about as near, and the
+same wall behind lamp and light. Most lights of a level are no lamp: mappers put them a hand's width in front of a
 door or a floor to light it, and a profile aimed away from that wall would turn it black. Those shine all around.
 
 A profile is a photometric file as lamp makers publish them for their products: **IES LM-63, type C** (`.ies`), the
