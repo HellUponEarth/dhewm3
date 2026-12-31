@@ -48,6 +48,9 @@ MODELS = {
     'md5/environments/env_xianbutton_1': ([('models/mapobjects/crane/d3r_pendant.lwo', ONE, (0, 0, 0), 1, None)], ()),
     'md5/environments/platform': ([('models/mapobjects/crane/d3r_load_beams.lwo', ONE, (0, 0, 0), 1, None)], ()),
     'md5/environments/mcuplatform': ([('models/mapobjects/crane/d3r_load_mixed.lwo', ONE, (0, 0, 0), 1, None)], ()),
+    'md5/cinematics/delta2a/teleporter': ([('models/mapobjects/teleporterog/teleshoulder.lwo', ONE, (0, 0, 0), 1, None),
+        (T, [[-.86678, -.18773, -.46201], [.28, -.94983, -.13935], [-.41267, -.25015, .87586]], (23.5547, 327.3378, -4.7563), .59172, lambda p: p[:, 0] > 0),
+        (T, [[.86678, .18773, .46201], [.27983, -.94993, -.139], [.41278, .24977, -.87592]], (-23.7501, 327.3335, 16.8869), .59172, lambda p: p[:, 0] > 0)], ()),
     'md5/cinematics/delta4/hkintro_teleporter': ([(T, [[.99822, -.05644, -.0191], [.05694, .99802, .02665], [.01756, -.02769, .99946]], (29.2586, -366.6546, 41.8178), 1, lambda p: p[:, 0] > 0), (T, ONE, (0, -353.6465, 31.9995), 1, lambda p: p[:, 0] < 0)], ()),
     'md5/environments/railing': ([], ()),
 }
