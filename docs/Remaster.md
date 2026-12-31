@@ -368,6 +368,20 @@ Nothing burns or gives off embers: shader parm 7 (the materials' burn-away stage
 embers) is never set on a kept body, nor on a gibbed body or its gib pieces, which also stay, as do
 torn limbs and guts.
 
+## Your own body (`g_ownBody`, default 1)
+
+Look down and you see your chest, legs and boots, in the pose the model has in that moment: walking, running, crouching,
+on stairs. Doom 3 drew nothing there but the view weapon.
+
+- It is the player's own model, drawn a second time for the view from the eyes only, with the head and the arms shrunk
+  into the chest (the view weapon brings its arms). Mirrors, other players and the shadow keep the whole model.
+- The chest hangs `g_ownBodyBack` units (13) behind the eyes, or they would look into it. The whole model moves there,
+  so the shadow fits the legs. Less shows more of the chest and the open collar, more shows only the legs.
+- Not shown: in cutscenes and other cameras, in the third person, when dead, flying with noclip, or driving.
+- Another player model with another skeleton names what to hide in its entityDef: `"bone_hideOwnBody" "*Luparm *Ruparm
+  *loneckcontrol"` (a joint list, `*` = with everything below).
+- F10 > Game options: "Own Body When Looking Down". The code is `neo/game_shared/OwnBody.cpp`.
+
 ## Modern comfort
 
 In the mod these options are in the game's own Options menu (main menu and the Esc menu): the
