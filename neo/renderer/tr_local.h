@@ -599,6 +599,7 @@ typedef struct viewDef_s {
 	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
 	const struct drawSurf_s	*aheadSurfs;	// Code Modification - Meshes Ahead: not drawn, only copied; chained by nextOnLight
 	const struct marsSkyView_s *	marsSky;	// Code Modification - Mars Sky: NULL = id's picture of a sky, if any
+	const struct causticsView_s *	caustics;	// Code Modification - Light Ripples: NULL = no water or pane near (Caustics.h)
 	// End of Code Modification - Glass Reflections
 
 } viewDef_t;
@@ -1390,6 +1391,7 @@ const int GLASS_ADD_STAGE	= -1;	// glass without a reflection stage of its own
 int		R_GlassReflectStage( const idMaterial *material );
 bool	R_IsReflectiveGlass( const drawSurf_t *surf );
 bool R_IsWindowGlass( const drawSurf_t *surf );		// it also gets refraction, dirt and frosted edges
+bool R_IsWindowPane( const idMaterial *material, const idRenderModel *model );	// what makes it a window, for those who have no drawSurf
 void R_LoadGlassDirt( void );						// before the image manager ends the level load
 idImage *R_GlassDirtImage( void );					// NULL: there is none
 extern idCVar r_vkGlassReflections;
@@ -1409,6 +1411,10 @@ void	R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world );	// NULL = of
 void	R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount );
 // End of Code Modification - Studio Editor
 // End of Code Modification - Liquid Ripples
+
+// Code Modification - Light Ripples: the light that water and window panes throw around them (Caustics.cpp)
+struct causticsView_s *R_Caustics_AddView( viewDef_t *viewDef );
+// End of Code Modification - Light Ripples
 
 int		R_FindARBProgram( GLenum target, const char *program );
 

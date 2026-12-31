@@ -8,23 +8,7 @@
 layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
 layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightGrid[]; };
 
-/*
-====================
-LightColorAt
-
-	The light's color at p from its projection and falloff images, 0 outside its volume
-	in display values, for the fog and the particles; the sums below are linear
-====================
-*/
-vec3 LightColorAt( Light l, vec3 p ) {
-	vec4 p4 = vec4( p, 1.0 );
-	if ( !LightContains( l, p4 ) ) {
-		return vec3( 0.0 );
-	}
-	float q = dot( l.projectQ, p4 );
-	vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
-	return SampleLod( l.projectionTexture, st, 0.0 ).rgb * SampleLod( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ), 0.0 ).rgb * l.color.rgb;
-}
+#include "light_color.glsl"
 
 /*
 ====================

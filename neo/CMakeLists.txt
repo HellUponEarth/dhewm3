@@ -665,6 +665,7 @@ set(src_renderer
 	renderer/Model_ase.cpp
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
+	renderer/Caustics.cpp
 	renderer/GlassReflections.cpp	# Code Modification - Glass Reflections
 	renderer/MeshesAhead.cpp	# Code Modification - Meshes Ahead
 	renderer/Model_lwo.cpp
@@ -752,6 +753,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_spark_lights.cpp	# Code Modification - Spark Lights
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
+	renderer/Vulkan/vk_caustics.cpp	# Code Modification - Light Ripples
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_fluid.cpp	# Code Modification - GPU Blood Fluid
 	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas

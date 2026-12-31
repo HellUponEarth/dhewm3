@@ -1178,6 +1178,10 @@ void R_RenderView( viewDef_t *parms ) {
 	R_LiquidRipples_Update( tr.viewDef );
 	// End of Code Modification - Liquid Ripples
 
+	// Code Modification - Light Ripples: the liquid surfaces and panes near the viewer
+	tr.viewDef->caustics = R_Caustics_AddView( tr.viewDef );
+	// End of Code Modification - Light Ripples
+
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_ShrinkViewLightScissors();
 

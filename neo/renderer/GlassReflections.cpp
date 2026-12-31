@@ -215,18 +215,17 @@ bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
 
 /*
 ====================
-R_IsWindowGlass
+R_IsWindowPane
 
-	Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a
-	picture or a screen, which must stay readable, and nothing that a character wears.
+	A material on a model that makes a pane one looks through. Not the glass over a picture or a screen, which must
+	stay readable, and nothing that a character wears. The caller asks R_GlassReflectStage() whether it is glass at all.
 ====================
 */
-bool R_IsWindowGlass( const drawSurf_t *surf ) {
-	const idMaterial *material = surf->material;
-	if ( !r_vkGlassDetail.GetBool() || material->Coverage() != MC_TRANSLUCENT ) {
+bool R_IsWindowPane( const idMaterial *material, const idRenderModel *model ) {
+	if ( material->Coverage() != MC_TRANSLUCENT ) {
 		return false;
 	}
-	if ( surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC ) {
+	if ( model && model->IsDynamicModel() != DM_STATIC ) {
 		return false;
 	}
 	static const char *words[] = { "monitor", "monglass", "guisurfaces", "visor", "goggle", "helmet", "characters/" };
@@ -236,6 +235,17 @@ bool R_IsWindowGlass( const drawSurf_t *surf ) {
 		}
 	}
 	return true;
+}
+
+/*
+====================
+R_IsWindowGlass
+
+	Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail)
+====================
+*/
+bool R_IsWindowGlass( const drawSurf_t *surf ) {
+	return r_vkGlassDetail.GetBool() && R_IsWindowPane( surf->material, surf->space->hModel );
 }
 
 /*

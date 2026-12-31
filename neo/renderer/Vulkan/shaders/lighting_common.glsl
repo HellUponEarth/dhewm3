@@ -7,6 +7,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #include "scene.glsl"
+#include "caustics_common.glsl"
 
 struct Light {
 	vec4	projectS;			// world space planes of the projection image (s / q, t / q)
@@ -127,6 +128,7 @@ struct LightingConstants {
 	mat4	prevViewProj;		// last frame's viewProj, without jitter differences that matter at tile size
 	uvec4	shadowMemory;		// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
 	vec4	prevRenderSize;		// width, height of last frame, 1 = last frame's half holds something, w: r_vkLightChoiceNoise
+	CausticConstants	caustics;	// light ripples from water and glass (caustics.glsl)
 };
 
 const uint LIGHTING_SHADOWS		= 1u;
