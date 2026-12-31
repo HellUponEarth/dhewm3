@@ -172,8 +172,13 @@ def play(options, level, layer):
                 trace.append(FRAME.match(line).group(1))
             elif line.startswith('ERROR') or '\nERROR' in line:
                 result['errors'].append(line)
+                # the game goes back to the menu, and nothing else says that the level is over
+                if not killed and not result['finished']:
+                    killed = 'error'
+                    add('error', 'The game ended the level with an error message: ' + line.split('ERROR:')[-1].strip())
         if result['finished'] and not killed:
             killed = 'finished'
+        if killed:
             break
         now = time.time()
         if not killed and trace is None and now - heard > (options.load if last is None else options.freeze):
@@ -193,7 +198,7 @@ def play(options, level, layer):
     elif killed == 'limit':
         add('time', 'The bot ran out of time (%d minutes), the level is neither finished nor known to be blocked.' % options.minutes)
     # helped over a dead end = a player would still be standing there
-    blocked = [f for f in result['findings'] if f['what'] in ('dead end', 'crash', 'freeze', 'fall', 'film', 'stuck')]
+    blocked = [f for f in result['findings'] if f['what'] in ('dead end', 'crash', 'error', 'freeze', 'fall', 'film', 'stuck')]
     result['verdict'] = 'finished' if result['finished'] and not blocked else 'helped' if result['finished'] else 'unfinished' if killed == 'limit' else 'blocked'
     result['real_seconds'] = round(time.time() - began)
     return result
@@ -205,7 +210,8 @@ def is_known(known, level, finding):
         return False        # a crash or a freeze is always worth a look
     place = NEXT_PLACE.search(finding['text'])
     for old in known.get(level, []):
-        if old['what'] == finding['what'] and (place and old.get('to') == place.group(1)
+        # past the last place of the route it only looks for the exit, and where it stands then is chance
+        if old['what'] == finding['what'] and (finding['what'] == 'dead end' and old.get('to') == (place and place.group(1))
                                                or max(abs(a - b) for a, b in zip(old['pos'], finding['pos'])) < 300):
             return True
     return False
@@ -303,6 +309,7 @@ def main():
     parser.add_argument('--load', type=float, default=300, help='seconds a level may take to load')
     parser.add_argument('--patience', type=float, default=150, help='game seconds without progress that count as a dead end')
     parser.add_argument('--picture', type=float, default=240, help='seconds to draw one picture, 0 = no pictures')
+    parser.add_argument('--tries', type=int, default=2, help='how often a level is played until the bot gets through, the last time counts')
     parser.add_argument('--set', action='append', default=[], metavar='NAME=VALUE', help='another setting for the game')
     parser.add_argument('--learn', action='store_true', help='add the dead ends of this run to known.json, after checking that they are the bot\'s fault')
     options = parser.parse_args()
@@ -325,11 +332,16 @@ def main():
         say = threading.Lock()
 
         def one(level):
-            result = play(options, level, layer)
-            for finding in result['findings']:
-                finding['known'] = is_known(known, level, finding)
-            if result['verdict'] == 'helped' and all(f['known'] for f in result['findings']):
-                result['verdict'] = 'known'
+            # a fight can knock the bot off its way, so only what happens again counts. A crash counts the first time.
+            for attempt in range(1, options.tries + 1):
+                result = play(options, level, layer)
+                result['tries'] = attempt
+                for finding in result['findings']:
+                    finding['known'] = is_known(known, level, finding)
+                if result['verdict'] == 'helped' and all(f['known'] for f in result['findings']):
+                    result['verdict'] = 'known'
+                if result['verdict'] not in ('helped', 'unfinished'):
+                    break
             with say:
                 new = [f for f in result['findings'] if not f['known']]
                 print('%-15s %-24s %4d s in the game, %4d s real, %s' % (level, VERDICTS[result['verdict']], result['game_seconds'], result['real_seconds'],
