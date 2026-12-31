@@ -1995,6 +1995,7 @@ void idRenderSystemLocal::Shutdown( void ) {
 	// Code Modification - Texture Streaming: cancels the reads in flight while the file system is still up
 	R_ImageStreaming_Shutdown();
 	// End of Code Modification - Texture Streaming
+	R_RoomTemperature_Shutdown();	// Code Modification - Room Temperature
 
 	common->SetRefreshOnPrint( false ); // without a renderer there's nothing to refresh
 

@@ -97,6 +97,7 @@ private:
 };
 
 void	R_RoomTemperature_Init( void );		// commands
+void	R_RoomTemperature_Shutdown( void );
 // frost and mist on the visor ("Add water and blood on the visor" draws them): once per view of the player
 void	R_RoomTemperature_Visor( float celsius, int time );
 

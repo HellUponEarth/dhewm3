@@ -711,6 +711,18 @@ void R_RoomTemperature_Init( void ) {
 
 /*
 ====================
+R_RoomTemperature_Shutdown
+
+	The blocks hold dictionaries, whose strings live in a pool that is gone by the time static objects are destroyed.
+====================
+*/
+void R_RoomTemperature_Shutdown( void ) {
+	tempBlocks.Clear();
+	tempFile.Clear();
+}
+
+/*
+====================
 R_RoomTemperature_Visor
 
 	The visor is a thing with a temperature of its own that follows the room's slowly. Ice grows on it while it is below
