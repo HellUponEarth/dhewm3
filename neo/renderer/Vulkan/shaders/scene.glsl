@@ -149,8 +149,8 @@ const uint SURFACE_ADDS					= 8192u;	// a decal that lightens what is below and 
 const uint SURFACE_ADDS_LINEAR			= 16384u;	// ... in amounts of light (r_vkLinearLight)
 const uint SURFACE_SKY					= 32768u;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint SURFACE_WET					= 1024u;	// a clear liquid (decalTransmittance)
-const uint SURFACE_HAIR					= 32768u;	// strands (idMaterial::IsHair)
-const uint SURFACE_STRANDS				= 65536u;	// single strands, colored by hair_color.glsl; what the fields hold then: vk_strands.cpp
+const uint SURFACE_HAIR					= 131072u;	// strands (idMaterial::IsHair). Not 32768, which is the sky, nor 65536, which another branch gives the eyes
+const uint SURFACE_STRANDS				= 262144u;	// single strands, colored by hair_color.glsl; what the fields hold then: vk_strands.cpp
 
 // G-buffer shading models (params.g * 255)
 const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model

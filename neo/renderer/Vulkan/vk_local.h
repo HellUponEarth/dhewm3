@@ -803,8 +803,8 @@ const uint32_t VK_SURFACE_ADDS				= 8192;	// a decal that lightens what is below
 const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vkLinearLight)
 const uint32_t VK_SURFACE_SKY				= 32768;	// the sky of Mars: rays see its map (emissiveTexture) in their direction
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
-const uint32_t VK_SURFACE_HAIR				= 32768;	// strands (idMaterial::IsHair)
-const uint32_t VK_SURFACE_STRANDS			= 65536;	// single strands: what the fields hold then is in vk_strands.cpp
+const uint32_t VK_SURFACE_HAIR				= 131072;	// strands (idMaterial::IsHair)
+const uint32_t VK_SURFACE_STRANDS			= 262144;	// single strands: what the fields hold then is in vk_strands.cpp
 
 typedef struct {
 	int			numInstances;
