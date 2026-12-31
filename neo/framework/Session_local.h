@@ -209,6 +209,11 @@ public:
 	bool				insideExecuteMapChange;	// draw loading screen and update
 												// screen on prints
 	int					bytesNeededForMapLoad;	//
+	// Code Modification - Loading Bar
+	double				bytesLoaded;			// since the level load began, can pass the 2 GB of GetReadCount()
+	int					lastReadCount;			// GetReadCount() when bytesLoaded was brought up to date
+	double				bytesLoadedLastTime;	// what this level took on its last load, 0 = not known yet
+	// End of Code Modification - Loading Bar
 
 	// we don't want to redraw the loading screen for every single
 	// console print that happens
@@ -327,6 +332,11 @@ public:
 
 	int					GetBytesNeededForMapLoad( const char *mapName );
 	void				SetBytesNeededForMapLoad( const char *mapName, int bytesNeeded );
+	// Code Modification - Loading Bar
+	void				BeginLoadingBar( const char *mapName );
+	void				RememberLoadSize( const char *mapName );
+	float				LoadingBarFraction( void );
+	// End of Code Modification - Loading Bar
 
 	void				ExecuteMapChange( bool noFadeWipe = false );
 	void				UnloadMap();
