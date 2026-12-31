@@ -1815,6 +1815,8 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	}
 	idVec3 oldOrigin = current.i.position;
 	idMat3 oldAxis = current.i.orientation;
+	const idVec3 oldLinearMomentum = current.i.linearMomentum;
+	const idVec3 oldAngularMomentum = current.i.angularMomentum;
 	current.i.position.Set( st.origin[0], st.origin[1], st.origin[2] );
 	current.i.orientation = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
 	idVec3 linear( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] );
@@ -1837,10 +1839,37 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	current.externalTorque.Zero();
 	current.pushVelocity.Zero();
 
+	// Render models are not in the Jolt world (idJoltWorld::DescribeClipModel), and they are all a shot hits of
+	// a monster or character: its combat model. Without this sweep every projectile flew through the living.
+	// What it hit first on the way Jolt moved it counts, as with the game's own solver (CheckForCollisions).
+	bool cameToRest = false;
+	if ( ( clipMask & CONTENTS_RENDERMODEL ) != 0 && current.i.position != oldOrigin ) {
+		trace_t collision;
+		if ( gameLocal.clip.Translation( collision, oldOrigin, current.i.position, clipModel, oldAxis, CONTENTS_RENDERMODEL, self ) ) {
+			current.i.position = collision.endpos;
+			current.i.orientation = oldAxis;
+			// with the momentum it arrived with, not the one of an impact further on
+			current.i.linearMomentum = oldLinearMomentum;
+			current.i.angularMomentum = oldAngularMomentum;
+			current.localOrigin = current.i.position;
+			current.localAxis = current.i.orientation;
+			// what Jolt hit lies behind it
+			joltContacts.Clear();
+			idVec3 impulse;
+			cameToRest = CollisionImpulse( collision, impulse );
+			// a projectile that explodes in Collide destroys its body
+			if ( joltBody ) {
+				JoltPushTransform();
+				JoltPushVelocity();
+			}
+			linear = current.i.linearMomentum * inverseMass;
+			angular = GetAngularVelocity();
+		}
+	}
+
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );
 
 	// impacts
-	bool cameToRest = false;
 	for ( int i = 0; i < joltContacts.Num() && !cameToRest; i++ ) {
 		// a copy, because a projectile that explodes in Collide destroys its body and frees this list
 		const physContact_t c = joltContacts[i];
