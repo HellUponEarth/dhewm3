@@ -40,7 +40,8 @@ FAST = {'r_customWidth': 160, 'r_customHeight': 90, 'image_downSize': 1, 'image_
         'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 32, 'r_vkRayTracing': 0}
 # for the pictures in the report
 PRETTY = {'r_customWidth': 640, 'r_customHeight': 360, 'image_downSize': 1, 'image_downSizeLimit': 256, 'image_downSizeBump': 1, 'image_downSizeBumpLimit': 256,
-          'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 256, 'r_vkRayTracing': 0, 'r_screenshotFormat': 3}
+          'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 256, 'r_vkRayTracing': 0, 'r_screenshotFormat': 3,
+          'r_vkExposure': 6, 'r_vkContrast': 0.8, 'r_gamma': 1.6}       # the place has to be recognised, dark as the game may be
 ALWAYS = {'com_launcher': 0, 'com_skipIntro': 1, 'r_fullscreen': 0, 'r_mode': -1, 's_noSound': 1, 'r_swapInterval': 0, 'r_vkDynamicResolution': 0,
           'com_coresVersion': 1, 'r_vkGI': 0, 'r_vkVolumetricFog': 0, 'r_vkBloodFluid': 0}
 
