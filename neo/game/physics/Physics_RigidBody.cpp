@@ -1222,7 +1222,13 @@ void idPhysics_RigidBody::SetAxis( const idMat3 &newAxis, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), clipModel->GetOrigin(), current.i.orientation );
 
 	Activate();
-	JoltPushTransform();	// Code Modification - Jolt Physics
+	// Code Modification - Jolt Physics: Jolt has already moved the body for this frame when its entity thinks. With
+	// the position from before that, a projectile that turns itself every frame (BFG, guided missiles) stood still.
+	physBodyState_t st;
+	if ( joltBody && gameJolt.Service()->GetBodyState( joltBody, st ) ) {
+		gameJolt.Service()->SetBodyTransform( joltBody, st.origin, current.i.orientation.ToFloatPtr(), current.atRest < 0 );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
