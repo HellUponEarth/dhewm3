@@ -2356,16 +2356,18 @@ static void VK_SetSoftParticle( const drawSurf_t *surf, const shaderStage_t *pSt
 ====================
 VK_SetParticleLight
 
-	extra[3] = ( enable, light table slot, entry, least light ): steam, smoke and dust take the light of their
-	place (vk_gi.cpp works out which particle surfaces are a medium and lights them)
+	extra[3] = ( one entry for the surface, light table slot, first entry, least light ): steam, smoke and dust take
+	the light of their place (vk_gi.cpp works out which particle surfaces are a medium and lights them). With an entry
+	per particle or per corner bumpInfo[3] = 1 + vertexes per entry as a shift, and stage.vert reads the table
 ====================
 */
 static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pStage, vkStageUniforms_t &u ) {
-	int slot, index;
-	if ( !vkb.is3D || !VK_GI_ParticleLight( surf, slot, index ) ) {
+	int slot, index, shift;
+	if ( !vkb.is3D || !VK_GI_ParticleLight( surf, slot, index, shift ) ) {
 		return;
 	}
-	VK_SetVec4( u.extra[3], 1.0f, (float)slot, (float)index, VK_GI_ParticleLightMin() );
+	VK_SetVec4( u.extra[3], shift < 0 ? 1.0f : 0.0f, (float)slot, (float)index, VK_GI_ParticleLightMin() );
+	u.bumpInfo[3] = shift + 1;
 }
 
 /*
@@ -2944,11 +2946,11 @@ static void VK_DrawView( const viewDef_t *view ) {
 		steps.Step( RENDERSTEP_LIGHTING );
 		const int tlasPass = VK_RT_AddPasses( scenePass );
 		steps.Step( RENDERSTEP_RAYTRACING );
-		VK_Lighting_AddPasses( view, tlasPass );
-		// particles bounce off the ray tracing world (once per
-		// frame, before any view draws them)
-		steps.Step( RENDERSTEP_LIGHTING );
+		// particles bounce off the ray tracing world (once per frame, before any view draws them and before
+		// the lighting gives each of them the light of its place)
 		VK_Particles_AddPasses( tlasPass );
+		VK_Lighting_AddPasses( view, tlasPass );
+		steps.Step( RENDERSTEP_LIGHTING );
 		VK_RayQueries_AddPasses( tlasPass );	// the frame's batch
 		VK_Embers_AddPasses( view );	// embers of burning bodies
 		VK_Sparks_AddPasses( view, tlasPass );	// GPU sparks
