@@ -2084,6 +2084,7 @@ static void VK_Cleanup( void ) {
 	VK_Particles_Shutdown();
 	VK_Embers_Shutdown();
 	VK_Sparks_Shutdown();
+	VK_Arcs_Shutdown();
 	VK_Gas_Shutdown();
 	VK_Fluid_Shutdown();
 	VK_Deform_Shutdown();
@@ -2270,6 +2271,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Particles_Init();
 	VK_Embers_Init();	// embers of burning bodies
 	VK_Sparks_Init();	// GPU sparks
+	VK_Arcs_Init();
 	VK_Gas_Init();
 	VK_Fluid_Init();
 	VK_Deform_Init();

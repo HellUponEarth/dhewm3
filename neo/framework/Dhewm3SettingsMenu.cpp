@@ -1904,6 +1904,12 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "g_muzzleFlashReach", "Muzzle Flash Reach (1 = original game)", OT_FLOAT, 1.0f, 8.0f ),
 	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
 	// End of Code Modification - Muzzle Flash Light
+	// Code Modification - Electric Arcs
+	CVarOption( "r_vkArcs", "Electric Arcs at Sparking Panels and Cables", OT_BOOL ),
+	CVarOption( "g_arcs", "Arcs at Plasma Hits and Broken Lamps", OT_BOOL ),
+	CVarOption( "r_vkArcFlash", "Arc Flash Brightness (0 = arcs light nothing)", OT_FLOAT, 0.0f, 8.0f ),
+	CVarOption( "r_vkSparkForks", "Sparks Split in Flight (0 = never)", OT_INT, 0, 4 ),
+	// End of Code Modification - Electric Arcs
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
 	// Code Modification - Talking Faces
 	CVarOption( "g_talkingFaces", "Faces Follow the Voices (0 = original faces)", OT_FLOAT, 0.0f, 1.5f ),

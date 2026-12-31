@@ -157,6 +157,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkSparkFlash` / `r_vkSparkFlashRadius` / `r_vkSparkLightTime` | `0.9` / `140` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
 | `r_vkSparkGlow` | `1` | Brightness of the orange light that flying sparks cast on the walls, doors and floors they pass and bounce off (ray traced shadows). `0` = none, and nothing is collected or traced for it. |
 | `r_vkSparkGlowRadius` / `r_vkSparkGlowLights` | `110` / `16` | How far that light reaches (units), and the most such lights in one picture, the brightest and nearest first. |
+| `r_vkSparkForks` | `2` | Finer sparks that about a third of the sparks split into in flight (`0` = none). |
+| `r_vkArcs` | `1` | Forked electric arcs: at the spark bursts of panels and cables, at lightning beams of the level and where the game asks for them. See docs/ElectricArcs.md for the other `r_vkArc*` settings. |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
 | `r_vkSSR` / `r_vkSSRRoughness` | `1` / `0.6` | Screen space reflections first, on surfaces up to this roughness. |

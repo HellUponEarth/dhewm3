@@ -2474,7 +2474,16 @@ void idBeam::Spawn( void ) {
 		renderEntity.shaderParms[ SHADERPARM_BEAM_WIDTH ] = width;
 	}
 
-	SetModel( "_BEAM" );
+	// Code Modification - Electric Arcs: "lightning" "1" makes it an electric arc that strikes now and then, "2" one that
+	// never stops (idRenderModelLightning). Without a target it jumps from here to the surfaces within "width" units, the
+	// way it faces, like the end of a broken cable.
+	const int lightning = spawnArgs.GetInt( "lightning" );
+	SetModel( lightning ? "_LIGHTNING" : "_BEAM" );
+	if ( lightning ) {
+		renderEntity.shaderParms[ SHADERPARM_MODE ] = lightning == 2 ? 1.0f : 0.0f;
+		renderEntity.shaderParms[ SHADERPARM_DIVERSITY ] = ( entityNumber % 251 ) / 251.0f;
+	}
+	// End of Code Modification - Electric Arcs
 	Hide();
 	PostEventMS( &EV_PostSpawn, 0 );
 }
@@ -2487,7 +2496,8 @@ idBeam::Think
 void idBeam::Think( void ) {
 	idBeam *masterEnt;
 
-	if ( !IsHidden() && !target.GetEntity() ) {
+	// Code Modification - Electric Arcs: an arc that never had a target stays
+	if ( !IsHidden() && !target.GetEntity() && !( targets.Num() == 0 && spawnArgs.GetInt( "lightning" ) ) ) {
 		// hide if our target is removed
 		Hide();
 	}
@@ -2553,6 +2563,11 @@ void idBeam::Event_MatchTarget( void ) {
 	idBeam *targetBeam;
 
 	if ( !targets.Num() ) {
+		// Code Modification - Electric Arcs: an arc needs no other end
+		if ( spawnArgs.GetInt( "lightning" ) && !spawnArgs.GetBool( "start_off" ) ) {
+			Show();
+		}
+		// End of Code Modification - Electric Arcs
 		return;
 	}
 

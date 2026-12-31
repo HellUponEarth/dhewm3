@@ -248,12 +248,12 @@ void VK_SparkLights_AddSmoke( const idParticleStage *stage, const particleGen_t 
 
 /*
 ====================
-SparkTrace
+VK_SparkLights_Trace
 
 	The first surface of the level, a door or another solid thing between two points
 ====================
 */
-static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal ) {
+bool VK_SparkLights_Trace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal ) {
 	const idVec3 delta = end - start;
 	float fraction = 1.0f;
 
@@ -380,7 +380,7 @@ static void FlyLeader( const idRenderWorldLocal *world, const vkSparkLeader_t &l
 		}
 		f.age += dt;
 		idVec3 point, normal;
-		if ( !SparkTrace( world, f.origin, next, point, normal ) ) {
+		if ( !VK_SparkLights_Trace( world, f.origin, next, point, normal ) ) {
 			f.origin = next;
 			continue;
 		}
@@ -432,7 +432,7 @@ static void LightLeader( const idRenderWorldLocal *world, const vkSparkLeader_t 
 		// off the surface, but not into the one opposite
 		const idVec3 hover = f.origin + f.normal * ( HOVER * Min( 1.0f, ( l.age - f.hitAge ) * 12.0f + 0.25f ) );
 		idVec3 point, normal;
-		light.origin = SparkTrace( world, f.origin, hover, point, normal ) ? ( f.origin + point ) * 0.5f : hover;
+		light.origin = VK_SparkLights_Trace( world, f.origin, hover, point, normal ) ? ( f.origin + point ) * 0.5f : hover;
 	}
 	light.radius = r_vkSparkGlowRadius.GetFloat();
 	light.color.Set( bright, bright * ( 0.4f + 0.14f * heat ), bright * ( 0.1f + 0.09f * heat ) );
