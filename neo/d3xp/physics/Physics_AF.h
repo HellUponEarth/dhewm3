@@ -943,6 +943,8 @@ public:
 	bool					IsJoltFigure( void ) const { return joltFigure != NULL; }
 	void					JoltRelease( void );				// takes its bodies out of Jolt
 	void					JoltForget( void );					// Jolt's world is gone
+							// moves all of it until nothing is between the bodies and these points, one for each
+	void					KeepInside( const idList<idVec3> &inside );
 	// End of Code Modification - Jolt Ragdolls
 	// Code Modification - Drivable Vehicles
 							// With an engine Jolt drives the figure on its suspensions, which all have to be on one body.

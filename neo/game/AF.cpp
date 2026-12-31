@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SysCvar.h"
 
 #include "AF.h"
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
 /*
 ===============================================================================
@@ -54,6 +55,12 @@ If you have questions concerning this license or the applicable additional terms
 */
 #define ARTICULATED_FIGURE_ANIM		"af_pose"
 #define POSE_BOUNDS_EXPANSION		5.0f
+
+// Code Modification - Carving: a few splinters of a bone still weigh this share of it, because a light part between
+// heavy ones is thrown about by them
+static const float MIN_CARVED_WEIGHT	= 0.25f;
+static const float MIN_CARVED_SIZE		= 3.0f;		// units, as in SetCarveBox
+// End of Code Modification - Carving
 
 /*
 ================
@@ -471,39 +478,18 @@ void idAF::SetBase( idAFBody *body, const idJointMat *joints ) {
 
 /*
 ================
-idAF::LoadBody
+SetupBodyModel
+
+	Code Modification - Carving: moved out of LoadBody, because the weight of a torn part also needs the shapes of
+	the bodies it no longer has. Turns the axis along a bone.
 ================
 */
-bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
-	int id, i;
-	float length, mass;
-	idTraceModel trm;
-	idClipModel *clip;
-	idAFBody *body;
-	idMat3 axis, inertiaTensor;
-	idVec3 centerOfMass, origin;
+static void SetupBodyModel( const idDeclAF_Body *fb, idTraceModel &trm, idMat3 &axis ) {
 	idBounds bounds;
-	idList<jointHandle_t> jointList;
+	float length;
 
-	origin = fb->origin.ToVec3();
-	axis = fb->angles.ToMat3();
 	bounds[0] = fb->v1.ToVec3();
 	bounds[1] = fb->v2.ToVec3();
-
-	// Code Modification - Carving: what is left of a bone that was cut has its own box, in the space of the joint
-	idBounds carveBox;
-	const char *carveBoxText = self->spawnArgs.GetString( va( "carve_box_%s", fb->name.c_str() ) );
-	const bool carved = carveBoxText[0] && sscanf( carveBoxText, "%f %f %f %f %f %f", &carveBox[0].x, &carveBox[0].y, &carveBox[0].z,
-		&carveBox[1].x, &carveBox[1].y, &carveBox[1].z ) == 6;
-	if ( carved ) {
-		const jointHandle_t joint = fb->jointName == "origin" ? animator->GetFirstChild( "origin" ) : animator->GetJointHandle( fb->jointName );
-		if ( joint != INVALID_JOINT ) {
-			origin = joints[joint].ToVec3();
-			axis = joints[joint].ToMat3();
-		}
-		trm.SetupBox( carveBox );
-	} else
-	// End of Code Modification - Carving
 	switch( fb->modelType ) {
 		case TRM_BOX: {
 			trm.SetupBox( bounds );
@@ -543,6 +529,86 @@ bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
 			assert( 0 );
 			break;
 	}
+}
+// End of Code Modification - Carving
+
+/*
+================
+BodyWeight
+
+	Code Modification - Carving: what a body weighs as the .af file describes it, before the total mass is applied
+================
+*/
+static float BodyWeight( const idDeclAF_Body *fb ) {
+	idTraceModel trm;
+	idMat3 axis, inertiaTensor;
+	idVec3 centerOfMass;
+	float mass;
+
+	SetupBodyModel( fb, trm, axis );
+	trm.GetMassProperties( fb->density, mass, centerOfMass, inertiaTensor );
+	return mass;
+}
+// End of Code Modification - Carving
+
+/*
+================
+idAF::LoadBody
+================
+*/
+bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
+	int id, i;
+	float mass;
+	idTraceModel trm;
+	idClipModel *clip;
+	idAFBody *body;
+	idMat3 axis, inertiaTensor;
+	idVec3 centerOfMass, origin;
+	idList<jointHandle_t> jointList;
+
+	origin = fb->origin.ToVec3();
+	axis = fb->angles.ToMat3();
+	SetupBodyModel( fb, trm, axis );
+
+	// Code Modification - Carving: what is left of a bone that was cut has its own box, in the space of the joint
+	float density = fb->density;
+	idBounds carveBox;
+	const char *carveBoxText = self->spawnArgs.GetString( va( "carve_box_%s", fb->name.c_str() ) );
+	const bool carved = carveBoxText[0] && sscanf( carveBoxText, "%f %f %f %f %f %f", &carveBox[0].x, &carveBox[0].y, &carveBox[0].z,
+		&carveBox[1].x, &carveBox[1].y, &carveBox[1].z ) == 6;
+	if ( carved ) {
+		const idVec3 fileOrigin = origin;
+		const idMat3 fileAxis = axis;
+		const jointHandle_t joint = fb->jointName == "origin" ? animator->GetFirstChild( "origin" ) : animator->GetJointHandle( fb->jointName );
+		if ( joint != INVALID_JOINT ) {
+			origin = joints[joint].ToVec3();
+			axis = joints[joint].ToMat3();
+		}
+
+		// A cut takes something away, so what is left is no larger than the shape in the file, which is slimmer than the
+		// skin. With the full size of the skin the legs pushed each other and the floor away for ever.
+		idBounds fileBox;
+		fileBox.Clear();
+		for ( i = 0; i < trm.numVerts; i++ ) {
+			fileBox.AddPoint( ( fileOrigin + trm.verts[i] * fileAxis - origin ) * axis.Transpose() );
+		}
+		for ( i = 0; i < 3; i++ ) {
+			const float low = Max( carveBox[0][i], fileBox[0][i] ), high = Min( carveBox[1][i], fileBox[1][i] );
+			if ( high - low >= MIN_CARVED_SIZE ) {
+				carveBox[0][i] = low;
+				carveBox[1][i] = high;
+			}
+		}
+
+		// The density in the file is made for its shape, too: that of a thin bone is up to 60 times that of a chest, and
+		// a box around the skin with it weighed more than the rest of the body, which threw everything about.
+		const idVec3 whole = fileBox[1] - fileBox[0], left = carveBox[1] - carveBox[0];
+		const float volume = left.x * left.y * left.z;
+		const float share = idMath::ClampFloat( MIN_CARVED_WEIGHT, 1.0f, volume / Max( whole.x * whole.y * whole.z, 1.0f ) );
+		density = BodyWeight( fb ) * share / volume;
+		trm.SetupBox( carveBox );
+	}
+	// End of Code Modification - Carving
 	trm.GetMassProperties( 1.0f, mass, centerOfMass, inertiaTensor );
 	trm.Translate( -centerOfMass );
 	origin += centerOfMass * axis;
@@ -557,7 +623,7 @@ bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
 			body->SetClipModel( clip );
 		}
 		clip->SetContents( fb->contents );
-		body->SetDensity( fb->density, fb->inertiaScale );
+		body->SetDensity( density, fb->inertiaScale );
 		body->SetWorldOrigin( origin );
 		body->SetWorldAxis( axis );
 		id = physicsObj.GetBodyId( body );
@@ -566,9 +632,9 @@ bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
 		clip = new idClipModel( trm );
 		clip->SetContents( fb->contents );
 		clip->Link( gameLocal.clip, self, 0, origin, axis );
-		body = new idAFBody( fb->name, clip, fb->density );
+		body = new idAFBody( fb->name, clip, density );
 		if ( fb->inertiaScale != mat3_identity ) {
-			body->SetDensity( fb->density, fb->inertiaScale );
+			body->SetDensity( density, fb->inertiaScale );
 		}
 		id = physicsObj.AddBody( body );
 	}
@@ -966,8 +1032,19 @@ bool idAF::Load( idEntity *ent, const char *fileName ) {
 		}
 	}
 
-	// Code Modification - Carving: a part of the body weighs a part of its mass
-	physicsObj.SetMass( file->totalMass > 0.0f ? file->totalMass * physicsObj.GetNumBodies() / file->bodies.Num() : file->totalMass );
+	// Code Modification - Carving: a part of the body weighs its part of the mass
+	float totalMass = file->totalMass;
+	if ( carved && totalMass > 0.0f ) {
+		float whole = 0.0f, left = 0.0f;
+		for ( i = 0; i < file->bodies.Num(); i++ ) {
+			whole += BodyWeight( file->bodies[i] );
+		}
+		for ( i = 0; i < physicsObj.GetNumBodies(); i++ ) {
+			left += 1.0f / physicsObj.GetBody( i )->GetInverseMass();
+		}
+		totalMass *= left / whole;
+	}
+	physicsObj.SetMass( totalMass );
 	// End of Code Modification - Carving
 	physicsObj.SetChanged();
 
@@ -1031,7 +1108,8 @@ void idAF::GetJointFrames( idList<afJointFrame_t> &frames ) {
 		f.body = body->GetName();
 		f.axis = jointMods[i].jointBodyAxis.Transpose() * body->GetWorldAxis();
 		f.origin = body->GetWorldOrigin() - jointMods[i].jointBodyOrigin * f.axis;
-		f.linearVelocity = isActive ? body->GetLinearVelocity() : self->GetPhysics()->GetLinearVelocity();
+		f.middle = body->GetWorldOrigin();
+		f.linearVelocity = isActive ? body->GetPointVelocity( f.origin ) : self->GetPhysics()->GetLinearVelocity();
 		f.angularVelocity = isActive ? body->GetAngularVelocity() : vec3_origin;
 		f.contents = body->GetClipModel()->GetContents();
 		f.clipMask = body->GetClipMask();
@@ -1044,6 +1122,11 @@ idAF::SetJointFrames
 ================
 */
 void idAF::SetJointFrames( const idList<afJointFrame_t> &frames ) {
+	idList<idVec3> inside;
+	inside.SetNum( physicsObj.GetNumBodies() );
+	for ( int i = 0; i < inside.Num(); i++ ) {
+		inside[i] = physicsObj.GetBody( i )->GetWorldOrigin();
+	}
 	for ( int i = 0; i < jointMods.Num(); i++ ) {
 		idAFBody *body = physicsObj.GetBody( jointMods[i].bodyId );
 		for ( int j = 0; j < frames.Num(); j++ ) {
@@ -1051,14 +1134,16 @@ void idAF::SetJointFrames( const idList<afJointFrame_t> &frames ) {
 			if ( f.body.Icmp( body->GetName() ) == 0 ) {
 				body->SetWorldOrigin( f.origin + jointMods[i].jointBodyOrigin * f.axis );
 				body->SetWorldAxis( jointMods[i].jointBodyAxis * f.axis );
-				body->SetLinearVelocity( f.linearVelocity );
+				body->SetLinearVelocity( f.linearVelocity + f.angularVelocity.Cross( body->GetWorldOrigin() - f.origin ) );
 				body->SetAngularVelocity( f.angularVelocity );
 				body->GetClipModel()->SetContents( f.contents );
 				body->SetClipMask( f.clipMask );
+				inside[ jointMods[i].bodyId ] = f.middle;
 				break;
 			}
 		}
 	}
+	physicsObj.KeepInside( inside );
 	physicsObj.UpdateClipModels();
 	physicsObj.Activate();
 }
@@ -1152,7 +1237,17 @@ void idAF::StartFromCurrentPose( int inheritVelocityTime ) {
 
 	physicsObj.UpdateClipModels();
 
-	TestSolid();
+	// Code Modification - Jolt Physics: Jolt pushes out what is a little in the floor. TestSolid moves each limb by up to
+	// 30 units on its own, and the joints then threw the body into the air when it died.
+	if ( gameJolt.IsActive() && g_physicsJoltRagdolls.GetBool() ) {
+		idList<idVec3> inside;
+		inside.AssureSize( physicsObj.GetNumBodies(), self->GetPhysics()->GetAbsBounds().GetCenter() );
+		physicsObj.KeepInside( inside );
+		physicsObj.UpdateClipModels();
+	} else {
+		TestSolid();
+	}
+	// End of Code Modification - Jolt Physics
 
 	Start();
 

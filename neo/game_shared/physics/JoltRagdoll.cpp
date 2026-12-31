@@ -44,8 +44,9 @@ static const float	DISTURB_ANGULAR		= 2.0f;
 static const float	DISTURB_MOVER		= 0.5f;
 // slower than this the figure keeps its pose instead
 static const float	MIN_TIME_SCALE		= 0.01f;
-// A limb that hangs behind a wall or under another body, this far out of its joint (units), collides with nothing
-// until the joint pulled it back to the second distance. The game's solver lets the contacts give way there.
+// A limb that hangs under another body, this far out of its joint (units), collides with no other body until the
+// joint pulled it back to the second distance, and with nothing at all if it hangs behind a wall. The game's solver
+// lets the contacts give way there.
 static const float	STUCK_DISTANCE		= 2.5f;
 static const float	FREED_DISTANCE		= 0.5f;
 static const float	MAX_STUCK_TIME		= 2.0f;		// seconds, it may come to rest like that after all
@@ -57,6 +58,8 @@ static const float	PRESSED_TIME		= 0.04f;
 static const float	CREEP_SPEED			= 30.0f;
 static const float	CREEP_TIME			= 2.0f;
 static const float	CREEP_LOSS			= 0.2f;
+// Radians per second. A small part of a torn body that hits an edge would go on at up to 47, seven turns a second.
+static const float	MAX_SPIN			= 15.0f;
 
 struct joltFigureBody_t {
 	const idAFBody *		body;				// only compared: the figure may have deleted it
@@ -67,6 +70,7 @@ struct joltFigureBody_t {
 	float					mass, linearFriction, angularFriction, bouncyness;
 	float					friction;
 	bool					stuck;				// out of its joint
+	bool					behindWall;			// and something solid is between the two
 };
 
 struct joltFigureJoint_t {
@@ -451,6 +455,7 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints ) {
 		b.bouncyness = body->bouncyness;
 		b.friction = -1.0f;
 		b.stuck = false;
+		b.behindWall = false;
 
 		physBodyDesc_t desc;
 		b.handle = 0;
@@ -636,8 +641,11 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 		joltFigureBody_t &b = f.bodies[i];
 		AFBodyPState_t *state = body->current;
 
-		ps->SetBodyFilter( b.handle, self->entityNumber + 1, b.stuck ? 0 : body->clipModel->GetContents(),
-							( b.stuck || !enableCollision ) ? 0 : body->clipMask, !b.stuck && selfCollision && body->fl.selfCollision && !af_skipSelfCollision.GetBool() );
+		// A limb that is out of its joint still collides with the level: it would sink into the floor, and be thrown
+		// out of there again as soon as it is back.
+		const int mask = b.behindWall || !enableCollision ? 0 : b.stuck ? body->clipMask & CONTENTS_SOLID : body->clipMask;
+		ps->SetBodyFilter( b.handle, self->entityNumber + 1, b.stuck ? 0 : body->clipModel->GetContents(), mask,
+							!b.stuck && selfCollision && body->fl.selfCollision && !af_skipSelfCollision.GetBool() );
 		if ( f.pushPose || b.origin != state->worldOrigin || b.axis != state->worldAxis ) {
 			b.origin = state->worldOrigin;
 			b.axis = state->worldAxis;
@@ -657,6 +665,9 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 		idVec3 linear = state->spatialVelocity.SubVec3(0) * keep + state->externalForce.SubVec3(0) * ( body->invMass * timeStep );
 		idVec3 angular = state->spatialVelocity.SubVec3(1) * keep + body->GetInverseWorldInertia() * state->externalForce.SubVec3(1) * timeStep;
 		state->externalForce.Zero();
+		if ( angular.LengthSqr() > Square( MAX_SPIN ) ) {
+			angular *= MAX_SPIN * angular.LengthFast() / angular.LengthSqr();
+		}
 		linear *= scale;
 		angular *= scale;
 		ps->SetBodyVelocity( b.handle, linear.ToFloatPtr(), angular.ToFloatPtr() );		// wakes it
@@ -815,13 +826,21 @@ void idPhysics_AF::JoltFindStuck( void ) {
 			continue;
 		}
 		joltFigureBody_t &limb = f.bodies[desc.bodyA];
-		limb.stuck = JoltJointGap( desc ).LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
+		const idVec3 gap = JoltJointGap( desc );
+		limb.stuck = gap.LengthSqr() > Square( limb.stuck ? FREED_DISTANCE : STUCK_DISTANCE );
+		limb.behindWall = limb.stuck && ( idJoltWorld::GoesThroughWall( self, limb.clip, limb.origin, limb.axis, limb.origin + gap, limb.axis ) ||
+										idJoltWorld::GoesThroughWall( self, limb.clip, limb.origin + gap, limb.axis, limb.origin, limb.axis ) );
 		any |= limb.stuck;
 	}
 	const int snaps = (int)( f.stuckTime / SNAP_TIME );
 	f.stuckTime = any ? f.stuckTime + MS2SEC( gameLocal.msec ) : 0.0f;
 	if ( (int)( f.stuckTime / SNAP_TIME ) <= snaps ) {
 		return;
+	}
+	idList<idVec3> inside;
+	inside.SetNum( f.bodies.Num() );
+	for ( int i = 0; i < inside.Num(); i++ ) {
+		inside[i] = f.bodies[i].origin;
 	}
 	// Again and again, because what hangs on a limb has to follow it and may be listed before it
 	for ( int pass = 0; any && pass < f.joints.Num(); pass++ ) {
@@ -841,7 +860,44 @@ void idPhysics_AF::JoltFindStuck( void ) {
 			}
 		}
 	}
+	// the limb may have been above the floor and what it hangs on below
+	KeepInside( inside );
+	for ( int i = 0; i < f.bodies.Num(); i++ ) {
+		f.bodies[i].origin = bodies[i]->current->worldOrigin;
+	}
 	f.pushPose = true;
+}
+
+/*
+====================
+idPhysics_AF::KeepInside
+
+	Collision surfaces have one side only: a body with its middle below the floor falls out of the level. That happens
+	when a cut leaves a bone with its middle elsewhere, or when an animation goes through a wall. The whole figure
+	moves until nothing is between each body and a point in the level, because bodies moved one by one would tear at
+	their joints and fly about.
+====================
+*/
+void idPhysics_AF::KeepInside( const idList<idVec3> &inside ) {
+	for ( int tries = 0; tries < 4; tries++ ) {
+		idVec3 push = vec3_origin;
+		for ( int i = 0; i < bodies.Num(); i++ ) {
+			const idVec3 &middle = bodies[i]->current->worldOrigin;
+			trace_t trace;
+			if ( gameLocal.clip.TracePoint( trace, inside[i], middle, CONTENTS_SOLID, self ) ) {
+				const idVec3 out = trace.c.normal * ( ( trace.endpos - middle ) * trace.c.normal + 1.0f );
+				if ( out.LengthSqr() > push.LengthSqr() ) {
+					push = out;
+				}
+			}
+		}
+		if ( push == vec3_origin ) {
+			return;
+		}
+		for ( int i = 0; i < bodies.Num(); i++ ) {
+			bodies[i]->current->worldOrigin += push;
+		}
+	}
 }
 
 /*
