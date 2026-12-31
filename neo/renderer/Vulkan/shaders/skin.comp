@@ -12,14 +12,14 @@ layout( local_size_x = 64 ) in;
 const uint NONE = 0xffffffffu;
 
 struct SkinJob {
-	uvec4	range;		// first vertex in the dynamic pool, vertex count, first joint, 1 = unsmoothed tangents
+	uvec4	range;		// first vertex in the dynamic pool, vertex count, first row of the joints, 1 = unsmoothed tangents
 	uvec4	offsets;	// in words of the mesh pool: vertexes, weights, triangles of the vertexes, indexes
-	vec4	parms;		// scale of the weights' offsets
+	vec4	parms;		// scale of the weights' offsets, r_jointBlend (0 = none), bits: first row of the dual quaternions
 };
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { SkinJob jobs[]; };
 layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };		// job, first vertex
-layout( std430, set = 0, binding = 2 ) readonly buffer Joints { vec4 joints[]; };		// 3 rows each
+layout( std430, set = 0, binding = 2 ) readonly buffer Joints { vec4 joints[]; };		// 3 rows each, then 2 for joint blending
 layout( std430, set = 0, binding = 3 ) readonly buffer Meshes { uint meshes[]; };
 layout( std430, set = 0, binding = 384 ) buffer DynamicVertices { float dynamicVertices[]; };
 
@@ -58,6 +58,88 @@ SafeNormalize
 vec3 SafeNormalize( vec3 v ) {
 	float d = dot( v, v );
 	return d > 1e-30 ? v * inversesqrt( d ) : vec3( 0.0 );
+}
+
+/*
+====================
+DualTransform
+
+	A dual quaternion as idJointDualQuat has it: real = the rotation, dual = half the translation times the rotation
+====================
+*/
+vec3 DualTransform( vec4 real, vec4 dual, vec3 v ) {
+	return v + 2.0 * cross( real.xyz, cross( real.xyz, v ) + real.w * v )
+		+ 2.0 * ( real.w * dual.xyz - dual.w * real.xyz + cross( real.xyz, dual.xyz ) );
+}
+
+/*
+====================
+DualUntransform
+====================
+*/
+vec3 DualUntransform( vec4 real, vec4 dual, vec3 v ) {
+	vec3 p = v - 2.0 * ( real.w * dual.xyz - dual.w * real.xyz + cross( real.xyz, dual.xyz ) );
+	return p - 2.0 * cross( real.xyz, real.w * p - cross( real.xyz, p ) );
+}
+
+/*
+====================
+BlendOffset
+
+	idJointDualQuat::BlendOffset(): what keeps a bent elbow from thinning and a twisted wrist from pinching. The
+	vertex goes to where the average of its joints' motions carries it, instead of to the average of the places each
+	joint alone would carry it to.
+====================
+*/
+vec3 BlendOffset( SkinJob job, uint firstWeight, uint count ) {
+	uint skin = floatBitsToUint( job.parms.z );
+	// the weighted joint nearest to the root says which of the two quaternions of a rotation the others use
+	uint base = NONE, baseJoint = NONE;
+	for ( uint i = 0u; i < count; i++ ) {
+		uint w = firstWeight + i * 5u;
+		if ( uintBitsToFloat( meshes[w + 3u] ) > 1e-6 && meshes[w + 4u] < baseJoint ) {
+			base = w;
+			baseJoint = meshes[w + 4u];
+		}
+	}
+	if ( base == NONE ) {
+		return vec3( 0.0 );
+	}
+	vec4 firstReal = joints[skin + baseJoint * 2u];
+	vec4 firstDual = joints[skin + baseJoint * 2u + 1u];
+
+	// where the vertex was when the weights were made
+	vec4 offset = vec4( uintBitsToFloat( meshes[base] ), uintBitsToFloat( meshes[base + 1u] ), uintBitsToFloat( meshes[base + 2u] ), uintBitsToFloat( meshes[base + 3u] ) );
+	offset /= offset.w;
+	uint row = job.range.z + baseJoint * 3u;
+	vec3 rest = DualUntransform( firstReal, firstDual, vec3( dot( joints[row], offset ), dot( joints[row + 1u], offset ), dot( joints[row + 2u], offset ) ) );
+
+	vec4 real = vec4( 0.0 ), dual = vec4( 0.0 );
+	vec3 linear = vec3( 0.0 );
+	float total = 0.0;
+	for ( uint i = 0u; i < count; i++ ) {
+		uint w = firstWeight + i * 5u;
+		float weight = uintBitsToFloat( meshes[w + 3u] );
+		if ( weight <= 1e-6 ) {
+			continue;
+		}
+		vec4 jointReal = joints[skin + meshes[w + 4u] * 2u];
+		vec4 jointDual = joints[skin + meshes[w + 4u] * 2u + 1u];
+		if ( dot( jointReal, jointReal ) == 0.0 ) {
+			return vec3( 0.0 );		// a joint the game shrank
+		}
+		linear += weight * DualTransform( jointReal, jointDual, rest );
+		total += weight;
+		float s = dot( jointReal, firstReal ) < 0.0 ? -weight : weight;
+		real += s * jointReal;
+		dual += s * jointDual;
+	}
+	float len = dot( real, real );
+	if ( len < 1e-12 ) {
+		return vec3( 0.0 );
+	}
+	float scale = inversesqrt( len );
+	return total * DualTransform( real * scale, dual * scale, rest ) - linear;
 }
 
 /*
@@ -109,8 +191,11 @@ void main() {
 		for ( uint i = 0u; i < ( weights & 255u ); i++, w += 5u ) {
 			vec4 offset = vec4( uintBitsToFloat( meshes[w] ), uintBitsToFloat( meshes[w + 1u] ), uintBitsToFloat( meshes[w + 2u] ), uintBitsToFloat( meshes[w + 3u] ) );
 			offset.xyz *= job.parms.x;
-			uint joint = ( job.range.z + meshes[w + 4u] ) * 3u;
+			uint joint = job.range.z + meshes[w + 4u] * 3u;
 			p += vec3( dot( joints[joint], offset ), dot( joints[joint + 1u], offset ), dot( joints[joint + 2u], offset ) );
+		}
+		if ( job.parms.y > 0.0 && ( weights & 255u ) > 1u ) {
+			p += job.parms.y * BlendOffset( job, job.offsets.y + ( weights >> 8u ) * 5u, weights & 255u );
 		}
 		dynamicVertices[dst] = p.x;
 		dynamicVertices[dst + 1u] = p.y;

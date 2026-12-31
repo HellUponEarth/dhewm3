@@ -2727,6 +2727,7 @@ static CVarOption gameOptions[] = {
 		} ),
 	// End of Code Modification - Game Steps
 	CVarOption( "g_smoothAnims", "Monsters Flow From One Move Into the Next (off = original, they snap)", OT_BOOL ),	// Code Modification - Smooth Animations
+	CVarOption( "r_jointBlend", "Elbows, Knees and Wrists Keep Their Shape (0 = original, they thin and pinch)", OT_FLOAT, 0.0f, 1.0f ),	// Code Modification - Joint Blending
 	CVarOption( "g_physicsJolt", "Jolt Physics for Loose Objects (from the next level load)", OT_BOOL ),
 	CVarOption( "g_physicsJoltRagdolls", "Jolt Physics for Falling Bodies Too", OT_BOOL ),
 	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),

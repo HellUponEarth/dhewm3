@@ -202,7 +202,9 @@ private:
 
 	// Code Modification - Job System: posing is split in a serial part that does every allocation and counter
 	// update, and a pure compute part that may run on a job thread
-	void						PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, struct md5SkinJob_s &job );
+	// Code Modification - Joint Blending: skin = what the joints did since the default pose, NULL = id's blend of matrices
+	void						PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents,
+									const idJointDualQuat *skin, float jointBlend, struct md5SkinJob_s &job );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
 	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
@@ -253,6 +255,12 @@ private:
 	idList<carveExtra_t>		carveExtras;
 	idList<carveFlap_t>			carveFlaps;
 	// End of Code Modification - Deep Cuts
+
+	// Code Modification - Joint Blending: the inverse of every joint in the default pose, the pose the weights were made in.
+	// Empty = every vertex of the model follows one joint only, like the pistons of a machine.
+	idList<idJointMat>			skinBind;
+	void						BuildSkinBind( void );
+	// End of Code Modification - Joint Blending
 
 	void						CalculateBounds( const idJointMat *joints );
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;

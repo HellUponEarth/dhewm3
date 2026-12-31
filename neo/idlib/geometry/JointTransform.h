@@ -90,6 +90,38 @@ private:
 	float			mat[3*4];
 };
 
+// Code Modification - Joint Blending
+/*
+===============================================================================
+
+  Joint Dual Quaternion
+
+  A rotation and a translation that can be averaged without the result shrinking: the weighted sum of
+  two joint matrices is no rotation any more, which is why a twisted wrist pinches and a bent elbow loses its
+  volume. The sum of two dual quaternions, made unit length again, still is one. Rotates like the matrix it
+  was made from, that is the other way round than idQuat.
+
+  Kavan, Collins, Zara, O'Sullivan: Skinning with Dual Quaternions (2007).
+
+===============================================================================
+*/
+
+class idJointDualQuat {
+public:
+	idVec4			real;		// the rotation: x, y, z, w. All zero = a joint that only blends linearly
+	idVec4			dual;		// half the translation times the rotation
+
+	void			Set( const idJointMat &joint );			// a scaled or sheared joint gets all zeros
+	idVec3			operator*( const idVec3 &v ) const;		// rotate and translate
+	idVec3			Untransform( const idVec3 &v ) const;
+
+					// How far the vertex with these weights is from where the matrices alone put it, to be added to
+					// what TransformVerts() made. skin[i] is joints[i] times the inverse of joint i in the pose the
+					// weights were made in. Zero when the weighted joints moved as one.
+	static idVec3	BlendOffset( const idJointDualQuat *skin, const idJointMat *joints, const idVec4 *weights, const int *index, const int numWeights );
+};
+// End of Code Modification - Joint Blending
+
 ID_INLINE void idJointMat::SetRotation( const idMat3 &m ) {
 	// NOTE: idMat3 is transposed because it is column-major
 	mat[0 * 4 + 0] = m[0][0];
@@ -244,5 +276,20 @@ ID_INLINE const float *idJointMat::ToFloatPtr( void ) const {
 ID_INLINE float *idJointMat::ToFloatPtr( void ) {
 	return mat;
 }
+
+// Code Modification - Joint Blending
+ID_INLINE idVec3 idJointDualQuat::operator*( const idVec3 &v ) const {
+	const idVec3 &r = real.ToVec3();
+	const idVec3 &d = dual.ToVec3();
+	return v + 2.0f * r.Cross( r.Cross( v ) + real.w * v ) + 2.0f * ( real.w * d - dual.w * r + r.Cross( d ) );
+}
+
+ID_INLINE idVec3 idJointDualQuat::Untransform( const idVec3 &v ) const {
+	const idVec3 &r = real.ToVec3();
+	const idVec3 &d = dual.ToVec3();
+	const idVec3 p = v - 2.0f * ( real.w * d - dual.w * r + r.Cross( d ) );
+	return p - 2.0f * r.Cross( real.w * p - r.Cross( p ) );
+}
+// End of Code Modification - Joint Blending
 
 #endif /* !__JOINTTRANSFORM_H__ */

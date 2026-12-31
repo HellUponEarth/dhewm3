@@ -1255,6 +1255,12 @@ void R_MD5_BeginSkinBatch( void );
 void R_MD5_QueueSkinning( bool queue );
 void R_MD5_EndSkinBatch( void );
 // End of Code Modification - Parallel Monsters
+// Code Modification - Joint Blending (Model_md5.cpp): adds idJointDualQuat::BlendOffset() to what TransformVerts() made
+extern idCVar r_jointBlend;
+class idJointDualQuat;
+void R_MD5_BlendJoints( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idJointDualQuat *skin, const float blend,
+	const idVec4 *weights, const int *index );
+// End of Code Modification - Joint Blending
 // Code Modification - GPU Skinning (GpuSkinning.cpp)
 void R_MD5_AllowGpuPoses( bool allow );
 void R_MD5_PoseOnCpu( const srfTriangles_t *tri );		// before anything reads tri->verts of an animated model
