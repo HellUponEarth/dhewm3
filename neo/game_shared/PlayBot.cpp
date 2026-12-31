@@ -201,6 +201,7 @@ private:
 	bool							Waiting( void );
 	int								CurrentNode( void );
 	bool							IsOnMover( void ) const;
+	bool							IsStanding( void ) const;		// on ground that holds, not sliding down a slope
 	bool							IsRiding( void ) const;
 
 	void							Choose( void );
@@ -954,7 +955,7 @@ void idPlayBotLocal::Choose( void ) {
 		}
 	}
 
-	if ( !dropped || numReached > wideReached / 4 * 3 ) {
+	if ( ( !dropped || numReached > wideReached / 4 * 3 ) && ( IsStanding() || wideReached == 0 ) ) {
 		wideOrigin = player->GetPhysics()->GetOrigin();
 		wideReached = numReached;
 		trapped = 0;
@@ -1034,6 +1035,23 @@ int idPlayBotLocal::CurrentNode( void ) {
 		node = grid.Seed( origin );
 	}
 	return node;
+}
+
+/*
+================
+idPlayBotLocal::IsStanding
+
+	A slope too steep to walk on touches the player as well, but whoever is put back there only slides down again.
+================
+*/
+bool idPlayBotLocal::IsStanding( void ) const {
+	const idPhysics *physics = player->GetPhysics();
+	for ( int i = 0; i < physics->GetNumContacts(); i++ ) {
+		if ( physics->GetContact( i ).normal * -physics->GetGravityNormal() > 0.7f ) {		// MIN_WALK_NORMAL
+			return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -1599,7 +1617,10 @@ void idPlayBotLocal::UseScreen( void ) {
 		}
 		return;
 	}
-	if ( !isDigit && time > 600 && grid.DoorState() != doorState ) {
+	// this button only brought up the keys for the code, a door that moves just now has nothing to do with it
+	const char *code = digit < 3 ? ent->spawnArgs.GetString( va( "gui_parm%d", digit + 1 ) ) : "";
+	bool needsCode = code[ 0 ] >= '0' && code[ 0 ] <= '9' && !code[ 1 ];
+	if ( !isDigit && !needsCode && time > 600 && grid.DoorState() != doorState ) {
 		Done( true );		// at once, some doors close again soon
 		return;
 	}
@@ -1607,7 +1628,7 @@ void idPlayBotLocal::UseScreen( void ) {
 		numPresses++;
 		pressTime = 0;
 		focusTime = gameLocal.time - SEC2MS( 0.4f );
-		if ( !isDigit && ( IsRiding() || changes != grid.NumChanges() || digit == 3 ) ) {
+		if ( !isDigit && !needsCode && ( IsRiding() || changes != grid.NumChanges() || digit == 3 ) ) {
 			Done( true );
 		}
 	}
@@ -1991,7 +2012,7 @@ void idPlayBotLocal::Think( idPlayer *thePlayer ) {
 				}
 				fallOrigin = safeOrigin;
 				PutPlayer( safeOrigin );
-			} else if ( gameLocal.time - safeTime > SEC2MS( 0.5f ) ) {
+			} else if ( gameLocal.time - safeTime > SEC2MS( 0.5f ) && IsStanding() ) {
 				if ( lastOrigin.z - origin.z > 64.0f ) {
 					dropped = true;
 				}

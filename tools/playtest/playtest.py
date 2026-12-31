@@ -40,7 +40,7 @@ FAST = {'r_customWidth': 160, 'r_customHeight': 90, 'image_downSize': 1, 'image_
         'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 32, 'r_vkRayTracing': 0}
 # for the pictures in the report
 PRETTY = {'r_customWidth': 640, 'r_customHeight': 360, 'image_downSize': 1, 'image_downSizeLimit': 256, 'image_downSizeBump': 1, 'image_downSizeBumpLimit': 256,
-          'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 256, 'r_vkRayTracing': 0}
+          'image_downSizeSpecular': 1, 'image_downSizeSpecularLimit': 256, 'r_vkRayTracing': 0, 'r_screenshotFormat': 3}
 ALWAYS = {'com_launcher': 0, 'com_skipIntro': 1, 'r_fullscreen': 0, 'r_mode': -1, 's_noSound': 1, 'r_swapInterval': 0, 'r_vkDynamicResolution': 0,
           'com_coresVersion': 1, 'r_vkGI': 0, 'r_vkVolumetricFog': 0, 'r_vkBloodFluid': 0}
 
@@ -234,7 +234,7 @@ def picture(options, level, number, finding):
         shutil.copy(path, os.path.join(folder, 'base', 'savegames'))
     name = 'finding_%s_%d' % (level, number)
     with open(os.path.join(folder, 'base', 'picture.cfg'), 'w') as f:
-        f.write('wait 60\nscreenshot screenshots/%s.png\nwait 5\nquit\n' % name)
+        f.write('wait 60\nscreenshot screenshots/%s.jpg\nwait 5\nquit\n' % name)
     game = Game(options, folder, {**PRETTY, 'com_fixedTic': 1}, ['+loadGame', finding['save'], '+exec', 'picture.cfg'], None)
     end = time.time() + options.picture
     while time.time() < end and game.lines(1.0) is not None:
