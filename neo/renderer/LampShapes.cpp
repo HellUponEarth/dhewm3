@@ -38,8 +38,7 @@ idCVar r_vkLampProfiles( "r_vkLampProfiles", "1", CVAR_RENDERER | CVAR_FLOAT | C
 	it no longer sends into its own ceiling is lost: seven views of a test room came out 26 % darker on average. With a
 	mean of 1 over all directions that light is handed out again in front, as if the fixture were a perfect mirror, and
 	the views were far too bright. A real fixture passes on a part of it. LAMP_PROFILE_BACK is that part, set where the
-	seven views kept their mean brightness (single views between 12 % darker and 14 % brighter: light has moved from the
-	ceilings and upper walls to the floor).
+	seven views kept their mean brightness.
 
 ================================================================================================
 */
@@ -226,43 +225,61 @@ static float Smooth( float from, float to, float x ) {
 
 // The built-in profiles are shapes of common lamps written down as formulas, for lights that name no file. They are not
 // measurements of a product. horizontal 0 runs along the lamp's length.
+//
+// Three of them are given to lamps nobody chose a profile for, so they are careful ones: no direction on the room's
+// side of the lamp gets less light than the point it replaces gave it. A real lamp is weaker to its sides, and in a real
+// room the walls throw that light back and forth; here the lamps of a small room (a lift, a closet) light its walls and
+// doors from the side, the bounce light is turned far down, and the doors went dark. So such a profile only takes light
+// from the wall or ceiling the lamp hangs on and adds a little straight out of the lamp. Their numbers are the light
+// itself (1 = what the point gave) and are not scaled. The little they add is what kept seven views of the test room
+// at their mean brightness: three times as much made them 4 % brighter, ten times as much 18 %.
+
+/*
+====================
+Profile_Mounted
+
+	1 to the sides, 1 + gain straight out, and behind the lamp down to floor between the angles from and to
+====================
+*/
+static float Profile_Mounted( float vertical, float gain, float power, float floor, float from, float to ) {
+	if ( vertical > 90.0f ) {
+		return floor + ( 1.0f - floor ) * Smooth( from, to, vertical );
+	}
+	return 1.0f + gain * idMath::Pow( idMath::Cos( DEG2RAD( vertical ) ), power );
+}
 
 /*
 ====================
 Profile_Bulkhead
 
-	A bulb under a glass dome, on a wall or ceiling: wide, weaker to the sides. The dome stands out from its wall and
-	lights it around the lamp, weaker the flatter the light falls.
+	A bulb under a glass dome, on a wall or ceiling. The dome stands out from its wall and lights it around the lamp,
+	weaker the flatter the light falls.
 ====================
 */
 static float Profile_Bulkhead( float horizontal, float vertical ) {
-	if ( vertical > 90.0f ) {
-		return 0.45f * ( 0.25f + 0.75f * Smooth( 90.0f, 150.0f, vertical ) );
-	}
-	return 0.45f + 0.55f * idMath::Cos( DEG2RAD( vertical ) );
+	return Profile_Mounted( vertical, 0.08f, 2.0f, 0.25f, 90.0f, 150.0f );
 }
 
 /*
 ====================
 Profile_Tube
 
-	A bare tube on a batten: evenly around the tube, nothing out of its ends, and the batten shades what is behind it
+	A bare tube on a batten: evenly around the tube, and the batten shades what is right behind it
 ====================
 */
 static float Profile_Tube( float horizontal, float vertical ) {
-	const float along = idMath::Sin( DEG2RAD( vertical ) ) * idMath::Cos( DEG2RAD( horizontal ) );
-	return ( 0.15f + 0.85f * Smooth( 120.0f, 165.0f, vertical ) ) * idMath::Sqrt( Max( 1.0f - along * along, 0.0f ) );
+	return Profile_Mounted( vertical, 0.03f, 1.0f, 0.15f, 120.0f, 165.0f );
 }
 
 /*
 ====================
 Profile_Panel
 
-	A flat glowing panel set into a ceiling
+	A flat glowing panel set into a ceiling: nothing gets behind it
 ====================
 */
 static float Profile_Panel( float horizontal, float vertical ) {
-	return Max( idMath::Cos( DEG2RAD( vertical ) ), 0.0f );
+	return Profile_Mounted( vertical, 0.09f, 1.0f, 0.1f, 90.0f, 120.0f );
 }
 
 /*
@@ -280,11 +297,12 @@ static float Profile_Downlight( float horizontal, float vertical ) {
 static const struct {
 	const char *	name;
 	float			( *candela )( float horizontal, float vertical );
+	bool			asWritten;		// its numbers are the light itself: 1 = what the point gave. Not scaled.
 } builtinProfiles[] = {
-	{ "bulkhead", Profile_Bulkhead },
-	{ "tube", Profile_Tube },
-	{ "panel", Profile_Panel },
-	{ "downlight", Profile_Downlight }
+	{ "bulkhead", Profile_Bulkhead, true },
+	{ "tube", Profile_Tube, true },
+	{ "panel", Profile_Panel, true },
+	{ "downlight", Profile_Downlight, false }
 };
 
 /*
@@ -294,7 +312,7 @@ Profile_Normalize
 	false: the lamp is dark
 ====================
 */
-static bool Profile_Normalize( lampProfile_t &profile ) {
+static bool Profile_Normalize( lampProfile_t &profile, bool asWritten ) {
 	float front = 0.0f, frontWeight = 0.0f, all = 0.0f, allWeight = 0.0f;
 	for ( int y = 0; y < LAMP_PROFILE_HEIGHT; y++ ) {
 		float row = 0.0f;
@@ -313,7 +331,7 @@ static bool Profile_Normalize( lampProfile_t &profile ) {
 		}
 	}
 	const float faced = Max( front / frontWeight, all / allWeight );
-	const float mean = faced + ( all / allWeight - faced ) * LAMP_PROFILE_BACK;
+	const float mean = asWritten ? 1.0f : faced + ( all / allWeight - faced ) * LAMP_PROFILE_BACK;
 	if ( !( mean > 0.0f ) ) {
 		return false;
 	}
@@ -379,9 +397,11 @@ static const lampProfile_t *R_FindLampProfile( const char *name ) {
 
 	iesFile_t ies;
 	float ( *candela )( float, float ) = NULL;
+	bool asWritten = false;
 	for ( int i = 0; i < (int)( sizeof( builtinProfiles ) / sizeof( builtinProfiles[0] ) ); i++ ) {
 		if ( !idStr::Icmp( name, builtinProfiles[i].name ) ) {
 			candela = builtinProfiles[i].candela;
+			asWritten = builtinProfiles[i].asWritten;
 		}
 	}
 	if ( !candela ) {
@@ -405,7 +425,7 @@ static const lampProfile_t *R_FindLampProfile( const char *name ) {
 			profile->table[y][x] = candela ? candela( horizontal, vertical ) : IES_Candela( ies, horizontal, vertical );
 		}
 	}
-	if ( !Profile_Normalize( *profile ) ) {
+	if ( !Profile_Normalize( *profile, asWritten ) ) {
 		common->Warning( "lamp profile '%s' has no light in it", name );
 		return NULL;
 	}
@@ -982,7 +1002,8 @@ void R_ListLamps_f( const idCmdArgs &args ) {
 		if ( lamp.shape == LAMP_BULB && lamp.radius < 0.0f && !lamp.profile ) {
 			continue;	// as it always was
 		}
-		common->Printf( "%4i %-5s %5.1f x %5.1f%s radius %4.1f aim %4.1f %4.1f %4.1f  %s  (%s)\n", i, shapes[lamp.shape],
+		const idVec3 &at = light->globalLightOrigin;
+		common->Printf( "%4i at %6.0f %6.0f %6.0f %-5s %5.1f x %5.1f%s radius %4.1f aim %4.1f %4.1f %4.1f  %s  (%s)\n", i, at[0], at[1], at[2], shapes[lamp.shape],
 			2.0f * Min( lamp.halfU, lamp.maxU ), 2.0f * Min( lamp.halfV, lamp.maxV ), lamp.relative ? " radii" : "", lamp.radius,
 			lamp.aim[0], lamp.aim[1], lamp.aim[2], lamp.profile ? lamp.profile->imgName.c_str() : "no profile", light->lightShader->GetName() );
 	}
