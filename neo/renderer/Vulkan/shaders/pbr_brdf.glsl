@@ -39,3 +39,21 @@ vec3 PBR_DirectLight( vec3 N, vec3 L, vec3 V, vec3 albedo, float roughness, floa
 	vec3 diffuse = albedo * ( 1.0 - metalness ) * ( vec3( 1.0 ) - F );
 	return ( diffuse + specular ) * NdotL;
 }
+vec3 PBR_DirectLightShaped( vec3 N, vec3 L, vec3 Ls, vec3 V, vec3 albedo, float roughness, float metalness, float specularScale, float energy ) {
+	N = normalize( N );
+	L = normalize( L );
+	V = normalize( V );
+	float NdotL = clamp( dot( N, L ), 0.0, 1.0 );
+	float NdotLs = clamp( dot( N, Ls ), 0.0, 1.0 );
+	vec3 Hs = normalize( Ls + V );
+	float NdotV = max( abs( dot( N, V ) ), 1.0e-4 );
+	float alpha = max( roughness, 0.045 );
+	alpha *= alpha;
+	float a2 = alpha * alpha;
+	vec3 f0 = mix( vec3( 0.04 ), albedo, metalness );
+	vec3 F = PBR_F_Schlick( f0, clamp( dot( V, normalize( L + V ) ), 0.0, 1.0 ) ) * specularScale;
+	vec3 Fs = PBR_F_Schlick( f0, clamp( dot( V, Hs ), 0.0, 1.0 ) ) * ( specularScale * energy );
+	vec3 specular = Fs * ( PBR_D_GGX( clamp( dot( N, Hs ), 0.0, 1.0 ), a2 ) * PBR_V_SmithGGXCorrelated( NdotV, NdotLs, a2 ) * PBR_PI );
+	vec3 diffuse = albedo * ( 1.0 - metalness ) * ( vec3( 1.0 ) - F );
+	return diffuse * NdotL + specular * NdotLs;
+}

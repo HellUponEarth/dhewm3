@@ -375,7 +375,7 @@ static bool R_PointInFrustum( idVec3 &p, idPlane *planes, int numPlanes ) {
 // stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of
 // a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm).
 // Code Modification - Light Reach
-float VK_LampRadius( const viewLight_t *vLight );
+float VK_LampExtent( const viewLight_t *vLight );
 idCVar r_vkLightAreas( "r_vkLightAreas", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: no shadow rays from walls and floors to lights whose light can't get into their part of the level through its doorways; 0 = every light in range is traced" );
 // End of Code Modification - Light Reach
@@ -470,9 +470,15 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 		vLight->lampRadius = 0.3f;
 	}
 	// End of Code Modification - Turning Fans
+	// Code Modification - Lamp Shapes: before the reach, a tube shines around more corners than a ball
+	if ( !light->lampKnown ) {
+		R_Lamps_Resolve( light );
+	}
+	vLight->lamp = light->lamp;
+	// End of Code Modification - Lamp Shapes
 	// Code Modification - Light Reach: once per light, and again when it moves or its lamp changes size
 	if ( r_vkLightAreas.GetBool() && light->world ) {
-		const float radius = VK_LampRadius( vLight );
+		const float radius = VK_LampExtent( vLight );
 		if ( light->reachRadius != radius ) {
 			light->reachAreas = light->world->LightReachAreas( light, radius );
 			light->reachRadius = radius;

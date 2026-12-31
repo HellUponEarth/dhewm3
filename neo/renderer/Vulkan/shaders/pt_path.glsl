@@ -173,15 +173,9 @@ void ReservoirLight( ivec2 pixel, PTSurface s, vec3 origin, vec3 albedoD, inout 
 			diff *= ripple;
 			float visibility = 1.0;
 			if ( ( l.flags & LIGHT_AMBIENT ) == 0u && CastsShadows( l ) && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
-				vec3 target = l.origin.xyz;
-				if ( l.origin.w > 0.0 ) {
-					// soft shadows: a point of a light sized disc facing the surface
-					vec3 ld = normalize( target - s.p );
-					vec3 t, b;
-					Basis( ld, t, b );
-					float a = Rand( state ) * 6.28318531;
-					target += ( t * cos( a ) + b * sin( a ) ) * ( sqrt( Rand( state ) ) * LampRadius( l, s.p ) );
-				}
+				// soft shadows: a point of the lamp
+				float angle = Rand( state ), distance = Rand( state );
+				vec3 target = LampPoint( l, s.p, angle, distance, Rand( state ) );
 				visibility = TraceShadowMask( origin, ShadowRayEnd( l, origin, target ), ShadowMaskOfLight( l.flags ) );	// casters by light
 			}
 			diffuse += diff * ( r.W * visibility ) / albedoD;

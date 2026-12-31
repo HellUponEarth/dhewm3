@@ -459,6 +459,7 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 	}
 
 	light->reachRadius = -1.0f;	// Code Modification - Light Reach: the flags below are for another place
+	light->lampKnown = false;	// Code Modification - Lamp Shapes: other walls around it, or another material
 
 	// adjust global light origin for off center projections and parallel projections
 	// we are just faking parallel by making it a very far off center for now

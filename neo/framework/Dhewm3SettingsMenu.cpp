@@ -1806,6 +1806,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkLampOverlap", "Brightness Where Lamps Overlap (1 = as in 2004)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
 	CVarOption( "r_vkLampScale", "Lamp Size for Soft Shadows (1 = small)", OT_FLOAT, 0.0f, 8.0f ),
+	// Code Modification - Lamp Shapes
+	CVarOption( "r_vkLampShapes", "Lamps Are Tubes, Panels and Bulbs", OT_BOOL ),
+	CVarOption( "r_vkLampProfiles", "Lamps Shine by Their Profile (0 = all around)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Lamp Shapes
 	CVarOption( "r_vkFillLightShadows", "Shadows from Lamps That Had None in 2004 (after a level load)", OT_BOOL ),
 	CVarOption( "r_vkLightChoice", "Shadow Rays Go Where Shadows Are in Doubt", OT_BOOL ),	// Code Modification - Light Choice
 	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),

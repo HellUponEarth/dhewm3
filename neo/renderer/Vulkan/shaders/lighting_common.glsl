@@ -26,6 +26,12 @@ struct Light {
 	// the projection planes before the stage's texture matrix
 	vec4	volumeS;
 	vec4	volumeT;
+	// the lamp, see lamp_shape.glsl and lamp_profile.glsl
+	vec4	shapeU;				// xyz: half of a tube's or panel's length
+	vec4	shapeV;				// xyz: half of a panel's width
+	vec4	aim;				// xyz: the direction the lamp is mounted in, w: what 1 in the profile image stands for
+	vec4	side;				// xyz: horizontal zero of the profile, w: how much of the profile counts
+	uvec4	lamp;				// LAMP_* shape, profile image (bindless slot | sampler << 24), 1 = it has a profile
 };
 
 /*
@@ -147,6 +153,7 @@ const uint LIGHTING_FILTER		= 256u;	// shadow_filter.comp finishes the lit image
 const uint LIGHTING_BOUNCE_OPEN	= 4096u;	// no ambient occlusion on the bounce light (r_vkGIContact)
 const uint LIGHTING_SHOW_BOUNCE	= 8192u;	// r_vkShowLighting 3
 const uint LIGHTING_SHARP		= 2048u;	// r_vkVRCSSharp: half shadows get their rays per pixel
+const uint LIGHTING_LAMP_SHAPES	= 16384u;	// r_vkLampShapes: highlights have the shape of their lamp
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
 
@@ -267,3 +274,5 @@ float InterleavedGradientNoise( vec2 pixel, uint frame ) {
 	pixel += float( frame % 64u ) * 5.588238;
 	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );
 }
+
+#include "lamp_shape.glsl"

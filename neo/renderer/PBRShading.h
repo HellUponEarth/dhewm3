@@ -99,6 +99,28 @@ Engine 4"; the Khronos glTF 2.0 specification, Appendix B).
 	"	vec3 specular = F * ( PBR_D_GGX( NdotH, a2 ) * PBR_V_SmithGGXCorrelated( NdotV, NdotL, a2 ) * PBR_PI );\n" \
 	"	vec3 diffuse = albedo * ( 1.0 - metalness ) * ( vec3( 1.0 ) - F );\n" \
 	"	return ( diffuse + specular ) * NdotL;\n" \
+	"}\n" \
+	/* Code Modification - Lamp Shapes: the same for a lamp with a size. The diffuse part is the one above; the highlight is */ \
+	/* looked for in direction Ls, a point of the lamp near the mirrored view (LampHighlight in shaders/lamp_shape.glsl), */ \
+	/* and energy takes back what the larger highlight would add. */ \
+	"vec3 PBR_DirectLightShaped( vec3 N, vec3 L, vec3 Ls, vec3 V, vec3 albedo, float roughness, float metalness, float specularScale, float energy ) {\n" \
+	"	N = normalize( N );\n" \
+	"	L = normalize( L );\n" \
+	"	V = normalize( V );\n" \
+	"	float NdotL = clamp( dot( N, L ), 0.0, 1.0 );\n" \
+	"	float NdotLs = clamp( dot( N, Ls ), 0.0, 1.0 );\n" \
+	"	vec3 Hs = normalize( Ls + V );\n" \
+	"	float NdotV = max( abs( dot( N, V ) ), 1.0e-4 );\n" \
+	"	float alpha = max( roughness, 0.045 );\n" \
+	"	alpha *= alpha;\n" \
+	"	float a2 = alpha * alpha;\n" \
+	"	vec3 f0 = mix( vec3( 0.04 ), albedo, metalness );\n" \
+	"	vec3 F = PBR_F_Schlick( f0, clamp( dot( V, normalize( L + V ) ), 0.0, 1.0 ) ) * specularScale;\n" \
+	"	vec3 Fs = PBR_F_Schlick( f0, clamp( dot( V, Hs ), 0.0, 1.0 ) ) * ( specularScale * energy );\n" \
+	"	vec3 specular = Fs * ( PBR_D_GGX( clamp( dot( N, Hs ), 0.0, 1.0 ), a2 ) * PBR_V_SmithGGXCorrelated( NdotV, NdotLs, a2 ) * PBR_PI );\n" \
+	"	vec3 diffuse = albedo * ( 1.0 - metalness ) * ( vec3( 1.0 ) - F );\n" \
+	"	return diffuse * NdotL + specular * NdotLs;\n" \
 	"}\n"
+	/* End of Code Modification - Lamp Shapes */
 
 #endif /* !__PBRSHADING_H__ */
