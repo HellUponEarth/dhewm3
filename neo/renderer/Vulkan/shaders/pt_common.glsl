@@ -42,7 +42,8 @@ const uint PT_SPATIAL	= 4u;	// spatial reservoir reuse
 const uint PT_TEMPORAL	= 8u;	// temporal reservoir reuse
 const uint PT_VOLUMES	= 16u;	// the irradiance volumes have data (the last vertex's indirect light)
 const uint PT_DENOISE_HISTORY	= 32u;	// last frame's denoiser history is valid
-const uint PT_DUAL		= 64u;	// surfaces that have just come into view look for history beside them (pt_dual_motion.glsl)
+const uint PT_NEW_LIGHTS	= 64u;	// a light of this view came on within the reservoirs' history
+const uint PT_DUAL		= 128u;	// surfaces that have just come into view look for history beside them (pt_dual_motion.glsl)
 
 layout( set = 0, binding = 258, std140 ) uniform PTBlock { PTConstants pt; };
 
