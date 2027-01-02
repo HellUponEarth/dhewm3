@@ -116,6 +116,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVolumetricFog` | `1` | Froxel volumetric fog lit by the Doom 3 lights (ray traced shadows) and the irradiance volumes. |
 | `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.00002` / `0.3` / `4096` | Fog extinction per world unit (0.0002 greys out the dark), Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFanShafts` | `0.3` | Strength of the light shafts below turning fans (`spin`, `light` and `shafts` in `wallpanels/*.txt`, see `WallPanels.h`), `0` = none. Independent of `r_vkFogDensity`, needs `r_vkVolumetricFog 1`. |
+| `r_vkLightShafts` | `1` | Strength of the light shafts of strong lamps, see "Light shafts" in stage 7; `0` = none, and the fog is lit as before. Needs `r_vkVolumetricFog 1` and ray traced shadows. |
+| `r_vkLightShaftStart` / `r_vkLightShaftReach` / `r_vkLightShaftFlashlight` / `r_vkLightShaftRays` | `0.25` / `0.5` / `0.25` / `1` | Brightness of a lamp from which on it has a shaft; where the shaft has lost half of its light, in shares of the light's radius; strength of the flashlight's shaft next to a lamp's; shadow rays per froxel in a shaft (more = less grain, slower). |
 | `r_vkMarsSky` | `1` | The real sky over Mars, see "The sky of Mars"; `0` = id's pictures, nothing of it runs. |
 | `r_vkRoomTemperature` | `1` | Rooms have a temperature: frost in freezing ones (`r_vkFrost`), shimmering air in hot ones (`r_vkHeatShimmer`), see [RoomTemperature.md](RoomTemperature.md); `0` = none of it runs. |
 | `r_vkMarsStorm` / `r_vkMarsDust` | `-1` / `1` | Storms: below 0 = one every four minutes of level time, 0 = never, up to 1 = always, that strong. Thickness of the dust in the open air (`0` = none). |
@@ -577,6 +579,13 @@ stage 7.
 * **Volumetric fog**: a 160x90x64 froxel grid (exponential depth slices) is lit by the Doom 3 lights of the
   light grid with a Henyey-Greenstein phase and ray traced shadows, plus the volumes as ambient, blended with
   last frame's froxels, integrated front to back and applied to the lit image in the composite.
+* **Light shafts** (`r_vkLightShafts`, `LightShaft` in `fog_inject.comp`): thicker fog shows the beams of lamps, but greys out
+  the dark as well. So the fog stays thin, and only the air in front of a strong lamp scatters more of that lamp's light; it
+  hides no more of what is behind it. id's falloff is no help for the shape (brightest in the middle of a room, dim at the
+  fixture), so a beam is a soft cone from the lamp towards the middle of its light volume, sized to the volume. A lamp that
+  shines at the eye has less of one: from inside, a beam is a veil. So is one that covers much of the view, so large beams and
+  those near the eye are weaker, and id's large fill lights, which hang in a hall without a fixture, have none. Fans keep their own shafts (`r_vkFanShafts`), lights without
+  shadows and muzzle flashes have none, the sun only indoors. Works in path tracing too.
 * The world passes and the fog run on the async compute queue, overlapping SSDO and the gather; they wait
   only for the view's light tile pass and the TLAS.
 

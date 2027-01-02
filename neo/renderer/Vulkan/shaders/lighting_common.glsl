@@ -27,9 +27,9 @@ struct Light {
 	vec4	volumeS;
 	vec4	volumeT;
 	// the lamp, see lamp_shape.glsl and lamp_profile.glsl
-	vec4	shapeU;				// xyz: half of a tube's or panel's length
+	vec4	shapeU;				// xyz: half of a tube's or panel's length, w: half of the light volume's shortest side
 	vec4	shapeV;				// xyz: half of a panel's width
-	vec4	aim;				// xyz: the direction the lamp is mounted in, w: what 1 in the profile image stands for
+	vec4	aim;				// xyz: the direction the lamp is mounted in, zero: not known, w: what 1 in the profile image stands for
 	vec4	side;				// xyz: horizontal zero of the profile, w: how much of the profile counts
 	uvec4	lamp;				// LAMP_* shape, profile image (bindless slot | sampler << 24), 1 = it has a profile
 };

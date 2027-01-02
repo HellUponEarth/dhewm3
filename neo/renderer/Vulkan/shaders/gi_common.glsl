@@ -66,6 +66,9 @@ struct GIConstants {
 	vec4	dustWind;			// how far the wind has carried it in x and y; z: storm, w: lightning
 	vec4	dustColor;			// what the sky sends into it from all sides
 	uvec4	dustNoise;			// texture
+	vec4	shaftParams;		// beams of strong lamps in the fog: share of the light they scatter, 0 = none; brightness of a lamp where
+								// they start, share of it for the flashlight, shadow rays per froxel
+	vec4	shaftParams2;		// where a beam has lost half of its light, in shares of the light's size; 0, 0, 0
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)

@@ -36,6 +36,23 @@ layout( set = 0, binding = 60 ) uniform texture2D hzb;	// the farthest depth of 
 layout( set = 0, binding = 61 ) uniform texture3D openAir;	// 1 = sees all of the sky
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image3D froxels;	// rgb: in-scattered light, a: extinction
 
+const uint SHAFT_RAYS	= 4u;	// most shadow rays of a froxel in a beam (r_vkLightShaftRays)
+const float SHAFT_VEIL	= 16.0;	// how fast a beam fades with its light at the eye
+const float SHAFT_BRIGHTEST	= 1.0;	// a lamp that is brighter makes no brighter beam
+const float SHAFT_FADE	= 0.15;	// share of the lamp's brightness below which the end of its light ends the beam
+const float SHAFT_SHORTEST	= 24.0;	// a shorter beam would be smaller than the froxels
+const float SHAFT_SUN_REACH	= 2400.0;	// a sunbeam goes through the whole room, and is thinner for it
+const float SHAFT_CLEAR	= 2.0;	// distance to the eye where a beam has all of its light, in lengths of the beam
+const float SHAFT_TAIL	= 0.03;	// share of the light at which a beam ends
+const float SHAFT_BALL	= 0.25;	// all around a lamp that points nowhere, next to the middle of a cone
+const float SHAFT_ASIDE	= 0.06;	// beside the cone
+const float SHAFT_EDGE	= 0.64;	// cosine of the angle at which the cone ends, and at which it has all of its light
+const float SHAFT_CORE	= 0.92;
+const float SHAFT_LARGE	= 72.0;	// a longer beam gets weaker, or it greys out a whole hall
+const float SHAFT_NEAR	= 2.0;	// a lamp nearer to the eye than this many lengths has a weaker beam
+const float SHAFT_FILL_START	= 36.0;	// lengths between which the beams of id's fill lights go away
+const float SHAFT_FILL_END	= 60.0;
+
 /*
 ====================
 FroxelHidden
@@ -133,17 +150,143 @@ float ShaftVisibility( uvec3 f, vec3 target, uint mask ) {
 
 /*
 ====================
+OpenAir
+
+	How much of the sky p sees, 0 indoors
+====================
+*/
+float OpenAir( vec3 p ) {
+	vec3 uvw = ( p - gc.dustOrigin.xyz ) * gc.dustSize.xyz;
+	if ( any( lessThan( uvw, vec3( 0.0 ) ) ) || any( greaterThan( uvw, vec3( 1.0 ) ) ) ) {
+		return 0.0;
+	}
+	return textureLod( sampler3D( openAir, samplers[GI_LINEAR_SAMPLER] ), uvw, 0.0 ).r;
+}
+
+/*
+====================
+ShaftShape
+
+	The share of a lamp's beam that gets to p: weaker with the distance, and mostly in front of a lamp that
+	points somewhere. A Doom 3 light shines to all sides, but its fixture is a lamp in a ceiling or wall, and a cone of light
+	below it is what the eye takes for a beam.
+====================
+*/
+float ShaftShape( Light l, vec3 p, float reach ) {
+	vec3 away = ( p - l.origin.xyz ) / reach;
+	float d2 = dot( away, away );
+	float cone = SHAFT_BALL;
+	if ( dot( l.aim.xyz, l.aim.xyz ) > 0.5 ) {
+		float front = dot( away, l.aim.xyz ) / sqrt( max( d2, 1e-8 ) );
+		cone = mix( SHAFT_ASIDE, 1.0, smoothstep( SHAFT_EDGE, SHAFT_CORE, front ) );
+	}
+	// down to nothing: many lamps with a little each would be fog again
+	return cone * max( 1.0 / ( ( 1.0 + d2 ) * ( 1.0 + d2 ) ) - SHAFT_TAIL, 0.0 );
+}
+
+/*
+====================
+LampBeam
+
+	The light of a lamp's beam at p, where the lamp lights with the given color. id's falloff is brightest in the middle of
+	the light's volume, often a whole room, and dim at the fixture: a beam with that brightness is a grey veil with a dark lamp.
+	So the falloff only says where the light ends, and the beam gets its brightness from the lamp itself.
+====================
+*/
+vec3 LampBeam( Light l, vec3 light, vec3 p, float reach ) {
+	float brightness = max( light.r, max( light.g, light.b ) );
+	float lamp = max( l.color.r, max( l.color.g, l.color.b ) );
+	if ( brightness <= 1e-5 || lamp <= gc.shaftParams.y ) {
+		return vec3( 0.0 );
+	}
+	// sparks and explosions are many times as bright as a lamp, and would white out the view
+	float shown = min( lamp, SHAFT_BRIGHTEST ) - gc.shaftParams.y;
+	return light / brightness * ( shown * smoothstep( 0.0, SHAFT_FADE, brightness / lamp ) * ShaftShape( l, p, reach ) );
+}
+
+/*
+====================
+LightShaft
+
+	What the air scatters per unit of this light on top of the thin fog, for the beams of strong lamps.
+	Thicker fog everywhere greys out the dark. Only the beam stands in the air here, and its surroundings stay as they are.
+	A light without shadows would shine through walls and has none.
+====================
+*/
+vec3 LightShaft( Light l, vec3 light, vec3 p ) {
+	float strength = gc.shaftParams.x;
+	if ( strength <= 0.0 || l.color.w > 0.0 || !CastsShadows( l ) ) {
+		return vec3( 0.0 );		// fans have shafts of their own
+	}
+	if ( ( l.flags & LIGHT_SUN ) != 0u ) {
+		// through windows only: outdoors all of the air is in the sun, and has its dust
+		return light * ( gc.dustOrigin.w > 0.0 ? strength / SHAFT_SUN_REACH * ( 1.0 - OpenAir( p ) ) : 0.0 );
+	}
+	bool flashlight = ( l.flags & LIGHT_FLASHLIGHT ) != 0u;
+	if ( ( l.flags & LIGHT_HELD ) != 0u && !flashlight ) {
+		return vec3( 0.0 );		// a muzzle flash would fill the whole view
+	}
+	// As much light in the beam of a small lamp as in that of a large one. With the same share per unit the lamp of a hall
+	// fills it with smoke before anything is seen of the lamp above a door.
+	float reach = max( l.shapeU.w * gc.shaftParams2.x, SHAFT_SHORTEST );
+	vec3 beam = LampBeam( l, light, p, reach ) * ( strength / reach );
+	if ( flashlight ) {
+		return beam * gc.shaftParams.z;
+	}
+	if ( beam.r + beam.g + beam.b <= 0.0 ) {
+		return vec3( 0.0 );		// most of the air, and the rest reads the lamp's images once more
+	}
+	// A beam twice as long, or half as far away, covers four times as much of the view, and is a veil instead of a beam
+	float size = SHAFT_LARGE / max( reach, SHAFT_LARGE ) * min( distance( l.origin.xyz, lc.viewOrigin.xyz ) / ( SHAFT_NEAR * reach ), 1.0 );
+	beam *= size * size;
+	if ( ( l.flags & LIGHT_FILL_SHADOWS ) != 0u ) {
+		// Small ones sit at a lamp. The large ones hang in the middle of a hall to brighten its walls, and a beam there
+		// comes from nowhere.
+		beam *= 1.0 - smoothstep( SHAFT_FILL_START, SHAFT_FILL_END, reach );
+	}
+	// from inside even a beam fills the whole view, so a lamp that shines at the eye has less of one
+	vec3 eye = LampBeam( l, LightColorAt( l, lc.viewOrigin.xyz ), lc.viewOrigin.xyz, reach );
+	float veil = SHAFT_VEIL * max( eye.r, max( eye.g, eye.b ) );
+	// and the part of a beam right before the eye would hide everything behind it
+	return beam * ( smoothstep( 0.0, SHAFT_CLEAR, distance( p, lc.viewOrigin.xyz ) / reach ) / ( 1.0 + veil * veil ) );
+}
+
+/*
+====================
+LampVisibility
+====================
+*/
+float LampVisibility( Light l, vec3 from, uint mask ) {
+	return TraceShadowMask( from, ShadowRayEnd( l, from, l.origin.xyz ), mask );
+}
+
+/*
+====================
+ShaftRayStart
+
+	A point of the froxel, another one for every ray and frame. From one place in the middle all rays of a froxel meet the
+	same edge, and the border of a beam would be a staircase of froxels.
+====================
+*/
+vec3 ShaftRayStart( uvec3 f, uint ray ) {
+	uint h = ( f.x * 73856093u ) ^ ( f.y * 19349663u ) ^ ( f.z * 83492791u );
+	h = ( h ^ ( h >> 15u ) ) * 747796405u;
+	h ^= h >> 14u;
+	vec3 start = vec3( h & 1023u, ( h >> 10u ) & 1023u, ( h >> 20u ) & 1023u ) / 1024.0;
+	vec3 at = vec3( f ) + fract( start + float( ( lc.options.y & 255u ) * SHAFT_RAYS + ray ) * vec3( 0.8191725, 0.6710436, 0.5497005 ) );
+	vec2 ndc = vec2( at.x / float( gc.fogGrid.x ) * 2.0 - 1.0, 1.0 - at.y / float( gc.fogGrid.y ) * 2.0 );
+	return ReconstructPosition( ndc, FroxelSliceDistance( at.z ) );
+}
+
+/*
+====================
 Dust
 
 	How thick the dust is at p, in shares of what the weather brings; it blows by in gusts
 ====================
 */
 float Dust( vec3 p ) {
-	vec3 uvw = ( p - gc.dustOrigin.xyz ) * gc.dustSize.xyz;
-	if ( any( lessThan( uvw, vec3( 0.0 ) ) ) || any( greaterThan( uvw, vec3( 1.0 ) ) ) ) {
-		return 0.0;
-	}
-	float open = textureLod( sampler3D( openAir, samplers[GI_LINEAR_SAMPLER] ), uvw, 0.0 ).r;
+	float open = OpenAir( p );
 	if ( open <= 0.0 ) {
 		return 0.0;
 	}
@@ -183,19 +326,21 @@ void main() {
 	vec3 p = ReconstructPosition( ndc, w );
 	vec3 toEye = normalize( lc.viewOrigin.xyz - p );
 
-	float density = gc.fogParams.x;
+	bool beams = gc.shaftParams.x > 0.0;
+	float density = beams ? max( gc.fogParams.x, 1e-7 ) : gc.fogParams.x;
 	vec3 inScatter = vec3( 0.0 );
 	vec3 dustTint = vec3( 1.0 );
 	float ambientShare = 1.0;	// of the fog; the dust has the light of the sky already
 	if ( gc.dustOrigin.w > 0.0 ) {
 		float dust = Dust( p ) * gc.dustOrigin.w;
 		density += dust;
-		ambientShare = gc.fogParams.x / max( density, 1e-9 );
+		ambientShare = ( density - dust ) / max( density, 1e-9 );
 		inScatter = gc.dustColor.rgb * ( 1.0 - ambientShare );
 		dustTint = mix( vec3( 1.0 ), vec3( 0.72, 0.53, 0.39 ), 1.0 - ambientShare );	// white lamps look tan in it
 	}
 	vec3 shafts = vec3( 0.0 );
 	bool hasShafts = false;		// also in the shadow of a blade
+	bool inBeam = false;	// of a strong lamp (LightShaft)
 	vec3 middle = ReconstructPosition( ndc, FroxelSliceDistance( float( f.z ) + 0.5 ) );
 	int cell = LightGridCell( p );
 	if ( cell >= 0 && density > 0.0 ) {
@@ -207,16 +352,29 @@ void main() {
 		// stands for all of them. Right on average, and the history does the averaging. Relit levels have twice id's lamps in
 		// a place, and the cost of the fog went up with them.
 		bool pick = ( gc.fogGrid.w & FOG_PICK_LIGHT ) != 0u && maxShadowed > 0u;
-		float dice = pick ? FroxelDice( f ) : 0.0;
 		float total = 0.0;
-		vec3 picked = vec3( 0.0 ), pickedAt = vec3( 0.0 );
-		uint pickedMask = 0u;
+		// several draws only count in the beams of strong lamps, where a single one would be seen as grain
+		uint draws = pick && beams ? clamp( uint( gc.shaftParams.w ), 1u, SHAFT_RAYS ) : 1u;
+		float dice[SHAFT_RAYS];
+		vec3 picked[SHAFT_RAYS];
+		uint pickedLight[SHAFT_RAYS];
+		float firstDice = pick ? FroxelDice( f ) : 0.0;
+		for ( uint d = 0u; d < draws; d++ ) {
+			dice[d] = fract( firstDice + float( d ) / float( draws ) );
+			picked[d] = vec3( 0.0 );
+			pickedLight[d] = 0u;
+		}
 		for ( uint i = 0u; i < count; i++ ) {
-			Light l = lights[lightGrid[base + 1u + i]];
+			uint li = lightGrid[base + 1u + i];
+			Light l = lights[li];
 			// shafts keep less of the past, which would show the jitter of p as a chess board
 			bool shaftLight = l.color.w > 0.0;
 			vec3 at = shaftLight ? middle : p;
 			vec3 light = LightColorAt( l, at ) * dustTint;
+			// The beam is so much brighter at the lamp that the jitter of p would show as a chess board
+			vec3 beam = LightShaft( l, light, middle );
+			bool lit = beam.r + beam.g + beam.b > 0.0;
+			light += beam / density;	// without more fog in the way of what is behind
 			// Even 1000 units of fog in this light would add less than a quarter of what a display can show: no shadow ray
 			// for that. Thin fog has many such lights, at the edges of their volumes.
 			if ( max( light.r, max( light.g, light.b ) ) * ( density + l.color.w ) * 1000.0 <= 0.001 ) {
@@ -228,7 +386,8 @@ void main() {
 			}
 			vec3 ld = normalize( l.origin.xyz - at );
 			light *= PhaseHG4Pi( dot( -ld, -toEye ), gc.fogParams.y );
-			if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+			inBeam = inBeam || lit;
+			if ( ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u || ( beams && CastsShadows( l ) ) ) && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
 				// a light at the eye (the flashlight) always gets its ray. It had to
 				// queue with the others, so its beam vanished wherever enough lights overlapped
 				bool atEye = ( distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 || shaftLight || ( l.flags & LIGHT_SUN ) != 0u ) && maxShadowed > 0u;	// Turning Fans: + shaftLight
@@ -236,13 +395,14 @@ void main() {
 					float share = max( light.r, max( light.g, light.b ) );
 					total += share;
 					float chance = share / total;
-					if ( dice < chance ) {
-						dice /= chance;
-						picked = light / share;
-						pickedAt = ShadowRayEnd( l, p, l.origin.xyz );
-						pickedMask = ShadowMaskOfLight( l.flags );
-					} else {
-						dice = ( dice - chance ) / ( 1.0 - chance );
+					for ( uint d = 0u; d < draws; d++ ) {
+						if ( dice[d] < chance ) {
+							dice[d] /= chance;
+							picked[d] = light / share;
+							pickedLight[d] = li;
+						} else {
+							dice[d] = ( dice[d] - chance ) / ( 1.0 - chance );
+						}
 					}
 					continue;
 				}
@@ -251,14 +411,20 @@ void main() {
 				}
 				traced += atEye ? 0u : 1u;
 				uint mask = ShadowMaskOfLight( l.flags );	// casters by light
-				light *= shaftLight ? ShaftVisibility( f, l.origin.xyz, mask ) : TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), mask );	// Turning Fans: + shaftLight
+				light *= shaftLight ? ShaftVisibility( f, l.origin.xyz, mask ) : LampVisibility( l, lit ? ShaftRayStart( f, 0u ) : p, mask );	// Turning Fans: + shaftLight
 				hasShafts = hasShafts || shaftLight;
 			}
 			inScatter += light;
 			shafts += light * l.color.w;
 		}
 		if ( total > 0.0 ) {
-			inScatter += picked * total * TraceShadowMask( p, pickedAt, pickedMask );
+			draws = inBeam ? draws : 1u;
+			vec3 seen = vec3( 0.0 );
+			for ( uint d = 0u; d < draws; d++ ) {
+				Light l = lights[pickedLight[d]];
+				seen += picked[d] * LampVisibility( l, inBeam ? ShaftRayStart( f, d ) : p, ShadowMaskOfLight( l.flags ) );
+			}
+			inScatter += seen * total / float( draws );
 		}
 	}
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
@@ -276,7 +442,7 @@ void main() {
 		}
 	}
 
-	vec4 prev = FroxelHistory( hasShafts ? middle : p );	// Turning Fans: + middle
+	vec4 prev = FroxelHistory( hasShafts || inBeam ? middle : p );	// Turning Fans: + middle
 	if ( prev.a >= 0.0 ) {
 		// the usual share of the past would smear the shadows of the blades into an even cone
 		float keep = hasShafts ? min( gc.fogParams2.y, 0.6 ) : gc.fogParams2.y;
