@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/DeclParticle.h"	// Code Modification - Monster Spawn Light
 #include "renderer/ModelManager.h"
 
 #include "gamesys/SysCvar.h"
@@ -336,6 +337,111 @@ void idEntityFx::ApplyFade( const idFXSingleAction& fxaction, idFXLocalAction& l
 	}
 }
 
+// Code Modification - Monster Spawn Light
+/*
+================
+idEntityFx::UpdateSpawnLight
+
+The fire burst monsters teleport in with never lit the room: id's effects have a light that only reveals hidden symbols and
+a white flash of a tenth of a second down in the floor. This adds one orange light: it glows while the burst gathers above
+the floor, flares up when it strikes, and dies away. It lives in the unused light of the first burst's action, which
+savegames and CleanUp already handle.
+================
+*/
+void idEntityFx::UpdateSpawnLight( int time ) {
+	const float	GATHER_TIME = 0.5f;			// seconds until the burst has grown
+	const float	GATHER_BRIGHTNESS = 0.3f;	// of the strike's
+	const float	STRIKE_BRIGHTNESS = 3.0f;	// orange light is swallowed by the dark levels otherwise
+	const float	STRIKE_TIME = 0.9f;			// seconds until the strike has died away
+	const float	RADIUS = 480.0f;
+	const float	MIN_HEIGHT = 72.0f;			// flying monsters appear inside their burst and would swallow the light
+
+	int first = -1;
+	int strike = -1;
+	for ( int i = 0; i < fxEffect->events.Num(); i++ ) {
+		const idFXSingleAction &fxaction = fxEffect->events[i];
+		if ( fxaction.type != FX_MODEL && fxaction.type != FX_PARTICLE ) {
+			continue;
+		}
+		if ( fxaction.sibling != -1 || fxaction.data.Find( "spawnSphere", false ) < 0 ) {
+			continue;
+		}
+		if ( first == -1 || fxaction.delay < fxEffect->events[first].delay ) {
+			first = i;
+		}
+		if ( strike == -1 || fxaction.delay > fxEffect->events[strike].delay ) {
+			strike = i;
+		}
+	}
+	if ( first == -1 ) {
+		return;
+	}
+
+	idFXLocalAction &laction = actions[first];
+	const float gathering = MS2SEC( time - started ) - fxEffect->events[first].delay;
+	const float struck = MS2SEC( time - started ) - fxEffect->events[strike].delay;
+	if ( started <= 0 || gathering < 0.0f || struck >= STRIKE_TIME || g_spawnLights.GetFloat() <= 0.0f ) {
+		if ( laction.lightDefHandle != -1 ) {
+			gameRenderWorld->FreeLightDef( laction.lightDefHandle );
+			laction.lightDefHandle = -1;
+		}
+		return;
+	}
+
+	float brightness;
+	if ( struck < 0.0f ) {
+		const float flicker = 0.85f + 0.15f * idMath::Sin( gathering * 47.0f ) * idMath::Sin( gathering * 29.0f );
+		brightness = GATHER_BRIGHTNESS * Min( 1.0f, gathering / GATHER_TIME ) * flicker;
+	} else {
+		brightness = Square( 1.0f - struck / STRIKE_TIME );
+	}
+	brightness *= STRIKE_BRIGHTNESS * g_spawnLights.GetFloat();
+
+	renderLight_t &light = laction.renderLight;
+	if ( laction.lightDefHandle == -1 ) {
+		memset( &light, 0, sizeof( light ) );
+
+		// above the monster, so that it throws a shadow, but below a low ceiling
+		const idVec3 &origin = GetPhysics()->GetOrigin();
+		const idVec3 up = -GetPhysics()->GetGravityNormal();
+		const float height = Max( MIN_HEIGHT, fxEffect->events[first].offset * up );
+		trace_t trace;
+		gameLocal.clip.TracePoint( trace, origin + up * 8.0f, origin + up * ( height + 16.0f ), MASK_SOLID, this );
+		light.origin = trace.endpos - up * 16.0f;
+
+		light.axis = mat3_identity;
+		light.lightRadius.Set( RADIUS, RADIUS, RADIUS );
+		light.shader = declManager->FindMaterial( "lights/defaultPointLight", false );
+		light.pointLight = true;
+		light.shaderParms[SHADERPARM_TIMESCALE] = 1.0f;
+		light.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( time );
+	}
+
+	// Every burst is the same orange fire although the first color of some particles is nearly red. Only a burst that isn't
+	// red at all, like the vulgar's green one in Resurrection of Evil, brings its own color.
+	idVec3 color( 1.0f, 0.47f, 0.16f );
+	idStr particleName = fxEffect->events[struck < 0.0f ? first : strike].data;
+	particleName.StripFileExtension();
+	const idDeclParticle *particle = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, particleName, false ) );
+	if ( particle && particle->stages.Num() ) {
+		const idVec3 stageColor = particle->stages[0]->color.ToVec3();
+		const float brightest = Max( stageColor.y, stageColor.z );
+		if ( brightest > stageColor.x ) {
+			color = stageColor / brightest;
+		}
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		light.shaderParms[SHADERPARM_RED + i] = color[i] * brightness;
+	}
+
+	if ( laction.lightDefHandle == -1 ) {
+		laction.lightDefHandle = gameRenderWorld->AddLightDef( &light );
+	} else {
+		gameRenderWorld->UpdateLightDef( laction.lightDefHandle, &light );
+	}
+}
+// End of Code Modification - Monster Spawn Light
+
 /*
 ================
 idEntityFx::Run
@@ -545,6 +651,8 @@ void idEntityFx::Run( int time ) {
 			}
 		}
 	}
+
+	UpdateSpawnLight( time );	// Code Modification - Monster Spawn Light: last, ApplyFade above dims every light of an action
 }
 
 /*

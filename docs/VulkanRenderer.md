@@ -1214,6 +1214,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
 | `g_muzzleFlashReach`, `g_muzzleFlashBrightness` | 3, 1.5 | how far and how bright the flash of every gun lights the room, the monsters' guns too; 1, 1 = the original game |
 | `g_plasmaLights` | 1 | plasma bolts and their impacts light the room as strongly as the flash of the gun and cast shadows; `g_muzzleFlashReach` and `g_muzzleFlashBrightness` count for them too. 0 = no light, as in the original game. Needs `g_projectileLights 1` |
+| `g_spawnLights` | 1 | brightness of the light a monster's fire burst throws into the room as it teleports in: a glow while the burst gathers, a flare when it strikes. Takes the colour of the burst's particles and casts shadows. 0 = no light, as in the original game |
 | `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |
 | `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one. The same director runs the scares, see [HorrorDirector.md](HorrorDirector.md) |
 | `g_fear`, `r_vkFearEffects` | 1, 0.6 | colours drain and the edges close in when hurt or threatened |

@@ -89,6 +89,7 @@ protected:
 	void					CleanUp( void );
 	void					CleanUpSingleAction( const idFXSingleAction& fxaction, idFXLocalAction& laction );
 	void					ApplyFade( const idFXSingleAction& fxaction, idFXLocalAction& laction, const int time, const int actualStart );
+	void					UpdateSpawnLight( int time );	// Code Modification - Monster Spawn Light
 
 	int						started;
 	int						nextTriggerTime;
