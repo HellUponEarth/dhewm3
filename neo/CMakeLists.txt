@@ -1149,6 +1149,7 @@ set(src_game_shared
 	game_shared/GameSteps.cpp
 	game_shared/GlassBits.cpp
 	game_shared/GlassPane.cpp
+	game_shared/MapCloth.cpp
 	game_shared/MapGlass.cpp
 	game_shared/NetSmooth.cpp
 	game_shared/OwnBody.cpp

@@ -84,6 +84,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ecs/Ecs.h"	// Code Modification - Entity Component System
 #include "ecs/AISystems.h"
 #include "MapGlass.h"	// Code Modification - Breaking Glass
+#include "MapCloth.h"	// Code Modification - Cloth
 #include "WallDamage.h"	// Code Modification - Wall Holes
 #include "PropBreak.h"	// Code Modification - Breaking Props
 #include "SteamLeaks.h"	// Code Modification - Steam Leaks
@@ -3811,6 +3812,7 @@ void idGameLocal::SpawnMapEntities( void ) {
 
 	Printf( "...%i entities spawned, %i inhibited\n\n", num, inhibit );
 
+	MapCloth_Spawn( mapFileName );	// Code Modification - Cloth
 	idRemasterExplore::MapSpawned();	// Code Modification - Remaster Exploration
 }
 

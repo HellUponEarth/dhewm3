@@ -58,6 +58,7 @@ static const originalValue_t originalValues[] = {
 
 	// --- gameplay ---
 	{ "g_glassFracture", "0" },	// glass breaks at the shot that kills it and leaves other holes
+	{ "g_mapCloth", "0" },	// old cloth in the levels, monsters can stand behind it
 	{ "g_bendDoors", "0" },
 	{ "g_doorsPushBodies", "0" },	// locked ones, the bodies in their way
 	{ "g_vehicles", "0" },	// drivable ones

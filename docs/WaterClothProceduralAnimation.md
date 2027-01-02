@@ -40,9 +40,10 @@ The image is updated on the CPU and uploaded once per simulation step.
 |---|---|---|
 | `g_cloth` | `1` | simulate cloth entities; `0` = they hang still in their rest pose |
 | `g_clothCollision` | `1` | cloth lies against bodies, furniture, doors and the world; `0` = it hangs through everything |
+| `g_mapCloth` | `1` | old torn cloth in the original levels |
 | `g_clothMaxSteps` | `4` | maximum 16 ms simulation steps per game frame |
 
-Original maps contain no cloth, so `g_cloth 1` changes nothing there. Place an entity with
+The original map files contain no cloth. Place an entity with
 `"spawnclass" "idCloth"`; it hangs down from its origin, its width along the entity's left
 axis, facing the entity's forward axis. Keys: `material`, `width`, `height`, `segments_x`,
 `segments_y`, `pin` (`top`, `topcorners`, `left`, `corners`, `hook` = a coat, `none` = a loose
@@ -51,6 +52,10 @@ sheet), `gravity`, `damping`, `stiffness`, `wind` (world space velocity), `wind_
 missing), `seed` (other rips), `texture_rect` (part of the material to use). Bind it to a mover and the pinned edge follows.
 
 `testCloth [curtain|sheet|coat] [material]` hangs one up where the player looks (a cheat).
+
+Alpha Labs 1 has blankets over four of its dead and four torn curtains, from the list in
+`neo/game_shared/MapCloth.cpp`. No map file is changed. `g_mapCloth 0` leaves them out from the
+next level start, and so does Original Doom 3 mode.
 
 What it touches comes from `idTouchShapes` (`neo/game_shared/TouchShapes.h`): living actors limb
 by limb through their ragdoll's shapes, bodies, props, doors and the world. Anything else made

@@ -64,7 +64,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //   "twosided"        draw both sides of the cloth (1)
 
 static idCVar g_cloth( "g_cloth", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"simulate cloth entities (idCloth); 0 = they hang still in their rest pose. Original maps have no cloth entities, so this has no effect on them." );
+	"simulate cloth entities (idCloth); 0 = they hang still in their rest pose." );
 static idCVar g_clothCollision( "g_clothCollision", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"let cloth entities lie against bodies, furniture, doors and the world, 0 = they hang through everything" );
 static idCVar g_clothMaxSteps( "g_clothMaxSteps", "4", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
