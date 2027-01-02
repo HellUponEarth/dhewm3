@@ -1885,6 +1885,8 @@ bool					VK_PT_Wanted( void );	// before the GI passes: does it look like this v
 
 void					VK_Glow_Init( void );	// before VK_GI_Init
 void					VK_Glow_Shutdown( void );
+bool					VK_GLEmu_SlotAverageColor( int slot, float color[3] );	// vk_glemu.cpp
+float					VK_Glow_LampLight( const void *light );	// how much of a level's lamp is left where a glowing surface took its place
 bool					VK_Glow_Prepare( const viewDef_t *view );	// true: this view has glow lights
 bool					VK_Glow_Active( void );
 const void *			VK_Glow_Key( void );

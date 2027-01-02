@@ -539,6 +539,8 @@ const int MAX_GLOW_LAMPS = 1024;
 typedef struct glowLamp_s {
 	idVec4				origin;
 	idVec4				color;					// of length 1
+	const void *		light;					// its idRenderLightLocal, to compare only
+	bool				standIn;				// made like the lamps that relit levels put at a glowing surface
 } glowLamp_t;
 // End of Code Modification - Glow Lights
 

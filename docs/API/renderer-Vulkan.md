@@ -2,6 +2,76 @@
 
 Made by tools/api/api.py, see [README](README.md).
 
+## neo/renderer/Vulkan/vk_arcs.cpp (ours)
+
+- typedef `typedef struct arcEnds_t arcEnds_t` where the arcs of a discharge end. Found again from the seed if it is forgotten, so keeping it only saves traces.
+- typedef `typedef struct arcPending_t arcPending_t` what the game asked for, until it is over
+- function `idVec3 VK_Arcs_Color( void )` Of an arc in air, when nothing says otherwise
+- function `static bool VK_Arcs_Wanted( void )`
+- function `static const arcEnds_t &FindEnds( const idRenderWorldLocal *world, const vkArcSource_t &s )` An arc takes the nearest way to ground: a few directions are tried and the first that meets a surface within reach wins. If none does, the arc ends in the air, shorter. Arcs that crawl stay on the surface they start from.
+- function `static float Stroke( const vkArcSource_t &s, uint32_t &shape )` How bright the discharge is at its age, 0 between two strokes; shape is the seed of the stroke's forks
+- function `static idVec3 RandomDirection( uint32_t &state )`
+- function `static uint32_t PlaceSeed( const idVec3 &origin, uint32_t salt )`
+- function `static void AddArc( std::vector<idDrawVert> &verts, const idVec3 &from, const idVec3 &to, bool grounded, uint32_t state, const idVec3 &eye, float thinnest, float width, const idVec3 &color, float light, bool detail )` One arc of a stroke: its main way, the branches that leave it and their twigs
+- function `static void AddPending( const viewDef_t *view, std::vector<vkArcSource_t> &sources )` The game's bursts that strike in this view; those that are over go
+- function `static void AddRibbon( std::vector<idDrawVert> &verts, const idVec3 *points, int segments, const idVec3 &eye, float thinnest, float width, float tipWidth, const idVec3 &color, float light, float tipLight )` Quads along a path that face the eye, in the vertex order of VK_GlowQuadBuffers(). Width and light run from their values at the start to those at the tip. Only the middle of the capsule picture is used: its round ends would make a bead at every joint. No part gets thinner on the screen than thinnest, which is a half width per unit of distance: a shape that lasts three frames and is thinner ...
+- function `static void ArcPath( const idVec3 &from, const idVec3 &to, float sway, uint32_t &state, idVec3 *points, int segments )` A crooked way between two points: the middle of every stretch is pushed aside, by half as much each time the stretches halve
+- function `static void VK_Arcs_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Arcs_AddBolt( const struct renderEntity_s *ent, const struct viewDef_s *view )` A lightning model in view. From its entity: origin where the arc starts SHADERPARM_BEAM_END_X/Y/Z where it ends, in the world. All zero: it jumps to the surfaces next to it, along the entity's forward axis, as far as SHADERPARM_BEAM_WIDTH says ( 0 = r_vkArcReach ). SHADERPARM_BEAM_WIDTH with an end: width of the core in units ( 0 = r_vkArcWidth ) SHADERPARM_RED/GREEN/BLUE tints the arc and its ...
+- function `void VK_Arcs_AddBurst( const class idRenderWorld *world, const struct arcBurst_s &burst )` Electric arcs (vk_arcs.cpp): idRenderWorld::AddArcBurst(); a lightning model in a view; the main view after its models are made
+- function `void VK_Arcs_AddPasses( const viewDef_t *view )` the main view: this frame's arcs go to the graphics card; the draw after the view's shader passes
+- function `void VK_Arcs_AddSource( const vkArcSource_t &source )`
+- function `void VK_Arcs_Draw( void )`
+- function `void VK_Arcs_FrontEnd( const struct viewDef_s *view )` The main view, after its models are made
+- function `void VK_Arcs_Init( void )`
+- function `void VK_Arcs_Lights( std::vector<vkParticleLight_t> &out )`
+- function `void VK_Arcs_Shutdown( void )`
+- variable `static struct vkarc`
+- member `int frame` tr.frameCount of sources
+- member `int readyFrame` tr.frameCount of verts and lights
+- member `nvrhi::BufferHandle indexes` back end records is not used: VK_GlowQuadBuffers() makes all three
+- member `nvrhi::BufferHandle records` back end records is not used: VK_GlowQuadBuffers() makes all three
+- member `nvrhi::BufferHandle vertexes` back end records is not used: VK_GlowQuadBuffers() makes all three
+- member `std::mutex lock` both ends
+- member `std::unordered_map<uint64_t, arcEnds_t> ends` front end
+- member `std::vector<arcPending_t> pending`
+- member `std::vector<idDrawVert> upload`
+- member `std::vector<idDrawVert> verts`
+- member `std::vector<vkArcSource_t> sources`
+- member `std::vector<vkParticleLight_t> lights`
+- member `uint32_t capacity` quads
+- member `uint32_t drawCount`
+- member `uint64_t drawSerial`
+- constant `static const float DETAIL_DISTANCE` farther arcs have one branch, no twigs and no halo
+- constant `static const float HALO_LIGHT`
+- constant `static const float HALO_WIDTH` times the core's
+- constant `static const float MAX_DISTANCE` from the eye; the last quarter fades
+- constant `static const float MERGE_DISTANCE` discharges this close share a light
+- constant `static const float MIN_PIXELS` half width of a main arc's core on the screen: a thinner line flickers
+- constant `static const float STROKE_TIME` seconds a shape stays before the arc strikes anew
+- constant `static const int BRANCH_SEGMENTS`
+- constant `static const int MAIN_SEGMENTS` powers of two: ArcPath() halves them
+- constant `static const int MAX_ARCS` of one discharge
+- constant `static const int TWIG_SEGMENTS`
+- constant `static const size_t MAX_BURSTS`
+- cvar `r_vkArcBrightness "8"` brightness of the arcs themselves (above 1 they reach the bloom)
+- cvar `r_vkArcFlash "1.6"` brightness of the flash an arc lights the room with while it strikes (0 = none)
+- cvar `r_vkArcFlashRadius "260"` how far that flash reaches (units)
+- cvar `r_vkArcLights "6"` most flashes of arcs in one picture, the brightest and nearest first
+- cvar `r_vkArcMax "24"` most discharges drawn in one picture, the nearest first
+- cvar `r_vkArcReach "56"` how far such an arc jumps to the next surface (units)
+- cvar `r_vkArcSparks "0.75"` share of the spark bursts of the level's panels and cables that begin with an arc (0 = none)
+- cvar `r_vkArcWidth "0.5"` half width of an arc's core (units)
+- cvar `r_vkArcs "1"` electric arcs: forked discharges at sparking panels and cables, plasma hits, breaking lamps and lightning models
+- struct `struct arcEnds_t` where the arcs of a discharge end. Found again from the seed if it is forgotten, so keeping it only saves traces.
+- member `bool[4] arcEnds_t::grounded` on a surface: bright to the end. A loose arc thins out in the air.
+- member `idVec3[4] arcEnds_t::ends`
+- member `int arcEnds_t::lastFrame`
+- struct `struct arcPending_t` what the game asked for, until it is over
+- member `arcBurst_t arcPending_t::burst`
+- member `const idRenderWorld *arcPending_t::world`
+- member `uint32_t arcPending_t::seed`
+
 ## neo/renderer/Vulkan/vk_backend.cpp (ours)
 
 - typedef `typedef struct vkGeometryKey_t vkGeometryKey_t` geometry is keyed by its vertexes and its indexes, because the light interaction surfaces (fog, blend lights, translucent interactions) share the vertexes of their surface but have their own index lists
@@ -73,7 +143,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_SetAlphaTest( int stateBits, vkStageUniforms_t &u )`
 - function `static void VK_SetBehindGas( int blendBits, vkStageUniforms_t &u )` prog[0] = ( slot + 1 of the smoke's transmittance, corner of the scene in rays, rays per pixel ), prog[1] = channels kept (1) or dimmed (0). The smoke is drawn before the translucent surfaces, so those behind it have to be dimmed by it here. Cost: a texel fetch per translucent pixel, only while smoke is in view.
 - function `static void VK_SetBuffer( const setBufferCommand_t *cmd )`
-- function `static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pStage, vkStageUniforms_t &u )` extra[3] = ( enable, light table slot, entry, least light ): steam, smoke and dust take the light of their place (vk_gi.cpp works out which particle surfaces are a medium and lights them)
+- function `static void VK_SetGlowBright( const drawSurf_t *surf, int blendBits, vkStageUniforms_t &u )` The screens and signs of a path traced view that are GUIs (r_vkPTGlowBright): the forward passes draw them over the lit image, where pt_compose.comp can't make them brighter. Not the one on a weapon, and not a stage that multiplies or covers what is below it.
+- function `static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pStage, vkStageUniforms_t &u )` extra[3] = ( one entry for the surface, light table slot, first entry, least light ): steam, smoke and dust take the light of their place (vk_gi.cpp works out which particle surfaces are a medium and lights them). With an entry per particle or per corner bumpInfo[3] = 1 + vertexes per entry as a shift, and stage.vert reads the table
 - function `static void VK_SetPlane( float[4] dst, const idPlane &p )`
 - function `static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *vLight, vkStageUniforms_t &u )` See lightvolume.frag
 - function `static void VK_SetSoftParticle( const drawSurf_t *surf, const shaderStage_t *pStage, vkStageUniforms_t &u )` extra[0] = ( enable, depth slot, 1 / fade range, 1 / near fade ), extra[1] = channels kept (1) or faded (0), extra[2] = ( projection [10], projection [14] ) to turn the stored depth back into view distance
@@ -95,6 +166,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_EndLevelLoad( void )` end of a level load: creates the pipelines the level needs and saves the pipeline cache
 - function `void VK_InitGLEmulation( void )` called by R_InitOpenGL() instead of loading the GL entry points and checking extensions
 - function `void VK_SetupGLConfig( void )`
+- variable `idCVar r_vkPTGlowBright` path tracing: how many times brighter than its picture a sign, panel or screen looks, with a halo around it (r_vkBloom); 1 = as its picture
 - variable `static bool vkDumpSurfacesNextView`
 - variable `static idImage *[4] vkSubviewImages`
 - variable `static idImage *vkPortalSkyImage` portal skies. Quake 4 renders the portal sky camera as a view of its own (Q4VIEW_PORTAL_SKY) before the primary view; the surfaces with a portalSky material (SS_PORTAL_SKY) show that picture. The sky view's finished image is copied like a mirror's, and the primary view draws it into those surfaces in screen space after the composite, instead of their own stages.
@@ -331,6 +403,26 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint64_t compactState_t::bytesBefore`
 - member `uint64_t compactState_t::copySerial`
 
+## neo/renderer/Vulkan/vk_caustics.cpp (ours)
+
+- function `static bool VK_Caustics_LightReaches( const vkGpuLight_t &l, const idVec3 &p )` LightContains() of lighting_common.glsl
+- function `static void VK_Caustics_PickLights( const causticSurface_t &surface, const vkGpuLight_t *lights, int numLights, uint32_t[4] picked )` The brightest lamps that shine on a surface: those it mirrors. A lamp counts by the share of the surface in its volume; what its pictures leave of it there, and what stands in its way, only the shader knows.
+- function `void VK_Caustics_Fill( const viewDef_t *view, const vkGpuLight_t *lights, int numLights, vkCausticConstants_t &out )` fills out for the view; lights is the light list the lighting passes of this view use
+- constant `static const float VK_GLASS_BEND`
+- constant `static const float VK_GLASS_MIRROR`
+- constant `static const float VK_GLASS_SLOPE`
+- constant `static const float VK_GLASS_WAVELENGTH`
+- constant `static const float VK_MIRROR_BEND` a mirror turns the light by twice its slope
+- constant `static const float VK_WATER_BEND`
+- constant `static const float VK_WATER_MIRROR` Real numbers where there are some. Water mirrors 2 % of the light that falls straight onto it and glass 4 % at each of its two sides. Light that went into water (index 1.33) leaves a slope at 1 - 1 / 1.33 of its angle; through a pane (index 1.5) what matters is how its two sides differ, about half the slope.
+- constant `static const float VK_WATER_SLOPE`
+- constant `static const float VK_WATER_WAVELENGTH` The waves are our pick, there is nothing in the levels to read them from: water indoors that something keeps moving, with waves from one and a half meters (60 units) down, and glass that is uneven from one and a half meters down by half a degree. Real panes are flatter; anything finer than that a lamp of Doom 3's size smears away.
+- cvar `r_vkCausticsBrightest "4"` light ripples: how many times the light without ripples the brightest lines of a ripple may be
+- cvar `r_vkCausticsGlass "1"` light ripples: how uneven window glass is, which shows as bands in the light that went through it. 0 = glass makes none
+- cvar `r_vkCausticsMirror "4"` light ripples: scale of the light that water and glass mirror onto walls and ceilings. 1 = what real water and glass mirror (2 and 8 percent seen straight on, more at a flat angle), which is hard to see. 0 = none, which also saves its shadow rays
+- cvar `r_vkCausticsShadows "1"` light ripples: shadow rays of the mirrored light. 0 = none (it shines through walls), 1 = from the lit point to the water or pane, 2 = and from there to the lamp
+- cvar `r_vkCausticsWater "1"` light ripples: how rough the water is, which makes its ripples of light stronger and closer to it. 0 = water makes none
+
 ## neo/renderer/Vulkan/vk_clusterlod.cpp (ours)
 
 - function `bool VK_ClusterLod_Enabled( void )`
@@ -410,11 +502,13 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkDecalRays_t vkDecalRays_t` what a ray's hit needs: found through its address in the constants of the bounce light, decals_rays.glsl
 - function `bool VK_Decals_Available( void )` the decal volumes can be drawn (vk_decals.cpp)
 - function `static bool VK_DecalBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool uav )` true = it is a new one, with nothing in it
+- function `static const idLevelDecals *VK_Decals_Level( const viewDef_t *view, const decalVolumesView_t *v )` The level's own decals for the rays of this view, NULL = none. The views that no rays start in don't need them.
 - function `static nvrhi::BindingLayoutDesc VK_DecalLayoutDesc( void )`
 - function `static nvrhi::ComputePipelineHandle VK_DecalPipeline( const char *name, const nvrhi::BindingLayoutVector &layouts )`
 - function `static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_DecalBarriers( nvrhi::ICommandList *cmd, const decalGrid_t &grid )` written: what the next dispatch reads. NVRHI places barriers only when the bindings change.
 - function `static void VK_DecalGrid( decalGrid_t &grid, const char *name, uint32_t numBlocks, uint32_t numPairs )`
+- function `static void VK_DecalMaterial( const idMaterial *material, const float *registers, vkDecalMaterial_t &m )`
 - function `static void VK_DecalSort( nvrhi::ICommandList *cmd, const decalGrid_t &grid, bool world )`
 - function `static void VK_DecalSortPass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_Decals_TakeRestMeshes( const decalVolumesView_t *v )`
@@ -434,6 +528,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool worldDirty` the world's grid is kept until something in it changes
 - member `bool worldValid` the world's grid is kept until something in it changes
 - member `const decalVolumesView_t *current`
+- member `const idLevelDecals *level` NULL = not for this view's rays
 - member `const void *[6] applyKey`
 - member `decalGrid_t view`
 - member `decalGrid_t world`
@@ -450,6 +545,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle volumeBuffer`
 - member `nvrhi::ComputePipelineHandle applyPipeline`
 - member `nvrhi::ComputePipelineHandle[5] binPipelines`
+- member `size_t levelFirst` where they begin in the buffers
 - member `std::unordered_map<const glIndex_t *, std::pair<uint32_t, int>> viewRest` this view's
 - member `std::unordered_map<uint32_t, uint32_t> restFirst` decalRestMesh_t::id -> first vertex
 - member `std::vector<decalBox_t> boxes`
@@ -458,7 +554,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::vector<float> spaces`
 - member `std::vector<float> worldSpaces`
 - member `std::vector<std::pair<uint32_t, decalRestMesh_t>> restUploads`
+- member `std::vector<vkDecalMaterial_t> levelMaterials` at the end of the same table, from its last place down
 - member `std::vector<vkDecalMaterial_t> materials`
+- member `uint32_t levelId`
 - member `uint32_t restUsed`
 - member `uint32_t serial` what the buffers hold
 - member `uint32_t store` what the buffers hold
@@ -476,10 +574,12 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t DECAL_SLICES`
 - constant `const uint32_t DECAL_TILE` pixels, decals_common.glsl
 - constant `const uint32_t MAX_REST_VERTS` 72 MB, dozens of kinds of remade monsters
+- constant `const uint32_t SLOT_STEP` the level's own decals lie behind the slots and move when those grow by this
 - constant `const uint32_t VIEW_PAIRS`
-- constant `const uint32_t WORLD_LIMIT`
 - constant `const uint32_t WORLD_PAIRS`
 - constant `const uint32_t WORLD_SIDE` cubes
+- cvar `r_decalLevelRays "1"` r_decalVolumesRays: so are the ones that id put on the walls, like the blood of Mars City. 0 = only those of the fights
+- cvar `r_decalRayLimit "48"` r_decalVolumesRays: decals that a ray can find in 64 units of a wall, the newest are kept. A fight leaves dozens: with few of them the wall bounces white light where it looks red
 - cvar `r_decalVolumesAngleFade "0.25"` r_decalVolumes: decals fade out on surfaces that turn away from them by more than this cosine, so they don't smear across corners. 0 = only not on back sides
 - cvar `r_decalVolumesGroups "1"` r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed
 - cvar `r_decalVolumesPerBlock "64"` r_decalVolumes: decals that a block of the view (32 pixels wide) can have, the newest are kept. Higher = no gaps in piles of blood, lower = a fixed cost for the worst pixel
@@ -571,10 +671,69 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] vkDeformJob_t::wind` model space direction, strength
 - member `uint32_t[4] vkDeformJob_t::range` static first vertex, dynamic first vertex, count, mode
 
+## neo/renderer/Vulkan/vk_denoiser.cpp (ours)
+
+- typedef `typedef struct vkDenoiseConstants_t vkDenoiseConstants_t` std140, mirrors DenoiseConstants in ffx_denoise.glsl
+- typedef `typedef struct vkDenoiseSignal_t vkDenoiseSignal_t`
+- function `bool VK_Denoiser_Active( denoiseSignal_t signal )`
+- function `nvrhi::ITexture *VK_Denoiser_Prepare( denoiseSignal_t signal, const vkDenoiserInputs_t &in )` While the passes of the view are built. Returns the image that will hold the result (rgb), NULL when it can't be done.
+- function `static void VK_Denoiser_EnsureTargets( vkDenoiseSignal_t &s, int width, int height )` 36 bytes per texel, 71 MB at 1080p
+- function `static void VK_Denoiser_Fill( int pass, const vkDenoiseSignal_t &s, nvrhi::BindingSetDesc &d )`
+- function `static void VK_Denoiser_SetCamera( vkDenoiseSignal_t &s )` AMD's three matrices from what our shaders have to rebuild a position (VK_SetReconstruction). Everything is relative to this frame's camera: 32 bit floats are too coarse for a hundredth of a pixel at the far end of a level.
+- function `void VK_Denoiser_Dispatch( nvrhi::ICommandList *cmd, denoiseSignal_t signal )` Recorded on a worker thread
+- function `void VK_Denoiser_Free( denoiseSignal_t signal )` Gives a signal's memory back when something else denoises it
+- function `void VK_Denoiser_Init( void )`
+- function `void VK_Denoiser_Shutdown( void )`
+- variable `static const char *[3] vkDenoiseShaders`
+- variable `static struct vkdn`
+- member `bool initialized`
+- member `nvrhi::BindingLayoutHandle[3] layouts`
+- member `nvrhi::ComputePipelineHandle[3] pipelines`
+- member `vkDenoiseSignal_t[3] signals`
+- constant `DNP_COUNT = 3`
+- constant `DNP_PREFILTER = 1`
+- constant `DNP_REPROJECT = 0`
+- constant `DNP_RESOLVE = 2`
+- constant `const int VK_DENOISE_DIFFUSE`
+- constant `const int VK_DENOISE_HISTORY`
+- constant `const int VK_DENOISE_REACT`
+- constant `static const float VK_DENOISER_METERS` a Doom 3 unit is an inch
+- cvar `r_vkDenoiser "1"` Vulkan renderer: AMD FidelityFX Denoiser for ray traced light, less ghosting. 0 = our own denoisers, 1 = path tracing and reflections, 2 = path tracing only
+- cvar `r_vkDenoiserFrames "32"` AMD denoiser: most frames it averages
+- cvar `r_vkDenoiserLight "0.5"` AMD denoiser: scale of the light while it is filtered. AMD's filter leaves out what is much brighter than its surroundings. Less = keeps more of it and of the room's light, more = fewer bright dots
+- cvar `r_vkDenoiserReact "1"` AMD denoiser: where the light changes, last frames' light is dropped. 0 = it fades out, as before
+- cvar `r_vkDenoiserStability "0.7"` AMD denoiser: how far last frame's light may be from this frame's. Less = less ghosting, more = less noise
+- struct `struct vkDenoiseConstants_t` std140, mirrors DenoiseConstants in ffx_denoise.glsl
+- member `float[16] vkDenoiseConstants_t::invProjection`
+- member `float[16] vkDenoiseConstants_t::invView`
+- member `float[16] vkDenoiseConstants_t::prevViewProjection`
+- member `float[4] vkDenoiseConstants_t::params`
+- member `int32_t[4] vkDenoiseConstants_t::pixel`
+- member `int32_t[4] vkDenoiseConstants_t::size`
+- struct `struct vkDenoiseSignal_t`
+- member `bool vkDenoiseSignal_t::haveHistory`
+- member `idMat3 vkDenoiseSignal_t::lastScreen` direction from last frame's camera -> its screen position * distance, distance
+- member `idVec3 vkDenoiseSignal_t::lastOrigin`
+- member `int vkDenoiseSignal_t::cur`
+- member `int vkDenoiseSignal_t::historyHeight`
+- member `int vkDenoiseSignal_t::historyWidth`
+- member `int vkDenoiseSignal_t::targetHeight`
+- member `int vkDenoiseSignal_t::targetWidth`
+- member `nvrhi::BindingSetDesc[3][2] vkDenoiseSignal_t::setDescs`
+- member `nvrhi::BindingSetHandle[3][2] vkDenoiseSignal_t::sets`
+- member `nvrhi::BufferHandle vkDenoiseSignal_t::constants`
+- member `nvrhi::TextureHandle vkDenoiseSignal_t::average`
+- member `nvrhi::TextureHandle vkDenoiseSignal_t::change`
+- member `nvrhi::TextureHandle vkDenoiseSignal_t::prefiltered`
+- member `nvrhi::TextureHandle vkDenoiseSignal_t::reprojected`
+- member `nvrhi::TextureHandle[2] vkDenoiseSignal_t::count`
+- member `nvrhi::TextureHandle[2] vkDenoiseSignal_t::history`
+- member `vkDenoiseConstants_t vkDenoiseSignal_t::frameConstants`
+- member `vkDenoiserInputs_t vkDenoiseSignal_t::in`
+
 ## neo/renderer/Vulkan/vk_device.cpp (ours)
 
 - typedef `typedef vk::StructureChain<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features, vk::PhysicalDeviceAccelerationStructureFeaturesKHR, vk::PhysicalDeviceRayQueryFeaturesKHR, vk::PhysicalDeviceMeshShaderFeaturesEXT> vkFeatureChain_t` the feature structs the renderer enables (also used to query support)
-- function `bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB )` Also used to keep the textures inside the card's memory (ImageStreaming.cpp). The driver asks the operating system, which took almost half of the scene step when every view did it, so the answer is kept for a while. Main and render thread.
 - function `bool VK_Init( void *sdlWindow )` creates instance, device and swapchain for an SDL window; false = the system can't run the renderer
 - function `bool VK_IsActive( void )` true between a successful VK_Init() and VK_Shutdown()
 - function `bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost )` NVRHI asks the driver how far a queue is with a call that throws when the device is lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
@@ -671,6 +830,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const size_t VK_MAX_QUEUED_MESSAGES`
 - macro `#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC` Vulkan first: SDL_vulkan.h defines its own handle types (with VK_NULL_HANDLE 0) when vulkan.h isn't included yet, which breaks Vulkan-Hpp. Same configuration as NVRHI's sources (src/vulkan/vulkan-backend.h).
 - cvar `r_vkCopyQueue "1"` Vulkan renderer: new meshes and textures are copied to the graphics card by its copy queue, while it goes on drawing; 0, or a card without one: between two pieces of drawing (needs vid_restart)
+- cvar `r_vkHDRActive "0"` internal: what the monitor gets right now: 0 = a normal picture, 1 = HDR10, 2 = scRGB
 - cvar `r_vkHalfFloats "1"` Vulkan renderer: 16-bit maths in the filters of shadows, reflections and bounce light. 0 = off, 1 = on RTX 2000 cards, 2 = on every card that can (needs vid_restart)
 - cvar `r_vkMemoryBlocks "1"` Vulkan renderer: ray tracing structures share large blocks of video memory; 0 = each asks the driver for memory of its own, which can take milliseconds in a frame with many new ones
 - class `class idVkMessageCallback : nvrhi::IMessageCallback` Passes the messages of the graphics library on to the console.
@@ -1177,7 +1337,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Gas_Composite( nvrhi::ICommandList *cmd )` lays the gas over the lit scene (frame list, before the translucent surfaces)
 - function `void VK_Gas_DrawEmbers( void )`
 - function `void VK_Gas_FogItems( nvrhi::BindingSetDesc &desc )` fog_inject.comp: distant smoke as a part of the fog; what it reads is the frame before's
-- function `void VK_Gas_Init( void )` Smoke, steam, dust and fire as live gas (vk_gas.cpp, vk_gas_effects.cpp)
+- function `void VK_Gas_Init( void )`
 - function `void VK_Gas_Shutdown( void )`
 - variable `static const char *const[5] gasStepNames`
 - variable `static int[5] gasSpans`
@@ -1604,11 +1764,13 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkGIFrameSets_t vkGIFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
 - typedef `typedef struct vkGIPass_t vkGIPass_t`
 - typedef `typedef struct vkGITrackedLight_t vkGITrackedLight_t` what a light looked like when it last counted as changed
+- typedef `typedef struct vkParticleLightEntry_t vkParticleLightEntry_t` where the light of a lit particle surface is in the light table
 - typedef `typedef void (*)(nvrhi::BindingSetDesc &, nvrhi::rt::IAccelStruct *) vkGIFill_t` a pass's shader, its binding layout (derived from its binding set description) and its sets per TLAS
 - function `bool VK_GI_Active( void )` this view has a GI result
 - function `bool VK_GI_BounceOpen( void )` this view's bounce light gets no ambient occlusion on top (r_vkGIContact)
 - function `bool VK_GI_Fog( float[4] params )` fog of this view: params = near, far, slices, enabled
-- function `bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index )` the light table entry of a lit particle surface of the current view (bindless slot of the table, entry index); false when the surface isn't lit
+- function `bool VK_GI_LostLights( float[4] mins, float[4] maxs )` The box around the lights that went out or lost much of their light in this frame, false when none did
+- function `bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index, int &shift )` the light table entries of a lit particle surface of the current view (bindless slot of the table, first entry, vertexes per entry as a shift or -1 for one entry); false when the surface isn't lit
 - function `bool VK_GI_VolumesValid( void )` the irradiance volumes hold light
 - function `float VK_GI_ParticleLightMin( void )`
 - function `int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in )` adds the GI world, fog and gather passes; returns the pass the deferred lighting waits for, -1 for none
@@ -1620,13 +1782,17 @@ Made by tools/api/api.py, see [README](README.md).
 - function `nvrhi::ITexture *VK_GI_Irradiance( int channel )` 0..2: the resolved SH of red, green, blue, 3: the gather guide
 - function `static bool VK_GI_IsLitParticle( const drawSurf_t *surf )` Particles that are a medium the light passes through (steam, smoke, dust) rather than a light source (fire, sparks, flares, muzzle flashes, energy): blended particles unless their name says they glow, and additive ones whose name says they are a medium (Doom 3 draws much of its steam additively)
 - function `static bool VK_GI_NameHas( const char *name, const char *const *words )`
+- function `static bool VK_GI_ParticleIsLarge( const viewDef_t *view, const drawSurf_t *surf, const idDrawVert *verts )` Whether the particles of a surface are wide enough on the screen for light that changes across their picture. The first particle stands for all: those of one stage are about the same size
 - function `static bool VK_GI_PassNeeded( int pass )` The passes of the way that isn't used have no resources
 - function `static float VK_GI_Halton2( uint32_t i )` Radical inverse in base 2 of the frame: a well spread depth jitter for the froxels
+- function `static int VK_GI_ParticlePlaces( int numVerts, int shift )` How many places a surface of numVerts vertexes takes in the light table
+- function `static nvrhi::IBindingSet *VK_GI_ParticleSet( nvrhi::rt::IAccelStruct *tlas )` Like VK_GI_Set, for the particle light: its set is also made again when the collision pass has a new vertex buffer
 - function `static nvrhi::IBindingSet *VK_GI_Set( int index, nvrhi::rt::IAccelStruct *tlas )` The binding set of a pass for a TLAS, made once per resource change
 - function `static uint32_t VK_GI_PowerOfTwo( int value, uint32_t minimum )`
+- function `static void VK_GI_AddParticlePlaces( const drawSurf_t *surf, int shift, float shadowed )` The places of one surface. Every particle is a quad of four vertexes (idParticleStage::CreateParticle, also for each link of a trail). A corner's place lies halfway to the middle of its quad: the corner itself is often inside the wall or floor that the smoke hangs on, where no light reaches. A place is ( world position, lights with a shadow ray ). Particles that collide are drawn from the ...
 - function `static void VK_GI_CacheItems( nvrhi::BindingSetDesc &d )`
 - function `static void VK_GI_CheckSetKey( void )` Binding sets made for other resources are dropped
-- function `static void VK_GI_CollectParticles( const viewDef_t *view )` The lit particle surfaces of the view get a place in the light table (their bounds center in world space)
+- function `static void VK_GI_CollectParticles( const viewDef_t *view )` The lit particle surfaces of the view get their places in the light table: one for the surface (its bounds center), one per particle or one per corner (r_vkParticleLightDetail). Needs this frame's VK_Particles_AddPasses before it
 - function `static void VK_GI_Constants( nvrhi::BindingSetDesc &d )`
 - function `static void VK_GI_DebugPass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_GI_Dispatch( nvrhi::ICommandList *cmd, int pass, uint32_t x, uint32_t y, uint32_t z )`
@@ -1642,6 +1808,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
 - function `static void VK_GI_FillFogIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
 - function `static void VK_GI_FillGather( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillGlowBuild( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
+- function `static void VK_GI_FillGlowCells( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
 - function `static void VK_GI_FillGrid( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
 - function `static void VK_GI_FillParticleLight( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
 - function `static void VK_GI_FillReference( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
@@ -1660,10 +1828,12 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_GI_FillSpWorld( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )` The three passes that share the work of VK_GI_FillSpTrace's
 - function `static void VK_GI_FillTrace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
 - function `static void VK_GI_FillUpdate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * )`
+- function `static void VK_GI_ForgetParticles( void )`
 - function `static void VK_GI_ForgetSets( void )`
 - function `static void VK_GI_GatherOutputs( nvrhi::BindingSetDesc &d )`
 - function `static void VK_GI_GatherPass( nvrhi::ICommandList *cmd, void * )` The view passes: final gather, denoise, resolve
 - function `static void VK_GI_LightItems( nvrhi::BindingSetDesc &d )`
+- function `static void VK_GI_ParticlePass( nvrhi::ICommandList *cmd, void * )` The light of the lit particles, after the grid and this frame's volume update. A pass of its own on the graphics queue: it reads the vertexes of the particle collisions, which are a vertex buffer the async queue can't take
 - function `static void VK_GI_ProbePasses( nvrhi::ICommandList *cmd )`
 - function `static void VK_GI_RandomRotation( uint32_t seed, float[3][4] rows )` A uniformly distributed random rotation (Shoemake's quaternion method)
 - function `static void VK_GI_SceneItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas, bool surfaces )` The ray tracing world (instances, geometry, TLAS), the samplers and optionally the surface records
@@ -1680,10 +1850,10 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_GI_Shutdown( void )`
 - function `void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &desc )` depth, ids and normals of the pixels (slots 1 to 3)
 - function `void VK_GI_WorldItems( nvrhi::BindingSetDesc &desc )` The reflection passes trace into the same world: the GI constants, the surface records, the irradiance volumes and the radiance cache at the GI shaders' slots
-- variable `static const char *const[26] vkgiStepNames` r_vkPassTimes and the benchmark show the steps inside the two GI passes. The timers are taken on the main thread (VK_GI_AddPasses) because the passes are recorded on workers; none while nobody measures
+- variable `static const char *const[29] vkgiStepNames` r_vkPassTimes and the benchmark show the steps inside the two GI passes. The timers are taken on the main thread (VK_GI_AddPasses) because the passes are recorded on workers; none while nobody measures
 - variable `static const float[4] vkgiProbeExtra` extra probes, as a share of the regular ones
 - variable `static const int[4] vkgiProbeSides` the screen probes' resources, for the window's size like the other targets pixels per probe by r_vkGIQuality
-- variable `static int[26] vkgiSpans`
+- variable `static int[29] vkgiSpans`
 - variable `static struct vkgi`
 - variable `static vkGIFrameSets_t vkgiSets`
 - member `bool clearWorld` new world resources: keys, states and counter start at 0
@@ -1697,12 +1867,16 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool haveProbeHistory`
 - member `bool historyView`
 - member `bool initialized`
+- member `bool lightsChanged` last frame, near the player or not
+- member `bool lostLights` lights went out in this frame, lostBounds: a box around all of them
 - member `bool referenceActive`
 - member `bool swapPending` the last main view's results become the history
 - member `bool worldUpdate`
 - member `const viewDef_t *particleView`
-- member `const void *[28] otherSetKey`
-- member `const void *[28] setKey` one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are made again for every view
+- member `const void *[29] otherSetKey`
+- member `const void *[29] setKey` one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are made again for every view
+- member `const void *[4] particleSetTlas`
+- member `const void *[4] particleSetVertexes`
 - member `float loadMs` average GPU time of the frames
 - member `float referenceFov`
 - member `float[16] prevViewProj`
@@ -1716,6 +1890,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int gridLights`
 - member `int historyHeight`
 - member `int historyWidth`
+- member `int lastCascade` the one before
 - member `int load` r_vkGIAuto: 0 full, 1 and 2 cheaper
 - member `int loadFrames` since it changed or was last needed
 - member `int mode` this view's r_vkGIMode
@@ -1736,6 +1911,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int[2] spGrid` this view's tiles, and rows of the atlas with the extra probes
 - member `int[3] fogSize`
 - member `int[3] historyGrid` tiles and pixels per tile of the probes in spOldProbes
+- member `nvrhi::BindingSetHandle[4] particleSets` the particle light's sets also follow that buffer, which is replaced when it grows
 - member `nvrhi::BufferHandle cacheArgs`
 - member `nvrhi::BufferHandle cacheCounter`
 - member `nvrhi::BufferHandle cacheEntries`
@@ -1745,6 +1921,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle grid`
 - member `nvrhi::BufferHandle lightBounds` world
 - member `nvrhi::BufferHandle particlePoints` the places of this view's lit particle surfaces and their light (read by the stage shader through the bindless table)
+- member `nvrhi::BufferHandle particleSpaces` model matrix rows of the surfaces whose particles collide
 - member `nvrhi::BufferHandle probeRays`
 - member `nvrhi::BufferHandle probeStates`
 - member `nvrhi::BufferHandle reference` r_vkGIReference's sums
@@ -1759,6 +1936,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle spWorldList` r_vkGICompact
 - member `nvrhi::IBuffer *lightingConstants`
 - member `nvrhi::IBuffer *lights`
+- member `nvrhi::IBuffer *particleVertexes` this frame's collided vertexes, NULL when nothing collides
 - member `nvrhi::ITexture *litImage`
 - member `nvrhi::TextureHandle count`
 - member `nvrhi::TextureHandle fogVolume` fog
@@ -1779,9 +1957,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::TextureHandle[3] history`
 - member `nvrhi::TextureHandle[3] irradiance`
 - member `nvrhi::rt::IAccelStruct *tlas`
-- member `std::unordered_map<const drawSurf_t *, int> particleIndex`
+- member `std::unordered_map<const drawSurf_t *, vkParticleLightEntry_t> particleIndex`
 - member `std::unordered_map<uint32_t, vkGITrackedLight_t> trackedLights`
 - member `std::vector<idVec4> particlePlaces`
+- member `std::vector<idVec4> particleSpaceRows`
 - member `std::vector<vkLightBounds_t> bounds`
 - member `uint32_t boundsCapacity`
 - member `uint32_t cacheCapacity`
@@ -1789,9 +1968,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t requestCapacity`
 - member `uint64_t lastHistorySerial` history
 - member `vkGIConstants_t frameConstants` this view (main thread -> recording threads)
-- member `vkGIPass_t[26] passes`
+- member `vkGIPass_t[29] passes`
+- member `vkLightBounds_t lostBounds`
 - constant `GIP_ARGS = 2`
-- constant `GIP_COUNT = 26`
+- constant `GIP_COUNT = 29`
 - constant `GIP_DEBUG = 20`
 - constant `GIP_DENOISE_H = 6`
 - constant `GIP_DENOISE_V = 7`
@@ -1799,6 +1979,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `GIP_FOG_INJECT = 9`
 - constant `GIP_FOG_INTEGRATE = 10`
 - constant `GIP_GATHER = 5`
+- constant `GIP_GLOW_BUILD = 26` r_vkGlowLights, before all the others
+- constant `GIP_GLOW_CELLS = 28`
+- constant `GIP_GLOW_SUM = 27`
 - constant `GIP_GRID = 0`
 - constant `GIP_PARTICLE_LIGHT = 11`
 - constant `GIP_REFERENCE = 19`
@@ -1818,12 +2001,16 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `GIP_TRACE = 1`
 - constant `GIP_UPDATE = 4`
 - constant `const float VK_FOG_NEAR`
+- constant `const float VK_GI_PARTICLE_CORNER_SIZE` a particle wider than this share of its distance gets a place per corner
+- constant `const float VK_GI_PARTICLE_POINT_UNUSED` w of a place nobody reads, see particle_light.comp
 - constant `const int VK_GI_CACHE_ENTRY` bytes, CacheEntry in gi_common.glsl
 - constant `const int VK_GI_GRID` light grid cells per cascade side
 - constant `const int VK_GI_MAX_CASCADES`
 - constant `const int VK_GI_MAX_CHANGED` GIF_* in gi_common.glsl, SPF_* in sp_common.glsl
 - constant `const int VK_GI_MAX_GRID`
-- constant `const int VK_GI_MAX_PARTICLE_LIGHTS` lit particle surfaces per view
+- constant `const int VK_GI_MAX_PARTICLE_LIGHTS` places per view
+- constant `const int VK_GI_MAX_PARTICLE_SPACES` lit particle surfaces per view whose particles collide
+- constant `const int VK_GI_PARTICLE_LIGHT_ROW` the light table is this wide, particle_light.comp and stage.vert / stage.frag
 - constant `const int VK_GI_PROBES` probes per cascade side
 - constant `const int VK_GI_PROBE_TILE` octahedral tile with border
 - constant `const int VK_SP_PROBE` bytes, ScreenProbe
@@ -1837,6 +2024,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_GIF_BEST_LIGHTS`
 - constant `const uint32_t VK_GIF_CLAMP`
 - constant `const uint32_t VK_GIF_CONTACT`
+- constant `const uint32_t VK_GIF_GLOW_LIGHTS` the glowing surfaces are lights (vk_glow.cpp)
 - constant `const uint32_t VK_GIF_LATE_TEXTURES`
 - constant `const uint32_t VK_GIF_NO_GLOW_LIGHT`
 - constant `const uint32_t VK_GIF_ONE_RAY`
@@ -1872,10 +2060,10 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGICacheRequests "32768"` most radiance cache entries shaded per frame
 - cvar `r_vkGICacheReshade "8"` frames a radiance cache entry is reused before it is shaded again
 - cvar `r_vkGICompact "1"` r_vkGIMode 1: collect the rays that the depth buffer couldn't answer and trace only those, instead of probe by probe (same picture, 16 MB at 1080p)
-- cvar `r_vkGIColorBoost "0.5"` how much more light dark surfaces throw on their surroundings in their own color: 0 = as dark as they are painted, 0.5 = like their display color, 1 = like the brightest paint
-- cvar `r_vkGIFlashlight "12"` strength of the light that what the flashlight hits throws on its surroundings (1 = like the light of every lamp)
 - cvar `r_vkGIContact "1"` r_vkGIMode 1 and 2, bounce light in corners and under things: 0 = darkened by the ambient occlusion, 1 = as the rays see it (closer to the reference), 2 = r_vkGIMode 1 also traces short rays to what is close to each pixel (slower)
 - cvar `r_vkGIDenoise "1"` bilateral blur of the gathered GI
+- cvar `r_vkGIFlashlight "12"` strength of the light that what the flashlight hits throws on its surroundings (1 = like the light of every lamp)
+- cvar `r_vkGIFlashlightColor "3"` r_vkGIFlashlight: how much stronger that light is from things with a strong color, like blood or a red pipe; white paint gives a third of its light then (1 = the same from every color)
 - cvar `r_vkGIGridCascades "6"` light grid cascades
 - cvar `r_vkGIGridCell "128"` light grid cell size of the finest cascade (world units, doubles per cascade)
 - cvar `r_vkGIGridLights "32"` most lights per light grid cell
@@ -1893,6 +2081,8 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGIRayLength "2048"` length of the final gather rays (world units)
 - cvar `r_vkGIRayShare "2"` r_vkGIMode 1: a screen probe traces 1 = all, 2 = every other, 4 = every fourth direction per frame and keeps the others from the frames before
 - cvar `r_vkGIReact "1"` r_vkGIMode 1 and 2: the bounce light of lights that switch, flicker or move is updated at once
+- cvar `r_vkGIReactFog "0.6"` share of its old light that the fog keeps per frame next to a light that changes (1 = as before, r_vkFogTemporal alone)
+- cvar `r_vkGIReactVolumes "0.2"` share of its old light that an irradiance volume keeps per update next to a light that changes (0.7 = bounce light follows its lamps as slowly as before)
 - cvar `r_vkGIReference "0"` brute force bounce light that converges while the camera stands still, to compare the real time ones with (very slow)
 - cvar `r_vkGIRelocate "1"` r_vkGIMode 1 and 2: irradiance volume probes in or right at a wall step aside
 - cvar `r_vkGIResolution "2"` pixels per final gather ray in x and y (1 full resolution, 2 a quarter of the rays, 4 a sixteenth)
@@ -1900,9 +2090,11 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGITemporal "1"` temporal accumulation of the GI
 - cvar `r_vkGIVolumeShare "2"` r_vkGIMode 1 and 2: 1 = all irradiance volume probes of a cascade are updated at its turn, 2 = half, 4 = a quarter; always all near changing lights
 - cvar `r_vkGlowLight "1"` glowing materials light the room by themselves (bounce light, path tracing); 0 = only light entities do, for relit levels
+- cvar `r_vkParticleLightDetail "2"` where smoke, steam and dust particles take their light: 0 = one place per particle system (the former way), 1 = every particle at its own place, 2 = every corner of the large particles too
 - cvar `r_vkParticleLightMin "0.05"` least light a lit particle gets (keeps smoke in pitch dark places faintly visible)
+- cvar `r_vkParticleLightPoints "8192"` most places per view where r_vkParticleLightDetail works out the light; more particles than that share places
 - cvar `r_vkParticleLighting "1"` light smoke, steam and dust particles with the scene lights and the indirect light (needs r_vkGI or the fog)
-- cvar `r_vkParticleShadowedLights "4"` lights with a shadow ray per lit particle system
+- cvar `r_vkParticleShadowedLights "4"` lights with a shadow ray per place of a lit particle
 - cvar `r_vkQuake4Fog "0"` allow r_vkVolumetricFog in Quake 4 too
 - cvar `r_vkShowGI "0"` 1 = bounce light alone, 2 = screen probes, 3 = what they see, 4 = radiance cache cells, 5 = ray lengths, 6 = ray ends (red screen, green world, blue none), 7 = averaged frames (2, 3, 5, 6 need r_vkGIMode 1)
 - cvar `r_vkSwapHistory "1"` Vulkan renderer: the bounce light, fog and reflections of the last frame change places with this frame's instead of being copied
@@ -1942,7 +2134,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t[4] vkGIConstants_t::spParams3`
 - member `vkSkyDust_t vkGIConstants_t::dust`
 - struct `struct vkGIFrameSets_t` Passes (recorded on worker threads: see the rules in vk_local.h)
-- member `nvrhi::IBindingSet *[26] vkGIFrameSets_t::sets`
+- member `nvrhi::IBindingSet *[29] vkGIFrameSets_t::sets`
 - struct `struct vkGIPass_t`
 - member `bool vkGIPass_t::bindless`
 - member `const char *vkGIPass_t::shader`
@@ -1957,8 +2149,12 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 vkGITrackedLight_t::color`
 - member `idVec3 vkGITrackedLight_t::origin`
 - member `uint64_t vkGITrackedLight_t::changed` frame
+- member `uint64_t vkGITrackedLight_t::lost` frame it went out or lost much of its light
 - member `uint64_t vkGITrackedLight_t::seen` frame
 - member `vkLightBounds_t vkGITrackedLight_t::bounds`
+- struct `struct vkParticleLightEntry_t` where the light of a lit particle surface is in the light table
+- member `int vkParticleLightEntry_t::first` its first place
+- member `int vkParticleLightEntry_t::shift` vertex v reads place first + ( v >> shift ); -1: one place for the whole surface
 
 ## neo/renderer/Vulkan/vk_glass.cpp (ours)
 
@@ -1967,14 +2163,17 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool VK_Glass_WindowReady( const drawSurf_t *surf )`
 - function `static bool VK_Glass_CoveredRect( const drawSurf_t *surf, nvrhi::Rect &rect )` The framebuffer pixels that the surface covers: its scissor rectangle is often the whole doorway or screen
 - function `static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lightingConstants, nvrhi::ITexture *litImage, nvrhi::ITexture *viewDepth, nvrhi::rt::IAccelStruct *tlas )` Everything the shader reads; returns whether the reflection probes are valid for the view
+- function `static bool VK_Glass_IsLitSurface( const idMaterial *material )` A see-through material that lamps light. Blood and scorch marks are blended into the G-buffer and get their bounce light with the wall under them.
+- function `static bool VK_Glass_StageTexture( const shaderStage_t *stage, const float *regs, float scale, uint32_t &code, float[2][4] matrix, float[4] color )` A diffuse or specular stage for the shader; false when it has nothing to show
 - function `static nvrhi::BindingLayoutHandle VK_Glass_Layout( void )`
 - function `static nvrhi::BlendFactor VK_Glass_SrcBlend( const shaderStage_t *stage )` stage NULL: the reflection goes on top of the material's own stages
 - function `static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed )` Added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the reflection with the destination alpha that an earlier stage wrote + packed
+- function `static void VK_Glass_SurfaceUniforms( const drawSurf_t *surf, vkGlassUniforms_t &u )` What every draw of the surface has: where it is, the rays' settings and its normal map
 - function `void VK_Glass_BeginView( const viewDef_t *view, bool lit )` before the translucent surfaces of a view that was lit
+- function `void VK_Glass_DrawLitSurface( const drawSurf_t *surf )` The bounce light and the mirror image of a see-through surface that lamps light, added to the picture before the surface's own stages, like its lamps (vk_forward.cpp). Of a material with several groups of bump, diffuse and specular stages the first of each counts. A pane that has a traced reflection already gets no second one here.
 - function `void VK_Glass_Init( void )` Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp) after VK_Reflections_Init
 - function `void VK_Glass_PrepareMaterial( const idMaterial *material, nvrhi::RasterCullMode cull, bool packed )` What VK_Glass_Draw can ask for
 - function `void VK_Glass_Shutdown( void )`
-- variable `idCVar r_vkReflRayLength` length of the reflection rays (world units)
 - variable `static struct vkgl`
 - member `bool initialized`
 - member `const viewDef_t *view` the view that glass can be drawn in, NULL: none
@@ -1998,6 +2197,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_GLASS_PROBES`
 - constant `const uint32_t VK_GLASS_SCREEN`
 - constant `const uint32_t VK_GLASS_SHARED`
+- constant `const uint32_t VK_GLASS_SURFACE`
 - constant `const uint32_t VK_GLASS_VOLUMES`
 - constant `const uint32_t VK_GLASS_WINDOW`
 - constant `static const float VK_GLASS_COPY_SCREENS` windows copy the picture behind them: most pixels a view copies, in screens. Windows after that only reflect.
@@ -2012,21 +2212,28 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGlassReflectScreen "1"` glass reflections take what is on screen from the lit picture, 0 = always from the radiance cache
 - cvar `r_vkGlassRefract "1"` how far windows bend the view through them
 - cvar `r_vkGlassSharedRays "1"` glass: every 2x2 pixels share the rays of one (mirror image at half resolution, everything else stays sharp), 0 = rays for every pixel
+- cvar `r_vkTranslucentBounce "1"` see-through surfaces that lamps light also get the bounce light (needs r_vkGI and r_vkRayTracing), 0 = their lamps only
+- cvar `r_vkTranslucentReflections "1"` see-through surfaces with a specular map mirror the room, one ray per pixel (needs r_vkTranslucentBounce), 0 = no mirror image
 - struct `struct vkGlassUniforms_t` must match GlassBlock in shaders/glass_common.glsl (std140)
 - member `float[16] vkGlassUniforms_t::mvp`
 - member `float[2][4] vkGlassUniforms_t::bumpMatrix`
+- member `float[2][4] vkGlassUniforms_t::diffuseMatrix`
+- member `float[2][4] vkGlassUniforms_t::specularMatrix`
 - member `float[3][4] vkGlassUniforms_t::modelRows`
 - member `float[4] vkGlassUniforms_t::clipPlane`
 - member `float[4] vkGlassUniforms_t::color`
 - member `float[4] vkGlassUniforms_t::copyRect`
+- member `float[4] vkGlassUniforms_t::diffuseColor`
 - member `float[4] vkGlassUniforms_t::dirtScale`
 - member `float[4] vkGlassUniforms_t::params`
 - member `float[4] vkGlassUniforms_t::sceneOffset`
 - member `float[4] vkGlassUniforms_t::shine`
+- member `float[4] vkGlassUniforms_t::specularColor`
 - member `float[4] vkGlassUniforms_t::vertexColorAdd`
 - member `float[4] vkGlassUniforms_t::vertexColorScale`
 - member `float[4] vkGlassUniforms_t::window`
 - member `uint32_t[4] vkGlassUniforms_t::options`
+- member `uint32_t[4] vkGlassUniforms_t::surface`
 
 ## neo/renderer/Vulkan/vk_glemu.cpp (ours)
 
@@ -2035,6 +2242,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkPendingSlot_t vkPendingSlot_t`
 - typedef `typedef struct vkPendingTexture_t vkPendingTexture_t` textures that were replaced or deleted, until no frame reads them
 - typedef `typedef struct vkTexObj_t vkTexObj_t` Texture objects
+- function `bool VK_GLEmu_SlotAverageColor( int slot, float[3] color )` false: not known. Looks through all textures
 - function `int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture )`
 - function `int VK_GLEmu_TextureSlot( unsigned int texnum )` The slot the material pass's MIP feedback is indexed by (ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
 - function `nvrhi::IBindingLayout *VK_BindlessLayout( void )` the bindless table and the sampler array (bound as set 1 and as part of set 0)
@@ -2174,6 +2382,101 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkTexObj_t::definedLevels` bit per level that received data
 - member `uint64_t vkTexObj_t::slotUsedSerial` last frame that used the slot, 0 = never
 
+## neo/renderer/Vulkan/vk_glow.cpp (ours)
+
+- typedef `typedef struct vkGlowConstants_t vkGlowConstants_t` std140, mirrors GlowConstants in glow_lights.glsl
+- typedef `typedef struct vkGlowFound_t vkGlowFound_t`
+- typedef `typedef struct vkGlowLamp_t vkGlowLamp_t` mirrors GlowLamp in glow_build.comp
+- typedef `typedef struct vkGlowPlaces_t vkGlowPlaces_t` a surface's places in the list, by vkGlowFound_t::key
+- typedef `typedef struct vkGlowSurface_t vkGlowSurface_t` mirrors GlowSurface in glow_build.comp
+- typedef `typedef struct vkGlowTaken_t vkGlowTaken_t`
+- function `bool VK_Glow_Active( void )`
+- function `bool VK_Glow_Prepare( const viewDef_t *view )` Main thread, before the passes of the view are added. False: nothing glows, or the view isn't path traced
+- function `const void *VK_Glow_Key( void )` Binding sets with the glow lights have to be made again when this changes
+- function `float VK_Glow_LampLight( const void *light )` By last frame's surfaces: the lights are listed before the glowing surfaces are
+- function `static bool VK_Glow_Color( const vkGpuSurface_t &surface, idVec3 &color )` The mean color of what a surface shows, of length 1. false: not known
+- function `static bool VK_Glow_PlaceSurfaces( void )` false: there was no room, everybody has to move
+- function `static uint32_t VK_Glow_TakePlaces( uint32_t count )` The first hole that is big enough; ~0: none
+- function `static void VK_Glow_Collect( const viewDef_t *view )` The glowing surfaces that the rays can see, the nearest first when there are too many triangles
+- function `static void VK_Glow_EnsureBuffers( void )` 5 MB, from the first time the lights are on
+- function `static void VK_Glow_TakeLamps( const viewDef_t *view )` Puts out the lamps that only stand in for a glowing surface, and lets those surfaces give all of their light. A lamp goes out only while its surface is there, glows in its color and reaches everything that the lamp does, so no spot turns black: in the distance, where the cells of the glow end, the lamps burn as ever.
+- function `void VK_Glow_BuildItems( nvrhi::BindingSetDesc &desc )` glow_build.comp and glow_sum.comp
+- function `void VK_Glow_CellItems( nvrhi::BindingSetDesc &desc )`
+- function `void VK_Glow_Init( void )` Glowing surfaces as lights of the path traced picture (vk_glow.cpp). The GI world pass runs its compute passes. before VK_GI_Init
+- function `void VK_Glow_Items( nvrhi::BindingSetDesc &desc )` what glow_lights.glsl reads
+- function `void VK_Glow_Shutdown( void )`
+- function `void VK_Glow_Upload( nvrhi::ICommandList *cmd, uint32_t &places, uint32_t &draws )` Recorded at the start of the GI world pass. Returns the places in the list, and the draws of all cells
+- variable `static const int[3] VK_GLOW_CELLS`
+- variable `static struct vkGlowState_t vkgl`
+- constant `static const float VK_GLOW_CELL_SIZE`
+- constant `static const float VK_GLOW_HISTORY` frames
+- constant `static const float VK_GLOW_LAMP_FADE` per frame, when a lamp goes out or comes back
+- constant `static const float VK_GLOW_LAMP_NEAR` a stand-in lamp hangs this close in front of its surface
+- constant `static const float VK_GLOW_MOST_LIGHT` of one sample: fireflies
+- constant `static const float VK_GLOW_SCREEN_LIGHT` of a screen in square units times linear luminance: a door sign of Mars City
+- constant `static const int VK_GLOW_DRAWS` triangles kept for a cell
+- constant `static const int VK_GLOW_MAX_SURFACES`
+- constant `static const int VK_GLOW_OWN_SHIFT` vkGlowSurface_t::age, GLOW_OWN_SHIFT in glow_build.comp
+- constant `static const uint32_t VK_GLOW_MAX_TRIANGLES` GLOW_MAX_BLOCKS * GLOW_BLOCK in glow_lights.glsl
+- cvar `r_vkGlowLampDistance "96"` r_vkGlowLights: a glowing surface with a lamp of its color nearer than half of this gives no more light than it shows, because the lamp is its light; 0 = always all of it
+- cvar `r_vkGlowNeighbors "2"` r_vkGlowLights: pixels around it that a pixel asks for the glow they found
+- cvar `r_vkGlowReplacesLamps "1"` r_vkGlowLights: the small lamps that only stand in for a sign, panel or screen go out, the surface gives all of its light itself; 0 = the lamp stays on and the surface only gives what it shows
+- cvar `r_vkGlowSamples "8"` r_vkGlowLights: glowing triangles a pixel looks at each frame
+- cvar `r_vkGlowScreens "16"` r_vkGlowReplacesLamps: a screen or sign whose lamp is out lights the room this many times as strongly as other screens (r_vkScreenGlow)
+- cvar `r_vkGlowStrength "70"` r_vkGlowLights: how much more light a glowing surface gives than it shows, where no lamp stands beside it
+- cvar `r_vkShowGlowLights "0"` print how many glowing surfaces, triangles and lamps r_vkGlowLights has; 2 = and the nearest ones
+- struct `struct vkGlowConstants_t` std140, mirrors GlowConstants in glow_lights.glsl
+- member `float[4] vkGlowConstants_t::cells`
+- member `float[4] vkGlowConstants_t::light`
+- member `float[4] vkGlowConstants_t::own`
+- member `uint32_t[4] vkGlowConstants_t::cellCount`
+- member `uint32_t[4] vkGlowConstants_t::counts`
+- member `uint32_t[4] vkGlowConstants_t::samples`
+- struct `struct vkGlowFound_t`
+- member `float vkGlowFound_t::brightness`
+- member `float vkGlowFound_t::distance`
+- member `float vkGlowFound_t::ownLight` 0: a lamp gives its light. Above: the lamp is out, and a screen gives this part of r_vkGlowScreens
+- member `float vkGlowFound_t::size` square units, as if it were flat
+- member `idBounds vkGlowFound_t::bounds` in the world
+- member `uint32_t vkGlowFound_t::count`
+- member `uint32_t vkGlowFound_t::instance`
+- member `uint64_t vkGlowFound_t::key`
+- struct `struct vkGlowLamp_t` mirrors GlowLamp in glow_build.comp
+- member `idVec4 vkGlowLamp_t::color`
+- member `idVec4 vkGlowLamp_t::origin`
+- struct `struct vkGlowPlaces_t` a surface's places in the list, by vkGlowFound_t::key
+- member `float vkGlowPlaces_t::brightness`
+- member `uint32_t vkGlowPlaces_t::count`
+- member `uint32_t vkGlowPlaces_t::first`
+- member `uint64_t vkGlowPlaces_t::cameOn` frame it appeared or got much brighter
+- member `uint64_t vkGlowPlaces_t::seen` frame
+- struct `struct vkGlowState_t`
+- member `bool vkGlowState_t::active`
+- member `nvrhi::BufferHandle vkGlowState_t::constants`
+- member `nvrhi::BufferHandle vkGlowState_t::lamps`
+- member `nvrhi::BufferHandle vkGlowState_t::slots`
+- member `nvrhi::BufferHandle vkGlowState_t::sums`
+- member `nvrhi::BufferHandle vkGlowState_t::surfaces`
+- member `nvrhi::BufferHandle vkGlowState_t::triangles`
+- member `std::unordered_map<const void *, vkGlowTaken_t> vkGlowState_t::takenLamps`
+- member `std::unordered_map<uint32_t, idVec4> vkGlowState_t::pictureColors` by slot, w 0: not known
+- member `std::unordered_map<uint64_t, vkGlowPlaces_t> vkGlowState_t::places`
+- member `std::vector<std::pair<uint32_t, uint32_t>> vkGlowState_t::taken` first, end: sorted
+- member `std::vector<vkGlowFound_t> vkGlowState_t::found`
+- member `std::vector<vkGlowLamp_t> vkGlowState_t::lampList`
+- member `std::vector<vkGlowSurface_t> vkGlowState_t::list`
+- member `uint64_t vkGlowState_t::lastFrame` the last one that was active
+- member `vkGlowConstants_t vkGlowState_t::frameConstants`
+- struct `struct vkGlowSurface_t` mirrors GlowSurface in glow_build.comp
+- member `uint32_t vkGlowSurface_t::age`
+- member `uint32_t vkGlowSurface_t::count`
+- member `uint32_t vkGlowSurface_t::first`
+- member `uint32_t vkGlowSurface_t::instance`
+- struct `struct vkGlowTaken_t`
+- member `float vkGlowTaken_t::left` of its light
+- member `uint64_t vkGlowTaken_t::seen` frame
+- member `uint64_t vkGlowTaken_t::taken` last frame its surface gave the light
+
 ## neo/renderer/Vulkan/vk_graph.cpp (ours)
 
 - typedef `typedef struct vkGraphPass_t vkGraphPass_t`
@@ -2191,6 +2494,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static float VK_DynResTargetMs( void )`
 - function `static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue )`
 - function `static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass )` The command list of a pass for the current frame slot, created on first use
+- function `static void VK_Graph_LogLongFrame( int frameIndex, int used, const float *spanMs, float ms )` The log's line of a stop only says that the graphics card took long. Which pass it was is known two frames later, and gone by then, so it is written here. Such frames come in groups: the next ones are measured in detail.
 - function `static void VK_RecordPassesJob( void *data, int begin, int end )` job: records the passes [begin, end)
 - function `static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms, float wholeMs )`
 - function `void R_Stats_AddBackEnd( double ms )`
@@ -2238,6 +2542,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[8] history` dynamic resolution
 - member `int backEndFrames`
 - member `int copiedFrames`
+- member `int detailFrames` so many more are measured in detail, after a long one
 - member `int frames`
 - member `int frontEndFrames`
 - member `int historyCount`
@@ -2374,24 +2679,30 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/vk_lighting.cpp (ours)
 
 - typedef `typedef struct vkCompositeParms_t vkCompositeParms_t`
+- typedef `typedef struct vkLightAge_t vkLightAge_t` a light as VK_AgeLights last saw it
 - typedef `typedef struct vkLightingConstants_t vkLightingConstants_t` mirrors LightingConstants in shaders/lighting_common.glsl (std140)
 - function `bool VK_Lighting_CanComposite( void )` VK_Lighting_Composite will draw this view
 - function `bool VK_Lighting_Composite( nvrhi::ICommandList *cmd )` draws the lit image into the view's area of the window framebuffer; false when there was none
 - function `bool VK_LinearLight( void )` r_vkLinearLight
-- function `float VK_LampRadius( const viewLight_t *vLight )` Doom 3's lights are points and the levels don't say how big the lamp is that a light stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm). Light Reach
+- function `float VK_LampExtent( const viewLight_t *vLight )` Doom 3's lights are points and the levels don't say how big the lamp is that a light stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm). Light Reach
+- function `float VK_LampRadius( const viewLight_t *vLight )` r_vkShadowSoftness was the radius of every lamp and stays the slider: at its default of 4 the lamps have their own size
 - function `idImage *VK_LightStageImage( const viewLight_t *vLight, idImage *image )` the picture a light stage throws (r_vkFlashlightBeam)
+- function `int VK_Lighting_YoungestLight( void )` least age of this view's lights in frames, VK_LIGHT_AGE_SETTLED = none came on lately
 - function `nvrhi::IBuffer *VK_Lighting_Constants( void )`
 - function `nvrhi::IBuffer *VK_Lighting_Lights( void )` this view's vkGpuLight_t list
 - function `nvrhi::ITexture *VK_Lighting_LitImage( void )`
 - function `nvrhi::rt::IAccelStruct *VK_Lighting_FrameTlas( bool *real )` the TLAS of this view's shadow rays (an empty one when the view has none: *real is false then); NULL when the lighting passes didn't run
+- function `static bool VK_LampShapes( void )` Shapes are sizes of lamps: with one radius for all lights there are none
 - function `static bool VK_ParticleLightRect( const viewDef_t *view, const idBounds &b, int[4] rect )` The light's pixels at render resolution (top down) from its bounds; the whole view when the camera is inside or close to them
 - function `static bool VK_ShadowFilterOn( void )`
+- function `static float VK_LampHalfSize( const viewLight_t *vLight, bool u )` Half the length (u) or width of a tube or panel as it is lit, in units
 - function `static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas )` The lighting set of a TLAS (one per frame slot, plus the empty one), made once per resource change
 - function `static uint32_t VK_LightTextureCode( idImage *image )` A light image as a 2D bindless code; cube and 3D projections (rare in light shaders) light as white
 - function `static uint32_t VK_ShadowSlot( const void *light, int stage )` A light keeps its bit while it is in view. A bit is given to another light only after eight frames, when nothing of the old one is left in the tiles; with r_vkLightChoice a tile may remember a light for sixteen. Without a free bit (more than 32 lights at once, 128 with r_vkLightChoice) the light is traced by every pixel, as before.
 - function `static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights, bool single )`
 - function `static void VK_AddParticleLights( const viewDef_t *view )`
 - function `static void VK_AddSuns( const viewDef_t *view )` One light per open place in view. Its volume is a box and its lamp so far away that all its rays are parallel; how far the shadow rays go is in ShadowRayEnd (lighting_common.glsl)
+- function `static void VK_AgeLights( void )` Writes into each light how many frames ago it came on. A lamp that flickers or is switched on, a muzzle flash and a light that comes into view are new to every surface they reach: the path tracer's light reservoirs hold up to r_vkPTHistory frames of samples drawn without them, and gave such a light a twentieth of its strength at first (pt_restir.comp). Sparks and embers have no identity (pad ...
 - function `static void VK_BuildLightList( const viewDef_t *view )`
 - function `static void VK_CopyPlane( float[4] dest, const idPlane &p )`
 - function `static void VK_EnsureLightingResources( int numLights, int lightsPerTile )`
@@ -2403,12 +2714,14 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_PointFalloffImage( idImage *image )` 1 - z^2 across the light's height, 0 at both ends (its falloff)
 - function `static void VK_SSAOPass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_SSDOPass( nvrhi::ICommandList *cmd, void * )`
+- function `static void VK_SetLamp( const viewLight_t *vLight, vkGpuLight_t &l )` The shape and profile of a light's lamp. Left at zero, a light is the ball it was.
 - function `static void VK_SetReconstruction( vkLightingConstants_t &c )` Rows 0, 1 and 3 of the view projection, inverted: world position from ndc and clip w
 - function `static void VK_ShadowFilterPass( nvrhi::ICommandList *cmd, void * )`
 - function `void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass )` adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
 - function `void VK_Lighting_Init( void )`
 - function `void VK_Lighting_RenderSize( int *width, int *height )`
 - function `void VK_Lighting_Shutdown( void )`
+- variable `idCVar r_vkGIColorBoost` how much more light dark surfaces throw on their surroundings in their own color: 0 = as dark as they are painted, 0.5 = like their display color, 1 = like the brightest paint
 - variable `idCVar r_vkGIIntensity` scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)
 - variable `static std::vector<const viewLight_t *> vklOffScreenLights` also for the lights that only a mirror image sees (mirrored): they have no place on screen + single: only this light, not the chain behind it; lights of the view that have nothing to light on screen are remembered, they still light the surroundings
 - variable `static struct vkLightingState_t vkl` type
@@ -2421,6 +2734,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_LIGHTING_BOUNCE_OPEN`
 - constant `const uint32_t VK_LIGHTING_FILTER`
 - constant `const uint32_t VK_LIGHTING_GI` indirect diffuse
+- constant `const uint32_t VK_LIGHTING_LAMP_SHAPES` highlights of the lamps' shapes (r_vkLampShapes)
 - constant `const uint32_t VK_LIGHTING_LINEAR`
 - constant `const uint32_t VK_LIGHTING_PBR`
 - constant `const uint32_t VK_LIGHTING_SHADOWS`
@@ -2467,6 +2781,12 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int32_t[4] vkCompositeParms_t::viewport`
 - member `uint32_t vkCompositeParms_t::hdr` 1 = no clamp (the post chain tone maps)
 - member `uint32_t vkCompositeParms_t::mode`
+- struct `struct vkLightAge_t` a light as VK_AgeLights last saw it
+- member `float vkLightAge_t::brightness` largest color channel
+- member `idVec3 vkLightAge_t::origin` where it was when it last counted as new, and how it was turned
+- member `idVec3 vkLightAge_t::turned`
+- member `uint64_t vkLightAge_t::cameOn` frame it appeared, got much brighter or moved on
+- member `uint64_t vkLightAge_t::seen` frame
 - struct `struct vkLightingConstants_t` mirrors LightingConstants in shaders/lighting_common.glsl (std140)
 - member `float[16] vkLightingConstants_t::prevViewProj`
 - member `float[16] vkLightingConstants_t::viewProj`
@@ -2482,6 +2802,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t[4] vkLightingConstants_t::counts` lights, tiles x, tiles y, lights per tile
 - member `uint32_t[4] vkLightingConstants_t::options` VK_LIGHTING_* bits, frame number, GI gather scale
 - member `uint32_t[4] vkLightingConstants_t::shadowMemory` first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
+- member `vkCausticConstants_t vkLightingConstants_t::caustics` light ripples from water and glass (vk_caustics.cpp)
 - struct `struct vkLightingState_t` type a named type (was anonymous): MSVC gives anonymous structs of the same variable name in different files one shared constructor (vk_meshlod.cpp also has a vkl)
 - member `bool vkLightingState_t::buildEmptyTlas`
 - member `bool vkLightingState_t::filterTargets`
@@ -2499,6 +2820,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vkLightingState_t::renderWidth`
 - member `int vkLightingState_t::targetHeight`
 - member `int vkLightingState_t::targetWidth`
+- member `int vkLightingState_t::youngestLight`
 - member `int[128] vkLightingState_t::slotStage`
 - member `int[2] vkLightingState_t::shadowPrevSize`
 - member `int[4] vkLightingState_t::viewportRect`
@@ -2549,6 +2871,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::TextureHandle[2] vkLightingState_t::share`
 - member `nvrhi::rt::AccelStructHandle vkLightingState_t::emptyTlas` bound when there is no ray tracing world
 - member `nvrhi::rt::IAccelStruct *vkLightingState_t::frameTlas` the TLAS this view's shadow rays use (the empty one when there is none), for the forward interaction pass
+- member `std::unordered_map<uint32_t, vkLightAge_t> vkLightingState_t::lightAges` when each light came on (VK_AgeLights), by vkGpuLight_t::pad
 - member `std::vector<vkGpuLight_t> vkLightingState_t::lights` this view (main thread -> recording threads)
 - member `std::vector<vkLightBounds_t> vkLightingState_t::lightBounds` world bounds per light (light grid)
 - member `uint32_t vkLightingState_t::lightCapacity`
@@ -2561,12 +2884,18 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/Vulkan/vk_local.h (ours)
 
+- enum `enum denoiseSignal_t` AMD's denoiser for ray traced light (vk_denoiser.cpp, r_vkDenoiser)
 - enum `enum vkMicromapUse_t` IGNORE: the BLAS holds one for another picture
 - enum `enum vkQueue_t` Frame graph (vk_graph.cpp) A frame is a list of passes. Each pass records its own command list; the lists are recorded in parallel on the job system (r_vkParallelRecording) and then submitted in the order the passes were added. Passes go to one of two queues: VKQ_GRAPHICS the main chain (culling, visibility buffer, materials, lighting, post, UI) VKQ_ASYNC work that can overlap it (TLAS build, ...
 - typedef `typedef char[1] vkGpuSurfaceSizeCheck_t` std430 size of Surface
+- typedef `typedef enum denoiseSignal_t denoiseSignal_t` AMD's denoiser for ray traced light (vk_denoiser.cpp, r_vkDenoiser)
 - typedef `typedef enum vkQueue_t vkQueue_t` Frame graph (vk_graph.cpp) A frame is a list of passes. Each pass records its own command list; the lists are recorded in parallel on the job system (r_vkParallelRecording) and then submitted in the order the passes were added. Passes go to one of two queues: VKQ_GRAPHICS the main chain (culling, visibility buffer, materials, lighting, post, UI) VKQ_ASYNC work that can overlap it (TLAS build, ...
+- typedef `typedef struct vkArcSource_t vkArcSource_t` a discharge of this frame: a few forked arcs from one place, striking for a moment
+- typedef `typedef struct vkCausticConstants_t vkCausticConstants_t` mirrors CausticConstants (std140)
+- typedef `typedef struct vkCausticSurface_t vkCausticSurface_t` mirrors CausticSurface in shaders/caustics_common.glsl (std140)
 - typedef `typedef struct vkDecalDraw_t vkDecalDraw_t`
 - typedef `typedef struct vkDecalParms_t vkDecalParms_t` the push constants of decal.glsl
+- typedef `typedef struct vkDenoiserInputs_t vkDenoiserInputs_t`
 - typedef `typedef struct vkFrame_t vkFrame_t`
 - typedef `typedef struct vkGIInputs_t vkGIInputs_t`
 - typedef `typedef struct vkGpuCluster_t vkGpuCluster_t`
@@ -2604,9 +2933,14 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar r_vkHDROutput` send HDR to the monitor when it is in HDR mode: lamps, fire and sparks shine brighter than white, the rest of the picture stays as dark as it is
 - variable `idCVar r_vkHDRPaperWhite` r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits
 - variable `idCVar r_vkHDRPeak` r_vkHDROutput: the brightest the monitor can show, in nits
+- variable `idCVar r_vkHDRTest` internal: the test picture of hdrSetup for r_vkHDRPeak: a square as bright as the signal goes with a cross of r_vkHDRPeak nits in it
 - variable `idCVar r_vkValidation` Vulkan renderer: enable the Khronos validation layer and NVRHI's validation (slow, needs vid_restart)
 - variable `idCVar r_vkVertexMotion` motion vectors follow vertexes that move inside their model: animated models, cloth, plants and banners in the wind. 0 = only the camera's and the entity's motion, as before
 - variable `vkState_t vkr`
+- constant `DENOISE_COUNT = 3`
+- constant `DENOISE_PT_DIFFUSE = 0`
+- constant `DENOISE_PT_SPECULAR = 1`
+- constant `DENOISE_REFLECTIONS = 2`
 - constant `VKQ_ASYNC = 1`
 - constant `VKQ_GRAPHICS = 0`
 - constant `VKR_FILTER_ANISOTROPIC = 3`
@@ -2629,6 +2963,13 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `VK_MICROMAP_NONE = 0` IGNORE: the BLAS holds one for another picture
 - constant `VK_MICROMAP_USE = 1` IGNORE: the BLAS holds one for another picture
 - constant `const int VK_BINDLESS_RESERVE` sampled image slots left for the textures a pass binds next to the bindless table
+- constant `const int VK_CAUSTIC_LIGHTS` lamps whose light a surface mirrors
+- constant `const int VK_CAUSTIC_SURFACES` Light ripples from water and glass (vk_caustics.cpp, renderer/Caustics.h) The liquid surfaces and window panes near the viewer, as the lighting shaders read them at the end of the lighting constants (shaders/caustics.glsl). No pass and no buffer of their own. CAUSTICS_MAX_SURFACES
+- constant `const int VK_DETAIL_BIAS_SHIFT`
+- constant `const int VK_DETAIL_NORMAL_SHIFT` vkGpuSurface_t::detailParms. Strengths are 6 bits each (63 = 2.0); the scale is what the base texture's coordinates are multiplied by, as 8 * log2 + 128; the bias moves the distance at which the detail fades in, in eighths of a MIP level + 32.
+- constant `const int VK_DETAIL_ROUGHNESS_SHIFT`
+- constant `const int VK_DETAIL_SCALE_SHIFT`
+- constant `const int VK_DETAIL_SHADE_SHIFT`
 - constant `const int VK_GLEMU_EXTERNAL_KEYS` a renderer owned texture (scene depth copy, particle light) in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
 - constant `const int VK_INITIAL_BINDLESS_CAPACITY`
 - constant `const int VK_LINEAR_TRIS`
@@ -2645,10 +2986,12 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VIS_FLAG_MIRROR` subviews and GUI 3D views (shaders/scene.glsl) the view matrix mirrors: screen winding flips
 - constant `const uint32_t VIS_FLAG_NO_HISTORY` do not write the visibility the next frame reads
 - constant `const uint32_t VIS_FLAG_NO_OCCLUSION` ViewConstants counts[3]: r_vkOcclusionCulling 0
+- constant `const uint32_t VK_CAUSTIC_NO_LIGHT`
 - constant `const uint32_t VK_GEOMETRY_CLUSTER_LOD` holds coarser versions of its pieces too
 - constant `const uint32_t VK_GEOMETRY_DYNAMIC` in this frame's dynamic pool, not the static pool
 - constant `const uint32_t VK_GEOMETRY_LINEAR` no meshlets (dynamic geometry, full meshlet pool)
 - constant `const uint32_t VK_GEOMETRY_POSED_CLUSTERS` the clusters' bounds follow the pose, vk_poseclusters.cpp
+- constant `const uint32_t VK_GEOMETRY_WRINKLES` posed by skin.comp: the vertex color word says how far the skin is pressed together
 - constant `const uint32_t VK_INSTANCE_ANIMATED` an animated mesh; only decals of its own entity (blood overlays) may paint it, not the level's (decal.frag).
 - constant `const uint32_t VK_INSTANCE_BACK_SIDED`
 - constant `const uint32_t VK_INSTANCE_BACK_TWIN` a lit two sided material: a second instance draws the other side in the same plane (idMaterial::ShouldCreateBackSides), rays skip the one that faces away
@@ -2673,6 +3016,11 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_INSTANCE_TWO_SIDED`
 - constant `const uint32_t VK_INSTANCE_VISBUFFER` which pass draws the instance. opaque / alpha tested: visibility buffer and material passes
 - constant `const uint32_t VK_INSTANCE_WEAPON` weapon depth hack (own field of view / depth range)
+- constant `const uint32_t VK_LAMP_BULB` lampShape_t
+- constant `const uint32_t VK_LAMP_PANEL`
+- constant `const uint32_t VK_LAMP_TUBE`
+- constant `const uint32_t VK_LIGHT_AGE_SETTLED`
+- constant `const uint32_t VK_LIGHT_AGE_SHIFT` bits 16 to 23: frames since the light came on or got much brighter, 255 = long ago (VK_Lighting_YoungestLight). Who keeps a memory of which lights reach a surface must not trust what is older than that.
 - constant `const uint32_t VK_LIGHT_AMBIENT` ambient light shader: no normal, no specular, no shadow
 - constant `const uint32_t VK_LIGHT_FILL_SHADOWS` only the direct light on surfaces looks at it, for all others it is a light without shadows
 - constant `const uint32_t VK_LIGHT_FLASHLIGHT` the player's, for whoever has to pick lights
@@ -2698,6 +3046,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_SURFACE_BLEND` painted blend layers
 - constant `const uint32_t VK_SURFACE_EMISSIVE` emissiveTexture is used
 - constant `const uint32_t VK_SURFACE_EMISSIVE_VERTEX_COLOR` emissive modulated by the vertex color
+- constant `const uint32_t VK_SURFACE_EYE` an eyeball worked out from the vertexes of its patch (Eyes.h)
 - constant `const uint32_t VK_SURFACE_HAIR` strands (idMaterial::IsHair)
 - constant `const uint32_t VK_SURFACE_INVERSE_VERTEX_COLOR` ... by one minus the vertex color
 - constant `const uint32_t VK_SURFACE_LIT` has interaction stages
@@ -2728,10 +3077,46 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<vkRange_t> idVkRangeAllocator::freeRanges` sorted by first, never adjacent
 - member `uint32_t idVkRangeAllocator::capacity`
 - member `uint32_t idVkRangeAllocator::used`
+- class `class idVkSpanTimer` Times a step inside a pass of the frame graph with a span the main thread took for it (VK_Graph_TakeDetailSpan, -1 = nobody measures)
+- method `idVkSpanTimer::idVkSpanTimer( nvrhi::ICommandList *cmd, int span )`
+- method `idVkSpanTimer::~idVkSpanTimer( void )`
+- member `int idVkSpanTimer::span`
+- member `nvrhi::ICommandList *idVkSpanTimer::list`
 - class `class idVkStreamBuffer` Per frame linear allocator of vertex and index data (reset when the frame is known to be finished)
 - member `idList<vkStreamChunk_t *> idVkStreamBuffer::chunks`
 - member `int idVkStreamBuffer::current`
 - member `uint64_t idVkStreamBuffer::chunkSize`
+- struct `struct vkArcSource_t` a discharge of this frame: a few forked arcs from one place, striking for a moment
+- member `bool vkArcSource_t::crawl` over the surface around origin
+- member `bool vkArcSource_t::fixed` between origin and end, instead of to the surfaces within reach
+- member `bool vkArcSource_t::steady` never over
+- member `float vkArcSource_t::age` seconds
+- member `float vkArcSource_t::duration`
+- member `float vkArcSource_t::light` of the flash, times r_vkArcFlash
+- member `float vkArcSource_t::reach` how far the arcs jump (units)
+- member `float vkArcSource_t::width` of the cores, times r_vkArcWidth
+- member `idVec3 vkArcSource_t::color`
+- member `idVec3 vkArcSource_t::dir` the side the arcs leave to; of arcs that crawl, away from their surface
+- member `idVec3 vkArcSource_t::end` of a fixed one
+- member `idVec3 vkArcSource_t::origin`
+- member `int vkArcSource_t::numArcs`
+- member `uint32_t vkArcSource_t::seed`
+- member `uint64_t vkArcSource_t::key` the same in every frame of the discharge
+- struct `struct vkCausticConstants_t` mirrors CausticConstants (std140)
+- member `float[2][4] vkCausticConstants_t::phases` of the moving waves
+- member `float[4] vkCausticConstants_t::params` brightest a ripple gets (times the light without it), size of a ripple field cell in world units
+- member `float[4] vkCausticConstants_t::ripple` world xy to ripple field uv: scale x, y, offset x, y; scale 0 = the field is flat
+- member `uint32_t[4] vkCausticConstants_t::counts` surfaces, ripple field texture code, shadow rays (r_vkCausticsShadows)
+- member `vkCausticSurface_t[12] vkCausticConstants_t::surfaces`
+- struct `struct vkCausticSurface_t` mirrors CausticSurface in shaders/caustics_common.glsl (std140)
+- member `float[4] vkCausticSurface_t::axisU` w: half size
+- member `float[4] vkCausticSurface_t::axisV` w: half size
+- member `float[4] vkCausticSurface_t::boundsMax` w: wave number of its longest waves
+- member `float[4] vkCausticSurface_t::boundsMin` the box that its ripples reach; w: slope of its waves
+- member `float[4] vkCausticSurface_t::center` w: share of the light it mirrors when seen straight on, 0 = it mirrors none
+- member `float[4] vkCausticSurface_t::normal` w: how far light that went through moves sideways, per unit of slope and of way behind it
+- member `float[4] vkCausticSurface_t::wave` x: 1 = the waves move, y: weight of the ripple field (LiquidRipples.cpp), z: the same sideways move for mirrored light, w: strength of the ripples in light that went through
+- member `uint32_t[4] vkCausticSurface_t::lights` in the light list, VK_CAUSTIC_NO_LIGHT = none
 - struct `struct vkDecalDraw_t`
 - member `uint32_t vkDecalDraw_t::firstIndex` within the geometry
 - member `uint32_t vkDecalDraw_t::instance`
@@ -2744,6 +3129,17 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[2] vkDecalParms_t::pad`
 - member `uint32_t vkDecalParms_t::instance`
 - member `uint32_t vkDecalParms_t::join` decal_id.frag: the decal's number
+- struct `struct vkDenoiserInputs_t`
+- member `bool vkDenoiserInputs_t::history` last frame showed the same view
+- member `const float *vkDenoiserInputs_t::invRows` 3 x 4 and 4 values of the lighting constants
+- member `const float *vkDenoiserInputs_t::viewOrigin`
+- member `int vkDenoiserInputs_t::cell` a texel stands for pixel cell of the scale x scale pixels it covers
+- member `int vkDenoiserInputs_t::height` of the view in these images
+- member `int vkDenoiserInputs_t::scale` a texel stands for pixel cell of the scale x scale pixels it covers
+- member `int vkDenoiserInputs_t::width` of the view in these images
+- member `nvrhi::ITexture *vkDenoiserInputs_t::guide` octahedral normal, view distance (0: no surface), roughness
+- member `nvrhi::ITexture *vkDenoiserInputs_t::prevGuide` last frame's
+- member `nvrhi::ITexture *vkDenoiserInputs_t::signal` rgb: light, a: how far away the mirrored thing is, 0 = as in the neighbors, less = unknown
 - struct `struct vkFrame_t`
 - member `bool vkFrame_t::submitted`
 - member `double vkFrame_t::mouseRead` see MouseDelay_Read
@@ -2796,20 +3192,25 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkGpuInstance_t::persistentId` stable across frames, indexes the last frame visibility bits
 - struct `struct vkGpuLight_t` one light stage (std430); mirrors Light in shaders/lighting_common.glsl
 - member `float[2] vkGpuLight_t::depthRange` min, max view distance of the light volume
+- member `float[4] vkGpuLight_t::aim` xyz: the direction the lamp is mounted in, w: what 1 in the profile image stands for
 - member `float[4] vkGpuLight_t::color` rgb: stage color * light scale, w: shafts (Turning Fans, viewLight_t::shafts)
 - member `float[4] vkGpuLight_t::falloff` r of the falloff image
 - member `float[4] vkGpuLight_t::origin` xyz: globalLightOrigin, w: radius of the lamp
 - member `float[4] vkGpuLight_t::projectQ`
 - member `float[4] vkGpuLight_t::projectS` world space planes: s, t, q of the projection image
 - member `float[4] vkGpuLight_t::projectT`
+- member `float[4] vkGpuLight_t::shapeU` the lamp (lamp_t, LampShapes.h) xyz: half of a tube's or panel's length, in the world
+- member `float[4] vkGpuLight_t::shapeV` xyz: half of a panel's width
+- member `float[4] vkGpuLight_t::side` xyz: horizontal zero of the profile, w: r_vkLampProfiles
 - member `float[4] vkGpuLight_t::volumeS` the projection planes before the stage's texture matrix (LightContains)
 - member `float[4] vkGpuLight_t::volumeT`
 - member `int32_t[4] vkGpuLight_t::rect` render pixels: x1, y1, x2, y2 (inclusive, top down)
 - member `uint32_t vkGpuLight_t::falloffTexture`
 - member `uint32_t vkGpuLight_t::flags` VK_LIGHT_*
-- member `uint32_t vkGpuLight_t::pad` which light and stage this is, the same every frame (CPU only)
+- member `uint32_t vkGpuLight_t::pad` which light and stage this is, the same every frame (0: sparks and embers)
 - member `uint32_t vkGpuLight_t::projectionTexture` bindless slot | sampler &lt;&lt; 24
 - member `uint32_t[2] vkGpuLight_t::areas` viewLight_t::reachAreas
+- member `uint32_t[4] vkGpuLight_t::lamp` VK_LAMP_* shape, profile image (bindless slot | sampler &lt;&lt; 24), 1 = it has a profile
 - struct `struct vkGpuMeshlet_t`
 - member `float vkGpuMeshlet_t::lodError` object space units; negative = full detail
 - member `float vkGpuMeshlet_t::parentError` huge = nothing coarser exists
@@ -2836,17 +3237,23 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] vkGpuSurface_t::layerScale` blend layers (BlendLayers.h), VK_SURFACE_BLEND only st scale of layer 1-3, w = number of layers
 - member `float[4] vkGpuSurface_t::specularColor`
 - member `uint32_t vkGpuSurface_t::bumpTexture` flat normal map when missing
+- member `uint32_t vkGpuSurface_t::detailParms` VK_DETAIL_* bit fields, 0 = no detail
+- member `uint32_t vkGpuSurface_t::detailTexture` the fine texture that shows up close (DetailTextures.h, shaders/detail_surface.glsl) bindless slot | sampler &lt;&lt; 24
 - member `uint32_t vkGpuSurface_t::diffuseTexture` bindless slot | sampler &lt;&lt; 24 (black when missing)
 - member `uint32_t vkGpuSurface_t::emissiveTexture`
 - member `uint32_t vkGpuSurface_t::flags` VK_SURFACE_*
 - member `uint32_t vkGpuSurface_t::pbrTexture` ORM: occlusion, roughness, metalness (white when missing)
 - member `uint32_t vkGpuSurface_t::sheen` unorm16 wet film on flesh and eyes
+- member `uint32_t vkGpuSurface_t::shine` brushed metal, lacquer, cloth (R_Shine_Pack), 0 = none
 - member `uint32_t vkGpuSurface_t::specularTexture` black when missing
 - member `uint32_t vkGpuSurface_t::sssParms` unorm16 strength | unorm16 width / 4 &lt;&lt; 16
 - member `uint32_t vkGpuSurface_t::sssTexture` skin subsurface scattering (vk_sss.cpp), VK_SURFACE_SSS only subsurfaceMap, diffuse texture space
 - member `uint32_t vkGpuSurface_t::vtBase` virtual texturing: page table region and texture index | max level &lt;&lt; 4 | layers &lt;&lt; 8 | log2( pages ) &lt;&lt; 12
 - member `uint32_t vkGpuSurface_t::vtInfo`
+- member `uint32_t vkGpuSurface_t::weather` dust | grime &lt;&lt; 10 | rust &lt;&lt; 20 the material takes at most, 10 bits each (vk_weather.cpp)
 - member `uint32_t vkGpuSurface_t::wetness` unorm16 water on floors | unorm16 on walls &lt;&lt; 16
+- member `uint32_t vkGpuSurface_t::wrinkle` skin wrinkles (shaders/skin_wrinkles.glsl), 0 = none: depth / 4 in 15 bits | 32768 to show the pressure | unorm16 distance between two folds / 4 units &lt;&lt; 16
+- member `uint32_t[3] vkGpuSurface_t::unused` the record is a multiple of 16 bytes
 - member `uint32_t[9] vkGpuSurface_t::layerTextures` bump, diffuse, specular of layer 1, 2, 3
 - struct `struct vkLightBounds_t` world bounds of a light (std430); mirrors LightBounds in shaders/light_grid.comp, one per vkGpuLight_t
 - member `float[4] vkLightBounds_t::maxs`
@@ -2889,6 +3296,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkRange_t::first`
 - struct `struct vkReflectionInputs_t` Reflections (vk_reflections.cpp)
 - member `bool vkReflectionInputs_t::tlasReal`
+- member `const float *vkReflectionInputs_t::invRows`
+- member `const float *vkReflectionInputs_t::viewOrigin`
 - member `int vkReflectionInputs_t::renderHeight`
 - member `int vkReflectionInputs_t::renderWidth`
 - member `int vkReflectionInputs_t::tlasPass`
@@ -2896,6 +3305,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::ITexture *vkReflectionInputs_t::litImage` read by the screen space reflections, the result is added to it
 - member `nvrhi::ITexture *vkReflectionInputs_t::ssdo` blurred SSDO (specular occlusion)
 - member `nvrhi::rt::IAccelStruct *vkReflectionInputs_t::tlas`
+- member `uint32_t vkReflectionInputs_t::frame` this and the next two are in the lighting constants, 3 x 4 and 4 values
 - struct `struct vkSceneStats_t`
 - member `int vkSceneStats_t::numDecals` lit decal instances
 - member `int vkSceneStats_t::numGeometries`
@@ -2943,6 +3353,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool vkState_t::levelReady` a level's pipelines are made (VK_EndLevelLoad)
 - member `bool vkState_t::meshShader`
 - member `bool vkState_t::quadOperations` pixels of a 2x2 block can talk to each other
+- member `bool vkState_t::rayPipelines` ray generation shaders can be used (VK_KHR_ray_tracing_pipeline, optional)
 - member `bool vkState_t::rayQuery`
 - member `bool vkState_t::uploadOpen`
 - member `char[256] vkState_t::deviceName`
@@ -2957,6 +3368,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vkState_t::height` the "window framebuffer" that the old renderer's commands draw into (vidWidth x vidHeight)
 - member `int vkState_t::maxBindlessTextures` size of the bindless texture array, below the device's sampled image limits
 - member `int vkState_t::numSwapImages` swapchain images wrapped as NVRHI textures (owned by vk_device.cpp's native swapchain)
+- member `int vkState_t::raySorting` shader execution reordering: 0 = not there, 1 = accepted but the card doesn't sort, 2 = sorts
 - member `int vkState_t::swapHeight`
 - member `int vkState_t::swapIndex` acquired image, -1 = none
 - member `int vkState_t::swapWidth`
@@ -3036,7 +3448,6 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void VK_Material_DrawDebug( nvrhi::ICommandList *cmd )` r_vkShowGBuffer
 - function `void VK_Material_Init( void )` Materials (vk_material.cpp) Compute material evaluation from the visibility buffer into the G-buffer: 1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile 2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its attributes with analytic gradients, evaluate the material (once per VRCS group), write the G-buffer and per pixel ...
 - function `void VK_Material_Shutdown( void )`
-- variable `idCVar r_vkLiquidBody` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - variable `static const char *[4] vkDecalNames` premultiplied albedo, normal and specular hold weighted sums, so half floats; roughness: r roughness, g metalness, both * coverage, a coverage
 - variable `static const char *[6] vkGBufferNames`
 - variable `static const nvrhi::Format[4] vkDecalFormats`
@@ -3044,7 +3455,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static struct vkm`
 - member `bool haveView`
 - member `bool initialized`
-- member `const void *[23] setKey` 23 with the MIP feedback buffer + virtual texturing buffers
+- member `const void *[25] setKey` 23 with the MIP feedback buffer + virtual texturing buffers, the room temperatures
 - member `float depthAlpha`
 - member `float depthBeta`
 - member `int numJoinedDecals` at the end of decals
@@ -3114,6 +3525,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkDecalJoinDeepen "0.3"` how much darker joined wet decals get at most where many overlap; thin spots fill up too (0 = off). Not for decalTransmittance materials (blood), which darken by their thickness
 - cvar `r_vkLiquidMinLight "0.22"` decalTransmittance materials (blood): part of the surface's color that the deepest pool still lets through in its brightest channel; higher = brighter red, 0 = the material's exact values, which get nearly black
 - cvar `r_vkMaterialShine "1"` materials without a roughness map get their roughness from the specular map, and distant bumps stop glittering; 0 = every original material reflects like a mirror
+- cvar `r_vkPTMetalShine "0.6"` how much smoother than its maps say clean metal is in the path traced mode, so that it mirrors lamps and signs; 0 = as the maps say
 - cvar `r_vkShowGBuffer "0"` Vulkan renderer: show the G-buffer: 1 albedo, 2 normal, 3 specular, 4 roughness / metalness / occlusion, 5 emissive, 6 motion, 7 VRCS rates
 - cvar `r_vkVRCS "1"` Vulkan renderer: variable rate compute shading of the material pass (coarse rates on low contrast, dark or fast moving tiles); 0 shades every pixel
 - cvar `r_vkVRCSContrast "0.03"` Vulkan renderer: VRCS halves the rate along an axis when neighboring pixels differ less than this: relative difference times the brightness on the screen (r_vkVRCSSharp 0: luminance of the material alone)
@@ -3386,7 +3798,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_Particles_FillSet( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas )`
 - function `static void VK_Particles_Pass( nvrhi::ICommandList *cmd, void * )`
 - function `void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const particleGen_t *g, int firstVert, int numVerts )` a particle that CreateParticle() just wrote: numVerts vertexes from firstVert of the surface
-- function `void VK_Particles_AddPasses( int tlasPass )` once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end registered this frame (vk_particles.h)
+- function `void VK_Particles_AddPasses( int tlasPass )` once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end registered this frame (vk_particles.h). Before VK_Lighting_AddPasses: the particles' light reads its vertexes
 - function `void VK_Particles_Init( void )` Particle collisions (vk_particles.cpp)
 - function `void VK_Particles_Shutdown( void )`
 - variable `static struct vkp`
@@ -3452,45 +3864,85 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct vkPTConstants_t vkPTConstants_t` std140, mirrors PTConstants in pt_common.glsl
 - typedef `typedef struct vkPTPass_t vkPTPass_t`
 - function `bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in )` after the GI passes: true when the path tracer lights this view (the deferred lighting and the reflection passes are then left out)
+- function `bool VK_PT_Wanted( void )` By the load of last frame. When it is wrong for one frame, that frame's bounce light goes without the glowing surfaces.
+- function `static bool VK_PT_EnsureRays( int index, int sorted )` The trace pass as a ray generation shader (r_vkPTSortRays). Made when first asked for: the game starts no slower without it, and a driver that has trouble with it is left alone. False: the compute shader has to do it.
+- function `static bool VK_PT_PrepareFfx( bool history )` Hands the light over to AMD's denoiser. False: our own has to do it.
 - function `static int VK_PT_UpdateLoad( void )` Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
 - function `static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name, int bytes )`
 - function `static nvrhi::IBindingSet *VK_PT_Set( int pass, int variant )`
+- function `static uint32_t VK_PT_LinkRandom( uint32_t &state )` Tables have to be the same on every run, so not the game's random numbers
 - function `static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene )`
-- function `static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool bindless, const void *push, int pushBytes )`
-- function `static void VK_PT_EnsurePaths( void )` 64 bytes per pixel, 127 MB at 1080p, that only its users pay for
+- function `static void VK_PT_Dispatch( nvrhi::ICommandList *cmd, int pass, int variant, bool grid, const void *push, int pushBytes )` grid: over the traced cells, not over the picture
+- function `static void VK_PT_EnsureDenoiser( bool wanted )` The images of our own denoiser, 100 bytes per pixel, 198 MB at 1080p. Not there while AMD's does the work.
+- function `static void VK_PT_EnsureGlow( void )` 32 bytes per pixel, 63 MB at 1080p, from the first glowing surface on until r_vkGlowLights is switched off
+- function `static void VK_PT_EnsureHalf( void )` The images the grid's passes write at half resolution, 4 bytes per pixel of the picture
+- function `static void VK_PT_EnsurePairs( int partners, float radius )` The tables on the GPU (0.8 MB) and what the cells leave for their partners: 4 + 12 bytes a partner for every cell, 83 MB at 1080p with three partners, a quarter of that at half resolution
+- function `static void VK_PT_EnsurePaths( void )` 64 bytes per pixel, 127 MB at 1080p, that only its users pay for. The map of repeated paths comes with them (5 bytes per pixel), because the trace pass has a slot for it, and the list of cells that trace while sharing (4 bytes per pixel).
 - function `static void VK_PT_EnsureTargets( void )`
 - function `static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d )`
 - function `static void VK_PT_ForgetSets( void )`
+- function `static void VK_PT_MakeLinkTable( int size, int rounds, uint32_t seed )` Appends one table to linkEntries: ( x step + 128 ) | ( y step + 128 ) &lt;&lt; 8 for every cell
+- function `static void VK_PT_MakeLinks( float radius )` Tables for partners about radius cells away. They are made again when the radius changes (some milliseconds).
 - function `static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * )`
 - function `static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int pushBytes )`
 - function `void VK_PT_Init( void )` after VK_GI_Init
 - function `void VK_PT_Shutdown( void )`
+- variable `static const char *const[6] vkptStepNames`
+- variable `static const int[4] vkptLinkSizes` Pairing tables "ReSTIR PT Enhanced" (Lin, Kettunen and Wyman 2026), section 3.2, written from the paper's description: a table gives every cell one partner, and the partner's entry leads back. It starts with neighbors as partners. Then the table is cut into blocks of 2 x 2 cells, over and over, and the four ends of pairs that lie in a block change places at random; every other time the blocks ...
 - variable `static struct vkPTLoad_t vkptLoad`
 - variable `static struct vkpt`
+- member `bool compact` PTP_REUSE_HEAVY runs
+- member `bool countRepeats`
 - member `bool denoise`
+- member `bool half`
 - member `bool historyDenoised`
+- member `bool historyHalf`
+- member `bool historyRepeats`
 - member `bool historyReused`
 - member `bool initialized`
+- member `bool keep`
+- member `bool linksChanged`
+- member `bool paired`
 - member `bool reuse`
+- member `bool uploadLinks`
+- member `float linkSigma`
 - member `float[3][4] prevInvRows` of the last path traced frame
 - member `float[4] prevViewOrigin` of the last path traced frame
 - member `float[4] prevW0` of the last path traced frame
 - member `int cur`
+- member `int gridHeight`
+- member `int gridWidth`
 - member `int height`
 - member `int historyHeight`
 - member `int historyWidth`
 - member `int iterations`
+- member `int pathLatest` the paths buffer the next frame starts from
+- member `int pathOut` the paths buffer this frame's trace pass writes
+- member `int rays` the trace pass: -1 = compute shader, 0 = ray generation shader, 1 = with sorted rays
 - member `int targetHeight`
 - member `int targetWidth`
 - member `int width`
+- member `int[4] linkStart`
+- member `int[6] spans`
 - member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle heavyArgs` while r_vkPTReuse is on: the list of PTP_REUSE_HEAVY, its dispatch
+- member `nvrhi::BufferHandle heavyCells` while r_vkPTReuse is on: the list of PTP_REUSE_HEAVY, its dispatch
+- member `nvrhi::BufferHandle pairData` while r_vkPTPairs is too
+- member `nvrhi::BufferHandle pairLinks` while r_vkPTPairs is too
 - member `nvrhi::BufferHandle resInitial` render resolution targets (window size)
+- member `nvrhi::BufferHandle[2] glow` while there are glow lights: the one each cell chose
 - member `nvrhi::BufferHandle[2] paths` while r_vkPTReuse is on
 - member `nvrhi::BufferHandle[2] resFinal` render resolution targets (window size)
+- member `nvrhi::ITexture *ffxD` where AMD's denoiser leaves its result, NULL: our own does it
+- member `nvrhi::ITexture *ffxS` where AMD's denoiser leaves its result, NULL: our own does it
 - member `nvrhi::TextureHandle accD`
 - member `nvrhi::TextureHandle accS`
 - member `nvrhi::TextureHandle noisyD`
 - member `nvrhi::TextureHandle noisyS`
+- member `nvrhi::TextureHandle repeats`
+- member `nvrhi::TextureHandle seeds`
+- member `nvrhi::TextureHandle tracedD` half resolution: what pt_upsample.comp fills noisyD and noisyS from
+- member `nvrhi::TextureHandle tracedS` half resolution: what pt_upsample.comp fills noisyD and noisyS from
 - member `nvrhi::TextureHandle[2] guide`
 - member `nvrhi::TextureHandle[2] histD`
 - member `nvrhi::TextureHandle[2] histS`
@@ -3498,24 +3950,50 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::TextureHandle[2] moments`
 - member `nvrhi::TextureHandle[2] pingD`
 - member `nvrhi::TextureHandle[2] pingS`
+- member `std::vector<uint32_t> linkEntries` the pairing tables, one after the other
+- member `uint32_t gridBlock` the block's pixel changes every frame
+- member `uint32_t gridStep` the block's pixel changes every frame
 - member `uint64_t historySerial` history
+- member `uint64_t pairWords` what pairData holds
 - member `vkPTConstants_t frameConstants`
-- member `vkPTPass_t[8] passes`
+- member `vkPTPass_t[14] passes`
 - member `vkPathTracerInputs_t in` this view (main thread -> recording thread)
-- constant `PTP_ATROUS = 6` variant: iteration * 2 + parity
-- constant `PTP_COMPOSE = 7` variant: final source * 2 + parity
-- constant `PTP_COUNT = 8`
+- constant `PTP_ATROUS = 12` variant: iteration * 2 + parity
+- constant `PTP_COMPOSE = 13` variant: final source * 2 + parity
+- constant `PTP_COUNT = 14`
+- constant `PTP_GLOW = 9`
+- constant `PTP_PAIR_RESOLVE = 7`
+- constant `PTP_PAIR_SHIFT = 6` these two instead of PTP_REUSE_SPATIAL
+- constant `PTP_REPEATS = 8`
 - constant `PTP_RESTIR = 0`
+- constant `PTP_REUSE_HEAVY = 5` pt_reuse_spatial.comp over the list of cells that trace paths (r_vkPTReuseCompact)
 - constant `PTP_REUSE_SPATIAL = 4`
 - constant `PTP_REUSE_TRACE = 3` these two instead of PTP_TRACE
 - constant `PTP_SPATIAL = 1`
-- constant `PTP_TEMPORAL = 5`
+- constant `PTP_TEMPORAL = 11`
 - constant `PTP_TRACE = 2`
+- constant `PTP_UPSAMPLE = 10`
+- constant `PTS_COUNT = 6`
+- constant `PTS_DENOISE = 5`
+- constant `PTS_GLOW = 3`
+- constant `PTS_LIGHTS = 0`
+- constant `PTS_REBUILD = 4`
+- constant `PTS_SHARE = 2`
+- constant `PTS_TRACE = 1`
 - constant `const int VK_PT_PATH_BYTES`
 - constant `const uint32_t VK_PT_CACHE`
 - constant `const uint32_t VK_PT_DENOISE_HISTORY`
+- constant `const uint32_t VK_PT_DUAL`
 - constant `const uint32_t VK_PT_HISTORY`
+- constant `const uint32_t VK_PT_LOST_LIGHTS`
+- constant `const uint32_t VK_PT_NEW_LIGHTS`
+- constant `const uint32_t VK_PT_PAIR_FOOTPRINT` PAIR_* in pt_common.glsl
+- constant `const uint32_t VK_PT_PAIR_KEEP`
+- constant `const uint32_t VK_PT_PAIR_REPEATS`
 - constant `const uint32_t VK_PT_REUSE_ASK`
+- constant `const uint32_t VK_PT_REUSE_COMPACT`
+- constant `const uint32_t VK_PT_REUSE_MIS`
+- constant `const uint32_t VK_PT_REUSE_MIS_RAYS`
 - constant `const uint32_t VK_PT_REUSE_REPLAY` REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
 - constant `const uint32_t VK_PT_REUSE_SPATIAL`
 - constant `const uint32_t VK_PT_REUSE_TEMPORAL`
@@ -3524,7 +4002,9 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t VK_PT_VOLUMES`
 - constant `static const int VK_PT_LOAD_OFF` 0 = as set, 1 and 2 = fewer samples, 3 = the normal lighting
 - constant `static const int VK_PT_MAX_ITERATIONS`
-- constant `static const int VK_PT_VARIANTS`
+- constant `static const int VK_PT_MAX_LINKS` PT_MAX_LINKS in pt_common.glsl
+- constant `static const int VK_PT_VARIANTS` PTP_ATROUS and PTP_COMPOSE as above; the passes on the grid: parity | buffer the paths are written to &lt;&lt; 1 | half resolution &lt;&lt; 2
+- constant `static const uint32_t VK_PT_NO_PARTNER` PAIR_NO_PARTNER in pt_pair_common.glsl
 - cvar `r_vkPTAuto "1"` path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough
 - cvar `r_vkPTAutoMs "16.6"` GPU time per frame that r_vkPTAuto aims for
 - cvar `r_vkPTBounces "1"` indirect bounces before the radiance cache ends a path
@@ -3532,50 +4012,74 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkPTCandidates "8"` light candidates per pixel (ReSTIR)
 - cvar `r_vkPTDenoise "1"` denoise the path traced lighting (0 shows the raw samples)
 - cvar `r_vkPTDiffuseAlpha "0.05"` least share of a new frame in the diffuse history
+- cvar `r_vkPTDualMotion "0"` path tracing: a surface that has just come out from behind a monster, a door or an edge takes over the paths of the strip beside it instead of starting from nothing (dual motion vectors). 0 = as before
 - cvar `r_vkPTFilterIterations "4"` a-trous filter iterations of the denoiser
+- cvar `r_vkPTHalfRes "0"` path tracing traces one pixel of four and fills in the rest: 0 = never, 1 = always, 2 = while the GPU needs more than 90% of r_vkPTAutoMs (needs r_vkPTAuto)
 - cvar `r_vkPTHistory "20"` most samples a reused reservoir keeps, in multiples of this frame's candidates
 - cvar `r_vkPTHistoryFrames "32"` most frames the denoiser accumulates
+- cvar `r_vkPTLostLights "1"` a room is at its new brightness at once when a strong lamp goes out, dims or moves on. 0 = its weaker lamps shine too brightly for r_vkPTHistory frames, as before
+- cvar `r_vkPTMetalMirror "0.5"` how much more metal with a roughness map mirrors than its dark paint would; 0 = as painted, 1 = like a polished mirror
+- cvar `r_vkPTNewLights "1"` a lamp that comes on or flickers is at full strength at once: the reservoirs it reaches forget what is older than it. 0 = it fades in over r_vkPTHistory frames, as before
+- cvar `r_vkPTPairs "0"` path reuse: neighbors are partners by a table and every pixel shows the light of all their paths, with one ray a partner; 0 = each pixel picks its own neighbors and shows one of their paths, with one ray more (as before)
 - cvar `r_vkPTPhiLuminance "4"` denoiser luminance edge stopping (standard deviations)
 - cvar `r_vkPTPhiNormal "128"` denoiser normal edge stopping (power of N.N)
 - cvar `r_vkPTRayLength "4096"` length of the indirect rays (world units)
 - cvar `r_vkPTReuse "1"` pixels share the paths of their bounce light: 0 = each keeps its own, 1 = all but smooth reflections and near hits (ReSTIR GI), 2 = all (ReSTIR PT)
 - cvar `r_vkPTReuseCheck "4"` path reuse: every this many frames a ray checks that a kept path's hit is still there
+- cvar `r_vkPTReuseCompact "0"` path reuse with r_vkPTReuse 2: pixels that trace whole paths while sharing are done in a pass of their own, so that the others of their group on the graphics card don't wait for them. 0 = one pass, as before
 - cvar `r_vkPTReuseDistance "8"` path reuse: hits nearer than this are traced again instead of shared (world units)
+- cvar `r_vkPTReuseFootprint "0.02"` paired path reuse: a hit is shared when one ray stands for this many hundredths of a pixel's area at it; 0 = by r_vkPTReuseDistance
 - cvar `r_vkPTReuseHistory "10"` path reuse: a kept path counts as at most this many new ones; more = less noise, slower to follow changes
+- cvar `r_vkPTReuseKeep "0"` paired path reuse: a pixel starts the next frame from a path it took from its partners instead of from its own (experimental)
+- cvar `r_vkPTReuseMIS "0"` path reuse: how last frame's path and this frame's are weighted. 0 = by sample counts, 1 = by what each frame could find (less noise on shiny surfaces and fewer dark edges in motion, no rays), 2 = and a ray per pixel asks what last frame could find
 - cvar `r_vkPTReuseNeighbors "3"` path reuse: neighbors whose paths a pixel looks at, 0 = none
 - cvar `r_vkPTReuseRadius "20"` path reuse: how far away the neighbors may be (pixels)
 - cvar `r_vkPTReuseRays "1"` path reuse: ask with rays which neighbors see the chosen path; 0 = assume all do, faster, corners get a little too dark
+- cvar `r_vkPTReuseRepeats "1"` paired path reuse: where many pixels hold a copy of the same path it is kept for a shorter time, against blotches
+- cvar `r_vkPTReuseRepeatsHistory "1"` paired path reuse: what a kept path counts for where all pixels around hold a copy (r_vkPTReuseHistory where none does)
+- cvar `r_vkPTReuseRepeatsPower "0.1"` paired path reuse: how soon copies shorten the time a path is kept; 1 = in step with their number, less = at the first few
 - cvar `r_vkPTReuseRoughness "0.25"` path reuse: reflections of smoother surfaces are traced again instead of sharing a hit
 - cvar `r_vkPTReuseTemporal "1"` path reuse: keep good paths from the last frames
+- cvar `r_vkPTSortRays "0"` path tracing lets the card sort its rays by what they hit before it shades them (shader execution reordering): 0 = no, 1 = where the card sorts (RTX 40 and newer), 2 = the same shaders without sorting (to compare, any card with ray generation shaders)
 - cvar `r_vkPTSpatial "1"` spatial reuse of the light reservoirs
 - cvar `r_vkPTSpatialRadius "16"` radius of the spatial reuse (pixels)
 - cvar `r_vkPTSpatialSamples "4"` neighbors merged by the spatial reuse
 - cvar `r_vkPTSpecularAlpha "0.1"` least share of a new frame in the specular history (rough surfaces)
 - cvar `r_vkPTTemporal "1"` temporal reuse of the light reservoirs
-- cvar `r_vkPathTracing "0"` path trace the main view's lighting (ReSTIR direct light, indirect bounces, own denoiser; Vulkan, needs r_vkGI)
 - struct `struct vkPTConstants_t` std140, mirrors PTConstants in pt_common.glsl
 - member `float[3][4] vkPTConstants_t::prevInvRows`
 - member `float[4] vkPTConstants_t::denoise`
+- member `float[4] vkPTConstants_t::lostMaxs`
+- member `float[4] vkPTConstants_t::lostMins`
+- member `float[4] vkPTConstants_t::pair2`
 - member `float[4] vkPTConstants_t::params2`
 - member `float[4] vkPTConstants_t::prevViewOrigin`
 - member `float[4] vkPTConstants_t::prevW0`
 - member `float[4] vkPTConstants_t::reuse2`
 - member `uint32_t[4] vkPTConstants_t::denoise2`
+- member `uint32_t[4] vkPTConstants_t::grid`
+- member `uint32_t[4] vkPTConstants_t::gridSize`
+- member `uint32_t[4] vkPTConstants_t::pair`
 - member `uint32_t[4] vkPTConstants_t::params`
 - member `uint32_t[4] vkPTConstants_t::reuse`
+- member `uint32_t[4][4] vkPTConstants_t::links`
 - struct `struct vkPTLoad_t`
 - member `float vkPTLoad_t::ms`
 - member `int vkPTLoad_t::frames` since the last step
 - member `int vkPTLoad_t::load`
+- member `int vkPTLoad_t::stuck` frames in a row that took far too long
 - member `int vkPTLoad_t::wait` frames of normal lighting before the next try
 - struct `struct vkPTPass_t`
 - member `bool vkPTPass_t::bindless`
+- member `bool[2] vkPTPass_t::rayFailed`
 - member `const char *vkPTPass_t::shader`
 - member `int vkPTPass_t::pushBytes`
 - member `nvrhi::BindingLayoutHandle vkPTPass_t::layout`
 - member `nvrhi::BindingSetDesc[12] vkPTPass_t::setDescs`
 - member `nvrhi::BindingSetHandle[12] vkPTPass_t::sets`
 - member `nvrhi::ComputePipelineHandle vkPTPass_t::pipeline`
+- member `nvrhi::rt::PipelineHandle[2] vkPTPass_t::rayPipelines` the pass as a ray generation shader, plain and with sorted rays (r_vkPTSortRays); the trace passes have them
+- member `nvrhi::rt::ShaderTableHandle[2] vkPTPass_t::rayTables`
 
 ## neo/renderer/Vulkan/vk_poseclusters.cpp (ours)
 
@@ -3669,6 +4173,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `bool VK_Post_BeginView( const viewDef_t *view, bool historyView )` before the view's passes: true when the view goes through the post chain. Then the view is drawn at render resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
 - function `float VK_Look_Value( const viewDef_t *view, float value, float former )` a dark look cvar as this view's level shows it. former = its value before the dark look
 - function `nvrhi::ITexture *VK_Post_TonedView( int[4] rect )` this frame's tone mapped 3D view, NULL = none
+- function `static bool VK_Post_LensOn( void )`
 - function `static float VK_Look_Contrast( const viewDef_t *view )`
 - function `static float VK_Look_Exposure( const viewDef_t *view )`
 - function `static float VK_Look_Peace( const viewDef_t *view )` 0 = the dark look as set, 1 = the former look
@@ -3681,12 +4186,13 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int *usedH )` Size of a bloom mip level's texture, and the part of it this view uses
 - function `static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes )`
 - function `static void VK_Post_Dispatch( nvrhi::ICommandList *cmd, int pass, int level, int width, int height, int groupSize, const void *push, int pushBytes )`
-- function `static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA )` Made when an effect is first turned on
+- function `static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA, bool lens, bool local )` Made when an effect is first turned on
 - function `static void VK_Post_EnsureTargets( void )`
 - function `static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d )`
 - function `static void VK_Post_FindShaftSources( const viewDef_t *view )` The lights that throw god rays this view: the brightest ones whose origin is in the view frustum (parallel lights: their origin is 100000 units along their direction, so the sun projects to its place)
 - function `static void VK_Post_ForgetSets( void )`
-- function `static void VK_Post_LevelTint( const idStr &map, float[3] tint )` Brightness neutral: it moves the hue of the shadows, not how dark they are
+- function `static void VK_Post_LensDirtSpot( float *dirt, int width, int height, float x, float y, float radius, float stretch, float angle, float amount, float ring )` Adds a round spot with a soft rim to the dirt. ring: how much brighter its edge is than its middle, as a grain of dust out of focus looks.
+- function `static void VK_Post_MakeLensDirt( idList<byte> &pixels )`
 - function `static void VK_Post_SceneItems( nvrhi::BindingSetDesc &d )` What the depth of field and god ray passes read of the visibility buffer (post_scene.glsl)
 - function `static void VK_Post_SetupPass( int index, const char *shader, int pushBytes )`
 - function `void VK_Look_Shine( const viewDef_t *view, float[4] shine )` The eye adaptation is left out: its value is only on the graphics card, and in a dark room it is at its maximum.
@@ -3701,10 +4207,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool clearFocus`
 - member `bool haveHistory` history
 - member `bool initialized`
+- member `bool lensDirtPending`
 - member `bool level` the view shows a level, not a menu's model
 - member `bool useBlur` motion blur runs: later passes read its output
 - member `bool useDof`
 - member `bool useEdgeAA`
+- member `bool useLens`
+- member `bool useLocal`
 - member `bool useShafts`
 - member `float[2] jitter` render uv, top down
 - member `float[2] prevJitter`
@@ -3712,6 +4221,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] mood`
 - member `float[4][4] shaftColor`
 - member `float[4][4] shaftSource`
+- member `idList<byte> lensDirtPixels` until they are uploaded
 - member `int bloomLevels`
 - member `int current` history[current] is written this frame
 - member `int jitterIndex`
@@ -3723,6 +4233,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int[4] outRect` top down
 - member `int[4] sceneRect` top down
 - member `int[4] tonedRect`
+- member `levelMood_t levelMood`
 - member `nvrhi::BindingLayoutHandle finalLayout`
 - member `nvrhi::BindingSetDesc finalSetDesc`
 - member `nvrhi::BindingSetHandle finalSet`
@@ -3739,28 +4250,40 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::TextureHandle dofHalf` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
 - member `nvrhi::TextureHandle dofOut` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
 - member `nvrhi::TextureHandle edgeOut` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
+- member `nvrhi::TextureHandle lens` the lens: its light at half resolution, and the dirt on its glass (kept over a change of the window's size)
+- member `nvrhi::TextureHandle lensDirt` the lens: its light at half resolution, and the dirt on its glass (kept over a change of the window's size)
+- member `nvrhi::TextureHandle lensMask` the lens: its light at half resolution, and the dirt on its glass (kept over a change of the window's size)
 - member `nvrhi::TextureHandle shaftMask` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
 - member `nvrhi::TextureHandle shafts` made the first time each effect runs (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays, 16 MB for edge AA)
 - member `nvrhi::TextureHandle toned` output resolution targets (window size)
 - member `nvrhi::TextureHandle[2] history` output resolution targets (window size)
+- member `nvrhi::TextureHandle[2] localLum` an eighth of the window, 2 bytes per pixel: the blurred one is [0]
 - member `uint64_t historySerial` frame that wrote history[current ^ 1]
 - member `uint64_t tonedSerial` the frame that toned belongs to
-- member `vkPostPass_t[13] passes`
+- member `vkPostPass_t[18] passes`
 - constant `PP_BLOOM_DOWN = 3` one set per level
 - constant `PP_BLOOM_UP = 4` one set per level
-- constant `PP_COUNT = 13`
-- constant `PP_DOF_BLUR = 8`
-- constant `PP_DOF_COC = 7`
-- constant `PP_DOF_COMPOSITE = 9`
-- constant `PP_DOF_FOCUS = 6`
-- constant `PP_EDGE_AA = 12`
+- constant `PP_COUNT = 18`
+- constant `PP_DOF_BLUR = 11`
+- constant `PP_DOF_COC = 10`
+- constant `PP_DOF_COMPOSITE = 12`
+- constant `PP_DOF_FOCUS = 9`
+- constant `PP_EDGE_AA = 15`
 - constant `PP_EXPOSURE = 2`
+- constant `PP_LENS = 7`
+- constant `PP_LENS_DOWN = 6` one set per level; the bloom's downsample shader
+- constant `PP_LENS_MASK = 5`
+- constant `PP_LOCAL_BLUR = 17` set 0 along x, set 1 along y
+- constant `PP_LOCAL_DOWN = 16`
 - constant `PP_MOTION_BLUR = 1`
-- constant `PP_SHAFTS = 11`
-- constant `PP_SHAFT_MASK = 10`
+- constant `PP_SHAFTS = 14`
+- constant `PP_SHAFT_MASK = 13`
 - constant `PP_TAA = 0`
-- constant `PP_TONEMAP = 5`
+- constant `PP_TONEMAP = 8`
 - constant `static const int VK_POST_BLOOM_MIPS`
+- constant `static const int VK_POST_DIRT_HEIGHT`
+- constant `static const int VK_POST_DIRT_WIDTH` VK_Post_MakeLensDirt The glass in front of the camera: grains of dust out of focus, a few smudges of a thumb and fine scratches. The same every time. 1 = this spot of the glass throws all the light that falls on it into the picture.
+- constant `static const int VK_POST_LENS_MIPS` of the lens chain; its levels have the bloom chain's sizes
 - constant `static const int VK_POST_MAX_SHAFT_SOURCES`
 - cvar `r_vkAutoExposure "0"` eye adaptation to the scene's average luminance
 - cvar `r_vkBloom "0.15"` bloom intensity (0 = off)
@@ -3796,7 +4319,15 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGodRaysSamples "48"` god rays: samples per ray
 - cvar `r_vkGodRaysSources "4"` god rays: most lights that throw rays at once
 - cvar `r_vkGodRaysThreshold "0.6"` god rays: brightness of a glow (emissive surface, sky) where it starts to throw rays
-- cvar `r_vkLevelTint "1"` colour of the shadows by level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off
+- cvar `r_vkLensDirt "0.6"` lens: dust and smudges on the glass that light up around a strong lamp (0 = off)
+- cvar `r_vkLensFlare "0.5"` lens flares of strong lamps: faint copies of the lamp across the picture and a ring (0 = off)
+- cvar `r_vkLensStreak "0.6"` lens: the bluish streak sideways through a strong lamp (0 = off)
+- cvar `r_vkLensThreshold "0.7"` lens: how bright a lamp must glow before the lens shows it (1 = white; higher = only the strongest lamps)
+- cvar `r_vkLevelTint "1"` colour mood of each level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off, 1 = as written in levelmoods.txt, above = stronger
+- cvar `r_vkLocalExposure "1"` bright places of the picture (a lamp, the wall under it) are brought down so they show detail and don't burn out; the dark is never brightened: 0 = off, 1 = full
+- cvar `r_vkLocalExposureEdge "0.3"` local exposure: how much brighter or darker than its surroundings a pixel may be and still be treated like them (stops)
+- cvar `r_vkLocalExposurePivot "0.5"` local exposure: places darker than this are left exactly as they are
+- cvar `r_vkLocalExposureRange "0.5"` local exposure: how far above the pivot the brightest places may stay (stops, 1 = twice as bright)
 - cvar `r_vkLookVersion "0"` internal: version of the default look settings this config was moved to
 - cvar `r_vkMotionBlur "0.5"` motion blur shutter (share of a frame's motion, 0 = off)
 - cvar `r_vkMotionBlurMax "32"` longest motion blur streak in output pixels
@@ -3808,6 +4339,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkSharpen "0.2"` contrast adaptive sharpening (0 = off)
 - cvar `r_vkTAA "1"` temporal anti-aliasing and upscaling (jittered frames accumulated); 0 = spatial upscale only
 - cvar `r_vkTAAFeedback "0.1"` share of the new frame in the temporal accumulation (smaller = smoother, more ghosting)
+- cvar `r_vkTAAReact "1"` temporal anti-aliasing lets go of the old light where the light changes. 0 = it trails behind for ten frames, as before
 - cvar `r_vkToneMap "2"` tone mapping: 0 = clamp, 1 = ACES filmic (brighter mid tones), 2 = Doom 3 (unchanged below r_vkToneMapKnee, highlights rolled off)
 - cvar `r_vkToneMapKnee "0.8"` r_vkToneMap 2: brightness where the highlight roll off starts
 - cvar `r_vkVignette "0"` vignette strength
@@ -3831,9 +4363,15 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] vkPostConstants_t::exposure2`
 - member `float[4] vkPostConstants_t::fear` fear, heart beat, time
 - member `float[4] vkPostConstants_t::film`
+- member `float[4] vkPostConstants_t::flare` ghosts and ring, streak, dirt, threshold
+- member `float[4] vkPostConstants_t::flare2` levels of the lens chain, width / height, unused, on
 - member `float[4] vkPostConstants_t::jitter`
 - member `float[4] vkPostConstants_t::lens`
-- member `float[4] vkPostConstants_t::mood` tint, on
+- member `float[4] vkPostConstants_t::localExposure` strength, log2 of the pivot, stops kept above it, edge (stops)
+- member `float[4] vkPostConstants_t::localExposure2` used area of the local brightness image, output pixel to its uv
+- member `float[4] vkPostConstants_t::mood` tint of the shadows, on
+- member `float[4] vkPostConstants_t::moodHighs` tint of the highlights
+- member `float[4] vkPostConstants_t::moodMids` tint of the middle tones, saturation
 - member `float[4] vkPostConstants_t::motionBlur`
 - member `float[4] vkPostConstants_t::shafts` intensity, sources, threshold, decay
 - member `float[4] vkPostConstants_t::shafts2` samples, length
@@ -3994,12 +4532,14 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef void (*)(nvrhi::BindingSetDesc &, int) vkReflFill_t`
 - function `bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &desc )` constants (258), probe cubes (26) and infos (27); true when the reflections of the current view filled them in with valid probes. The items are there either way, once the probes exist.
 - function `int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in )` adds the probe capture and reflection passes after the deferred lighting; returns the reflection pass, -1 for none
+- function `static bool VK_Refl_PrepareFfx( bool history )` Hands the main view's reflections over to AMD's denoiser. False: our own has to do it.
 - function `static int VK_Refl_ScheduleProbes( const idVec3 &viewOrigin, float spacing, int[3] origin, int[3] captureCell )` The grid around the camera and the probe to capture this frame (-1: none)
 - function `static int VK_Refl_Slot( const int[3] cell )`
 - function `static nvrhi::IBindingSet *VK_Refl_Set( int index, int variant )` A pass's set for this frame's resources, made again only when one of them changed
 - function `static nvrhi::TextureSubresourceSet VK_Refl_Mip( int mip )`
 - function `static void VK_Refl_Common( nvrhi::BindingSetDesc &d, bool scene )`
 - function `static void VK_Refl_Dispatch( nvrhi::ICommandList *cmd, int pass, nvrhi::IBindingSet *set, uint32_t x, uint32_t y, uint32_t z )`
+- function `static void VK_Refl_EnsureDenoiser( void )` The images of our own denoiser. While AMD's does the main view, only mirrors and cameras need them.
 - function `static void VK_Refl_EnsureProbes( void )`
 - function `static void VK_Refl_EnsureTargets( void )`
 - function `static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int )`
@@ -4022,6 +4562,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool clearProbes`
 - member `bool haveGrid`
 - member `bool haveHistory`
+- member `bool historyFfx` AMD's denoiser has it
 - member `bool historyView`
 - member `bool initialized`
 - member `bool swapPending` the last main view's results become the history
@@ -4044,6 +4585,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle constants`
 - member `nvrhi::BufferHandle probeInfos`
 - member `nvrhi::BufferHandle[6] filterConstants` per mip (roughness of the mip)
+- member `nvrhi::ITexture *ffx` where AMD's denoiser leaves its result, NULL: our own does it
 - member `nvrhi::TextureHandle count` trace resolution targets (window size / scale)
 - member `nvrhi::TextureHandle guide` trace resolution targets (window size / scale)
 - member `nvrhi::TextureHandle history` trace resolution targets (window size / scale)
@@ -4081,6 +4623,7 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkReflProbes "1"` reflection probes (ray traced captures)
 - cvar `r_vkReflRT "1"` ray traced reflections on smooth surfaces
 - cvar `r_vkReflRTRoughness "0.3"` roughest surface that gets ray traced reflections
+- cvar `r_vkReflRayLength "4096"` length of the reflection rays (world units)
 - cvar `r_vkReflResolution "2"` pixels per reflection ray along each side (1 = every pixel, 2 = a quarter of them)
 - cvar `r_vkReflTemporal "1"` temporal accumulation of the reflections
 - cvar `r_vkReflections "1"` reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)
@@ -4382,6 +4925,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `const std::vector<uint32_t> &VK_Scene_DecalInstances( void )`
 - function `const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void )`
 - function `const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void )`
+- function `const std::vector<vkGpuSurface_t> &VK_Scene_SurfaceTable( void )` one per instance
 - function `const viewEntity_t *VK_Scene_InstanceSpace( int instance )`
 - function `const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput )` The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue. Some shaders come a second time with 16-bit maths (compile_shaders.py), for the cards that VK_UseHalfFloats() picks.
 - function `float VK_Scene_SlotTexCoordArea( int slot )` mean of the slot's triangles, 1 = the whole picture
@@ -4417,6 +4961,8 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_PoolAlloc( nvrhi::BufferHandle &buffer, idVkRangeAllocator &alloc, uint32_t count, vkRange_t &range )`
 - function `static bool VK_StaticRoom( uint32_t numVerts, uint32_t numIndexes )` Room for a mesh in the static pools, before any work is put into it
 - function `static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material )`
+- function `static detailKind_t VK_DetailKind( const idMaterial *material, const idStr &name, bool flesh )` What a material is made of, for the detail texture it gets: its own keyword, else its surface type and name
+- function `static float VK_DetailRepeat( const drawSurf_t *surf )` Units of the world that one repeat of the texture covers on this surface: the detail texture gets its size in the world from it, whatever scale the mapper or modeller gave the base texture. Measured once per material on the first surface that shows it; a later surface with another scale gets a detail that is finer or coarser with it, as its base texture is.
 - function `static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets, const idBounds &bounds )` The pool part of VK_RegisterStatic, also for meshes without a cache block
 - function `static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *indexes )` A wind deformed copy of a static geometry for one entity of this view: indexes copied into the dynamic pool, vertexes reserved there and written by deform.comp in the upload pass (vk_deform.cpp)
 - function `static int VK_FindEmissiveStage( const idMaterial *material, const float *regs )` The one stage VK_BuildSurface() takes as emissive, so the forward ambient passes can leave it out
@@ -4438,6 +4984,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags )` An instance that only rays see: something off screen that casts a shadow or is mirrored
 - function `static void VK_BeginMaterialLooks( const viewDef_t *view )` A new level: how wet the same material is also depends on where it is
 - function `static void VK_BuildBlendLayers( const drawSurf_t *surf, vkGpuSurface_t &out )` Blend layers (the OpenGL BL_BindLayers): the first bump, diffuse and specular map of each layer material, mixed in by the material pass with the weights of the painted volume. Only for surfaces that reach into the volume, so the others pay nothing.
+- function `static void VK_BuildDetail( const drawSurf_t *surf, bool hasDiffuse, vkGpuSurface_t &out )`
 - function `static void VK_BuildScreen( const float *color, vkGpuSurface_t &out )`
 - function `static void VK_BuildSubsurface( const drawSurf_t *surf, bool hasDiffuse, vkGpuSurface_t &out )`
 - function `static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out )` Meshes that something draws over with an equal depth test: fog and blend lights, and surfaces outside the visibility buffer that share the mesh of one inside it (overlay shaders) hundreds of surfaces of a level share a material whose values never change. The first one in each view still works it out, which keeps its textures marked as used for the texture streaming.
@@ -4578,9 +5125,12 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int VK_SLOT_MASK`
 - constant `const uint32_t VK_KEPT_MAX_INDEXES` 128 MB
 - constant `const uint32_t VK_KEPT_MAX_VERTICES` 240 MB, the rest is posed per view as before
+- cvar `r_vkDetail "1"` fine detail on surfaces seen from up close (scratches on metal, pores in concrete and skin, the weave of cloth), from a second texture the engine makes itself: strength, 0 = off. Materials choose with \"detailKind &lt;kind> [strength]\" or \"detailMap &lt;image> [size]\"
+- cvar `r_vkDetailDistance "1"` from how far the fine detail shows: 2 = from twice as far, 0.5 = only from half the distance
 - cvar `r_vkFlesh "1"` wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off
 - cvar `r_vkKeepPoses "1"` keep posed monsters and their index lists on the graphics card until the pose changes; 0 = send and pose them in every frame
 - cvar `r_vkKeepScene "1"` Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view
+- cvar `r_vkLiquidBody "0.28"` brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)
 - cvar `r_vkLiquidDepth "1.6"` blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker
 - cvar `r_vkLiquidGloss "0.12"` blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)
 - cvar `r_vkMarsSkyLight "1"` how strongly the sky of Mars (r_vkMarsSky) lights rooms and mirrors through the bounce light: 0 = not at all, 1 = as bright as it looks
@@ -4591,6 +5141,9 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkSceneVertexMB "256"` Vulkan renderer: size of the static vertex pool of the GPU scene in MB, it grows when needed (needs vid_restart)
 - cvar `r_vkShowMeshCopies "0"` print how many new meshes were copied to the graphics card, and how long the frame's list of meshes and its acceleration structures took
 - cvar `r_vkShowScene "0"` Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)
+- cvar `r_vkShowSkinWrinkles "0"` tint animated models by what their skin is doing: red = pressed together in one direction, yellow = from all sides, blue = stretched
+- cvar `r_vkSkinWrinkleSize "0.3"` distance between two folds in units (an inch each); the folds of a place are between this and twice this apart
+- cvar `r_vkSkinWrinkleStrength "1"` how deep the folds of pressed skin get: 0.5 = half as deep, 2 = twice. The material keyword \"wrinkles &lt;depth> [&lt;distance>]\" scales it for one material, \"noWrinkles\" keeps a material smooth
 - cvar `r_vkStreamAnimated "1"` stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools
 - cvar `r_vkWetness "1"` puddles and dripping walls where a level would have them (sewers, caves, machine rooms): 0 = dry, 2 = twice as much. The material keyword \"wetness &lt;0-1>\" sets the amount for one material
 - class `class idVkViewMap` ( 64 bit key -> int ) for one view. std::unordered_map allocates and frees memory for every surface in it.
@@ -4619,9 +5172,13 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct vkMaterialLook_t`
 - member `bool vkMaterialLook_t::flesh`
 - member `bool vkMaterialLook_t::known`
+- member `bool vkMaterialLook_t::stiff` nothing on it that folds
+- member `float vkMaterialLook_t::detailRepeat` units of the world one repeat of the base texture covers, 0 = not measured yet
 - member `float vkMaterialLook_t::floorWater`
 - member `float vkMaterialLook_t::sheen`
 - member `float vkMaterialLook_t::wallWater`
+- member `float[3] vkMaterialLook_t::weather` dust, grime, rust (vk_weather.cpp)
+- member `int vkMaterialLook_t::detail` detailKind_t
 - struct `struct vkOldMeshlets_t`
 - member `uint64_t vkOldMeshlets_t::freedSerial`
 - member `vkRange_t vkOldMeshlets_t::meshlets`
@@ -4671,6 +5228,7 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/vk_skin.cpp (ours)
 
 - function `bool VK_Skin_Accept( const srfTriangles_t *tri )` false = the surface has no pose for the GPU, or no room: its vertexes come from the CPU
+- function `bool VK_Skin_Wrinkles( const srfTriangles_t *tri )` The vertexes skin.comp writes for this surface say how far its skin is pressed together, where a vertex color would be
 - function `const void *VK_SurfaceVertexes( const srfTriangles_t *tri )` the vertexes of a surface for the CPU, posed now when the graphics card was going to do it
 - function `int VK_Skin_ViewSurfaces( void )`
 - function `static bool VK_Skin_GrowPool( uint32_t count )` More room: a larger pool with the old contents at the same places
@@ -4710,6 +5268,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float[4] vkSkinJob_t::parms`
 - member `uint32_t[4] vkSkinJob_t::offsets`
 - member `uint32_t[4] vkSkinJob_t::range`
+- member `uint32_t[4] vkSkinJob_t::wrinkle`
 - struct `struct vkSkinPush_t`
 - member `uint32_t vkSkinPush_t::groupsPerRow`
 - member `uint32_t vkSkinPush_t::numChunks`
@@ -4804,11 +5363,11 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/Vulkan/vk_spark_lights.cpp (ours)
 
 - typedef `typedef struct sparkFlight_t sparkFlight_t`
+- function `bool VK_SparkLights_Trace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal )` The first surface of the level, a door or another solid thing between two points
 - function `bool VK_SparkLights_Wanted( void )`
 - function `int VK_SparkLights_BeginStage( const idParticleStage *stage, const struct renderEntity_s *ent )` the light that flying sparks cast (vk_spark_lights.cpp): how many particles of a stage share one light, 0 when it has no sparks; a live particle of such a stage; a particle of the game's smoke; the main view after its models are made
 - function `static bool SparkIsHot( const idVec4 &color )` The light of a spark: white hot metal cools to orange and red. Blue and green "sparks" (plasma, the BFG) belong to effects that have a light of their own.
 - function `static bool SparkStage( const idParticleStage *stage, const renderEntity_t *ent )`
-- function `static bool SparkTrace( const idRenderWorldLocal *world, const idVec3 &start, const idVec3 &end, idVec3 &point, idVec3 &normal )` The first surface of the level, a door or another solid thing between two points
 - function `static idVec3 FreeFlight( const vkSparkLeader_t &l, float age )` Where the spark would be if nothing were in its way
 - function `static int LeaderStride( int sparks )`
 - function `static uint64_t SparkKey( const void *owner, uint32_t a, uint32_t b, uint32_t c )`
@@ -4858,8 +5417,11 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas )`
 - function `static float VK_Sparks_Interval( const vkSparkEmitter_t &e )` An emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase up to 30% let an emitter wait almost 4 s between bursts, which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
 - function `static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval )`
+- function `static void VK_Sparks_AddRecords( const vkSparkEmitter_t &e, float start, int burst )` The live sparks of one burst, and the finer sparks they have split into
 - function `static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * )`
+- function `void VK_Sparks_AddArcs( float chance, float reach )` vk_sparks.cpp: the bursts of the level's sparking panels that begin with an arc; a single burst of sparks from the view's time start on (seconds), electric ones are cold
 - function `void VK_Sparks_AddLeaders( void )` A few sparks of every live burst, launched exactly as spark_sim.comp launches them, carry the light the burst casts along its way (vk_spark_lights.cpp)
+- function `void VK_Sparks_AddOneShot( const idVec3 &origin, const idVec3 &dir, const idVec3 &color, int count, float speed, float cone, bool cold, float start )` A single burst of sparks at a place of the level, from the view's time start on (seconds). Cold ones are electric: blue-white, and they fade to their color instead of cooling to orange.
 - function `void VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass )` the main view: the live sparks of this frame's emitters, their flight pass after the TLAS build
 - function `void VK_Sparks_Draw( void )`
 - function `void VK_Sparks_ForBursts( const vkSparkEmitter_t &e, float lifeAndLight, F func )` Calls func( burstStart, burstIndex ) for the bursts of an emitter that may still be visible or lit
@@ -4881,16 +5443,21 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::unordered_map<uint64_t, int> emitterIndex`
 - member `std::unordered_map<uint64_t, vkSparkSeen_t> seen`
 - member `std::vector<vkSparkEmitter_t> emitters`
+- member `std::vector<vkSparkEmitter_t> oneShots` single bursts, until their sparks are out
 - member `std::vector<vkSparkRecord_t> recordData` back end, this frame
 - member `uint32_t capacity`
 - member `uint32_t drawCount`
 - member `uint64_t drawSerial`
 - member `vkSparkConstants_t frameConstants`
 - constant `const float VK_SPARK_BURST_SPREAD` seconds over which a burst's sparks leave the emitter
+- constant `const float VK_SPARK_FORK_SHARE` of the sparks split
+- constant `const size_t VK_SPARK_MAX_ONE_SHOTS`
+- constant `const uint32_t VK_SPARK_COLD` record flag: electric blue-white instead of white hot metal
 - cvar `r_vkSparkCone "14"` half angle (degrees) of the cone around the emitter's direction that the sparks fly in
 - cvar `r_vkSparkCount "40"` sparks per burst
 - cvar `r_vkSparkFlash "0.9"` brightness of the flash a burst lights its surroundings with (0 = none)
 - cvar `r_vkSparkFlashRadius "140"` radius of that flash (units)
+- cvar `r_vkSparkForks "2"` finer sparks that a spark splits into in flight; about a third of the sparks do (0 = none, as before)
 - cvar `r_vkSparkIntensity "9"` spark brightness (above 1 they reach the bloom)
 - cvar `r_vkSparkInterval "3"` average seconds between two bursts of a spark emitter (each emitter varies it by up to 15%)
 - cvar `r_vkSparkLife "1.2"` longest life of a spark (seconds)
@@ -4903,12 +5470,15 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct vkSparkConstants_t`
 - member `float[4] vkSparkConstants_t::camera` camera position, streak (seconds)
 - member `float[4] vkSparkConstants_t::params` bounce, friction, rest speed, lift
-- member `float[4] vkSparkConstants_t::right` camera right, cone half angle (radians)
+- member `float[4] vkSparkConstants_t::right` camera right, unused
 - member `float[4] vkSparkConstants_t::up` camera up, half width
 - member `uint32_t[4] vkSparkConstants_t::counts` sparks, ray segments, most bounces, unused
 - struct `struct vkSparkEmitter_t` an emitter the front end registered this frame
+- member `bool vkSparkEmitter_t::cold` electric sparks
+- member `float vkSparkEmitter_t::cone` half angle (degrees) of a single burst, 0 = r_vkSparkCone
 - member `float vkSparkEmitter_t::life`
 - member `float vkSparkEmitter_t::speed`
+- member `float vkSparkEmitter_t::start` of a single burst: the view's time (seconds)
 - member `float vkSparkEmitter_t::time` the emitter's own time (seconds), as the particle model would see it
 - member `idVec3 vkSparkEmitter_t::accel`
 - member `idVec3 vkSparkEmitter_t::dir`
@@ -4918,10 +5488,10 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t vkSparkEmitter_t::seed`
 - struct `struct vkSparkRecord_t` GPU records, mirrored in spark_sim.comp
 - member `float[4] vkSparkRecord_t::accel` gravity (world units / s^2), life (seconds)
-- member `float[4] vkSparkRecord_t::color` the stage's color
+- member `float[4] vkSparkRecord_t::color` the stage's color, cone half angle (radians)
 - member `float[4] vkSparkRecord_t::dir` emitter direction (world, unit), launch speed
 - member `float[4] vkSparkRecord_t::origin` launch position (world), age (seconds)
-- member `uint32_t[4] vkSparkRecord_t::info` seed, unused
+- member `uint32_t[4] vkSparkRecord_t::info` seed, flags (VK_SPARK_COLD), which fork of its parent (0 = no fork), age of the parent at the split (float bits)
 - struct `struct vkSparkSeen_t` where an emitter was seen, to tell emitters that stand still from moving trails
 - member `idVec3 vkSparkSeen_t::origin`
 - member `int vkSparkSeen_t::lastFrame`
@@ -4931,13 +5501,19 @@ Made by tools/api/api.py, see [README](README.md).
 
 - typedef `typedef struct vkSSSConstants_t vkSSSConstants_t` std140, mirrors SSSConstants in shaders/sss.comp
 - typedef `typedef struct vkSSSPush_t vkSSSPush_t`
+- typedef `typedef struct vkSkinThroughConstants_t vkSkinThroughConstants_t` std140, mirrors SkinThroughBlock in shaders/skin_transmit.glsl
 - function `int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight )` After the lit image of the main view is complete (deferred lighting or the path tracer), before the reflections are added. Returns the last pass, -1 when scattering is off.
+- function `nvrhi::IBuffer *VK_SSS_TransmissionConstants( void )`
 - function `static int VK_SSS_SampleCount( void )`
 - function `static void VK_SSSPass( nvrhi::ICommandList *cmd, void *data )`
-- function `static void VK_SSS_BuildKernel( int samples )` 1D kernel of the skin diffusion profile as a sum of six gaussians (variances in mm^2 and RGB weights from d'Eon and Luebke, GPU Gems 3 chapter 14), the same as the OpenGL version's. The offsets cover three standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the center where the profile changes fastest. Each sample's weight is the profile times the ...
+- function `static void VK_SSS_BuildKernel( int samples )` 1D kernel of the skin diffusion profile (sssVariance, sssWeight). The offsets cover three standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the center where the profile changes fastest. Each sample's weight is the profile times the interval it stands for, normalized per channel so the kernel keeps the energy. Stored center first, offsets in -1..1 ...
 - function `static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrhi::ITexture *dst )`
 - function `void VK_SSS_Init( void )` skin subsurface scattering (vk_sss.cpp)
+- function `void VK_SSS_PrepareTransmission( bool shadowRays )` Light through thin skin (r_sssTransmit, shaders/skin_transmit.glsl), which the lighting pass does: the profile and how thick r_sssTransmitDepth makes a millimeter of it. Main thread, once per view. Doom 3's ears and fingers are a third to a whole unit (inch) thick, several times what real ones are, so the depth is a look to set, not a measure. shadowRays: the lighting pass has a scene to send ...
 - function `void VK_SSS_Shutdown( void )`
+- function `void VK_SSS_WriteTransmission( nvrhi::ICommandList *cmd )` Recording thread, before the lighting pass
+- variable `static const float[6] sssVariance` The skin diffusion profile as a sum of six gaussians: variances in mm^2 and RGB weights from d'Eon and Luebke, GPU Gems 3 chapter 14. The one copy: the blur's kernel and the light through thin skin are both made from it.
+- variable `static const float[6][3] sssWeight`
 - variable `static struct vksss`
 - member `bool initialized`
 - member `const void *[6] setKey`
@@ -4948,10 +5524,14 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BindingLayoutHandle layout`
 - member `nvrhi::BindingSetHandle[2] sets` lit -> temp, temp -> lit
 - member `nvrhi::BufferHandle constants`
+- member `nvrhi::BufferHandle through` light through thin skin, read by the lighting pass
 - member `nvrhi::ComputePipelineHandle pipeline`
 - member `nvrhi::ShaderHandle cs`
 - member `nvrhi::TextureHandle temp`
 - member `vkSSSConstants_t frameConstants` copied for the recording thread
+- member `vkSkinThroughConstants_t frameThrough`
+- constant `const float SSS_TRANSMIT_FAINT` millimeters of skin after which 2 % of the red light is left, and after which nothing is worth a ray
+- constant `const float SSS_TRANSMIT_NONE`
 - struct `struct vkSSSConstants_t` std140, mirrors SSSConstants in shaders/sss.comp
 - member `float[25][4] vkSSSConstants_t::kernel`
 - member `float[4] vkSSSConstants_t::parms`
@@ -4960,6 +5540,9 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct vkSSSPush_t`
 - member `uint32_t vkSSSPush_t::horizontal`
 - member `uint32_t vkSSSPush_t::last`
+- struct `struct vkSkinThroughConstants_t` std140, mirrors SkinThroughBlock in shaders/skin_transmit.glsl
+- member `float[4] vkSkinThroughConstants_t::parms` strength (0 = off), profile millimeters per world unit, thickest skin, farthest view distance
+- member `float[6][4] vkSkinThroughConstants_t::profile` weight (rgb), 1 / ( 2 * variance )
 
 ## neo/renderer/Vulkan/vk_stream.cpp (ours)
 
@@ -4989,6 +5572,51 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool vkStreamSlot_t::busy`
 - member `nvrhi::BufferHandle vkStreamSlot_t::readback`
 - member `uint64_t vkStreamSlot_t::serial` frame the feedback was written in
+
+## neo/renderer/Vulkan/vk_temperature.cpp (ours)
+
+- typedef `typedef struct vkRoomTempConstants_t vkRoomTempConstants_t` std140, mirrors RoomTempConstants in shaders/room_temperature.glsl
+- typedef `typedef struct vkShimmerParms_t vkShimmerParms_t` push constants of room_shimmer.frag
+- function `bool VK_Temperature_BeginView( const viewDef_t *view )` Main thread, before the material passes make their sets: uploads a new level's volume, which may be another texture. True when the view's surfaces can have frost.
+- function `nvrhi::IBuffer *VK_Temperature_Constants( void )`
+- function `nvrhi::ITexture *VK_Temperature_Volume( void )` What the material passes bind (texture 20 and constant buffer 1 of shaders/room_temperature.glsl)
+- function `static void Temperature_CreateVolume( const int[3] size )`
+- function `static void Temperature_ShimmerItems( nvrhi::BindingSetDesc &d )`
+- function `void VK_Temperature_Init( void )` room temperature (vk_temperature.cpp): frost on the surfaces of freezing rooms, shimmer in the air of hot ones
+- function `void VK_Temperature_Shimmer( nvrhi::ICommandList *cmd )` Over the lit scene of the player's view, like the heat of the fires in VK_Gas_Composite
+- function `void VK_Temperature_Shutdown( void )`
+- variable `static struct vkt`
+- member `bool initialized`
+- member `bool seeded` the first view gave both something to read
+- member `bool shimmer` this frame's view of the player
+- member `int generation` of the uploaded volume, 0 = none
+- member `int[3] volumeSize`
+- member `nvrhi::BindingLayoutHandle shimmerLayout`
+- member `nvrhi::BufferHandle constants`
+- member `nvrhi::GraphicsPipelineHandle shimmerPipeline`
+- member `nvrhi::ShaderHandle shimmerPS`
+- member `nvrhi::ShaderHandle shimmerVS`
+- member `nvrhi::TextureHandle sceneCopy`
+- member `nvrhi::TextureHandle volume` 1 x 1 x 1 until a level has one, so the sets always have something
+- member `vkRoomTempConstants_t written`
+- member `vkShimmerParms_t shimmerParms`
+- constant `static const float FROST_FULL_BELOW` degrees below freezing
+- constant `static const float SHIMMER_FULL_ABOVE` degrees above ROOM_TEMP_SHIMMER
+- cvar `r_vkFrost "1"` frost on the surfaces of rooms below freezing: 0 = none, 1 = everything is covered at 20 below, 2 = already at 10 below
+- cvar `r_vkFrostBrightness "1"` how light the frost is; 1 is a grey blue that stays dark in a dark room
+- cvar `r_vkHeatShimmer "1"` shimmering air in rooms hotter than 35 degrees: 0 = none, 1 = normal, 2 = strongest
+- struct `struct vkRoomTempConstants_t` std140, mirrors RoomTempConstants in shaders/room_temperature.glsl
+- member `float[4] vkRoomTempConstants_t::bias`
+- member `float[4] vkRoomTempConstants_t::frost`
+- member `float[4] vkRoomTempConstants_t::scale`
+- member `float[4] vkRoomTempConstants_t::shimmer`
+- struct `struct vkShimmerParms_t` push constants of room_shimmer.frag
+- member `float[4] vkShimmerParms_t::forward`
+- member `float[4] vkShimmerParms_t::origin`
+- member `float[4] vkShimmerParms_t::right`
+- member `float[4] vkShimmerParms_t::up`
+- member `int32_t[4] vkShimmerParms_t::size`
+- member `int32_t[4] vkShimmerParms_t::viewport`
 
 ## neo/renderer/Vulkan/vk_visbuffer.cpp (ours)
 
@@ -5112,6 +5740,32 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int32_t[2] vkVisDepthParms_t::renderSize`
 - member `int32_t[4] vkVisDepthParms_t::viewport`
 
+## neo/renderer/Vulkan/vk_visor.cpp (ours)
+
+- typedef `typedef struct vkVisorParms_t vkVisorParms_t` mirrors VisorParms in shaders/post_visor.comp
+- function `nvrhi::ITexture *VK_Visor_Resolve( nvrhi::ICommandList *cmd, nvrhi::ITexture *source )` source: the tone mapped view. Returns what the final pass should read: the view through the visor, or source.
+- function `static void VK_Visor_Fill( nvrhi::BindingSetDesc &d, nvrhi::ITexture *source )`
+- function `void VK_Visor_BeginView( const viewDef_t *view, const int[4] outRect )` outRect: the view's area of the window, as in vk_post.cpp. Makes what the pass needs, which only this thread may.
+- function `void VK_Visor_Init( void )` water, blood, frost and fogging on the glass in front of the player's eyes (vk_visor.cpp, r_vkVisor)
+- function `void VK_Visor_Shutdown( void )`
+- variable `static struct vkvisor`
+- member `bool active` this view
+- member `int outHeight`
+- member `int outWidth`
+- member `int serial` of the picture in drops
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetDesc setDesc`
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::TextureHandle drops` the picture of Visor.cpp
+- member `nvrhi::TextureHandle out` window size
+- member `vkVisorParms_t parms`
+- struct `struct vkVisorParms_t` mirrors VisorParms in shaders/post_visor.comp
+- member `float[2] vkVisorParms_t::texel`
+- member `float[4] vkVisorParms_t::look` refraction, clear radius, time, aspect ratio
+- member `float[4] vkVisorParms_t::room` frost, mist, drops
+- member `int32_t[2] vkVisorParms_t::outSize`
+
 ## neo/renderer/Vulkan/vk_vt.cpp (ours)
 
 - typedef `typedef struct vkVTSlot_t vkVTSlot_t`
@@ -5154,6 +5808,43 @@ Made by tools/api/api.py, see [README](README.md).
 - member `nvrhi::BufferHandle vkVTSlot_t::readback`
 - member `uint32_t vkVTSlot_t::capacity` texels
 - member `uint64_t vkVTSlot_t::serial` frame the feedback was written in
+
+## neo/renderer/Vulkan/vk_weather.cpp (ours)
+
+- typedef `typedef struct vkWeatherParms_t vkWeatherParms_t` mirror of Parms in shaders/weather_common.glsl
+- function `static bool VK_WeatherNameHas( const idStr &name, const char *const *parts )`
+- function `static bool VK_WeatherTargets( void )`
+- function `static void VK_WeatherPass( nvrhi::ICommandList *cmd, void * )`
+- function `uint32_t VK_Weather_Pack( const float[3] amounts )` The amounts of a material with the settings applied, for vkGpuSurface_t::weather. 0 = the pass skips the surface.
+- function `void VK_Weather_AddPass( const viewDef_t *view )` After the material passes of the view, before anything else changes the G-buffer
+- function `void VK_Weather_Init( void )` Weathering: dust, grime and rust the engine adds (vk_weather.cpp)
+- function `void VK_Weather_MaterialAmounts( const idMaterial *material, const char *mapName, float[3] amounts )` How much dust, grime and rust a material takes at most, 0 to 1 each, before the r_vkWeather* amounts. The material's "weathering" keyword wins; without one the name of the material and of the level have to do, as for the wet floors. The shader only rusts pixels that are bare metal, so a painted wall with a metal name keeps its paint.
+- function `void VK_Weather_Shutdown( void )`
+- variable `static struct vkw`
+- member `bool initialized`
+- member `int renderHeight`
+- member `int renderWidth`
+- member `nvrhi::BindingLayoutHandle layout`
+- member `nvrhi::BindingSetHandle set`
+- member `nvrhi::ComputePipelineHandle cornerPipeline`
+- member `nvrhi::ComputePipelineHandle pipeline`
+- member `nvrhi::TextureHandle corners` R8, a quarter of the view's pixels
+- member `vkWeatherParms_t parms` the view
+- constant `const float WEATHER_MOST_PIXELS` at 1080p: a wider corner search reads all over the view distances, and they leave the cache
+- constant `const int WEATHER_BITS` per amount in vkGpuSurface_t::weather
+- constant `const int WEATHER_CORNER_STEP` CORNER_STEP in shaders/weather_common.glsl
+- constant `const uint32_t WEATHER_IMAGE` a binding number no other set of the material passes has
+- cvar `r_vkShowWeather "0"` r_vkWeather: surfaces glow where it adds something: red rust, green dust, blue grime
+- cvar `r_vkWeather "1"` the engine adds dust on what faces up, grime in corners and rust on bare metal; 0 = off, every surface as its textures are
+- cvar `r_vkWeatherCorners "20"` r_vkWeather: how far from where two surfaces meet the dirt reaches, in world units; 0 = corners are not searched for (faster: grime then only shows in the crevices of textures and in streaks)
+- cvar `r_vkWeatherDust "1"` r_vkWeather: amount of dust, 0 = none, 2 = twice as much
+- cvar `r_vkWeatherGrime "1"` r_vkWeather: amount of grime in corners, crevices and streaks down walls, 0 = none, 2 = twice as much
+- cvar `r_vkWeatherRust "1"` r_vkWeather: amount of rust on bare metal, 0 = none, 2 = twice as much
+- cvar `r_vkWeatherTaps "12"` r_vkWeather: points looked at around each pixel to find corners; fewer is faster and blotchier
+- struct `struct vkWeatherParms_t` mirror of Parms in shaders/weather_common.glsl
+- member `float[3][4] vkWeatherParms_t::invRows` VK_DecalUnproject()
+- member `float[4] vkWeatherParms_t::corners` reach, pixels per world unit at view distance 1, most pixels, points
+- member `float[4] vkWeatherParms_t::dustColor` a = r_vkShowWeather
 
 ## neo/renderer/Vulkan/vk_workerthread.h (ours)
 

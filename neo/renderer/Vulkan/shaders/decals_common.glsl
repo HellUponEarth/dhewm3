@@ -27,6 +27,7 @@ const uint DECAL_MATERIAL_MASK	= 255u;
 const uint DECAL_PERSPECTIVE	= 256u;		// s and t are divided by z
 const uint DECAL_BODY			= 512u;		// on the rest pose of an animated model, never fades with time
 const uint DECAL_DRIES			= 1024u;	// this one does
+const uint DECAL_LEVEL			= 1024u;	// without DECAL_BODY: one of the level's own, only for the rays. startTime: unorm8 least s, t, most s, t
 const uint DECAL_WEAPON			= 2048u;	// on the player's gun
 const uint DECAL_SOAKED			= 4096u;	// blood in the cloth of a body, see DecalShape()
 const uint DECAL_BEAD			= 8192u;	// a drop on it

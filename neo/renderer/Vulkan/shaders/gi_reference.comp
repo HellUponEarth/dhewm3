@@ -81,7 +81,7 @@ void main() {
 				hit.albedo *= BounceGain( hit.albedo );
 				origin = hit.position + hit.normal * max( lc.shadow.x, 0.25 );
 				vec3 direct = BestLightingAt( origin, hit.normal, GI_BEST_LIGHTS, Random() );
-				light += through * ( hit.emissive + hit.albedo * ( direct + flashlightPart * ( FlashlightGain() - 1.0 ) ) );
+				light += through * ( hit.emissive + hit.albedo * ( direct + flashlightPart * ( FlashlightGain( hit.albedo ) - 1.0 ) ) );
 				through *= hit.albedo * gc.cacheParams2.w;
 				if ( max( through.r, max( through.g, through.b ) ) < 0.005 ) {
 					break;

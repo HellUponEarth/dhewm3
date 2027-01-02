@@ -1790,11 +1790,19 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
 	CVarOption( "r_vkGIColorBoost", "Bounce Light from Dark Surfaces (0 as painted, 0.5 stronger colors)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkGIFlashlight", "Flashlight Bounce Light (1 like any lamp)", OT_FLOAT, 0.0f, 16.0f ),
+	CVarOption( "r_vkGIFlashlightColor", "Flashlight Bounce Light from Strong Colors (1 like white)", OT_FLOAT, 1.0f, 8.0f ),
+	CVarOption( "r_decalLevelRays", "Blood of the Levels Colors the Bounce Light", OT_BOOL ),
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkPTAuto", "Path Tracing Steps Down to Hold 60 FPS", OT_BOOL ),	// Code Modification - Path Tracing Step Down
 	CVarOption( "r_vkPTReuse", "Path Tracing Shares Light Paths (0 off, 1 ReSTIR GI, 2 ReSTIR PT)", OT_INT, 0, 2 ),	// Code Modification - Path Reuse
 	CVarOption( "r_vkGlowLights", "Path Tracing: Glowing Surfaces Are Lights", OT_BOOL ),	// Code Modification - Glow Lights
+	// Code Modification - Glowing Signs: the sign is the light, and metal shows it
+	CVarOption( "r_vkGlowReplacesLamps", "Path Tracing: Signs and Screens Replace the Lamps Beside Them", OT_BOOL ),
+	CVarOption( "r_vkPTGlowBright", "Path Tracing: Brightness of Signs and Screens (1 as their picture)", OT_FLOAT, 1.0f, 16.0f ),
+	CVarOption( "r_vkPTMetalShine", "Path Tracing: Smoother Metal (0 as its maps say)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkPTMetalMirror", "Path Tracing: Metal Mirrors More (0 as painted)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Glowing Signs
 	CVarOption( "r_vkPTHalfRes", "Path Tracing at Half Resolution (0 never, 1 always, 2 when needed for 60 FPS)", OT_INT, 0, 2 ),	// Code Modification - Faster Path Tracing
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA

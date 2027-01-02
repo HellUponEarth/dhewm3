@@ -57,6 +57,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_decalVolumesPerBlock` | `64` | Decals per block of the view, the newest are kept. Lower bounds the cost of the worst pixel, higher leaves no gaps in piles of blood. |
 | `r_decalVolumesAngleFade` | `0.25` | Decals fade out on surfaces that turn away from them by more than this cosine. |
 | `r_decalVolumesRays` | `1` | Decals show in reflections and tint the bounce light. |
+| `r_decalLevelRays` | `1` | With it: the level's own blood and stains are in the rays too, so that a bloody wall throws red light. `0` = only the decals of fights, as before. F10 menu. |
+| `r_decalRayLimit` | `48` | With it: decals a 64 unit cube of the level has for the rays, the newest are kept. |
 | `r_decalLevelIds` | `1` | With `r_decalVolumes`: the level's own decals go through one byte per pixel and layer; `0` = blended meshes. |
 | `r_decalShapes` | `1` | Level decals that the mapper stretched use the version of their picture with the right proportions (see "The level's own decals"). Read when a level is loaded. `0` = always the original. |
 | `r_vkShowDecalBlocks` | `0` | Debug view: `1` decals per block, `2` the level's decals by number. |
@@ -87,6 +89,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGIMode` | `2` | How the bounce light is gathered: `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first; `1` finer and slower: screen probes (Lumen style); `0` one ray per gather pixel as before. Can be switched while playing. A saved `1` from before the fast one was the default becomes `2` once (`r_vkLookVersion` 8). |
 | `r_vkGIColorBoost` | `0.5` | How much more light dark surfaces throw on their surroundings, and take up, in their own color. id painted the walls so dark that a bounce kept a few percent of the light. `0` = as dark as they are painted (the former look), `0.5` = like their display color, `1` = like the brightest paint. Mirror images don't change. F10 menu. |
 | `r_vkGIFlashlight` | `12` | Strength of the light that what the flashlight hits throws on its surroundings; `1` = like the light of every lamp, `0` = none (the former look: the player's own body blocked it). F10 menu. |
+| `r_vkGIFlashlightColor` | `3` | How much more of its bounce light the flashlight gets from surfaces of a strong color (blood, a red pipe) than `r_vkGIFlashlight` says; white and grey ones give less, or they would drown it. `1` = the same from every color, as before. F10 menu. |
 | `r_vkGIContact` | `1` | With `r_vkGIMode 1` and `2`, the bounce light in corners and at the foot of objects: `0` darkened by the ambient occlusion, `1` as the rays see it, closer to the reference and free, `2` with `r_vkGIMode 1` also short rays that look for what is close to each pixel (slower, see "Screen probes"). |
 | `r_vkGlowLight` | `1` | Glowing materials light the room by themselves, in the bounce light and with path tracing. `0` = only light entities do, for levels that have one at every lamp; the lamps still look lit, also in mirrors. |
 | `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
@@ -223,6 +226,11 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGlowStrength` | `70` | With it: how much more light a glowing surface gives than it shows, where no lamp stands beside it. Monitors have `r_vkScreenGlow` instead. |
 | `r_vkGlowLampDistance` | `96` | With it: a glow with a lamp of its color nearer than half of this gives no more light than it shows, from the whole of it on all of its light; `0` = always all. |
 | `r_vkGlowSamples` / `r_vkGlowNeighbors` | `8` / `2` | With it: glowing triangles a pixel looks at each frame, neighbors it asks for theirs. |
+| `r_vkGlowReplacesLamps` | `1` | With it: the small lamps of a level that only stand in for a sign, panel or screen go out while path tracing is on, the surface gives all of its light. `0` = the lamp stays on. F10 menu. |
+| `r_vkGlowScreens` | `16` | With it: how many times as strongly as other screens (`r_vkScreenGlow`) a screen or sign whose lamp is out lights the room, at most: large and white ones give less, so that each is about as strong as a door sign. |
+| `r_vkPTGlowBright` | `12` | Path tracing: how many times brighter than its picture a sign, panel or screen looks (linear light), its halo comes from `r_vkBloom`. White pages on screens stay as they are, they have to be read. `1` = as its picture. F10 menu. |
+| `r_vkPTMetalShine` | `0.6` | Path tracing: how much smoother than its maps say clean metal is. Rust, dirt, paint and concrete stay as they are. `0` = off. F10 menu. |
+| `r_vkPTMetalMirror` | `0.5` | Path tracing: how much more such metal mirrors than its dark paint would. `0` = off. F10 menu. |
 | `r_vkShowGlowLights` | `0` | Print how many there are; `2` = also the nearest ones and how far each is from a lamp. |
 | `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
 | `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
@@ -392,7 +400,8 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     reflectance (`r_vkLiquidGloss`) for the reflection passes, over the diffuse color. An opaque material with the
     `decalTransmittance` keyword (the 3D blood) gets it too, with the same red as deep stains instead of its diffuse map. No extra rays: these pixels
     were already traced, their reflection was just too weak to see.
-  * Ray traced bounces don't see the level's own decals. They see blood and bullet holes with `r_decalVolumesRays 1`.
+  * Ray traced bounces see the level's own decals as boxes (`r_decalLevelRays`, `idLevelDecals::AddRayVolumes`), one for each flat
+    piece. Decals on curved surfaces and in models that move are not among them.
   * Overlays on models have a vertex color of 1 (it was 0, so `vertexColor` materials were invisible on bodies).
   * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
     every splat that landed on them.
@@ -988,8 +997,11 @@ the temporal upscale brings the result to the output resolution. Subviews keep t
   reservoir sampling with last frame's choice and two neighbors', and sends one shadow ray. The radiance cache and the hits of
   paths pick from the cells too, so the light bounces on. Rays pass the glow over meanwhile, mirror images still show it.
   - *Nothing is lit twice*: most fixtures of a level have a light entity that stands for their light. A glow with a lamp of its
-    color beside it gives only the light it shows, as before. In the relit Mars City Underground every glow has one and the
-    picture stays as it was; the option shows where there is none, like the consoles of Mars City 2.
+    color beside it gives only the light it shows, as before. The option shows where there
+    is none, like the consoles of Mars City 2, and where the lamp goes out:
+  - *Lamps that only stand in for a surface* (`r_vkGlowReplacesLamps`, `R_IsStandInLamp`): the relit levels name theirs `d3r_glow_*`
+    and `d3r_screen_*`. They go out while path tracing is on, and the surface gives their light. Lamps of a room stay on, and so
+    does a stand-in lamp that no glowing surface is found for, so a room can't turn black.
   - *Monitors* have the mean color of their picture. Static was counted as covering the whole screen, which made a red sign grey
     (`idGuiModel::AverageColor`); the mask is looked at only while this option is on, the normal picture stays as it is.
   - Measured with the software driver (Mars City 2, 320x180, 120 frames): the glow's light is 11 percent below that of 32 samples

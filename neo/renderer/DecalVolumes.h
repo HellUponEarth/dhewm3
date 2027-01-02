@@ -63,6 +63,7 @@ const int MAX_DECAL_MATERIALS = 254;		// in use at once; 8 bits in a record
 const uint32_t DECAL_PERSPECTIVE	= 1 << 8;	// s and t are divided by z
 const uint32_t DECAL_BODY			= 1 << 9;	// in the rest pose. Neither fades nor takes the material's decalInfo colors
 const uint32_t DECAL_DRIES			= 1 << 10;	// DECAL_BODY that does fade by the decalInfo
+const uint32_t DECAL_LEVEL			= 1 << 10;	// without DECAL_BODY: one that id put there, only for the rays. startTime = the part of 0..1 it covers
 const uint32_t DECAL_WEAPON			= 1 << 11;	// on the player's gun, whose depth isn't the real one
 const uint32_t DECAL_SOAKED			= 1 << 12;	// blood in the cloth of a body; the shader makes the shape
 const uint32_t DECAL_BEAD			= 1 << 13;	// a drop on it

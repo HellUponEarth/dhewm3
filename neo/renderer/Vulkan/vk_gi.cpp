@@ -84,6 +84,8 @@ idCVar r_vkGIColorBoost( "r_vkGIColorBoost", "0.5", CVAR_RENDERER | CVAR_FLOAT |
 	"how much more light dark surfaces throw on their surroundings in their own color: 0 = as dark as they are painted, 0.5 = like their display color, 1 = like the brightest paint", 0.0f, 1.0f );
 idCVar r_vkGIFlashlight( "r_vkGIFlashlight", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"strength of the light that what the flashlight hits throws on its surroundings (1 = like the light of every lamp)", 0.0f, 16.0f );
+idCVar r_vkGIFlashlightColor( "r_vkGIFlashlightColor", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"r_vkGIFlashlight: how much stronger that light is from things with a strong color, like blood or a red pipe; white paint gives a third of its light then (1 = the same from every color)", 1.0f, 8.0f );
 idCVar r_vkGIGridCell( "r_vkGIGridCell", "128", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"light grid cell size of the finest cascade (world units, doubles per cascade)" );
 idCVar r_vkGIGridCascades( "r_vkGIGridCascades", "6", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "light grid cascades", 1, 8 );
@@ -2249,9 +2251,9 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.cacheParams2[2] = 0.5f;	// share of an entry's old radiance kept when it is shaded again
 	c.cacheParams2[3] = r_vkGIBounce.GetFloat();
 	const float boost = r_vkGIColorBoost.GetFloat();
-	const float flashlight = r_vkGIFlashlight.GetFloat();
+	const float unorm = 65535.0f / 16.0f;	// both go up to 16
 	memcpy( &c.refParams[3], &boost, sizeof( boost ) );
-	memcpy( &c.spParams3[3], &flashlight, sizeof( flashlight ) );
+	c.spParams3[3] = (uint32_t)( r_vkGIFlashlight.GetFloat() * unorm + 0.5f ) | (uint32_t)( r_vkGIFlashlightColor.GetFloat() * unorm + 0.5f ) << 16;
 	c.cacheParams3[0] = (uint32_t)Max( 0, r_vkGICacheLights.GetInteger() );
 	c.cacheParams3[2] = VK_RT_MASK_SHADOW | VK_RT_MASK_VISIBLE;	// RT_MASK_GI
 	c.cacheParams3[3] = VK_RT_MASK_SHADOW;

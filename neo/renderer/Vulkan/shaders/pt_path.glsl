@@ -146,11 +146,11 @@ vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout 
 LobeScale
 
 	The light a hit sends into a diffuse or a specular ray. Monitors light the room with many times the light of their picture
-	(SCREEN_LIGHT in GlassReflections.cpp); a reflection takes that back, like reflect_trace.comp, and shows the picture itself.
+	(SCREEN_LIGHT in GlassReflections.cpp); a reflection takes that back, like reflect_trace.comp, and shows the picture as bright as it looks (GlowBright).
 ====================
 */
 float LobeScale( SceneHit h, bool specular ) {
-	return specular ? h.mirror : 1.0;
+	return specular ? h.mirror * GlowBright( h.emissive * h.mirror ) : 1.0;
 }
 
 /*

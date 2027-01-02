@@ -2225,6 +2225,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void ApplyVideoSettings( void )`
 - function `static void DrawAudioOptionsMenu( void )`
 - function `static void DrawBindingsMenu( void )`
+- function `static void DrawHDRSetupButton( idCVar &cvar )` HDR Setup
 - function `static void DrawMultiplayerMenu( void )` Modern Multiplayer
 - function `static void DrawOptions( CVarOption[] options, int numOptions )`
 - function `static void DrawOtherOptionsMenu( bool &showSettingsWindow )`
@@ -2247,8 +2248,8 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar imgui_style` Which ImGui style to use. 0: Dhewm3 theme, 1: Default ImGui theme, 2: User theme
 - variable `idList<VidMode> vidModes`
 - variable `static BindingEntry *rebindOtherEntry` ditto
-- variable `static CVarOption[117] gameOptions`
-- variable `static CVarOption[117] videoOptionsImmediately`
+- variable `static CVarOption[121] gameOptions`
+- variable `static CVarOption[153] videoOptionsImmediately`
 - variable `static CVarOption[21] controlOptions`
 - variable `static CVarOption[6] multiplayerOptions` Modern Multiplayer
 - variable `static ImU32 displayNameBGColor` background color for the first column of the binding table, that contains the name of the command
@@ -3561,6 +3562,34 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int graphicsPreset_t::reflections`
 - member `int graphicsPreset_t::shadowRays`
 
+## neo/framework/HDRSetup.cpp (ours)
+
+- enum `enum hdrStep_t`
+- function `static bool HDRSetup_Active( void )` Whether the monitor gets an HDR picture at this moment
+- function `static bool HDRSetup_Offered( int step )`
+- function `static bool HDRSetup_Slider( const char *label, const char *cvarName, float low, float high, float step, const char *format )` A slider with a button to each side, for those who can't drag well. Returns true when the value changed.
+- function `static idCVar *HDRSetup_Cvar( const char *name )` The renderer's cvars by name: it may be another renderer one day, and then the window only shows fewer steps
+- function `static int HDRSetup_Move( int from, int direction )` To the next step in a direction that is offered; -1 if there is none
+- function `static void HDRSetup_Box( float x, float y, float w, float h, float value )` In the 640 x 480 units of the menus; value: share of white
+- function `static void HDRSetup_f( const idCmdArgs &args )`
+- function `void HDRSetup_Draw( void )` Drawn like a HUD, so it takes the way of everything the player sees: r_gamma, r_brightness and, with HDR, white at r_vkHDRPaperWhite. The square of the peak step is added by the present shader.
+- function `void HDRSetup_DrawWindow( void )` after ImGui::NewFrame, while the window is open
+- function `void HDRSetup_Init( void )` The picture setup window (console command hdrSetup, or the button in the Video Options of the F10 menu). It leads through the settings that depend on the monitor and the room, with a test picture for each: HDR output on or off (r_vkHDROutput), the brightest the monitor can show (r_vkHDRPeak), how bright white is (r_vkHDRPaperWhite), and how much is visible in the dark (r_gamma, r_brightness). ...
+- function `void HDRSetup_Open( bool open )` only for D3::ImGuiHooks::OpenWindow / CloseWindow
+- variable `static bool hdrPausedGame`
+- variable `static const float[4] hdrDarkBoxes` the grey boxes of the darkness step, as shares of white: 3, 6, 12 and 24 of 255
+- variable `static const struct hdrStepInfo_t[4] hdrSteps`
+- variable `static int hdrStep`
+- constant `HDR_NUM_STEPS = 4`
+- constant `HDR_STEP_DARK = 3`
+- constant `HDR_STEP_OUTPUT = 0`
+- constant `HDR_STEP_PEAK = 1`
+- constant `HDR_STEP_WHITE = 2`
+- command `hdrSetup = HDRSetup_f` opens or closes the setup of HDR, white and darkness with its test pictures; optional: the step to start at (hdr, brightest, white, darkness)
+- struct `struct hdrStepInfo_t`
+- member `bool hdrStepInfo_t::needsHDR` left out while the monitor gets a normal picture
+- member `const char *hdrStepInfo_t::title`
+
 ## neo/framework/JobSystem.cpp (ours)
 
 - enum `enum jobListState_t`
@@ -4469,7 +4498,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static bool IsNumberedPak( const char *name, const char *prefix, int numDigits )` name = prefix, then exactly numDigits digits, then ".pk4"
 - function `void Com_ApplyOriginalDoom3( void )` Overrides the cvars. Must run after the config files were executed and before the command line is re-applied, so "+set" still wins. Does nothing when the mode is off.
 - function `void Com_EndOriginalDoom3( void )` Leaves the mode and gives all cvars their real values back (a mod was picked in the main menu).
-- variable `static const originalValue_t[68] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
+- variable `static const originalValue_t[73] originalValues` Names that don't exist in a build are harmless: they become plain unsaved variables. Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation) and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here. Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
 - cvar `com_originalDoom3 "0"` play Doom 3 as shipped: only the game's own files, without our gameplay and gore changes. Graphics stay as set. Command line or launcher only; your own settings are kept
 - struct `struct originalValue_t`
 - member `const char *originalValue_t::name`
@@ -4766,6 +4795,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `static void Session_PlayCmdDemo_f( const idCmdArgs &args )`
 - function `static void Session_PlayDemo_f( const idCmdArgs &args )`
 - function `static void Session_PromptKey_f( const idCmdArgs &args )`
+- function `static void Session_ReadLoadSizes( idDict &sizes )`
 - function `static void Session_RecordDemo_f( const idCmdArgs &args )`
 - function `static void Session_StopRecordingDemo_f( const idCmdArgs &args )`
 - function `static void Session_TestGUI_f( const idCmdArgs &args )`
@@ -4780,6 +4810,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void Session_RescanSI_f( const idCmdArgs &args )`
 - function `void TakeViewNotes2_f( const idCmdArgs &args )`
 - function `void TakeViewNotes_f( const idCmdArgs &args )`
+- variable `static const char *LOAD_SIZES_FILE` the bar compares the bytes read with the size id wrote down for the level. Remade textures and models read far more than that, several GB: the bar was full long before the level was ready, and started again from empty each time the 32 bit count of bytes overflowed. Now the count has no limit, and each level's size is remembered from its last load, with whatever mods it had. "level" "KB read", ...
 - constant `const int PREVIEW_HEIGHT`
 - constant `const int PREVIEW_WIDTH`
 - constant `const int PREVIEW_X` these must be kept up to date with window Levelshot in guis/mainmenu.gui
@@ -4826,6 +4857,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idSessionLocal::QuickSave( void )` Takes a free number, or the oldest one if all com_numQuicksaves are used.
 - method `bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char *saveFileName )` DG: added saveFileName so we can set a sensible filename for autosaves (see comment in MoveToNewMap())
 - method `const char *idSessionLocal::GetAuthMsg( void )`
+- method `float idSessionLocal::LoadingBarFraction( void )` Never full: work without reading follows the last file, and ExecuteMapChange() fills the bar when the level is ready.
 - method `idSessionLocal::idSessionLocal( void )`
 - method `idSessionLocal::~idSessionLocal( void )`
 - method `idStr idSessionLocal::GetAutoSaveName( const char *mapName ) const`
@@ -4856,6 +4888,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idSessionLocal::AVIRenderDemo( const char *name )`
 - method `void idSessionLocal::AdvanceRenderDemo( bool singleFrameOnly )`
 - method `void idSessionLocal::BeginAVICapture( const char *name )`
+- method `void idSessionLocal::BeginLoadingBar( const char *mapName )` Loading Bar
 - method `void idSessionLocal::Clear( void )`
 - method `void idSessionLocal::ClearWipe( void )`
 - method `void idSessionLocal::CompleteWipe( void )`
@@ -4870,6 +4903,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idSessionLocal::LoadCmdDemoFromFile( idFile *file )`
 - method `void idSessionLocal::LoadLoadingGui( const char *mapName )`
 - method `void idSessionLocal::MoveToNewMap( const char *mapName )` Leaves the existing userinfo and serverinfo
+- method `void idSessionLocal::RememberLoadSize( const char *mapName )`
 - method `void idSessionLocal::RunGameTic( void )`
 - method `void idSessionLocal::SaveCmdDemoToFile( idFile *file )` SaveCmdDemoFromFile
 - method `void idSessionLocal::ScrubSaveGameFileName( idStr &saveFileName ) const` Turns a bad file name into a good one or your money back
@@ -5005,6 +5039,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `char[17] idSessionLocal::xpkey`
 - member `const idMaterial *idSessionLocal::whiteMaterial`
 - member `const idMaterial *idSessionLocal::wipeMaterial`
+- member `double idSessionLocal::bytesLoaded` Loading Bar since the level load began, can pass the 2 GB of GetReadCount()
+- member `double idSessionLocal::bytesLoadedLastTime` what this level took on its last load, 0 = not known yet
 - member `float idSessionLocal::aviDemoFrameCount`
 - member `idFile *idSessionLocal::cmdDemoFile` if non-zero, we are reading commands from a file
 - member `idFile *idSessionLocal::savegameFile` this is the savegame file to load from
@@ -5034,6 +5070,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idSessionLocal::lastDemoTic`
 - member `int idSessionLocal::lastGameTic` while latchedTicNumber > lastGameTic, run game frames
 - member `int idSessionLocal::lastPacifierTime` we don't want to redraw the loading screen for every single console print that happens
+- member `int idSessionLocal::lastReadCount` GetReadCount() when bytesLoaded was brought up to date
 - member `int idSessionLocal::lastSaveIndex`
 - member `int idSessionLocal::latchedTicNumber` set to com_ticNumber each frame
 - member `int idSessionLocal::logIndex`

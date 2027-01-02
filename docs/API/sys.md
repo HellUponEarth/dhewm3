@@ -646,6 +646,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool D3::ImGuiHooks::IsImguiEnabled( void )`
 - variable `ImGuiContext *D3::ImGuiHooks::imguiCtx` this is only here so IsImguiEnabled() can use it inline
 - constant `D3::ImGuiHooks::D3_ImGuiWin_Demo = 2` ImGui demo window
+- constant `D3::ImGuiHooks::D3_ImGuiWin_HDRSetup = 8` the picture setup with its test pictures (framework/HDRSetup.cpp)
 - constant `D3::ImGuiHooks::D3_ImGuiWin_None = 0`
 - constant `D3::ImGuiHooks::D3_ImGuiWin_Settings = 1` advanced dhewm3 settings menu
 - constant `D3::ImGuiHooks::D3_ImGuiWin_Studio = 4` the in-engine level editor (framework/studio)

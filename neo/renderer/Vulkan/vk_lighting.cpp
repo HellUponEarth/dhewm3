@@ -1115,6 +1115,16 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 				continue;
 			}
 			l.color[3] = vLight->shafts * r_vkFanShafts.GetFloat();
+			// a glowing surface gives this lamp's light itself (path tracing)
+			const float left = VK_Glow_LampLight( vLight->lightDef );
+			if ( left < 1.0f ) {
+				if ( left <= 0.0f ) {
+					continue;
+				}
+				for ( int c = 0; c < 4; c++ ) {
+					l.color[c] *= left;
+				}
+			}
 			// the stage's texture matrix is baked into the projection planes (RB_CreateSingleDrawInteractions)
 			idPlane project[3] = { vLight->lightProject[0], vLight->lightProject[1], vLight->lightProject[2] };
 			if ( stage->texture.hasMatrix ) {

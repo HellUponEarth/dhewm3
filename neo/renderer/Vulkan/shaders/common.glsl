@@ -33,7 +33,7 @@ layout( set = 0, binding = 256, std140 ) uniform StageParms {
 	vec4	clipPlane;			// object space, (0,0,0,1) when unused
 	ivec4	texInfo;			// x = table slot, y = sampler, z = texture type, w = texgen
 	ivec4	bumpInfo;			// x = bump map slot (-1 none), y = sampler
-	vec4	alphaTest;			// x = function, y = reference
+	vec4	alphaTest;			// x = function, y = reference, z = how much brighter a screen's bright parts are (0 = as they are)
 	// lightvolume.frag and heathaze.frag
 	ivec4	tex1Info;			// second texture: slot (-1 none), sampler, type
 	ivec4	tex2Info;			// third texture

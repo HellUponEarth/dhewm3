@@ -2650,12 +2650,16 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const idEventDef EV_StopSpline`
 - constant `const idEventDef EV_Sway`
 - constant `const idEventDef EV_Time`
+- constant `static const float BODY_PUSH_SPEED`
+- constant `static const float BODY_PUSH_TIME` seconds before the door opens again to let go of a pinched limb
+- cvar `g_doorsPushBodies "1"` locked doors push dead bodies out of the doorway as they close, 0 = a body holds them open
 - method `idBobber::idBobber( void )`
 - method `static idClass *idBobber::CreateInstance( void )` idBobber
 - method `virtual idTypeInfo *idBobber::GetType( void ) const` idBobber
 - method `void idBobber::Spawn( void )`
 - method `bool idDoor::IsNoTouch( void )`
 - method `bool idDoor::IsOpen( void )`
+- method `bool idDoor::PushBodyAside( idEntity *body )` Slides a dead body out of the doorway, to the side where most of it lies. The door waits where it is and closes on as soon as it can. Returns false if the door has to open again, as it always did before: it isn't locked, something else is in the way, or it holds the body too tightly. Then the body gets a harder shove, and the next try finds it further out.
 - method `idDoor::idDoor( void )`
 - method `idDoor::~idDoor( void )`
 - method `int idDoor::IsLocked( void )`
@@ -2890,6 +2894,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idDoor::aas_area_closed`
 - member `bool idDoor::crusher`
 - member `bool idDoor::noTouch`
+- member `float idDoor::pressedTime` seconds it has pressed against a body, not saved
 - member `float idDoor::triggersize`
 - member `idClipModel *idDoor::sndTrigger`
 - member `idClipModel *idDoor::trigger`
@@ -3305,9 +3310,10 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int MAX_RESPAWN_TIME`
 - constant `const int RAGDOLL_DEATH_TIME`
 - constant `const int SPECTATE_RAISE` how many units to raise spectator above default view height so it's in the head of someone
-- constant `const int STEPUP_TIME`
 - constant `const int WEAPON_DROP_TIME` time before a weapon dropped to the floor disappears
 - constant `const int WEAPON_SWITCH_DELAY` time before a next or prev weapon switch happens
+- constant `static const float MOVE_WEIGHT_SPRINT` from there to the sprint: the original takes under a tenth of a second
+- constant `static const float MOVE_WEIGHT_START` how much longer picking up speed takes at g_moveWeight 1, as a share of the original time up to the normal speed
 - constant `static const int REGEN_DELAY` msec without damage before health comes back
 - constant `static const int UNLIMITED_AMMO_MIN` what an empty weapon counts as holding
 - cvar `g_ammoPickupScale "1"` multiplier for ammo from pickups and dropped weapons (1 = original)
@@ -3316,9 +3322,11 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `g_headBob "1"` walking head bob: 0 = off, 1 = original, 2 = gentle
 - cvar `g_healthRegen "0"` health points that come back every second, starting 5 seconds after the last damage (0 = off, the original)
 - cvar `g_jumpScale "1"` multiplier for the player's jump height (1 = original)
-- cvar `g_runSpeedScale "1"` multiplier for the player's running speed (1 = original)
+- cvar `g_moveWeight "1"` how slowly the player picks up speed (0 = original). Stopping, crouching and jumping stay as they were
+- cvar `g_sprintSpeedScale "1.09"` multiplier for the player's sprinting speed (1 = original)
 - cvar `g_unlimitedAmmo "0"` weapons never run out of ammo but still have to be reloaded. The Soul Cube and the Artifact are charged as usual
 - cvar `g_unlimitedSprint "0"` running never uses up stamina
+- cvar `g_walkSpeedScale "1.07"` multiplier for the player's normal speed, without sprinting (1 = original)
 - method `ammo_t idInventory::AmmoIndexForAmmoClass( const char *ammo_classname ) const`
 - method `ammo_t idInventory::AmmoIndexForWeaponClass( const char *weapon_classname, int *ammoRequired )`
 - method `bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *statname, const char *value, int *idealWeapon, bool updateHud )`
@@ -3569,6 +3577,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int MAX_HEARTRATE` maximum
 - constant `const int MAX_WEAPONS`
 - constant `const int SAVING_THROW_TIME` maximum one "saving throw" every five seconds
+- constant `const int STEPUP_TIME` was in Player.cpp
 - constant `const int ZEROSTAMINA_HEARTRATE` no stamina
 - constant `const int ZERO_VOLUME` volume at zero
 - struct `struct aasLocation_t`
@@ -3670,6 +3679,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idPlayer::noclip`
 - member `bool idPlayer::objectiveSystemOpen`
 - member `bool idPlayer::objectiveUp`
+- member `bool idPlayer::ownBodyShown`
 - member `bool idPlayer::ready` mp from userInfo
 - member `bool idPlayer::respawning` set to true while in SpawnToPoint for telefrag checks
 - member `bool idPlayer::scoreBoardOpen`
@@ -3689,6 +3699,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `const idDeclSkin *idPlayer::powerUpSkin`
 - member `const idDeclSkin *idPlayer::skin`
 - member `const idMaterial *idPlayer::influenceMaterial`
+- member `const idRenderModel *idPlayer::ownBodyModel` what ownBodyShrink was made for
 - member `float idPlayer::bobFrac`
 - member `float idPlayer::bobfracsin`
 - member `float idPlayer::gentleBobAmount`
@@ -3721,7 +3732,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idInterpolate<float> idPlayer::heartInfo`
 - member `idInterpolate<float> idPlayer::zoomFov`
 - member `idInventory idPlayer::inventory`
+- member `idJointMat *idPlayer::ownBodyJoints` the pose of the model without the head and the arms
 - member `idList<aasLocation_t> idPlayer::aasLocation` for AI tracking the player
+- member `idList<int> idPlayer::ownBodyShrink` for every joint the joint it shrinks into, -1 = it is shown
 - member `idMat3 idPlayer::firstPersonViewAxis`
 - member `idNetTrack idPlayer::netTrack`
 - member `idPhysics_Player idPlayer::physicsObj` player physics
@@ -3819,6 +3832,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `jointHandle_t idPlayer::headJoint`
 - member `jointHandle_t idPlayer::hipJoint`
 - member `loggedAccel_t[16] idPlayer::loggedAccel` [currentLoggedAccel & (NUM_LOGGED_ACCELS-1)]
+- member `qhandle_t idPlayer::ownBodyHandle` not saved, UpdateOwnBody makes it again render entity that only the view from the eyes shows, -1 = none
 - member `unsigned int idPlayer::lastSnapshotSequence` track state hitches on clients
 - member `usercmd_t idPlayer::usercmd`
 - constant `idPlayer::EVENT_ABORT_TELEPORTER = 4`
@@ -3924,6 +3938,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/game/Projectile.cpp
 
+- function `static bool SetPlasmaLight( const idEntity *projectile, const char *shaderKey, renderLight_t &light )` id commented out the lights of the plasma bolt and its impact in weapon_plasmagun.def, so they crossed dark rooms without lighting them. They get the light of the gun's own flash here. A mod that gives them a light keeps its own. Returns false for everything else.
 - constant `const idEventDef EV_Fizzle`
 - constant `const idEventDef EV_GetProjectileState`
 - constant `const idEventDef EV_RadiusDamage`

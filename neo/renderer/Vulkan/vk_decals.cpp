@@ -28,6 +28,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/DecalVolumes.h"
+#include "renderer/RenderWorld_local.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -39,6 +40,10 @@ idCVar r_decalVolumesGroups( "r_decalVolumesGroups", "1", CVAR_RENDERER | CVAR_B
 	"r_decalVolumes: each 8x8 pixels drop the decals that don't reach them first. The picture is the same, 0 is only for comparing the speed" );
 idCVar r_decalVolumesRays( "r_decalVolumesRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"r_decalVolumes: decals are in reflections and tint the bounce light" );
+idCVar r_decalLevelRays( "r_decalLevelRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_decalVolumesRays: so are the ones that id put on the walls, like the blood of Mars City. 0 = only those of the fights" );
+idCVar r_decalRayLimit( "r_decalRayLimit", "48", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"r_decalVolumesRays: decals that a ray can find in 64 units of a wall, the newest are kept. A fight leaves dozens: with few of them the wall bounces white light where it looks red", 8, 128 );
 idCVar r_vkShowDecalBlocks( "r_vkShowDecalBlocks", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)", 0, 2 );
 
@@ -50,7 +55,7 @@ const uint32_t VIEW_PAIRS			= 1024 * 1024;
 const uint32_t WORLD_PAIRS			= 256 * 1024;
 const uint32_t WORLD_SIDE			= 48;			// cubes
 const float WORLD_CUBE				= 64.0f;		// units
-const uint32_t WORLD_LIMIT			= 16;
+const uint32_t SLOT_STEP			= 1024;			// the level's own decals lie behind the slots and move when those grow by this
 const uint32_t MAX_REST_VERTS		= 6 * 1024 * 1024;	// 72 MB, dozens of kinds of remade monsters
 const uint32_t DECALS_HZB			= 1;
 const uint32_t APPLY_CONSTANTS		= 8;			// bindings of decals_apply.comp's own set
@@ -123,7 +128,12 @@ static struct {
 	bool									sendAll;
 	std::vector<decalRun_t>					runs;		// changed since the last view
 	std::vector<vkDecalMaterial_t>			materials;
+	std::vector<vkDecalMaterial_t>			levelMaterials;	// at the end of the same table, from its last place down
 	std::vector<float>						spaces;
+
+	const idLevelDecals *					level;		// NULL = not for this view's rays
+	uint32_t								levelId;
+	size_t									levelFirst;	// where they begin in the buffers
 
 	std::unordered_map<uint32_t, uint32_t>	restFirst;	// decalRestMesh_t::id -> first vertex
 	uint32_t								restUsed;
@@ -243,6 +253,10 @@ void VK_Decals_Shutdown( void ) {
 	vkdv.boxes.clear();
 	vkdv.runs.clear();
 	vkdv.materials.clear();
+	vkdv.levelMaterials.clear();
+	vkdv.level = NULL;
+	vkdv.levelId = 0;
+	vkdv.levelFirst = 0;
 	vkdv.spaces.clear();
 	vkdv.worldSpaces.clear();
 	vkdv.restFirst.clear();
@@ -332,6 +346,23 @@ static void VK_Decals_TakeRestMeshes( const decalVolumesView_t *v ) {
 
 /*
 ====================
+VK_Decals_Level
+
+	The level's own decals for the rays of this view, NULL = none. The views that no rays start in don't need them.
+====================
+*/
+static const idLevelDecals *VK_Decals_Level( const viewDef_t *view, const decalVolumesView_t *v ) {
+	if ( !vkdv.initialized || !r_decalVolumesRays.GetBool() || !r_decalLevelRays.GetBool() || !idDecalVolumes::Enabled()
+			|| !view->renderWorld || !VK_Backend_IsHistoryView() ) {
+		return NULL;
+	}
+	const idLevelDecals &level = static_cast<const idRenderWorldLocal *>( view->renderWorld )->levelDecals;
+	const int taken = v ? v->numMaterials : 0;
+	return level.RayVolumes().Num() > 0 && taken + level.RayMaterials().Num() <= MAX_DECAL_MATERIALS ? &level : NULL;
+}
+
+/*
+====================
 VK_Decals_BeginView
 
 	Before the GPU scene is built, which asks for the rest poses.
@@ -342,26 +373,48 @@ void VK_Decals_BeginView( const viewDef_t *view ) {
 	vkdv.current = vkdv.initialized && v && v->numSlots > 0 ? v : NULL;
 	vkdv.viewRest.clear();
 	vkdv.raysReady = false;
-	if ( !vkdv.current ) {
+	vkdv.runs.clear();
+	vkdv.level = VK_Decals_Level( view, vkdv.current );
+	if ( !vkdv.current && !vkdv.level ) {
 		return;
 	}
-	if ( v->store != vkdv.store ) {
+	if ( vkdv.current && v->store != vkdv.store ) {
 		vkdv.store = v->store;
 		vkdv.volumes.clear();
 		vkdv.boxes.clear();
+		vkdv.levelId = 0;
 		vkdv.worldValid = false;
 	}
-	if ( (int)vkdv.volumes.size() < v->numSlots ) {
-		decalVolume_t none;
-		memset( &none, 0, sizeof( none ) );
-		none.info = DECAL_FREE;
-		decalBox_t noBox;
-		memset( &noBox, 0, sizeof( noBox ) );
-		vkdv.volumes.resize( v->numSlots, none );
-		vkdv.boxes.resize( v->numSlots, noBox );
+	decalVolume_t none;
+	memset( &none, 0, sizeof( none ) );
+	none.info = DECAL_FREE;
+	decalBox_t noBox;
+	memset( &noBox, 0, sizeof( noBox ) );
+	const size_t numSlots = vkdv.current ? v->numSlots : 0;
+	const size_t ownSlots = vkdv.levelId ? Min( vkdv.levelFirst, vkdv.volumes.size() ) : vkdv.volumes.size();
+	if ( !vkdv.level && vkdv.levelId && vkdv.levelFirst < numSlots ) {
+		vkdv.levelId = 0;		// the slots grow over them, and the next view with rays brings them again
+		vkdv.volumes.resize( ownSlots );
+		vkdv.boxes.resize( ownSlots );
 	}
-	vkdv.runs.clear();
-	for ( int i = 0; i < v->numUpdates; i++ ) {
+	if ( vkdv.level && ( vkdv.levelId != vkdv.level->RayId() || vkdv.levelFirst < numSlots ) ) {
+		vkdv.levelId = vkdv.level->RayId();
+		vkdv.volumes.resize( ownSlots );
+		vkdv.boxes.resize( ownSlots );
+		vkdv.levelFirst = ( Max( numSlots, ownSlots ) + SLOT_STEP - 1 ) / SLOT_STEP * SLOT_STEP;
+		vkdv.volumes.resize( vkdv.levelFirst, none );
+		vkdv.boxes.resize( vkdv.levelFirst, noBox );
+		const idList<decalVolume_t> &volumes = vkdv.level->RayVolumes();
+		const idList<decalBox_t> &boxes = vkdv.level->RayBoxes();
+		vkdv.volumes.insert( vkdv.volumes.end(), volumes.Ptr(), volumes.Ptr() + volumes.Num() );
+		vkdv.boxes.insert( vkdv.boxes.end(), boxes.Ptr(), boxes.Ptr() + boxes.Num() );
+		vkdv.sendAll = true;
+		vkdv.worldValid = false;
+	} else if ( vkdv.volumes.size() < numSlots ) {
+		vkdv.volumes.resize( numSlots, none );
+		vkdv.boxes.resize( numSlots, noBox );
+	}
+	for ( int i = 0; vkdv.current && i < v->numUpdates; i++ ) {
 		const int slot = v->updateSlots[i];
 		vkdv.volumes[slot] = v->updateVolumes[i];
 		vkdv.boxes[slot] = v->updateBoxes[i];
@@ -378,13 +431,19 @@ void VK_Decals_BeginView( const viewDef_t *view ) {
 	if ( slots > 0 ) {
 		VK_DecalBuffer( vkdv.volumeBuffer, "decal volumes", slots * sizeof( decalVolume_t ), sizeof( decalVolume_t ), false );
 		VK_DecalBuffer( vkdv.boxBuffer, "decal boxes", slots * sizeof( decalBox_t ), sizeof( decalBox_t ), false );
+		vkdv.sendAll = true;
+	}
+	if ( vkdv.sendAll ) {
+		vkdv.sendAll = false;
 		vkdv.runs.clear();
 		const decalRun_t all = { 0, (int)vkdv.volumes.size() };
 		vkdv.runs.push_back( all );
 	}
-	vkdv.serial = v->serial;
-	R_DecalVolumes_SetSent( v->store, v->serial );
-	VK_Decals_TakeRestMeshes( v );
+	if ( vkdv.current ) {
+		vkdv.serial = v->serial;
+		R_DecalVolumes_SetSent( v->store, v->serial );
+		VK_Decals_TakeRestMeshes( v );
+	}
 }
 
 /*
@@ -509,12 +568,20 @@ static void VK_DecalSortPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->writeBuffer( vkdv.boxBuffer, &vkdv.boxes[run.first], run.count * sizeof( decalBox_t ), run.first * sizeof( decalBox_t ) );
 	}
 	cmd->writeBuffer( vkdv.spaceBuffer, vkdv.spaces.data(), vkdv.spaces.size() * sizeof( float ) );
-	cmd->writeBuffer( vkdv.materialBuffer, vkdv.materials.data(), vkdv.materials.size() * sizeof( vkDecalMaterial_t ) );
+	if ( !vkdv.materials.empty() ) {
+		cmd->writeBuffer( vkdv.materialBuffer, vkdv.materials.data(), vkdv.materials.size() * sizeof( vkDecalMaterial_t ) );
+	}
+	if ( !vkdv.levelMaterials.empty() ) {
+		cmd->writeBuffer( vkdv.materialBuffer, vkdv.levelMaterials.data(), vkdv.levelMaterials.size() * sizeof( vkDecalMaterial_t ),
+			( MAX_DECAL_MATERIALS - vkdv.levelMaterials.size() ) * sizeof( vkDecalMaterial_t ) );
+	}
 	for ( size_t i = 0; i < vkdv.restUploads.size(); i++ ) {
 		const decalRestMesh_t &mesh = vkdv.restUploads[i].second;
 		cmd->writeBuffer( vkdv.restBuffer, mesh.xyz, mesh.numVerts * sizeof( idVec3 ), (uint64_t)vkdv.restUploads[i].first * sizeof( idVec3 ) );
 	}
-	VK_DecalSort( cmd, vkdv.view, false );
+	if ( vkdv.current ) {
+		VK_DecalSort( cmd, vkdv.view, false );
+	}
 	if ( vkdv.raysReady ) {
 		if ( vkdv.worldDirty ) {
 			VK_DecalSort( cmd, vkdv.world, true );
@@ -576,6 +643,23 @@ void VK_DecalUnproject( const float m[16], float rows[3][4] ) {
 
 /*
 ====================
+VK_DecalMaterial
+====================
+*/
+static void VK_DecalMaterial( const idMaterial *material, const float *registers, vkDecalMaterial_t &m ) {
+	memset( &m, 0, sizeof( m ) );
+	const decalMode_t mode = R_DecalVolumeMode( material );
+	m.mode = (uint32_t)Max( 0, (int)mode );
+	m.filterSource = VK_Scene_DecalSurface( material, registers, mode == DECALMODE_FILTER, m.surface ) ? 1 : 0;
+	const decalInfo_t info = material->GetDecalInfo();
+	memcpy( m.start, info.start, sizeof( m.start ) );
+	memcpy( m.end, info.end, sizeof( m.end ) );
+	m.stayTime = info.stayTime;
+	m.fadeTime = info.fadeTime;
+}
+
+/*
+====================
 VK_Decals_AddPasses
 
 	After the materials and the decals of the level are in the G-buffer.
@@ -583,24 +667,26 @@ VK_Decals_AddPasses
 */
 void VK_Decals_AddPasses( const viewDef_t *view ) {
 	const decalVolumesView_t *v = vkdv.current;
-	if ( !v ) {
+	if ( !v && !vkdv.level ) {
 		return;
 	}
-	vkdv.materials.resize( v->numMaterials );
-	for ( int i = 0; i < v->numMaterials; i++ ) {
-		vkDecalMaterial_t &m = vkdv.materials[i];
-		memset( &m, 0, sizeof( m ) );
-		const decalMode_t mode = R_DecalVolumeMode( v->materials[i] );
-		m.mode = (uint32_t)Max( 0, (int)mode );
-		m.filterSource = VK_Scene_DecalSurface( v->materials[i], v->registers[i], mode == DECALMODE_FILTER, m.surface ) ? 1 : 0;
-		const decalInfo_t info = v->materials[i]->GetDecalInfo();
-		memcpy( m.start, info.start, sizeof( m.start ) );
-		memcpy( m.end, info.end, sizeof( m.end ) );
-		m.stayTime = info.stayTime;
-		m.fadeTime = info.fadeTime;
+	vkdv.materials.resize( v ? v->numMaterials : 0 );
+	for ( size_t i = 0; i < vkdv.materials.size(); i++ ) {
+		VK_DecalMaterial( v->materials[i], v->registers[i], vkdv.materials[i] );
 	}
-	vkdv.spaces.assign( v->spaces[0], v->spaces[0] + v->numSpaces * 12 );
-	VK_DecalBuffer( vkdv.spaceBuffer, "decal spaces", (uint64_t)Max( v->numSpaces, 256 ) * 3 / 2 * 48, 16, false );
+	const int numLevel = vkdv.level ? vkdv.level->RayMaterials().Num() : 0;
+	vkdv.levelMaterials.resize( numLevel );
+	for ( int i = 0; i < numLevel; i++ ) {
+		const idMaterial *material = vkdv.level->RayMaterials()[i];
+		VK_DecalMaterial( material, material->ConstantRegisters(), vkdv.levelMaterials[numLevel - 1 - i] );
+	}
+	static const float world[12] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+	if ( v ) {
+		vkdv.spaces.assign( v->spaces[0], v->spaces[0] + v->numSpaces * 12 );
+	} else {
+		vkdv.spaces.assign( world, world + 12 );
+	}
+	VK_DecalBuffer( vkdv.spaceBuffer, "decal spaces", (uint64_t)Max( (int)vkdv.spaces.size() / 12, 256 ) * 3 / 2 * 48, 16, false );
 	VK_DecalBuffer( vkdv.materialBuffer, "decal materials", MAX_DECAL_MATERIALS * sizeof( vkDecalMaterial_t ), sizeof( vkDecalMaterial_t ), false );
 	if ( !vkdv.restBuffer ) {
 		VK_DecalBuffer( vkdv.restBuffer, "decal rest vertexes", 192, sizeof( float ), false );
@@ -619,10 +705,10 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 	c.slices[0] = 32.0f;
 	c.slices[1] = 2.2f;		// the last slice begins at 32,000 units
 	c.slices[2] = r_decalVolumesAngleFade.GetFloat();
-	c.counts[0] = v->numSlots;
+	c.counts[0] = v ? v->numSlots : 0;
 	c.counts[1] = c.counts[2] = VIEW_PAIRS;
 	c.counts[3] = VK_Backend_IsHistoryView() && VK_VisBuffer_HZB() ? DECALS_HZB : 0;
-	c.time = v->time;
+	c.time = view->renderView.time;
 	c.joinDeepen = r_vkDecalJoinDeepen.GetFloat();
 	c.liquidDeepen = r_vkLiquidMinLight.GetFloat() > 0.0f ? -idMath::Log( Max( r_vkLiquidMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f ) : 0.0f;
 	c.liquidBody = r_vkLiquidBody.GetFloat();
@@ -638,19 +724,26 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 		}
 		w.worldGrid[3] = WORLD_CUBE;
 		w.worldSize[0] = WORLD_SIDE;
-		w.worldSize[1] = WORLD_LIMIT;
+		w.worldSize[1] = r_decalRayLimit.GetInteger();
+		if ( vkdv.level ) {
+			w.counts[0] = (uint32_t)vkdv.volumes.size();
+		}
 		w.counts[1] = w.counts[2] = WORLD_PAIRS;
 		w.counts[3] = 0;
-		vkdv.worldDirty = !vkdv.worldValid || vkdv.worldSerial != v->serial || memcmp( w.worldGrid, vkdv.world.parms.worldGrid, sizeof( w.worldGrid ) )
+		vkdv.worldDirty = !vkdv.worldValid || vkdv.worldSerial != vkdv.serial || w.counts[0] != vkdv.world.parms.counts[0] || w.worldSize[1] != vkdv.world.parms.worldSize[1] || memcmp( w.worldGrid, vkdv.world.parms.worldGrid, sizeof( w.worldGrid ) )
 			|| vkdv.worldSpaces != vkdv.spaces;
 		vkdv.worldValid = true;
-		vkdv.worldSerial = v->serial;
+		vkdv.worldSerial = vkdv.serial;
 		vkdv.worldSpaces = vkdv.spaces;
 		vkdv.world.parms = w;
 		VK_DecalGrid( vkdv.world, "world", WORLD_SIDE * WORLD_SIDE * WORLD_SIDE, WORLD_PAIRS );
 		VK_DecalBuffer( vkdv.rayBuffer, "decals for rays", sizeof( vkDecalRays_t ), 16, false );
 	}
 
+	if ( !v ) {
+		VK_Graph_AddPass( "decal blocks", VKQ_GRAPHICS, VK_DecalSortPass, NULL );
+		return;
+	}
 	const void *key[6] = { vkdv.volumeBuffer.Get(), vkdv.materialBuffer.Get(), vkdv.view.blocks.Get(), vkdv.view.indexes.Get(), vkdv.restBuffer.Get(), vkdv.view.constants.Get() };
 	if ( !vkdv.applySet || memcmp( key, vkdv.applyKey, sizeof( key ) ) ) {
 		memcpy( vkdv.applyKey, key, sizeof( key ) );

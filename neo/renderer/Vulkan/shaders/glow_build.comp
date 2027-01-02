@@ -22,13 +22,15 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 layout( local_size_x = 64 ) in;
 
-// mirror vkGlowSurface_t and glowLamp_t
+// mirror vkGlowSurface_t and vkGlowLamp_t
 struct GlowSurface {
 	uint	first;			// its places in the list, sorted by this
 	uint	count;
 	uint	instance;
-	uint	age;
+	uint	age;			// frames since it came on. From GLOW_OWN_SHIFT: vkGlowFound_t::ownLight * 255, not 0 = the lamp that
+							// stood in for it is out, all of the light is its own
 };
+const uint GLOW_OWN_SHIFT = 16u;
 struct GlowLamp {
 	vec4	origin;
 	vec4	color;			// of length 1
@@ -158,8 +160,9 @@ float WriteTriangle( uint place ) {
 	bool bothSides = ( instances[instance].flags & INSTANCE_TWO_SIDED ) != 0u;
 	// (a monitor's color already has the light it gives the room, SCREEN_LIGHT; its w takes that back)
 	bool screen = ( surfaces[instance].flags & SURFACE_SCREEN ) != 0u;
-	float share = LampShare( p[0], e1, e2, normal, bothSides, mean );
-	float scale = screen ? mix( min( surfaces[instance].emissiveColor.a, 1.0 ), 1.0, share ) : mix( 1.0, glow.light.x, share );
+	float ownLight = float( glowSurfaces[found].age >> GLOW_OWN_SHIFT ) / 255.0;
+	float share = ownLight > 0.0 ? 1.0 : LampShare( p[0], e1, e2, normal, bothSides, mean );
+	float scale = screen ? mix( min( surfaces[instance].emissiveColor.a, 1.0 ), ownLight > 0.0 ? max( glow.own.x * ownLight, 1.0 ) : 1.0, share ) : mix( 1.0, glow.light.x, share );
 	float weight = 0.5 * len * Luminance( mean ) * scale;
 	if ( !( weight > 1e-5 ) || isinf( weight ) ) {
 		return 0.0;
@@ -171,7 +174,7 @@ float WriteTriangle( uint place ) {
 	outTriangles[place].e2 = e2;
 	outTriangles[place].color = color;
 	outTriangles[place].st = uvec3( packHalf2x16( st[0] ), packHalf2x16( st[1] ), packHalf2x16( st[2] ) );
-	outTriangles[place].scaleAge = packHalf2x16( vec2( bothSides ? -scale : scale, float( glowSurfaces[found].age ) ) );
+	outTriangles[place].scaleAge = packHalf2x16( vec2( bothSides ? -scale : scale, float( glowSurfaces[found].age & ( ( 1u << GLOW_OWN_SHIFT ) - 1u ) ) ) );
 	return weight;
 }
 

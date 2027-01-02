@@ -453,6 +453,26 @@ void VK_GLEmu_AverageColor( unsigned int texnum, float color[4] ) {
 
 /*
 ====================
+VK_GLEmu_SlotAverageColor
+
+	false: not known. Looks through all textures
+====================
+*/
+bool VK_GLEmu_SlotAverageColor( int slot, float color[3] ) {
+	for ( int i = 1; i < vkTextures.Num(); i++ ) {
+		const vkTexObj_t *obj = vkTextures[i];
+		if ( obj && obj->slot == slot ) {
+			for ( int c = 0; c < 3; c++ ) {
+				color[c] = obj->average[c];
+			}
+			return obj->average[0] + obj->average[1] + obj->average[2] + obj->average[3] > 0.0f;
+		}
+	}
+	return false;
+}
+
+/*
+====================
 VK_HalfToFloat
 ====================
 */

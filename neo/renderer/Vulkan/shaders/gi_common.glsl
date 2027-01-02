@@ -52,7 +52,7 @@ struct GIConstants {
 	uvec4	spParams;			// this frame's probe pixel within a tile (x, y), SPF_* flags, most frames of probe history
 	vec4	spParams2;			// screen trace: longest distance, steps, thickness; w: ray length
 	uvec4	spParams3;			// directions of a screen probe per ray and frame (1, 2, 4), share of the volume probes that rest
-								// (1 none, 2 half, 4 three quarters), rounds of the volume cascades so far; r_vkGIFlashlight (float)
+								// (1 none, 2 half, 4 three quarters), rounds of the volume cascades so far; r_vkGIFlashlight and r_vkGIFlashlightColor (unorm16 / 16)
 	uvec4	refParams;			// reference: samples per frame, frames accumulated, bounces; w: r_vkGIColorBoost (float)
 	uvec4	changedCount;		// x: boxes below in use; next to them: y: share the volumes keep per update, z: the fog (floats)
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
@@ -119,11 +119,18 @@ float BounceGain( vec3 albedo ) {
 ====================
 FlashlightGain
 
-	r_vkGIFlashlight
+	r_vkGIFlashlight, for strong colors times r_vkGIFlashlightColor. A bloody wall gives back a quarter of the light that the
+	white paint around it does, so the room got white light from it although the wall looks red. The paint gives back a third
+	of its strength for that, or its light would still drown the red and the beam would light up the whole room. More than 3 or
+	4 looks fine at first, then the red light between the walls adds up and the room glares after some seconds. albedo: linear
 ====================
 */
-float FlashlightGain() {
-	return uintBitsToFloat( gc.spParams3.w );
+float FlashlightGain( vec3 albedo ) {
+	vec2 gain = unpackUnorm2x16( gc.spParams3.w ) * 16.0;
+	float most = max( albedo.r, max( albedo.g, albedo.b ) );
+	float strong = 1.0 - min( albedo.r, min( albedo.g, albedo.b ) ) / max( most, 1e-4 );
+	strong *= strong;	// twice: a cell with blood and paint in it is pale red, and many of them would wash the color out
+	return gain.x * mix( mix( 1.0, 0.3, min( gain.y - 1.0, 1.0 ) ), gain.y, strong * strong );
 }
 
 /*
@@ -135,7 +142,8 @@ BounceRadiance
 */
 vec3 BounceRadiance( vec3 radiance, uint albedo, uint emissiveRG, uint emissiveB ) {
 	vec2 rest = unpackHalf2x16( emissiveB );
-	float gain = BounceGain( ToLinear( unpackUnorm4x8( albedo ).rgb ) ) * mix( 1.0, FlashlightGain(), rest.y );
+	vec3 color = ToLinear( unpackUnorm4x8( albedo ).rgb );
+	float gain = BounceGain( color ) * mix( 1.0, FlashlightGain( color ), rest.y );
 	return radiance + max( radiance - vec3( unpackHalf2x16( emissiveRG ), rest.x ), vec3( 0.0 ) ) * ( gain - 1.0 );
 }
 

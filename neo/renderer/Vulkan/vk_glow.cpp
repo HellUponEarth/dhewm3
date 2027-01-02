@@ -33,6 +33,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // gives us those (R_AddGlowLamps in GlassReflections.cpp), and a surface beside a lamp of its color shines only as bright as it
 // looks, which is what it did before.
 //
+// The lamps that the relit levels put at every sign, panel and screen only stand in for it, so here they go out and the
+// surface gives all of the light (r_vkGlowReplacesLamps, VK_Glow_TakeLamps). Normal lighting still needs them: the maps keep them.
+//
 
 #include <nvrhi/nvrhi.h>
 #include <algorithm>
@@ -50,6 +53,10 @@ idCVar r_vkGlowStrength( "r_vkGlowStrength", "70", CVAR_RENDERER | CVAR_FLOAT | 
 	"r_vkGlowLights: how much more light a glowing surface gives than it shows, where no lamp stands beside it", 1.0f, 200.0f );
 idCVar r_vkGlowLampDistance( "r_vkGlowLampDistance", "96", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"r_vkGlowLights: a glowing surface with a lamp of its color nearer than half of this gives no more light than it shows, because the lamp is its light; 0 = always all of it", 0.0f, 512.0f );
+idCVar r_vkGlowReplacesLamps( "r_vkGlowReplacesLamps", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGlowLights: the small lamps that only stand in for a sign, panel or screen go out, the surface gives all of its light itself; 0 = the lamp stays on and the surface only gives what it shows" );
+idCVar r_vkGlowScreens( "r_vkGlowScreens", "16", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"r_vkGlowReplacesLamps: a screen or sign whose lamp is out lights the room this many times as strongly as other screens (r_vkScreenGlow)", 0.0f, 64.0f );
 idCVar r_vkGlowSamples( "r_vkGlowSamples", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkGlowLights: glowing triangles a pixel looks at each frame", 1, 32 );
 idCVar r_vkGlowNeighbors( "r_vkGlowNeighbors", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkGlowLights: pixels around it that a pixel asks for the glow they found", 0, 8 );
 static idCVar r_vkShowGlowLights( "r_vkShowGlowLights", "0", CVAR_RENDERER | CVAR_INTEGER, "print how many glowing surfaces, triangles and lamps r_vkGlowLights has; 2 = and the nearest ones", 0, 2 );
@@ -62,6 +69,10 @@ static const int VK_GLOW_CELLS[3]			= { 16, 16, 8 };
 static const int VK_GLOW_DRAWS				= 16;		// triangles kept for a cell
 static const float VK_GLOW_CELL_SIZE		= 160.0f;
 static const float VK_GLOW_HISTORY			= 20.0f;	// frames
+static const float VK_GLOW_LAMP_NEAR		= 40.0f;	// a stand-in lamp hangs this close in front of its surface
+static const float VK_GLOW_LAMP_FADE		= 1.0f / 20.0f;	// per frame, when a lamp goes out or comes back
+static const int VK_GLOW_OWN_SHIFT			= 16;		// vkGlowSurface_t::age, GLOW_OWN_SHIFT in glow_build.comp
+static const float VK_GLOW_SCREEN_LIGHT		= 800.0f;	// of a screen in square units times linear luminance: a door sign of Mars City
 static const float VK_GLOW_MOST_LIGHT		= 8.0f;		// of one sample: fireflies
 
 // std140, mirrors GlowConstants in glow_lights.glsl
@@ -71,6 +82,7 @@ typedef struct {
 	uint32_t	counts[4];
 	float		light[4];
 	uint32_t	samples[4];
+	float		own[4];
 } vkGlowConstants_t;
 
 // mirrors GlowSurface in glow_build.comp
@@ -95,14 +107,31 @@ typedef struct {
 	uint32_t	count;
 	float		distance;
 	float		brightness;
+	idBounds	bounds;			// in the world
+	float		size;			// square units, as if it were flat
+	float		ownLight;		// 0: a lamp gives its light. Above: the lamp is out, and a screen gives this part of r_vkGlowScreens
 } vkGlowFound_t;
+
+// mirrors GlowLamp in glow_build.comp
+typedef struct {
+	idVec4		origin;
+	idVec4		color;
+} vkGlowLamp_t;
+
+typedef struct {
+	float		left;			// of its light
+	uint64_t	seen;			// frame
+	uint64_t	taken;			// last frame its surface gave the light
+} vkGlowTaken_t;
 
 static struct vkGlowState_t {
 	bool									active;
 	nvrhi::BufferHandle						constants, surfaces, lamps, triangles, sums, slots;
 	vkGlowConstants_t						frameConstants;
 	std::vector<vkGlowSurface_t>			list;
-	std::vector<glowLamp_t>					lampList;
+	std::vector<vkGlowLamp_t>				lampList;
+	std::unordered_map<const void *, vkGlowTaken_t>	takenLamps;
+	std::unordered_map<uint32_t, idVec4>	pictureColors;	// by slot, w 0: not known
 	std::vector<vkGlowFound_t>				found;
 	std::unordered_map<uint64_t, vkGlowPlaces_t>	places;
 	std::vector<std::pair<uint32_t, uint32_t> >	taken;	// first, end: sorted
@@ -118,13 +147,15 @@ void VK_Glow_Init( void ) {
 	vkgl.active = false;
 	vkgl.lastFrame = 0;
 	vkgl.places.clear();
+	vkgl.takenLamps.clear();
+	vkgl.pictureColors.clear();
 	// the shaders that can use the list have slots for it: something small is there from the start
 	vkgl.constants = VK_CreateConstants( "glow light constants", sizeof( vkGlowConstants_t ) );
 	vkgl.triangles = VK_CreateBuffer( "glow triangles", 64, 64, true );
 	vkgl.sums = VK_CreateBuffer( "glow sums", 16, 4, true );
 	vkgl.slots = VK_CreateBuffer( "glow cells", 16, 8, true );
 	vkgl.surfaces = VK_CreateBuffer( "glow surfaces", sizeof( vkGlowSurface_t ), sizeof( vkGlowSurface_t ), false );
-	vkgl.lamps = VK_CreateBuffer( "glow lamps", sizeof( glowLamp_t ), sizeof( glowLamp_t ), false );
+	vkgl.lamps = VK_CreateBuffer( "glow lamps", sizeof( vkGlowLamp_t ), sizeof( vkGlowLamp_t ), false );
 }
 
 /*
@@ -154,7 +185,7 @@ static void VK_Glow_EnsureBuffers( void ) {
 	vkgl.sums = VK_CreateBuffer( "glow sums", ( VK_GLOW_MAX_TRIANGLES + VK_GLOW_MAX_TRIANGLES / 64 ) * 4, 4, true );
 	vkgl.slots = VK_CreateBuffer( "glow cells", VK_GLOW_CELLS[0] * VK_GLOW_CELLS[1] * VK_GLOW_CELLS[2] * VK_GLOW_DRAWS * 8, 8, true );
 	vkgl.surfaces = VK_CreateBuffer( "glow surfaces", VK_GLOW_MAX_SURFACES * sizeof( vkGlowSurface_t ), sizeof( vkGlowSurface_t ), false );
-	vkgl.lamps = VK_CreateBuffer( "glow lamps", MAX_GLOW_LAMPS * sizeof( glowLamp_t ), sizeof( glowLamp_t ), false );
+	vkgl.lamps = VK_CreateBuffer( "glow lamps", MAX_GLOW_LAMPS * sizeof( vkGlowLamp_t ), sizeof( vkGlowLamp_t ), false );
 }
 
 /*
@@ -253,6 +284,21 @@ static void VK_Glow_Collect( const viewDef_t *view ) {
 			place[a] = m[a * 4] * middle[0] + m[a * 4 + 1] * middle[1] + m[a * 4 + 2] * middle[2] + m[a * 4 + 3];
 		}
 		f.distance = ( place - eye ).LengthSqr();
+		float side[3];
+		for ( int a = 0; a < 3; a++ ) {
+			side[a] = ( geo.boundsMax[a] - geo.boundsMin[a] ) * idVec3( m[a], m[a + 4], m[a + 8] ).Length();
+		}
+		f.size = Max( side[0] * side[1], Max( side[1] * side[2], side[0] * side[2] ) );
+		f.ownLight = 0.0f;
+		f.bounds.Clear();
+		for ( int k = 0; k < 8; k++ ) {
+			idVec3 corner;
+			for ( int a = 0; a < 3; a++ ) {
+				corner[a] = m[a * 4] * ( k & 1 ? geo.boundsMax : geo.boundsMin )[0] + m[a * 4 + 1] * ( k & 2 ? geo.boundsMax : geo.boundsMin )[1]
+					+ m[a * 4 + 2] * ( k & 4 ? geo.boundsMax : geo.boundsMin )[2] + m[a * 4 + 3];
+			}
+			f.bounds.AddPoint( corner );
+		}
 		total += f.count;
 		vkgl.found.push_back( f );
 	}
@@ -350,11 +396,130 @@ static bool VK_Glow_PlaceSurfaces( void ) {
 		s.first = it->second.first;
 		s.count = f.count;
 		s.instance = f.instance;
-		s.age = (uint32_t)Min( frame - it->second.cameOn, (uint64_t)1000 );
+		s.age = (uint32_t)Min( frame - it->second.cameOn, (uint64_t)1000 ) | (uint32_t)idMath::Ceil( f.ownLight * 255.0f ) << VK_GLOW_OWN_SHIFT;
 		vkgl.list.push_back( s );
 	}
 	std::sort( vkgl.list.begin(), vkgl.list.end(), []( const vkGlowSurface_t &a, const vkGlowSurface_t &b ) { return a.first < b.first; } );
 	return true;
+}
+
+/*
+====================
+VK_Glow_Color
+
+	The mean color of what a surface shows, of length 1. false: not known
+====================
+*/
+static bool VK_Glow_Color( const vkGpuSurface_t &surface, idVec3 &color ) {
+	const uint32_t slot = surface.emissiveTexture & 0xffffff;
+	std::unordered_map<uint32_t, idVec4>::iterator it = vkgl.pictureColors.find( slot );
+	if ( it == vkgl.pictureColors.end() ) {
+		float c[3] = { 0.0f, 0.0f, 0.0f };
+		const bool known = VK_GLEmu_SlotAverageColor( (int)slot, c );
+		it = vkgl.pictureColors.insert( std::make_pair( slot, idVec4( c[0], c[1], c[2], known ? 1.0f : 0.0f ) ) ).first;
+	}
+	// linear, like the shader's mean
+	for ( int a = 0; a < 3; a++ ) {
+		color[a] = Square( it->second[a] * surface.emissiveColor[a] );
+	}
+	return it->second[3] > 0.0f && color.Normalize() > 1e-6f;
+}
+
+/*
+====================
+VK_Glow_TakeLamps
+
+	Puts out the lamps that only stand in for a glowing surface, and lets those surfaces give all of their light. A lamp goes
+	out only while its surface is there, glows in its color and reaches everything that the lamp does, so no spot turns black:
+	in the distance, where the cells of the glow end, the lamps burn as ever.
+====================
+*/
+static void VK_Glow_TakeLamps( const viewDef_t *view ) {
+	const uint64_t frame = vkr.frameSerial;
+	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
+	const std::vector<vkGpuSurface_t> &surfaces = VK_Scene_SurfaceTable();
+	const idVec3 &eye = view->renderView.vieworg;
+	if ( ( frame & 255 ) == 0 ) {
+		vkgl.pictureColors.clear();		// slots get other pictures now and then
+	}
+	int standIns = 0, out = 0;
+	vkgl.lampList.clear();
+	for ( int i = 0; i < view->numGlowLamps; i++ ) {
+		const glowLamp_t &lamp = view->glowLamps[i];
+		const idVec3 origin = lamp.origin.ToVec3();
+		bool take = false;
+		if ( lamp.standIn && r_vkGlowReplacesLamps.GetBool() ) {
+			standIns++;
+			bool inside = true;
+			for ( int a = 0; a < 3; a++ ) {
+				// half a cell for the place of the cells, half for GlowCell()'s jitter, and the reach of the lamp
+				inside = inside && idMath::Fabs( origin[a] - eye[a] ) < ( VK_GLOW_CELLS[a] / 2 - 1 ) * VK_GLOW_CELL_SIZE - 112.0f;
+			}
+			for ( size_t k = 0; k < vkgl.found.size() && inside; k++ ) {
+				vkGlowFound_t &f = vkgl.found[k];
+				if ( !f.bounds.Expand( VK_GLOW_LAMP_NEAR ).ContainsPoint( origin ) ) {
+					continue;
+				}
+				const vkGpuSurface_t &surface = surfaces[f.instance];
+				// a screen's lamp follows its picture with a delay, so there the place is enough
+				idVec3 color;
+				if ( !( surface.flags & VK_SURFACE_SCREEN ) && ( !VK_Glow_Color( surface, color ) || color * lamp.color.ToVec3() < 0.85f ) ) {
+					continue;
+				}
+				take = true;
+				// Every stand-in lamp is equally strong, a wall of monitors would light its room like day
+				const float *c = surface.emissiveColor;
+				const float light = f.size * ( 0.2126f * Square( c[0] ) + 0.7152f * Square( c[1] ) + 0.0722f * Square( c[2] ) );
+				f.ownLight = light > VK_GLOW_SCREEN_LIGHT ? VK_GLOW_SCREEN_LIGHT / light : 1.0f;
+			}
+		}
+		std::unordered_map<const void *, vkGlowTaken_t>::iterator it = vkgl.takenLamps.find( lamp.light );
+		if ( take && it == vkgl.takenLamps.end() ) {
+			vkGlowTaken_t t;
+			t.left = 1.0f;
+			t.seen = t.taken = frame;
+			it = vkgl.takenLamps.insert( std::make_pair( lamp.light, t ) ).first;
+		}
+		if ( it != vkgl.takenLamps.end() ) {
+			vkGlowTaken_t &t = it->second;
+			t.seen = frame;
+			t.taken = take ? frame : t.taken;
+			// a sign that flickers must not make its lamp flicker the other way round
+			t.left = idMath::ClampFloat( 0.0f, 1.0f, t.left + ( frame - t.taken > 60 ? VK_GLOW_LAMP_FADE : -VK_GLOW_LAMP_FADE ) );
+			out += t.left < 1.0f ? 1 : 0;
+		}
+		if ( !take ) {
+			vkGlowLamp_t l;
+			l.origin = lamp.origin;
+			l.color = lamp.color;
+			vkgl.lampList.push_back( l );
+		}
+	}
+	for ( std::unordered_map<const void *, vkGlowTaken_t>::iterator it = vkgl.takenLamps.begin(); it != vkgl.takenLamps.end(); ) {
+		if ( it->second.seen != frame || it->second.left >= 1.0f ) {
+			it = vkgl.takenLamps.erase( it );
+		} else {
+			++it;
+		}
+	}
+	if ( r_vkShowGlowLights.GetInteger() > 0 ) {
+		common->Printf( "glow lights: %d of %d stand-in lamps are out\n", out, standIns );
+	}
+}
+
+/*
+====================
+VK_Glow_LampLight
+
+	By last frame's surfaces: the lights are listed before the glowing surfaces are
+====================
+*/
+float VK_Glow_LampLight( const void *light ) {
+	if ( vkgl.takenLamps.empty() || vkgl.lastFrame + 1 < vkr.frameSerial || !VK_PT_Wanted() ) {
+		return 1.0f;
+	}
+	std::unordered_map<const void *, vkGlowTaken_t>::const_iterator it = vkgl.takenLamps.find( light );
+	return it != vkgl.takenLamps.end() ? it->second.left : 1.0f;
 }
 
 /*
@@ -374,6 +539,7 @@ bool VK_Glow_Prepare( const viewDef_t *view ) {
 		return false;
 	}
 	VK_Glow_EnsureBuffers();
+	VK_Glow_TakeLamps( view );
 	bool history = vkgl.lastFrame + 1 == vkr.frameSerial;
 	if ( !VK_Glow_PlaceSurfaces() ) {
 		vkgl.places.clear();
@@ -383,7 +549,6 @@ bool VK_Glow_Prepare( const viewDef_t *view ) {
 		}
 	}
 	vkgl.lastFrame = vkr.frameSerial;
-	vkgl.lampList.assign( view->glowLamps, view->glowLamps + view->numGlowLamps );
 
 	vkGlowConstants_t &c = vkgl.frameConstants;
 	memset( &c, 0, sizeof( c ) );
@@ -399,6 +564,7 @@ bool VK_Glow_Prepare( const viewDef_t *view ) {
 	c.counts[2] = (uint32_t)vkgl.lampList.size();
 	c.counts[3] = (uint32_t)vkr.frameSerial;
 	c.light[0] = r_vkGlowStrength.GetFloat();
+	c.own[0] = r_vkGlowScreens.GetFloat();
 	c.light[1] = r_vkGlowLampDistance.GetFloat();
 	c.light[2] = VK_GLOW_MOST_LIGHT;
 	c.light[3] = VK_GLOW_HISTORY;
@@ -438,8 +604,8 @@ bool VK_Glow_Prepare( const viewDef_t *view ) {
 					lamp = Min( lamp, away.Length() );
 				}
 				const idVec3 middle = box.GetCenter();
-				common->Printf( "  %5.0f units away at %.0f %.0f %.0f: %4u triangles, brightness %.2f, nearest lamp %.0f, %s\n", idMath::Sqrt( f.distance ),
-					middle[0], middle[1], middle[2], f.count, f.brightness, lamp, declManager->DeclByIndex( DECL_MATERIAL, (int)inst.material )->GetName() );
+				common->Printf( "  %5.0f units away at %.0f %.0f %.0f: %4u triangles, brightness %.2f, size %.0f, own light %.2f, nearest lamp %.0f, %s\n", idMath::Sqrt( f.distance ),
+					middle[0], middle[1], middle[2], f.count, f.brightness, f.size, f.ownLight, lamp, declManager->DeclByIndex( DECL_MATERIAL, (int)inst.material )->GetName() );
 			}
 		}
 	}
@@ -467,7 +633,7 @@ void VK_Glow_Upload( nvrhi::ICommandList *cmd, uint32_t &places, uint32_t &draws
 	cmd->writeBuffer( vkgl.constants, &vkgl.frameConstants, sizeof( vkgl.frameConstants ) );
 	cmd->writeBuffer( vkgl.surfaces, vkgl.list.data(), vkgl.list.size() * sizeof( vkGlowSurface_t ) );
 	if ( !vkgl.lampList.empty() ) {
-		cmd->writeBuffer( vkgl.lamps, vkgl.lampList.data(), vkgl.lampList.size() * sizeof( glowLamp_t ) );
+		cmd->writeBuffer( vkgl.lamps, vkgl.lampList.data(), vkgl.lampList.size() * sizeof( vkGlowLamp_t ) );
 	}
 	places = vkgl.frameConstants.counts[0];
 	draws = VK_GLOW_CELLS[0] * VK_GLOW_CELLS[1] * VK_GLOW_CELLS[2] * VK_GLOW_DRAWS;

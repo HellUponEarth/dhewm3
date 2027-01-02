@@ -375,6 +375,62 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 tetShape_s::origin`
 - member `idVec3[3] tetShape_s::rows`
 
+## neo/renderer/Caustics.cpp (ours)
+
+- typedef `typedef struct causticEntry_t causticEntry_t`
+- function `static bool R_Caustics_Fit( const idRenderEntityLocal *def, int surfaceNum, causticSurface_t &out )` The rectangle of surface surfaceNum of an entity; false when it is neither a liquid nor a pane, or has no rectangle that fits
+- function `static bool R_Caustics_FitPane( const srfTriangles_t *tri, const idVec3 &origin, const idMat3 &axis, causticSurface_t &out )` The flat rectangle around a pane's triangles. A pane that is a thin box has two large sides that face away from each other, so the normals are added up facing the way of the first.
+- function `static bool R_Caustics_FitWater( const idBounds &local, const idVec3 &origin, const idMat3 &axis, causticSurface_t &out )` Liquids lie level: the top of the surface's bounds (local: in the entity's space)
+- function `static float R_Caustics_Distance( const causticSurface_t &s, const idVec3 &p )` From a point to the nearest point of a surface's rectangle
+- function `static void R_Caustics_Keep( const idRenderEntityLocal *def, int surfaceNum, const causticSurface_t &surface, const idVec3 &viewOrigin, float farthest )` Into the list, which stays sorted by distance and drops the farthest when it is full
+- function `static void R_Caustics_Search( const idRenderWorldLocal *world, const idVec3 &viewOrigin, float farthest )` The liquid surfaces and panes of the entities around the viewer
+- function `struct causticsView_s *R_Caustics_AddView( viewDef_t *viewDef )` Front end, R_RenderView after the surfaces are added: the surfaces nearest to the viewer, in frame memory. NULL when there are none; views of mirrors and cameras, and worlds that are no level, get none.
+- variable `static const float[8] causticWaveNumbers` wave numbers and speeds of the water's wave trains relative to the longest one (the shader has the same wave numbers). Deep water waves: the speed grows with the square root of the wave number.
+- variable `static struct caustics`
+- member `causticEntry_t[64] entries` nearest first
+- member `const idRenderWorld *world`
+- member `idVec3 searchOrigin`
+- member `int numEntries`
+- member `int searchTime` renderView.time of the last search
+- constant `static const float CAUSTICS_BASE_SPEED` of the longest train, radians per second
+- constant `static const float CAUSTICS_MIN_EXTENT` half size: smaller surfaces make no ripples worth their cost
+- constant `static const float CAUSTICS_PANE_DEPTH` a pane's two sides are at most this far apart
+- constant `static const float CAUSTICS_SEARCH_MOVE` or once the viewer went this far
+- constant `static const int CAUSTICS_KEPT` surfaces of one search, the nearest ones
+- constant `static const int CAUSTICS_MAX_FIT_VERTS` of a surface that are looked at
+- constant `static const int CAUSTICS_SEARCH_MSEC`
+- cvar `r_vkCaustics "1"` light ripples from water and glass: water throws a moving net of light onto the walls above it and the floor below it, window panes leave faint bands of light behind them and a patch of light in front of them. 0 = none, as before
+- cvar `r_vkCausticsReach "384"` light ripples: how far from a liquid surface or a pane they show, in world units
+- cvar `r_vkCausticsSurfaces "8"` light ripples: the most liquid surfaces and panes that make them at once, the nearest ones
+- struct `struct causticEntry_t`
+- member `causticSurface_t causticEntry_t::surface`
+- member `const idRenderModel *causticEntry_t::model` compared only
+- member `float causticEntry_t::distance` from the viewer at the search
+- member `idMat3 causticEntry_t::axis`
+- member `idVec3 causticEntry_t::origin` of the entity when the rectangle was made
+- member `int causticEntry_t::entityIndex`
+- member `int causticEntry_t::surfaceNum`
+
+## neo/renderer/Caustics.h (ours)
+
+- enum `enum causticType_t`
+- typedef `typedef enum causticType_t causticType_t`
+- typedef `typedef struct causticSurface_t causticSurface_t`
+- typedef `typedef struct causticsView_s causticsView_t` what a view gets, in frame memory
+- constant `CAUSTIC_GLASS = 1` any direction, its waves are in the pane
+- constant `CAUSTIC_WATER = 0` level, its waves move
+- constant `const int CAUSTICS_MAX_SURFACES` Light ripples (caustics): the moving net of light that water throws onto the walls above it and the floor below it, and the faint bands and the patch of light that a window pane leaves on what is behind and in front of it. Tracing that light is expensive (see docs/Caustics.md), so normal play works it out instead. A liquid surface or a pane is one flat rectangle here. For a point that a lamp ...
+- constant `const int CAUSTICS_WAVES` wave trains of a surface. Mirrored in shaders/caustics.glsl
+- struct `struct causticSurface_t`
+- member `causticType_t causticSurface_t::type`
+- member `float[2] causticSurface_t::extents` half sizes along axis[0] and axis[1]
+- member `idMat3 causticSurface_t::axis` [0], [1]: along the sides, [2]: the normal
+- member `idVec3 causticSurface_t::center`
+- struct `struct causticsView_s` what a view gets, in frame memory
+- member `causticSurface_t[12] causticsView_s::surfaces`
+- member `float[8] causticsView_s::phases` of the water's wave trains now, 0 .. 2 pi
+- member `int causticsView_s::numSurfaces`
+
 ## neo/renderer/Cinematic.cpp
 
 - function `int JPEGBlit( byte *wStatus, byte *data, int datasize )`
@@ -645,6 +701,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const uint32_t DECAL_BODY` in the rest pose. Neither fades nor takes the material's decalInfo colors
 - constant `const uint32_t DECAL_DRIES` DECAL_BODY that does fade by the decalInfo
 - constant `const uint32_t DECAL_FREE` this slot has no decal
+- constant `const uint32_t DECAL_LEVEL` without DECAL_BODY: one that id put there, only for the rays. startTime = the part of 0..1 it covers
 - constant `const uint32_t DECAL_PATCH` with DECAL_SOAKED: a large one around a wound
 - constant `const uint32_t DECAL_PERSPECTIVE` info of a record: material | DECAL_* | fade depth / box depth as unorm16 &lt;&lt; 16 s and t are divided by z
 - constant `const uint32_t DECAL_POOL` blood on the floor; the shader makes the shape
@@ -733,6 +790,55 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idDecalVolumes::space_t::entity` -1 = the world
 - member `int idDecalVolumes::space_t::joint` -1 = the entity's own space
 - member `int idDecalVolumes::space_t::users` 0 = free
+
+## neo/renderer/DetailTextures.cpp (ours)
+
+- function `const detailKindInfo_t &R_DetailKindInfo( detailKind_t kind )`
+- function `idImage *R_DetailImage( detailKind_t kind )` NULL for DETAIL_NONE
+- function `int R_DetailKindForName( const char *name )` "metal" ...; "none" = DETAIL_NONE; unknown = DETAIL_AUTOMATIC
+- function `static float Detail_Fbm( float s, float t, int periodX, int periodY, int octaves, float gain, int seed )` Octaves of Detail_Noise, 0 to 1; s, t are 0 to 1 across the picture
+- function `static float Detail_Hash( int x, int y, int seed )` 0 to 1 for a lattice point
+- function `static float Detail_Height( detailKind_t kind, float s, float t, float &rough )` The height of a kind at s, t (0 to 1 across the picture), any range: R_GenerateDetailPicture brings it to a common one. rough gets what the spot adds to the roughness, -1 to 1.
+- function `static float Detail_Noise( float u, float v, int periodX, int periodY, int seed )` Smooth noise, 0 to 1, that repeats after periodX / periodY cells
+- function `static float Detail_Smoothstep( float a, float b, float x )`
+- function `static int Detail_Wrap( int i, int period )`
+- function `static void Detail_Cells( float s, float t, int period, int seed, float &nearest, float &second, float &random )` Scattered points, one per cell of a period x period grid: the distance (in cells) to the nearest and the second nearest one, and a random number (0 to 1) that belongs to the nearest
+- function `static void Detail_Scratches( float *height, int size, int count, int seed )` Thin straight grooves into a height field, most of them along one direction as on worn sheet metal
+- function `static void R_DetailClothImage( idImage *image )`
+- function `static void R_DetailImageFunction( idImage *image, detailKind_t kind )` One generator per kind, because idImageManager::ImageFromFunction's callback gets nothing but the image
+- function `static void R_DetailMetalImage( idImage *image )`
+- function `static void R_DetailPlasticImage( idImage *image )`
+- function `static void R_DetailRockImage( idImage *image )`
+- function `static void R_DetailSkinImage( idImage *image )`
+- function `static void R_DetailStoneImage( idImage *image )`
+- function `static void R_DetailWoodImage( idImage *image )`
+- function `void R_GenerateDetailPicture( detailKind_t kind, byte *pic, int size )` writes a kind's picture, size x size RGBA; the cloud test and R_InitDetailImages use it
+- function `void R_InitDetailImages( void )` makes the built-in pictures; idImageManager::Init
+- variable `static const detailKindInfo_t[8] detailKinds` size: the player's eye comes no nearer to a wall than 16 units, where a pixel of a 1080p picture covers a sixtieth of a unit. A texel of these 512 pictures is a hundredth to a twentieth: four times finer than the remade base textures, fifteen times finer than id's, and still something the screen can show. strengths: it is the grain of the material, not a second painting over the texture. Tuned ...
+- variable `static idImage *[8] detailImages`
+- constant `const int DETAIL_IMAGE_SIZE` The built-in detail pictures (see DetailTextures.h). Each kind is a height field made from noise that repeats without a seam; its slopes become the normal tilt, its hollows the shade and the roughness. Start here: Detail_Height (what a kind looks like), detailKinds[] (how large and how strong)
+
+## neo/renderer/DetailTextures.h (ours)
+
+- enum `enum detailKind_t` Detail textures: a second, much finer picture that repeats over a surface and shows only when the eye is so close that the surface's own texture runs out of texels. It carries what a material looks like at arm's length: the scratches of metal, the pores of concrete and skin, the weave of cloth. The engine makes one picture per kind of material at startup (no game data, nothing to ship). A ...
+- typedef `typedef enum detailKind_t detailKind_t` Detail textures: a second, much finer picture that repeats over a surface and shows only when the eye is so close that the surface's own texture runs out of texels. It carries what a material looks like at arm's length: the scratches of metal, the pores of concrete and skin, the weave of cloth. The engine makes one picture per kind of material at startup (no game data, nothing to ship). A ...
+- typedef `typedef struct detailKindInfo_t detailKindInfo_t`
+- constant `DETAIL_CLOTH = 5` woven threads
+- constant `DETAIL_METAL = 1` fine scratches in all directions, a few pits
+- constant `DETAIL_NONE = 0`
+- constant `DETAIL_NUM_KINDS = 8`
+- constant `DETAIL_PLASTIC = 6` paint and plastic: orange peel
+- constant `DETAIL_ROCK = 3` rough, cracked
+- constant `DETAIL_SKIN = 4` creases between small cells, pores
+- constant `DETAIL_STONE = 2` concrete: grains and pores
+- constant `DETAIL_WOOD = 7` grain
+- constant `const int DETAIL_AUTOMATIC` idMaterial::GetDetailKind(): no "detailKind" keyword, the renderer picks
+- struct `struct detailKindInfo_t`
+- member `const char *detailKindInfo_t::name` of the "detailKind" keyword
+- member `float detailKindInfo_t::normal` how strongly it tilts the normal, shades the colour and changes the roughness
+- member `float detailKindInfo_t::roughness`
+- member `float detailKindInfo_t::shade`
+- member `float detailKindInfo_t::size` units of the world one repeat covers
 
 ## neo/renderer/EffectSystem.cpp (ours)
 
@@ -912,6 +1018,19 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idEffectSystem::SetCallbacks( const fxCallbacks_t *callbacks )`
 - method `virtual void idEffectSystem::Stop( fxHandle_t handle, int time )` stops spawning; live particles finish their life
 
+## neo/renderer/Eyes.cpp (ours)
+
+- function `bool R_Eye_IsLit( const idMaterial *material )` true if the material is drawn as a lit eye now
+- function `void R_Eye_SetVertexes( const idMaterial *material, idDrawVert *ac, const int *verts, int numVerts, const idVec3 &origin, const idVec3 &dir, const idVec3 &across, const idVec3 &up )` one eye of R_EyeballDeform(): verts are the vertexes of its patch in ac, origin the middle of the eyeball, dir where it looks, across and up the directions of its texture coordinates
+- constant `static const float EYE_BALL_SCALE` the patch is flat and lies in the opening of the lids; the ball it stands for is a little larger than the patch is far from its middle, or the corners of the eye would face sideways
+- cvar `r_eyes "1"` eyes of characters with a clear, wet front and the iris behind it. 0 = the flat picture of an iris, as in the original, at no cost
+
+## neo/renderer/Eyes.h (ours)
+
+- constant `const float EYE_IRIS_RADIUS` Realistic eyes: a clear, wet front with the iris behind it. The eyes of the game's heads are a small patch in the opening between the lids with "deform eyeBall": a picture of the iris on white, turned towards the joint the eye looks at and multiplied over the white that is painted on the skin. It has no light of its own, so an eye never glints. With r_eyes the patch is a lit, solid surface ...
+- constant `const float EYE_IRIS_RANGE` color[2] 255 = an iris of this radius
+- constant `const float EYE_RADIUS_RANGE` color[0] 255 = an eyeball of this radius
+
 ## neo/renderer/FrameInterpolation.cpp (ours)
 
 - function `const renderEntity_s *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_s &copy )` the joints to skin the entity with in this frame; clears its dynamic model when that shows another pose
@@ -952,17 +1071,23 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/GlassReflections.cpp (ours)
 
+- typedef `typedef struct giMonster_t giMonster_t` an animated model outside the screen that only the bounce light asks for
 - function `bool R_IsReflectiveGlass( const drawSurf_t *surf )` A drawn surface that gets a traced reflection
-- function `bool R_IsWindowGlass( const drawSurf_t *surf )` Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a picture or a screen, which must stay readable, and nothing that a character wears.
+- function `bool R_IsWindowGlass( const drawSurf_t *surf )` Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail)
+- function `bool R_IsWindowPane( const idMaterial *material, const idRenderModel *model )` A material on a model that makes a pane one looks through. Not the glass over a picture or a screen, which must stay readable, and nothing that a character wears. The caller asks R_GlassReflectStage() whether it is glass at all.
 - function `idImage *R_GlassDirtImage( void )` NULL: there is none
 - function `int R_GlassReflectStage( const idMaterial *material )` The stage of a glass material that the traced reflection replaces, GLASS_ADD_STAGE when the material has none and the reflection goes on top, GLASS_NONE when it isn't glass.
 - function `static bool R_GetScreenColor( const idUserInterface *gui, idVec3 &color )`
+- function `static bool R_IsAnimatedEntity( const idRenderEntityLocal *def )` Its surfaces are made anew for every pose: monsters, people, bodies, machines with bones
 - function `static bool R_IsFramedPicture( const idMaterial *material )` id's posters hang in frames; only one of them has a reflection stage. The D3R texture mod keeps the names.
 - function `static bool R_IsGlassName( const char *name )`
+- function `static bool R_IsStandInLamp( const idRenderLightLocal *light )` The relit levels have a small lamp at every sign, panel and screen, named d3r_glow_* and d3r_screen_*. Names stay in the game code, but those lamps are all made alike: a round light without an offset, with the plainest light image and up to 112 units of reach. The guide lamps have fixtures of their own and are 16, 32 or 64. A few of id's lamps look the same, so a glowing surface has to be ...
 - function `static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader, idVec3 &color )` The colour of an entity's gui surface; false = dark or not known
 - function `static bool R_ViewHasGlass( const viewDef_t *view )`
+- function `static int R_CompareGIMonsters( const void *a, const void *b )`
 - function `static int R_FindGlassStage( const idMaterial *material )`
 - function `static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui )`
+- function `static void R_AddGlowLamps( viewDef_t *view, const idList<idRenderLightLocal *> &lights, float distance )` The light entities around the view, for the glowing surfaces that must not light a spot a second time (vk_glow.cpp). Not the view's own lights: a lamp out of sight must not wake the surface beside it. A lamp that is switched off counts for some seconds more, or a pair of a pulsing lamp and its glow would take turns.
 - function `static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool forGI )` Off screen, or on screen with some of its surfaces culled + for whom the entity is collected
 - function `static void R_AddReflectionLight( idRenderLightLocal *light )`
 - function `void R_InitScreenColor( void )` registers the service
@@ -976,12 +1101,18 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static struct screenGlow_t[256] screenGlows`
 - constant `static const float SCREEN_LIGHT` A screen is the brightest thing around it, but its picture is stored no brighter than white paint in the light. The room gets this many times the picture's light; reflections show the screen as the eye sees it.
 - constant `static const int SCREEN_GLOWS` a level has a few dozen; when two share a slot the last one drawn wins
+- cvar `r_vkGIMonsterDistance "512"` how far from the view animated models outside the screen still count in the bounce light (world units)
+- cvar `r_vkGIMonsterMax "12"` most animated models outside the screen that count in the bounce light, the nearest first
+- cvar `r_vkGIMonsters "1"` monsters, people and other animated models outside the screen block and reflect the bounce light (needs r_vkGIWorld); 0 = only the ones on screen
 - cvar `r_vkGIWorld "1"` bounce light also comes from the surroundings outside the screen (needs r_vkGIMode 1 or 2); 0 = only what the view and its lights reach
 - cvar `r_vkGIWorldDistance "1024"` how far from the view things outside the screen are still collected for the bounce light (world units)
 - cvar `r_vkGlassDetail "1"` window glass bends the view, is dirty and has frosted edges, 0 = only the reflections (needs r_vkGlassReflections)
 - cvar `r_vkGlassDirtTexture "textures/glass/window_dirt"` tiling picture of the dirt on windows: red = dirt, green = roughness; read at level load, windows get computed dirt without it
 - cvar `r_vkGlassReflectDistance "1536"` how far from the view things outside the screen are still collected for glass reflections (world units)
 - cvar `r_vkScreenGlow "1"` monitors and panels light the room and show in reflections: brightness, 0 = off (needs r_vkGIMode 1 or 2)
+- struct `struct giMonster_t` an animated model outside the screen that only the bounce light asks for
+- member `float giMonster_t::distance` squared, from the view to the nearest point of its bounds
+- member `idRenderEntityLocal *giMonster_t::def`
 - method `void idRenderWorldLocal::AddGlassReflections( void )` Fills viewDef->reflectionSurfs and reflectionLights when the view shows reflective glass. After the view's own surfaces and lights are known.
 - struct `struct screenGlow_t`
 - member `const idUserInterface *screenGlow_t::gui`
@@ -993,14 +1124,18 @@ Made by tools/api/api.py, see [README](README.md).
 - function `const float *R_MD5_TraceVerts( const srfTriangles_t *tri, md5TraceCache_t &cache, int group )` the vertexes of a group in this pose, in rows of ( numVerts + 3 ) & ~3
 - function `idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum )` One vertex of the pose, for overlays
 - function `static bool R_MD5_GpuMaterial( const idMaterial *shader )`
-- function `static bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::traceGroup_t &group, idBounds &bounds, const idJointMat *joints, float scale, float margin, const idVec3 &start, const idVec3 &end, float &fraction )`
+- function `static bool R_MD5_WantsWrinkles( const deformInfo_t *deform )` The mesh is to be packed with the rest lengths of its skin
+- function `static bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::traceGroup_t &group, idBounds &bounds, const idJointMat *joints, float scale, const md5Skin_t *skin, float jointBlend, float margin, const idVec3 &start, const idVec3 &end, float &fraction )`
+- function `static float R_BlendReach( const idVec4 *weights, const int *weightIndex, int first, int count )` How far joint blending moves this vertex at most. A vertex between two bones is a point on a sphere around the joint between them, and so is the place either bone alone would carry it to: blending moves it along the sphere instead of along the line between the two, never further from that line than the radius. The joint is the origin of the bone further from the root, and parents come before ...
+- function `static float R_BoxReach( const md5GpuMesh_t::jointBox_t &box, const md5Skin_t *skin, const float jointBlend )` For this pose. The reach is for a joint turned half way round against the one next to it, and an elbow rarely bends that far: the distance between the sphere and the line grows with 1 - cos( half the angle ), which is what the two quaternions tell. A tenth of the reach at 50 degrees, a third at 90.
+- function `static md5GpuMesh_t::jointBox_t &R_TraceBox( std::vector<md5GpuMesh_t::jointBox_t> &boxes, size_t firstBox, int joint )` The box of this joint in a group that starts at firstBox
 - function `static std::shared_ptr<md5GpuMesh_t> R_FindGpuMesh( const deformInfo_t *deform, uint32_t generation, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )`
 - function `static uint32_t R_FloatBits( float f )`
 - function `static uint32_t R_SpreadBits( uint32_t v )` 10 bits, two zeros between them
-- function `static void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox_t &box, const idJointMat *joints, const float scale )` The box of a joint's weights in the space of the model
-- function `static void R_AddTraceBoxes( std::vector<md5GpuMesh_t::jointBox_t> &boxes, size_t firstBox, int joint, const idBounds &bounds )`
+- function `static void R_AddBoxVertex( md5GpuMesh_t::jointBox_t &box, const idVec4 *weights, const int *weightIndex, int first, int count, int weight, float reach )` What a vertex with these weights adds to the box of one of its joints
+- function `static void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox_t &box, const idJointMat *joints, const float scale, const float reach )` The box of a joint's weights in the space of the model
 - function `static void R_BuildTraceGroups( md5GpuMesh_t &mesh, const glIndex_t *indexes, int numIndexes, const idVec4 *weights, const int *weightIndex )` Once per mesh, main thread. Triangles of the same joint that lie next to each other in the space of that joint stay together in every pose, which is what keeps the boxes small.
-- function `static void R_JointBoxBounds( idBounds &bounds, const md5GpuMesh_t::jointBox_t *boxes, uint32_t numBoxes, const idJointMat *joints, const float scale )` All boxes of a group. The callers leave room for rounding
+- function `static void R_JointBoxBounds( idBounds &bounds, const md5GpuMesh_t::jointBox_t *boxes, uint32_t numBoxes, const idJointMat *joints, const float scale, const md5Skin_t *skin, const float jointBlend )` All boxes of a group. The callers leave room for rounding
 - function `static void R_PackGpuMesh( md5GpuMesh_t &mesh, const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` Everything skin.comp needs, so that it can do what TransformVerts() and R_DeriveTangents() do: the normals still come from the posed triangles, not from rotated normals of the bind pose, and look the same as before.
 - function `std::shared_ptr<md5GpuMesh_t> R_MD5_GpuMesh( const deformInfo_t *deform, const idMaterial *shader, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` for Model_md5.cpp. The packed mesh, NULL = pose this one on the CPU
 - function `std::shared_ptr<md5GpuMesh_t> R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` the packed mesh for a trace, whatever its material is
@@ -1008,7 +1143,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void R_MD5_ForgetDeformInfo( const struct deformInfo_s *deform )`
 - function `void R_MD5_FreePose( srfTriangles_t *tri )`
 - function `void R_MD5_PoseOnCpu( const srfTriangles_t *tri )` Brings tri->verts up to date, as idMD5Mesh::SkinSurfacesJob() does. Nothing to do for any other surface.
-- function `void R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform, const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights )` keeps the pose with a surface that has its counts and indexes, and sets the bounds
+- function `void R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform, const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights, const std::shared_ptr<const md5Skin_t> &skin, float jointBlend )` keeps the pose with a surface that has its counts and indexes, and sets the bounds
 - function `void R_MD5_PrepareMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords )` A torn body gets a new mesh with every hit, and the next shot at it had to pack that mesh and sort its triangles into groups on the main thread: 8 ms for a monster of 50,000 triangles. The thread that made the mesh does it instead.
 - variable `static bool gpuPosesAllowed`
 - variable `static int packFrame`
@@ -1029,6 +1164,9 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/renderer/GpuSkinning.h (ours)
 
+- typedef `typedef std::vector<idJointDualQuat> md5Skin_t` Joint blending (r_jointBlend): what each joint did since the pose the weights were made in. One per pose of a model, shared by its meshes.
+- variable `idCVar r_vkSkinWrinkles` skin folds where an animation presses it together and tightens where it is stretched: faces, necks, elbows, knees, of people and monsters. Needs r_vkGpuSkinning 1. 0 = off, the former picture
+- constant `const int MD5_BOX_PARTNERS`
 - constant `const int MD5_TRACE_GROUP` triangles
 - struct `struct md5GpuMesh_t` what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
 - method `md5GpuMesh_t::md5GpuMesh_t( const md5GpuMesh_t & )`
@@ -1055,9 +1193,13 @@ Made by tools/api/api.py, see [README](README.md).
 - member `uint32_t md5GpuMesh_t::triangleOffset` in words
 - member `uint32_t md5GpuMesh_t::vertexOffset` in words
 - member `uint32_t md5GpuMesh_t::weightOffset` in words
+- member `uint32_t md5GpuMesh_t::wrinkleOffset` of the rest lengths (deformInfo_t::restMetric), 0 = packed without: r_vkSkinWrinkles was 0
 - struct `struct md5GpuMesh_t::jointBox_t` box of the weights' offsets in the space of each joint, for bounds without posing
+- member `float md5GpuMesh_t::jointBox_t::reach` joint blending carries a vertex out of the box, see R_BlendReach how far at most
 - member `idBounds md5GpuMesh_t::jointBox_t::bounds`
 - member `int md5GpuMesh_t::jointBox_t::joint`
+- member `int md5GpuMesh_t::jointBox_t::numPartners` the joints that share a vertex with this one, -1 = more than fit
+- member `int[6] md5GpuMesh_t::jointBox_t::partners`
 - struct `struct md5GpuMesh_t::traceGroup_t` made at the first trace. The triangles in groups that lie close together, each with the boxes of its own weights: a trace skips a group without posing any of its vertexes.
 - member `uint32_t md5GpuMesh_t::traceGroup_t::firstBox` traceBoxes
 - member `uint32_t md5GpuMesh_t::traceGroup_t::firstTri` traceTris, and three traceCorners each
@@ -1068,10 +1210,12 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct md5Pose_t`
 - member `const idVec4 *md5Pose_t::weights` the mesh's own arrays, for posing on the CPU. They live as long as tri->indexes, which is the mesh's as well.
 - member `const int *md5Pose_t::weightIndex`
+- member `float md5Pose_t::jointBlend` r_jointBlend of this pose, 0 without skin
 - member `float md5Pose_t::skinScale` 0 = none
 - member `int md5Pose_t::numSourceVerts`
 - member `int md5Pose_t::numWeights`
 - member `std::atomic<bool> md5Pose_t::onCpu` tri->verts has this pose too
+- member `std::shared_ptr<const md5Skin_t> md5Pose_t::skin` NULL = the joints blend as matrices only
 - member `std::shared_ptr<md5GpuMesh_t> md5Pose_t::mesh`
 - member `std::unique_ptr<md5TraceCache_t> md5Pose_t::trace` NULL = traces keep nothing
 - member `std::vector<idJointMat> md5Pose_t::joints`
@@ -1083,10 +1227,12 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/renderer/GuiModel.cpp
 
 - function `void R_QuadFor2D( idDrawVert[4] verts, glIndex_t[6] indexes, float x, float y, float w, float h, float s1, float t1, float s2, float t2 )` the corners of a flat picture for idRenderSystem::DrawStretchPic
+- variable `idCVar r_vkGlowLights` path tracing: glowing surfaces (signs, light panels, stair lights) are lights with their own shape, color and shadows. 0 = only the rays that happen to hit one bring its light, as before
+- variable `idCVar r_vkPathTracing` path trace the main view's lighting (ReSTIR direct light, indirect bounces, own denoiser; Vulkan, needs r_vkGI)
 - method `idGuiModel::idGuiModel( void )`
 - method `void idGuiModel::AdvanceSurf( void )`
 - method `void idGuiModel::AppendToSurf( const idDrawVert *newVerts, const glIndex_t *newIndexes, int vertCount, int indexCount )`
-- method `void idGuiModel::AverageColor( idVec3 &color ) const` What the panel looks like from across the room: every rectangle covers its share of the 640x480 page with its picture's mean colour.
+- method `void idGuiModel::AverageColor( idVec3 &color ) const` What the panel looks like from across the room: every rectangle covers its share of the 640x480 page with its picture's mean colour. Static and the like draw a mask into the alpha of the page first and then their noise through it. Without the mask the noise counts for the whole page and a red sign is a grey one. Only the glowing surfaces of the path tracer look at it, the lights of the normal ...
 - method `void idGuiModel::Clear( void )` Begins collecting draw commands into surfaces
 - method `void idGuiModel::DrawStretchPic( const idDrawVert *verts, const glIndex_t *indexes, int vertCount, int indexCount, const idMaterial *hShader, bool clip, float min_x, float min_y, float max_x, float max_y )`
 - method `void idGuiModel::DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *hShader )` x/y/w/h are in the 0,0 to 640,480 range
@@ -1796,6 +1942,109 @@ Made by tools/api/api.py, see [README](README.md).
 - member `srfTriangles_t *surfaceInteraction_t::ambientTris` so we can check ambientViewCount before adding lightTris, and get at the shared vertex cache
 - member `srfTriangles_t *surfaceInteraction_t::lightTris` if lightTris == LIGHT_TRIS_DEFERRED, then the calculation of the lightTris has been deferred, and must be done if ambientTris is visible
 
+## neo/renderer/LampShapes.cpp (ours)
+
+- typedef `typedef struct iesFile_t iesFile_t`
+- typedef `typedef struct lampDef_t lampDef_t` Lamps named by hand (the .txt files in lamps/)
+- typedef `typedef struct lampGlow_t lampGlow_t` the glowing part of a model: its box in the model's space
+- typedef `typedef struct lampProfile_s lampProfile_t`
+- function `static bool FindMount( const idRenderLightLocal *light, const idVec3 &origin, idVec3 &aim )` The direction a lamp shines in is away from what it hangs on: the nearest wall, floor or ceiling of the level
+- function `static bool IES_Number( const char *&p, float &value )` The numbers of a photometric file are divided by blanks, commas or line ends, whichever the maker's program liked
+- function `static bool IES_Parse( const char *text, iesFile_t &ies, const char *&error )` IES LM-63, the versions of 1986, 1991, 1995 and 2002: they differ in their headings, which are skipped
+- function `static bool IsLampModel( const idRenderModel *model, const idBounds &glow )` FindFixture The lamp model this light sits in: the one whose glowing part is nearest. Level geometry is one model per room and has no lamps to tell apart, so its lights go by their material. Most lights of a level are no lamp at all: mappers put them where a door, a floor or a face needed light, often a hand's width in front of it. Whatever glows near such a light (a sign, a screen, a wall ...
+- function `static bool Profile_Normalize( lampProfile_t &profile, bool asWritten )` false: the lamp is dark
+- function `static bool StageGlows( const shaderStage_t *stage )` An added picture that takes no light: the way Doom 3's materials draw what shines by itself
+- function `static const idBounds &GlowBox( const idRenderModel *model )` Cleared when nothing of the model glows
+- function `static const idRenderEntityLocal *FindFixture( const idRenderLightLocal *light, idVec3 &glowCenter )`
+- function `static const lampDef_t *FindLampDef( const char *name )`
+- function `static const lampProfile_t *R_FindLampProfile( const char *name )` A built-in name or a file. NULL for "none", "" and whatever can't be read, which is said once.
+- function `static float IES_Candela( const iesFile_t &ies, float horizontal, float vertical )` horizontal: 0..360, vertical: 0..180. A file holds as much of the circle as the lamp needs: one plane for a round lamp, a quarter or a half for one that is the same on both sides.
+- function `static float Profile_Bulkhead( float horizontal, float vertical )` A bulb under a glass dome, on a wall or ceiling. The dome stands out from its wall and lights it around the lamp, weaker the flatter the light falls.
+- function `static float Profile_Downlight( float horizontal, float vertical )` A bulb deep in a can: a cone
+- function `static float Profile_Mounted( float vertical, float gain, float power, float floor, float from, float to )` 1 to the sides, 1 + gain straight out, and behind the lamp down to floor between the angles from and to
+- function `static float Profile_Panel( float horizontal, float vertical )` A flat glowing panel set into a ceiling: nothing gets behind it
+- function `static float Profile_Tube( float horizontal, float vertical )` A bare tube on a batten: evenly around the tube, and the batten shades what is right behind it
+- function `static float RoomAlong( const idRenderLightLocal *light, const idVec3 &dir )` How far a lamp may reach from origin along dir and against it, without its ends standing in a wall
+- function `static float Smooth( float from, float to, float x )` 1 below from, 0 above to
+- function `static int ParseAxis( idLexer &src )`
+- function `static void IES_Bracket( const idList<float> &angles, float value, int &low, int &high, float &frac )` The two entries of a rising list around value, and how far value is from the first to the second
+- function `static void MaterialShape( const idRenderLightLocal *light, lamp_t &lamp )` No model to measure: the words mappers gave their light materials. Sizes in lamp radii.
+- function `static void OrientShape( lamp_t &lamp, const idMat3 &axis, const idVec3 &size, int along, int across )` u, v from three axes and their sizes: a tube runs along the longest axis that lies flat against the mount, a panel faces away from it
+- function `static void ParseLampFile( const char *fileName )`
+- function `static void R_LampProfileImage( idImage *image )` Red: the root of the value, as the dim directions of a lamp need the finer steps. Squared again in LampProfile().
+- function `void R_Lamps_BeginMap( void )`
+- function `void R_Lamps_Clear( lamp_t &lamp )` A ball of the size R_LampRadius gives it, as bright in one direction as in another: what every lamp was
+- function `void R_Lamps_Resolve( idRenderLightLocal *light )` Sets light->lamp. Only for lights that have never moved: a swinging lamp, a muzzle flash or the flashlight would ask for the walls around it every frame, and stay the balls they were.
+- function `void R_ListLamps_f( const idCmdArgs &args )` What R_Lamps_Resolve made of the lights that were in view so far, to check the files in lamps/ against a level
+- variable `static const struct[4] builtinProfiles`
+- variable `static idHashIndex lampGlowHash`
+- variable `static idList<lampDef_t> lampDefs`
+- variable `static idList<lampGlow_t> lampGlows`
+- variable `static idList<lampProfile_t *> lampProfiles`
+- member `bool asWritten` its numbers are the light itself: 1 = what the point gave. Not scaled.
+- member `const char *name`
+- member `float (*)(float, float) candela`
+- constant `const float LAMP_FIT` of the way to a wall
+- constant `const float LAMP_FIXTURE_NEAR` a light this near to a lamp's glass is that lamp's, however small the glass
+- constant `const float LAMP_FIXTURE_REACH` nor from the glass of its fixture
+- constant `const float LAMP_MAX_GLASS` a model with more glowing surface than this is a wall, a floor or a screen
+- constant `const float LAMP_MAX_LENGTH`
+- constant `const float LAMP_MAX_RADIUS`
+- constant `const float LAMP_MOUNT_REACH` The lamp of a light a lamp hangs no further from its wall or ceiling
+- constant `const float LAMP_PROFILE_BACK` Profiles A profile is kept as a table of LAMP_PROFILE_WIDTH x LAMP_PROFILE_HEIGHT numbers and handed to the image manager as a generated image, so it survives a reload of the images like every other built-in one. Scale. A light of a level was tuned by eye as a point that shines the same all around, and a profile must leave a room as bright as it was. Two simple rules don't. With a mean of 1 ...
+- constant `const float LAMP_PROFILE_PEAK` the needle of a narrow spot is cut off here, 8 bits don't hold more
+- constant `const float LAMP_SURE_AHEAD` the glass of a lamp is no further than this on the room's side of its light
+- cvar `r_vkLampProfiles "1"` how much a lamp's light follows its measured profile (more under a ceiling lamp, less behind and beside it): 1 = as measured, 0 = the same in all directions
+- cvar `r_vkLampShapes "1"` lamps are tubes, panels and bulbs instead of balls: shadows soften along a tube and shiny surfaces show its shape; 0 = every lamp is a ball (needs r_vkLampSizes)
+- struct `struct iesFile_t`
+- member `idList<float> iesFile_t::candela` [horizontal * vertical.Num() + vertical]
+- member `idList<float> iesFile_t::horizontal`
+- member `idList<float> iesFile_t::vertical` 0 = straight down the lamp's direction, 180 = behind it
+- struct `struct lampDef_t` Lamps named by hand (the .txt files in lamps/)
+- member `bool lampDef_t::hasProfile`
+- member `bool lampDef_t::hasShape`
+- member `const lampProfile_t *lampDef_t::profile`
+- member `float lampDef_t::length` bulb: length is its diameter
+- member `float lampDef_t::width` bulb: length is its diameter
+- member `idStr lampDef_t::name` a model or a light material
+- member `int lampDef_t::across` axis 0..2, -1: the longest ones
+- member `int lampDef_t::along` axis 0..2, -1: the longest ones
+- member `lampShape_t lampDef_t::shape`
+- struct `struct lampGlow_t` the glowing part of a model: its box in the model's space
+- member `const idRenderModel *lampGlow_t::model`
+- member `idBounds lampGlow_t::box`
+- struct `struct lampProfile_s`
+- member `float lampProfile_s::scale`
+- member `float[128][64] lampProfile_s::table` 0..scale
+- member `idImage *lampProfile_s::image`
+- member `idStr lampProfile_s::imageName`
+- member `idStr lampProfile_s::name`
+
+## neo/renderer/LampShapes.h (ours)
+
+- enum `enum lampShape_t`
+- typedef `typedef enum lampShape_t lampShape_t`
+- typedef `typedef struct lamp_s lamp_t`
+- constant `LAMP_BULB = 0`
+- constant `LAMP_PANEL = 2`
+- constant `LAMP_TUBE = 1`
+- constant `const int LAMP_PROFILE_HEIGHT`
+- constant `const int LAMP_PROFILE_WIDTH` size of a profile image: horizontal angle 0..360 by vertical angle 0..180, both ends included
+- struct `struct lamp_s`
+- member `bool lamp_s::relative` halfU, halfV count in lamp radii (R_LampRadius): nothing was there to measure
+- member `float lamp_s::halfU`
+- member `float lamp_s::halfV`
+- member `float lamp_s::maxU` in units, what fits between the walls around the lamp
+- member `float lamp_s::maxV` in units, what fits between the walls around the lamp
+- member `float lamp_s::profileScale` what the brightest texel of the image stands for
+- member `float lamp_s::radius` of a bulb, half the thickness of a tube; &lt; 0: R_LampRadius decides
+- member `idImage *lamp_s::profile` NULL: the same in all directions
+- member `idVec3 lamp_s::aim` the direction the lamp is mounted in, zero: not known
+- member `idVec3 lamp_s::side` horizontal zero of the profile, at right angles to aim
+- member `idVec3 lamp_s::u` unit length: along the tube, the two sides of a panel
+- member `idVec3 lamp_s::v` unit length: along the tube, the two sides of a panel
+- member `lampShape_t lamp_s::shape`
+
 ## neo/renderer/LevelDecals.cpp (ours)
 
 - function `bool R_AddDecalShapes( const modelSurface_t &surf, idRenderModel *model )` Many decals are far from the proportions of their picture, which turns round drops of blood into stripes. A material can have versions of its picture for other proportions, named after them: textures/decals/splat6_1x2, _1x1, _2x1 and so on (width x height on the wall, 1x8 to 8x1; tools/d3r/blood.py makes them). Adds the surface to the model with the version that fits each of its decals best, ...
@@ -1809,14 +2058,18 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `static const char *[7] shapeNames`
 - constant `const float FLAT_NORMAL` cosine, 2 degrees
 - constant `const float OVERLAP` neighbors share an edge, and that is no overlap
+- constant `const float RAY_DEPTH` units in front of and behind a decal where it is found: the walls have real relief
 - constant `const float SAME_PLANE` units
 - constant `const float SAME_ST` half a texel of a 512 texture
 - constant `const float SAME_WALL` decals closer than this can cover the same pixel
+- constant `const int MAX_RAY_MATERIALS` the others are for the decals of the fights
+- constant `const int MAX_RAY_REPEATS` boxes of one piece, whose picture can repeat
 - constant `const int NUM_SHAPES`
 - constant `const int SQUARE_SHAPE` each one is twice as wide as the one before
 - cvar `r_decalShapes "1"` level decals that are stretched use the version of their picture with the right proportions, when their material has any; read when a level is loaded, 0 = always the original
 - method `const levelDecalPiece_t *idLevelDecals::Find( const srfTriangles_t *tri, int &numPieces ) const` the pieces of a surface in the order of its indexes, NULL = none of the level's
-- method `void idLevelDecals::AddSurface( const srfTriangles_t *tri, bool numbers )`
+- method `void idLevelDecals::AddRayVolumes( void )` A box shows its picture once, from 0 to 1. A piece whose picture repeats gets one box per repeat, and what the piece leaves out of each goes along as four bytes in startTime, which a decal that never fades doesn't need.
+- method `void idLevelDecals::AddSurface( const modelSurface_t *surf, bool numbers )`
 - method `void idLevelDecals::Build( const idList<const idRenderModel *> &models )` models: one for each area
 - method `void idLevelDecals::Clear( void )`
 - method `void idLevelDecals::PrintStats( void ) const`
@@ -1827,23 +2080,70 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int LEVEL_DECAL_LAYERS` Level decals: the grime, edge wear and signs that the mapper put on the walls. They never move, so all that a pixel has to know is which one lies on it: one byte (Vulkan/vk_level_decals.cpp). A number stands for a piece, a flat run of triangles with one way of laying its texture out, whose texture coordinates are therefore two dot products with the position. The pieces are found once, when the ...
 - class `class idLevelDecals` All level decals of a map, and the list of flat pieces that stands for them.
 - typedef `typedef struct surface_t idLevelDecals::surface_t`
+- method `const idList<const idMaterial *> &idLevelDecals::RayMaterials( void ) const`
+- method `const idList<decalBox_t> &idLevelDecals::RayBoxes( void ) const`
+- method `const idList<decalVolume_t> &idLevelDecals::RayVolumes( void ) const`
 - method `static int idLevelDecals::Key( const srfTriangles_t *tri )`
+- method `uint32_t idLevelDecals::RayId( void ) const` The boxes for the rays. They are all there is until the next level, which has another id. The materials are counted from the end of the table that both kinds of boxes share: the first one is MAX_DECAL_MATERIALS - 1.
 - member `idHashIndex idLevelDecals::hash`
+- member `idList<const idMaterial *> idLevelDecals::rayMaterials`
+- member `idList<decalBox_t> idLevelDecals::rayBoxes` the same indexes
+- member `idList<decalVolume_t> idLevelDecals::rayVolumes`
 - member `idList<levelDecalPiece_t> idLevelDecals::pieces`
 - member `idList<surface_t> idLevelDecals::surfaces`
+- member `uint32_t idLevelDecals::rayId`
 - struct `struct idLevelDecals::surface_t`
+- member `const idMaterial *idLevelDecals::surface_t::material`
 - member `const srfTriangles_t *idLevelDecals::surface_t::tri`
 - member `int idLevelDecals::surface_t::firstPiece`
 - member `int idLevelDecals::surface_t::numIndexes`
 - member `int idLevelDecals::surface_t::numPieces`
 - struct `struct levelDecalPiece_t`
+- member `bool levelDecalPiece_t::flat` s, t and plane hold for all of it
 - member `float[4] levelDecalPiece_t::plane` the normal points out of the wall
 - member `float[4] levelDecalPiece_t::s` dot( row, vec4( position, 1 ) ), world space
 - member `float[4] levelDecalPiece_t::t` dot( row, vec4( position, 1 ) ), world space
 - member `idBounds levelDecalPiece_t::bounds`
+- member `idVec2[2] levelDecalPiece_t::st` smallest and largest texture coordinates
 - member `int levelDecalPiece_t::firstIndex`
 - member `int levelDecalPiece_t::layer` which byte its number goes into, -1 = always a mesh
 - member `int levelDecalPiece_t::numIndexes`
+
+## neo/renderer/LevelMood.cpp (ours)
+
+- typedef `typedef struct namedMood_t namedMood_t`
+- function `levelMood_t R_LevelMood( const char *mapName, float amount )` the mood of a level (the name of its map, with or without folder), amount 0 = none, 1 = as written
+- function `static const namedMood_t *Mood_Find( const char *mapName )` NULL = the level has none
+- function `static idVec3 Mood_Tint( const idVec3 &tint, float amount )` The share of a tint, brought to the brightness of white
+- function `static void Mood_Load( void )`
+- function `static void Mood_Parse( const char *text, int length, const char *fileName )` Entries of the same name replace earlier ones. A broken file gives a warning and keeps what was read before it.
+- function `static void R_LevelMood_f( const idCmdArgs &args )`
+- function `static void R_ReloadLevelMoods_f( const idCmdArgs &args )`
+- function `static void R_WriteLevelMoods_f( const idCmdArgs &args )` Never over a file that is there: it may hold the player's own moods
+- function `void R_LevelMood_Init( void )` the commands reloadLevelMoods, writeLevelMoods and levelMood
+- variable `static bool moodsLoaded`
+- variable `static const char[15] MOOD_FILE`
+- variable `static const char[3259] MOOD_BUILT_IN` Where to start when a level should feel different: its line here, or the same name in levelmoods.txt. Doom 3, then Resurrection of Evil. Levels of other games and multiplayer maps have no mood.
+- variable `static const namedMood_t *moodOfLevel`
+- variable `static idList<namedMood_t> moods`
+- variable `static idStr moodLevel` the level the file was last read for
+- constant `static const levelMood_t MOOD_NONE`
+- cvar `r_vkLevelMoodTry ""` try a mood without a file: ten numbers, the shadows' red green blue, the middle tones', the highlights', the saturation
+- command `levelMood = R_LevelMood_f` prints the colour mood of a level
+- command `reloadLevelMoods = R_ReloadLevelMoods_f` reads levelmoods.txt again
+- command `writeLevelMoods = R_WriteLevelMoods_f` writes the engine's colour moods to levelmoods.txt, to change them there
+- struct `struct namedMood_t`
+- member `idStr namedMood_t::name`
+- member `levelMood_t namedMood_t::mood`
+
+## neo/renderer/LevelMood.h (ours)
+
+- typedef `typedef struct levelMood_t levelMood_t` The colour mood of a level: a tint for its shadows, its middle tones and its highlights, and how strong its colours are. Mars City is cold, the recycling plant sickly, hell red. The moods the engine knows are in LevelMood.cpp. A file levelmoods.txt in the game or mod folder changes them or adds levels, in the same words (the command writeLevelMoods writes one to start from): "delta" { ...
+- struct `struct levelMood_t` The colour mood of a level: a tint for its shadows, its middle tones and its highlights, and how strong its colours are. Mars City is cold, the recycling plant sickly, hell red. The moods the engine knows are in LevelMood.cpp. A file levelmoods.txt in the game or mod folder changes them or adds levels, in the same words (the command writeLevelMoods writes one to start from): "delta" { ...
+- member `float levelMood_t::saturation`
+- member `idVec3 levelMood_t::highlights`
+- member `idVec3 levelMood_t::mids`
+- member `idVec3 levelMood_t::shadows`
 
 ## neo/renderer/LiquidInteraction.h (ours)
 
@@ -2013,6 +2313,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const idMaterial *idMaterial::HairFor( const idMaterial *head ) const` this hair when a skin decl has turned HairOn() into head: another colour, or none
 - method `expOp_t *idMaterial::GetExpressionOp( void )`
 - method `float idMaterial::GetSubsurfaceStrength( void ) const` screen space skin scattering (r_sss, tr_postprocess.cpp). "subsurface" marks a material as skin, "subsurfaceParms &lt;strength> &lt;width>" sets how much light scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap &lt;image>" scales the strength per texel in the diffuse map's texture space (e.g. black for teeth, eyes, eyebrows), and "noSubsurface" stops r_sssAutoMaterials from ...
+- method `idImage *idMaterial::GetDetailImage( void ) const` NULL without "detailMap"
 - method `idImage *idMaterial::GetEditorImage( void ) const` gets an image for the editor to use
 - method `idImage *idMaterial::GetPBRImage( void ) const` white when the material only has pbrParms
 - method `idImage *idMaterial::GetSubsurfaceImage( void ) const` white when the material has no subsurfaceMap
@@ -2333,6 +2634,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const char *idMaterial::GetVirtualTexture( void ) const` name of the virtual texture ("virtualTexture &lt;name>" keyword) the light interactions sample when r_virtualTexture is on, NULL if the material has none.
 - method `const cullType_t idMaterial::GetCullType( void ) const` get cull type
 - method `const float *idMaterial::GetGpuDeformParms( void ) const` amplitude, frequency, height / length
+- method `const float *idMaterial::GetWeathering( void ) const` "weathering &lt;dust> &lt;grime> &lt;rust>", 0-1 each: how much of each the engine adds to this material instead of the guess from its name (Vulkan/vk_weather.cpp). NULL = not set.
 - method `const float idMaterial::GetSort( void ) const` get sort order
 - method `const idDecl *idMaterial::GetDeformDecl( void ) const` particle system to emit from surface and table for turbulent
 - method `const idMaterial *idMaterial::HairOn( void ) const` the skin of the head this hair grows on, NULL if the material doesn't name it
@@ -2346,23 +2648,33 @@ Made by tools/api/api.py, see [README](README.md).
 - method `const surfTypes_t idMaterial::GetSurfaceType( void ) const` gets name for surface type (stone, metal, flesh, etc.)
 - method `decalInfo_t idMaterial::GetDecalInfo( void ) const`
 - method `deform_t idMaterial::Deform( void ) const` DFRM_NONE, DFRM_SPRITE, etc
+- method `float idMaterial::EyeIrisRadius( void ) const` radius of the iris in that picture, in widths of the picture
 - method `float idMaterial::GetBlendContrast( void ) const`
 - method `float idMaterial::GetBlendLayerScale( int index ) const`
+- method `float idMaterial::GetDetailSize( void ) const` &lt;= 0: the kind's own
+- method `float idMaterial::GetDetailStrength( void ) const` 1 = as the kind is made
 - method `float idMaterial::GetDisplacementBias( void ) const`
 - method `float idMaterial::GetDisplacementScale( void ) const`
 - method `float idMaterial::GetEditorAlpha( void ) const`
 - method `float idMaterial::GetPBRMetalness( void ) const` &lt; 0: from the map
 - method `float idMaterial::GetPBRRoughness( void ) const` &lt; 0: from the map
 - method `float idMaterial::GetPolygonOffset( void ) const`
+- method `float idMaterial::GetShineFirst( void ) const`
+- method `float idMaterial::GetShineSecond( void ) const`
 - method `float idMaterial::GetSubsurfaceWidth( void ) const`
 - method `float idMaterial::GetSurfaceArea( void ) const`
 - method `float idMaterial::GetWetness( void ) const` "wetness &lt;0-1>", &lt; 0 = not set
+- method `float idMaterial::GetWrinkleDepth( void ) const` "wrinkles &lt;depth> [&lt;distance>]" scales how deep the folds of an animated model's skin get and how far apart they are (1 1 = as r_vkSkinWrinkleStrength and r_vkSkinWrinkleSize say), "noWrinkles" is depth 0. &lt; 0 = not set, the renderer decides by the material's name
+- method `float idMaterial::GetWrinkleDistance( void ) const`
 - method `gpuDeform_t idMaterial::GetGpuDeform( void ) const` wind motion of foliage and cloth, computed on the GPU by the Vulkan renderer every frame (vk_deform.cpp, r_vkDeform). The CPU deforms above stay as they are. "sway &lt;amplitude> &lt;frequency> &lt;height>": plants and trees bend in the wind, held at their base: the displacement grows with the square of the height above the model's lowest point, amplitude world units at &lt;height> units up. "flutter ...
 - method `idImage *idMaterial::LightFalloffImage( void ) const` NULL unless an image is explicitly specified in the shader with "lightFalloffShader &lt;image>"
 - method `idUserInterface *idMaterial::GlobalGui( void ) const` returns a idUserInterface if it has a global gui, or NULL if no gui
+- method `int idMaterial::EyeStage( void ) const` the stage with the picture of the iris that a lit eye takes the place of, -1 = not an eye
+- method `int idMaterial::GetDetailKind( void ) const` the fine second texture that shows up close (DetailTextures.h). "detailKind &lt;kind> [strength]" picks a built-in one (metal, stone, rock, skin, cloth, plastic, wood) or "none"; "detailMap &lt;image> [size]" brings the material's own, size = units of the world one repeat covers. detailKind_t, DETAIL_AUTOMATIC = not set
 - method `int idMaterial::GetEntityGui( void ) const`
 - method `int idMaterial::GetMeshDecalMode( void ) const` 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 - method `int idMaterial::GetNumBlendLayers( void ) const`
+- method `int idMaterial::GetShineKind( void ) const` shineKind_t, SHINE_UNSET (-1) without the keyword
 - method `int idMaterial::Spectrum( void ) const` spectrums are used for "invisible writing" that can only be illuminated by a light of matching spectrum
 - method `materialCoverage_t idMaterial::Coverage( void ) const` MC_OPAQUE, MC_PERFORATED, or MC_TRANSLUCENT, for interaction list linking and dmap flood filling The depth buffer will not be filled for MC_TRANSLUCENT surfaces FIXME: what do nodraw surfaces return?
 - method `void idMaterial::AddToSurfaceArea( float area )`
@@ -2398,19 +2710,28 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idMaterial::blendContrast`
 - member `float idMaterial::decalThickness` mm where the diffuse map is white
 - member `float idMaterial::decalTransmittanceDepth` mm, 0 = not a transmitting decal
+- member `float idMaterial::detailSize`
+- member `float idMaterial::detailStrength`
 - member `float idMaterial::displacementBias`
 - member `float idMaterial::displacementScale`
 - member `float idMaterial::editorAlpha`
+- member `float idMaterial::eyeIrisRadius` "eyeIris"
 - member `float idMaterial::pbrMetalness` &lt; 0 = from the map
 - member `float idMaterial::pbrRoughness` &lt; 0 = from the map
 - member `float idMaterial::polygonOffset`
+- member `float idMaterial::shineFirst`
+- member `float idMaterial::shineSecond`
 - member `float idMaterial::sort` lower numbered shaders draw before higher numbered
 - member `float idMaterial::subsurfaceStrength`
 - member `float idMaterial::subsurfaceWidth` scale of r_sssWidth
 - member `float idMaterial::surfaceArea` only for listSurfaceAreas
 - member `float idMaterial::wetness` Wet Rooms
+- member `float idMaterial::wrinkleDepth` Skin Wrinkles
+- member `float idMaterial::wrinkleDistance` Skin Wrinkles
 - member `float[3] idMaterial::gpuDeformParms`
+- member `float[3] idMaterial::weathering` dust, grime, rust; [0] &lt; 0 = not set
 - member `gpuDeform_t idMaterial::gpuDeform` GPU Deformation
+- member `idImage *idMaterial::detailImage` loaded with the material
 - member `idImage *idMaterial::editorImage` image used for non-shaded preview
 - member `idImage *idMaterial::lightFalloffImage`
 - member `idImage *idMaterial::pbrImage` loaded with the material
@@ -2418,6 +2739,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<float> idMaterial::blendLayerScales`
 - member `idList<hairLook_t> idMaterial::hairLooks` "hairWith"
 - member `idStr idMaterial::desc` description
+- member `idStr idMaterial::detailImageName` empty = no map of its own
 - member `idStr idMaterial::displacementImageName` Texture Relief (appended, so the game DLLs' view of the earlier members stays the same) image program, empty = none
 - member `idStr idMaterial::editorImageName` we defer loading of the editor image until it is asked for, so the game doesn't load up all the invisible and uncompressed images. If editorImage is NULL, it will atempt to load editorImageName, and set editorImage to that or defaultImage
 - member `idStr idMaterial::pbrImageName` PBR Materials empty = no map
@@ -2429,7 +2751,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idUserInterface *idMaterial::gui` non zero will draw gui, gui2, or gui3 from renderEnitty_t non-custom guis are shared by all users of a material
 - member `idVec3 idMaterial::decalTransmittance`
 - member `int idMaterial::contentFlags` content flags
+- member `int idMaterial::detailKind` Detail Textures
 - member `int idMaterial::entityGui` draw a gui with the idUserInterface from the renderEntity_t
+- member `int idMaterial::eyeStage`
 - member `int idMaterial::glassStage`
 - member `int idMaterial::materialFlags` material flags
 - member `int idMaterial::meshDecalMode` 1 force, -1 never, 0 automatic
@@ -2438,6 +2762,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idMaterial::numRegisters`
 - member `int idMaterial::numStages`
 - member `int idMaterial::refCount`
+- member `int idMaterial::shineKind`
 - member `int idMaterial::spectrum` for invisible writing, used for both lights and surfaces
 - member `int idMaterial::subsurfaceAutoGen` r_sssAutoMaterials generation the cached match belongs to
 - member `int idMaterial::surfaceFlags` surface flags
@@ -3039,6 +3364,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<idRenderModel *> idRenderModelManagerLocal::models`
 - member `idRenderModel *idRenderModelManagerLocal::beamModel`
 - member `idRenderModel *idRenderModelManagerLocal::defaultModel`
+- member `idRenderModel *idRenderModelManagerLocal::lightningModel` Electric Arcs
 - member `idRenderModel *idRenderModelManagerLocal::spriteModel`
 - member `idRenderModel *idRenderModelManagerLocal::trailModel`
 
@@ -3293,6 +3619,14 @@ Made by tools/api/api.py, see [README](README.md).
 - member `unsigned int iqmMesh_t::triangles`
 - member `unsigned int iqmMesh_t::vertexes`
 
+## neo/renderer/Model_lightning.cpp (ours)
+
+- constant `static const float LIGHTNING_REACH` Lightning model, "_LIGHTNING" id declared this class and never wrote it. It is an electric arc: forked, a new shape many times a second, and it lights what is around it. A beam entity with "lightning" "1" shows one between itself and its target, or from itself to the surfaces next to it if it has no target, like the end of a broken cable. The model has no triangles of its own. An arc is drawn ...
+- method `virtual bool idRenderModelLightning::IsLoaded( void ) const`
+- method `virtual dynamicModel_t idRenderModelLightning::IsDynamicModel( void ) const`
+- method `virtual idBounds idRenderModelLightning::Bounds( const struct renderEntity_s *ent ) const`
+- method `virtual idRenderModel *idRenderModelLightning::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
+
 ## neo/renderer/Model_liquid.cpp
 
 - function `static void R_LiquidHeightFieldImage( idImage *image )` Placeholder contents of a liquid height field image until the first simulation step uploads real data, and after a vid_restart / reloadImages: a flat normal at rest height. Uses the same red/alpha layout as the engine's normal maps (see R_FlatNormalImage).
@@ -3337,10 +3671,6 @@ Made by tools/api/api.py, see [README](README.md).
 - member `struct deformInfo_s *idMD5Mesh::deformInfo` used to create srfTriangles_t from base frames and new vertexes
 - class `class idRenderModelBeam : idRenderModelStatic` Beam model
 - class `class idRenderModelLightning : idRenderModelStatic` Lightning model
-- method `virtual bool idRenderModelLightning::IsLoaded( void ) const`
-- method `virtual dynamicModel_t idRenderModelLightning::IsDynamicModel( void ) const`
-- method `virtual idBounds idRenderModelLightning::Bounds( const struct renderEntity_s *ent ) const`
-- method `virtual idRenderModel *idRenderModelLightning::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel )`
 - class `class idRenderModelLiquid : idRenderModelStatic` Liquid model
 - member `bool idRenderModelLiquid::heightImageDirty`
 - member `bool idRenderModelLiquid::swActive` shallow water state is initialized and current
@@ -3396,6 +3726,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idRenderModelMD5::GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const`
 - member `idList<carveExtra_t> idRenderModelMD5::carveExtras` of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
 - member `idList<carveFlap_t> idRenderModelMD5::carveFlaps`
+- member `idList<idJointMat> idRenderModelMD5::skinBind` the inverse of every joint in the default pose, the pose the weights were made in. Empty = every vertex of the model follows one joint only, like the pistons of a machine.
 - member `idList<idJointQuat> idRenderModelMD5::defaultPose`
 - member `idList<idJointQuat> idRenderModelMD5::restPose` empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent, like defaultPose.
 - member `idList<idMD5Joint> idRenderModelMD5::joints`
@@ -4183,7 +4514,9 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct md5SkinBatch_t md5SkinBatch_t` while the batch is open, InstantiateDynamicModel() only allocates and queues its meshes. One job list then skins the meshes of every monster in view, so the cores share a crowd evenly instead of taking turns monster by monster. The snapshots have no vertexes and no bounds before the batch ends.
 - typedef `typedef struct md5SkinJob_s md5SkinJob_t`
 - typedef `typedef struct vertexWeight_s vertexWeight_t`
+- function `static std::shared_ptr<const md5Skin_t> R_MD5_SkinJoints( const idList<idJointMat> &skinBind, const struct renderEntity_s *ent, float &blend )` Once per pose of a model, for all its meshes. NULL = the joints blend as they always did. A body that is made fat or thin has no pose its weights agree in, so it is left alone.
 - function `void R_MD5_BeginSkinBatch( void )` Parallel Monsters (Model_md5.cpp)
+- function `void R_MD5_BlendJoints( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idJointDualQuat *skin, const float blend, const idVec4 *weights, const int *index )` For the vertexes that hang on more than one joint
 - function `void R_MD5_EndSkinBatch( void )`
 - function `void R_MD5_QueueSkinning( bool queue )` The batch is only open around the calls whose snapshots wait for R_MD5_EndSkinBatch(). An entity callback can instantiate a model for the game, which needs its vertexes at once and may free the model before the batch runs.
 - variable `static const char *MD5_SnapshotName`
@@ -4202,7 +4535,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end )` The compute half. Every job owns its srfTriangles_t; the mesh, deformInfo and joints are only read, so jobs never write shared memory.
 - method `void idMD5Mesh::BuildDeformInfo( const idList<int> &tris, const idJointMat *joints )` IQM Models
 - method `void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints )`
-- method `void idMD5Mesh::PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, struct md5SkinJob_s &job )` The serial half of posing a mesh: everything that allocates memory or updates shared counters. That includes the face planes R_DeriveTangents() would otherwise allocate on the job thread.
+- method `void idMD5Mesh::PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, const idJointDualQuat *skin, float jointBlend, struct md5SkinJob_s &job )` posing is split in a serial part that does every allocation and counter update, and a pure compute part that may run on a job thread skin = what the joints did since the default pose, NULL = id's blend of matrices
 - method `void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale )` Special transform to make the mesh seem fat or skinny. May be used for zombie deaths
 - method `void idMD5Mesh::TransformVerts( idDrawVert *verts, const idJointMat *joints )`
 - method `bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius, struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const` The game's traces went against the snapshot that is drawn. A monster that moved since needs a new one, and the snapshot is rebuilt in place, so the first sight check of a tic waited until the render thread, and with it the graphics card and vsync, had finished the frame before. That undid the frame pipelining in every fight. The surfaces are the ones that InstantiateDynamicModel() makes and ...
@@ -4224,6 +4557,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idRenderModelMD5::Print( void ) const`
 - method `virtual void idRenderModelMD5::PurgeModel( void )` frees all the data, but leaves the class around for dangling references, which can regenerate the data with LoadModel()
 - method `virtual void idRenderModelMD5::TouchData( void )` models that are already loaded at level start time will still touch their materials to make sure they are kept loaded
+- method `void idRenderModelMD5::BuildSkinBind( void )` Once the joints, the default pose and the meshes are there
 - method `void idRenderModelMD5::CalculateBounds( const idJointMat *joints )`
 - method `void idRenderModelMD5::DrawJoints( const renderEntity_t *ent, const struct viewDef_s *view ) const`
 - method `void idRenderModelMD5::ParseJoint( idLexer &parser, idMD5Joint *joint, idJointQuat *defaultPose )`
@@ -4233,9 +4567,12 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool md5SkinBatch_t::open`
 - member `idList<idRenderModelStatic *> md5SkinBatch_t::models` the snapshot each job belongs to
 - member `idList<md5SkinJob_t> md5SkinBatch_t::jobs`
+- member `std::vector<std::shared_ptr<const md5Skin_t>> md5SkinBatch_t::skins` kept until the jobs ran
 - struct `struct md5SkinJob_s`
 - member `bool md5SkinJob_s::deriveTangents`
+- member `const idJointDualQuat *md5SkinJob_s::skin` Joint Blending NULL = none
 - member `const idJointMat *md5SkinJob_s::joints`
+- member `float md5SkinJob_s::jointBlend`
 - member `float md5SkinJob_s::skinScale`
 - member `idMD5Mesh *md5SkinJob_s::mesh`
 - member `srfTriangles_t *md5SkinJob_s::tri`
@@ -4524,6 +4861,9 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_sssQuality "2"` Samples of the scattering kernel per pass: 1 = 7, 2 = 11, 3 = 17, 4 = 25 (cost scales linearly)
 - cvar `r_sssSkinTone "1"` For automatically detected materials (r_sssAutoMaterials), only texels whose diffuse color is a skin tone scatter, so clothes, hair and armor in the same texture stay sharp
 - cvar `r_sssStrength "1.0"` Overall amount of subsurface scattering (0 = none, 1 = the full skin profile)
+- cvar `r_sssTransmit "1"` Light through thin skin (needs r_sss and ray traced shadows): a lamp behind an ear, a hand, a nostril or a wing makes it glow red. Strength, 0 = off. GPU cost: one ray per pixel of skin that has a lamp behind it, and a second one where the flesh is thin enough
+- cvar `r_sssTransmitDepth "1.5"` Thickness of flesh, in world units (1 unit = about 1 inch), behind which only a faint red is left of a lamp; materials scale it with the width of subsurfaceParms
+- cvar `r_sssTransmitDistance "640"` View distance up to which skin lets light through; it fades out over the last quarter
 - cvar `r_sssWidth "0.35"` Largest distance light travels under the skin, in world units (1 unit = about 1 inch); materials scale it with subsurfaceParms
 - cvar `r_vkDecalJoin "1"` overlapping wet decals (lit decal materials with a pbrParms roughness up to 0.35, like blood) merge into one layer instead of being stacked
 - struct `struct progDef_t` Material programs Materials name ARB programs ("program", "vertexProgram", "fragmentProgram"). Nothing compiles them any more, but each name still gets a stable identifier, because the Vulkan back end recognizes the stock programs (heat haze, glass warp) by name to replace them with its own shaders.
@@ -4789,13 +5129,16 @@ Made by tools/api/api.py, see [README](README.md).
 - command `envshot = R_EnvShot_f` takes an environment shot
 - command `gfxInfo = GfxInfo_f` show graphics info
 - command `listGuis = R_ListGuis_f` lists guis
+- command `listLamps = R_ListLamps_f` lists the shapes and profiles of the lights seen so far
 - command `listModes = R_ListModes_f` lists all video modes
 - command `listRenderEntityDefs = R_ListRenderEntityDefs_f` lists the entity defs
 - command `listRenderLightDefs = R_ListRenderLightDefs_f` lists the light defs
+- command `listShine = R_ListShine_f` lists the materials in use that shine like brushed metal, lacquer or cloth, and why
 - command `makeAmbientMap = R_MakeAmbientMap_f` makes an ambient map
 - command `modulateLights = R_ModulateLights_f` modifies shader parms on all lights
 - command `regenerateWorld = R_RegenerateWorld_f` regenerates all interactions
 - command `reloadGuis = R_ReloadGuis_f` reloads guis
+- command `reloadShine = R_ReloadShine_f` reads the lists in shine/*.txt again
 - command `reloadSurface = R_ReloadSurface_f` reloads the decl and images for selected surface
 - command `reportImageDuplication = R_ReportImageDuplication_f` checks all referenced images for duplications
 - command `reportSurfaceAreas = R_ReportSurfaceAreas_f` lists all used materials sorted by surface area
@@ -4917,6 +5260,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual const renderEntity_t *idRenderWorldLocal::GetRenderEntity( qhandle_t entityHandle ) const`
 - method `virtual const renderLight_t *idRenderWorldLocal::GetRenderLight( qhandle_t lightHandle ) const`
 - method `virtual exitPortal_t idRenderWorldLocal::GetPortal( int areaNum, int portalNum )`
+- method `virtual float idRenderWorldLocal::Temperature( const idVec3 &point )` Room Temperature
 - method `virtual guiPoint_t idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 start, const idVec3 end ) const` checks a ray trace against any gui surfaces in an entity, returning the fraction location of the trace on the gui surface, or -1,-1 if no hit. this doesn't do any occlusion testing, simply ignoring non-gui surfaces. start / end are in global world coordinates.
 - method `virtual int idRenderWorldLocal::BoundsInAreas( const idBounds &bounds, int *areas, int maxAreas ) const` fills the *areas array with the number of the areas the bounds are in returns the total number of areas the bounds are in
 - method `virtual int idRenderWorldLocal::NumAreas( void ) const`
@@ -4924,6 +5268,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual int idRenderWorldLocal::PointInArea( const idVec3 &point ) const` PointInAreaNum Will return -1 if the point is not in an area, otherwise it will return 0 &lt;= value &lt; tr.world->numPortalAreas
 - method `virtual qhandle_t idRenderWorldLocal::AddEntityDef( const renderEntity_t *re )`
 - method `virtual qhandle_t idRenderWorldLocal::AddLightDef( const renderLight_t *rlight )`
+- method `virtual void idRenderWorldLocal::AddArcBurst( const arcBurst_t &burst )` Electric Arcs
 - method `virtual void idRenderWorldLocal::DebugArrow( const idVec4 &color, const idVec3 &start, const idVec3 &end, int size, const int lifetime )`
 - method `virtual void idRenderWorldLocal::DebugAxis( const idVec3 &origin, const idMat3 &axis )`
 - method `virtual void idRenderWorldLocal::DebugBounds( const idVec4 &color, const idBounds &bounds, const idVec3 &org, const int lifetime )`
@@ -4951,6 +5296,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idRenderWorldLocal::RemoveDecals( qhandle_t entityHandle )`
 - method `virtual void idRenderWorldLocal::RenderScene( const renderView_t *renderView )`
 - method `virtual void idRenderWorldLocal::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags )` Quake 4 renders its portal sky as a view of its own before the primary view. The flags reach the renderer through viewDef_t::renderView.q4.viewFlags.
+- method `virtual void idRenderWorldLocal::SetAreaTemperature( int areaNum, const float celsius, const char *roomName )`
 - method `virtual void idRenderWorldLocal::SetCharred( qhandle_t entityHandle, const float charred )` Spreading Fire
 - method `virtual void idRenderWorldLocal::SetRenderView( const renderView_t *renderView )` Sets the current view so any calls to the render world will use the correct parms.
 - method `virtual void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEntity_t *re )`
@@ -4980,6 +5326,7 @@ Made by tools/api/api.py, see [README](README.md).
 - enum `enum portalConnection_t`
 - typedef `typedef bool (*)(renderEntity_s *, const renderView_s *) deferredEntityCallback_t`
 - typedef `typedef enum portalConnection_t portalConnection_t`
+- typedef `typedef struct arcBurst_s arcBurst_t` what idRenderWorld::AddArcBurst() shows. Forked arcs jump from origin to the surfaces within reach and strike again and again for the duration, each stroke a new shape and a flash of light with shadows; between the strokes it is dark. Sparks that split in flight can leave with the first stroke.
 - typedef `typedef struct exitPortal_t exitPortal_t` is returned by idRenderWorld::GetPortal()
 - typedef `typedef struct guiPoint_t guiPoint_t` is returned by idRenderWorld::GuiTrace()
 - typedef `typedef struct modelTrace_s modelTrace_t` is for tracing vs. visual geometry
@@ -4993,6 +5340,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `Q4VIEW_DEFER_COMMAND_SUBMIT = 1` more views follow before the frame's commands go out
 - constant `Q4VIEW_PORTAL_SKY = 2` this view is the portal sky seen through SS_PORTAL_SKY surfaces
 - constant `Q4VIEW_PRIMARY_VIEW = 4` the player's main view
+- constant `const float ROOM_TEMPERATURE_BY_NAME` idRenderWorld::SetAreaTemperature()
 - constant `const float WALL_THROAT` how narrow a hole is at its narrowest, a part of its radius
 - constant `const float WALL_THROAT_DEPTH` and where that is, a part of its depth
 - constant `const int MAX_GLOBAL_SHADER_PARMS` shader parms
@@ -5023,6 +5371,19 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `static const int NUM_PORTAL_ATTRIBUTES`
 - macro `#define PROC_FILE_EXT` Render World
 - macro `#define PROC_FILE_ID` Render World
+- struct `struct arcBurst_s` what idRenderWorld::AddArcBurst() shows. Forked arcs jump from origin to the surfaces within reach and strike again and again for the duration, each stroke a new shape and a flash of light with shadows; between the strokes it is dark. Sparks that split in flight can leave with the first stroke.
+- member `bool arcBurst_s::crawl` the arcs run over the surface around origin instead of jumping off it
+- member `float arcBurst_s::light` of the flash: 1 = as a sparking panel of the level, 0 = none
+- member `float arcBurst_s::reach` how far the arcs jump (units)
+- member `float arcBurst_s::sparkSpeed` units per second, 0 = as the level's sparks
+- member `idVec3 arcBurst_s::color` of the arcs and their light
+- member `idVec3 arcBurst_s::dir` away from the surface, or the way a cable end points
+- member `idVec3 arcBurst_s::origin` a little off the surface, not in it
+- member `idVec3 arcBurst_s::sparkColor` more blue than red: electric sparks, else white hot metal that cools to orange
+- member `int arcBurst_s::duration` ms
+- member `int arcBurst_s::numArcs` 1 to 4, 0 = sparks only
+- member `int arcBurst_s::numSparks`
+- member `int arcBurst_s::startTime` game time (ms)
 - struct `struct exitPortal_t` is returned by idRenderWorld::GetPortal()
 - member `const idWinding *exitPortal_t::w` winding points have counter clockwise ordering seen from areas[0]
 - member `int exitPortal_t::blockingBits` PS_BLOCK_VIEW, PS_BLOCK_AIR, etc
@@ -5048,6 +5409,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual const renderEntity_t *idRenderWorld::GetRenderEntity( qhandle_t entityHandle ) const`
 - method `virtual const renderLight_t *idRenderWorld::GetRenderLight( qhandle_t lightHandle ) const`
 - method `virtual exitPortal_t idRenderWorld::GetPortal( int areaNum, int portalNum )` returns one portal from an area
+- method `virtual float idRenderWorld::Temperature( const idVec3 &point )` degrees Celsius of the air at a point, see renderer/RoomTemperature.h. 18 where nobody said anything. Appended last so the vtable order is unchanged.
 - method `virtual guiPoint_t idRenderWorld::GuiTrace( qhandle_t entityHandle, const idVec3 start, const idVec3 end ) const` Checks a ray trace against any gui surfaces in an entity, returning the fraction location of the trace on the gui surface, or -1,-1 if no hit. This doesn't do any occlusion testing, simply ignoring non-gui surfaces. start / end are in global world coordinates.
 - method `virtual idRenderModel *idRenderWorld::OwnModel( idRenderModel *model )` Entities share their models. This is a copy for one that gets dents, or the model itself if it is a copy already, and NULL if it can't have any. It belongs to the world, lasts as long as the level, and has the name of the shared one, for savegames.
 - method `virtual int idRenderWorld::BoundsInAreas( const idBounds &bounds, int *areas, int maxAreas ) const` fills the *areas array with the numbers of the areas the bounds cover returns the total number of areas the bounds cover
@@ -5059,6 +5421,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual qhandle_t idRenderWorld::AddEntityDef( const renderEntity_t *re )` entityDefs and lightDefs are added to a given world to determine what will be drawn for a rendered scene. Most update work is defered until it is determined that it is actually needed for a given view.
 - method `virtual qhandle_t idRenderWorld::AddLightDef( const renderLight_t *rlight )`
 - method `virtual qhandle_t idRenderWorld::FindPortal( const idBounds &b ) const` returns 0 if no portal contacts the bounds This is used by the game to identify portals that are contained inside doors, so the connection between areas can be topologically terminated when the door shuts.
+- method `virtual void idRenderWorld::AddArcBurst( const arcBurst_t &burst )` a discharge at a place of the level, see arcBurst_t. Only the picture and its light: it hurts nobody and makes no sound. Nothing has to be freed and a savegame doesn't keep it. Appended last so the vtable order is unchanged.
 - method `virtual void idRenderWorld::CutWallHole( const wallHole_t &hole )` cuts the walls of the level and what is modelled on them, see renderer/WallHoles.h. Only the picture: collision stays as it is. The holes are gone when the level starts again, a savegame has to keep them. Appended last so the vtable order is unchanged.
 - method `virtual void idRenderWorld::DebugArrow( const idVec4 &color, const idVec3 &start, const idVec3 &end, int size, const int lifetime )`
 - method `virtual void idRenderWorld::DebugAxis( const idVec3 &origin, const idMat3 &axis )`
@@ -5086,6 +5449,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `virtual void idRenderWorld::RemoveDecals( qhandle_t entityHandle )` Removes all decals and overlays from the given entity def.
 - method `virtual void idRenderWorld::RenderScene( const renderView_t *renderView )` rendering a scene may actually render multiple subviews for mirrors and portals, and may render composite textures for gui console screens and light projections It would also be acceptable to render a scene multiple times, for "rear view mirrors", etc
 - method `virtual void idRenderWorld::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags )` RenderScene with Quake 4 view flags (Q4VIEW_*), used by the Quake 4 game for its portal sky and primary views. Appended last so the Doom 3 vtable order is unchanged.
+- method `virtual void idRenderWorld::SetAreaTemperature( int areaNum, const float celsius, const char *roomName )` What the map says about a room: the "temperature" of its info_location, or ROOM_TEMPERATURE_BY_NAME to let the engine guess from the room's name ("Freezer", "Reactor"). leveltemps.txt still overrules both. Once per level.
 - method `virtual void idRenderWorld::SetCharred( qhandle_t entityHandle, const float charred )` how much of an entity is burnt black, 0 to 1. It stays with the entity until it is freed. Not a member of renderEntity_t: game libraries of other games have their own copy of that. Appended last so the vtable order is unchanged.
 - method `virtual void idRenderWorld::SetPortalState( qhandle_t portal, int blockingBits )` doors explicitly close off portals when shut multiple bits can be set to block multiple things, ie: ( PS_VIEW | PS_LOCATION | PS_AIR )
 - method `virtual void idRenderWorld::SetRenderView( const renderView_t *renderView )` some calls to material functions use the current renderview time when servicing cinematics. this function ensures that any parms accessed (such as time) are properly set.
@@ -5287,6 +5651,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<turningPanel_t> idRenderWorldLocal::turningPanels`
 - member `idList<wallPanel_t> idRenderWorldLocal::wallPanels` drawn in place of flat walls
 - member `idMarsSky idRenderWorldLocal::marsSky` Mars Sky
+- member `idRoomTemperature idRenderWorldLocal::roomTemperature` Room Temperature
 - member `idScreenRect *idRenderWorldLocal::areaScreenRect`
 - member `idStr idRenderWorldLocal::mapName` ie: maps/tim_dm2.proc, written to demoFile
 - member `idWallHoles idRenderWorldLocal::wallHoles` Wall Holes
@@ -5408,6 +5773,94 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int portalStack_s::numPortalPlanes`
 - member `portal_t *portalStack_s::p`
 
+## neo/renderer/RoomTemperature.cpp (ours)
+
+- typedef `typedef struct tempBlock_t tempBlock_t`
+- function `static bool Temp_Place( const char *key, idVec3 &place )` "at x y z"
+- function `static const tempBlock_t *Temp_LevelBlock( const char *level )` The block with the longest name the level's name starts with, NULL = none
+- function `static float Temp_FromSurfaces( const idRenderModel *model )` ROOM_TEMP_UNKNOWN = they say nothing. A room counts as a part of hell when a third of its triangles is.
+- function `static int Temp_AreaOfModel( const idRenderModel *model )` -1: not the model of an area
+- function `static tempBlock_t *Temp_Block( idList<tempBlock_t> &blocks, const char *name, bool create )` NULL without create
+- function `static void R_ReloadLevelTemps_f( const idCmdArgs &args )`
+- function `static void R_RoomTemp_f( const idCmdArgs &args )`
+- function `static void R_WriteLevelTemps_f( const idCmdArgs &args )` Never over a file that is there: it holds the rooms the player set
+- function `static void Temp_Load( void )`
+- function `static void Temp_Parse( const char *text, int length, const char *fileName, idList<tempBlock_t> &blocks )` A key that is there already gets the new value. A broken file gives a warning and keeps what was read before it.
+- function `static void Temp_Write( void )` Only what the file held and what roomTemp added: the built in table stays in the engine, where a later build can better it
+- function `void R_RoomTemperature_Init( void )` commands
+- function `void R_RoomTemperature_Shutdown( void )` The blocks hold dictionaries, whose strings live in a pool that is gone by the time static objects are destroyed.
+- function `void R_RoomTemperature_Visor( float celsius, int time )` The visor is a thing with a temperature of its own that follows the room's slowly. Ice grows on it while it is below freezing, and it fogs up for a few seconds when it comes out of the cold into warm air, like glasses do. In the cold every breath fogs it a little. The two cvars belong to the visor layer and are missing in a build without it.
+- variable `static const char[1436] TEMP_BUILT_IN` Where to start when a room should be colder or hotter: here, or the same lines in leveltemps.txt. The words and numbers are guesses made without walking the levels; roomTemp in the game corrects a room.
+- variable `static const char[15] TEMP_FILE`
+- variable `static const int[3] TEMP_MAX_CELLS` volume: at most this many cells a side, and no cell smaller than this (world units)
+- variable `static idList<tempBlock_t> tempBlocks` built in, with the file's on top
+- variable `static idList<tempBlock_t> tempFile` the file alone, to write it again
+- variable `static int tempGeneration`
+- constant `static const float TEMP_HELL_FLESH`
+- constant `static const float TEMP_HOT_REACH` from that far a hot room's air is looked for
+- constant `static const float TEMP_LAVA`
+- constant `static const float TEMP_MIN_CELL`
+- constant `static const float TEMP_OPEN_SKY` what the level's own surfaces say about a room thin air of Mars: a light frost, not snow
+- cvar `r_vkRoomTemperature "1"` rooms have a temperature: frost and breath in cold ones, shimmering air in hot ones. 0 = every room is mild, the former picture
+- cvar `r_vkRoomTemperatureTry ""` try a temperature without a file: every room of the level has this many degrees Celsius, for example -20 or 50
+- command `reloadLevelTemps = R_ReloadLevelTemps_f` reads leveltemps.txt again
+- command `roomTemp = R_RoomTemp_f` prints the temperature of the room you stand in; roomTemp &lt;degrees Celsius> sets it and keeps it in leveltemps.txt, roomTemp clear takes that back
+- command `writeLevelTemps = R_WriteLevelTemps_f` writes the engine's room temperatures to leveltemps.txt, to change them there
+- method `bool idRoomTemperature::HotNear( const idVec3 &origin ) const` hot air within sight of a view at origin
+- method `const roomTempVolume_t *idRoomTemperature::Volume( const idRenderWorldLocal &world )` NULL = no room of the level is cold or hot enough to show
+- method `float idRoomTemperature::At( const idRenderWorldLocal &world, const idVec3 &point )` From the volume where there is one, so that breath starts where the frost does
+- method `idRoomTemperature::idRoomTemperature( void )`
+- method `void idRoomTemperature::Build( const idRenderWorldLocal &world )` A cell has the temperature of the room its middle is in. Cells inside the walls take it from the cells around them, since the surfaces of a room lie on its walls; then everything is blurred once, so a door has no hard line across it and cold creeps a little through a wall.
+- method `void idRoomTemperature::Clear( void )`
+- method `void idRoomTemperature::Describe( const idRenderWorldLocal &world, const idVec3 &point )` the roomTemp command
+- method `void idRoomTemperature::LoadMap( const idRenderWorldLocal &world )` the areas and their models are loaded; forgets what the game said about the level before
+- method `void idRoomTemperature::Pin( const idRenderWorldLocal &world, const idVec3 &point, float celsius )` One "at" line per room in the file's block of exactly this level. ROOM_TEMP_UNKNOWN takes the room's line out.
+- method `void idRoomTemperature::Reload( void )` What the game said about the rooms stays
+- method `void idRoomTemperature::Resolve( const idRenderWorldLocal &world )`
+- method `void idRoomTemperature::SetArea( int areaNum, float celsius, const char *roomName )` celsius ROOM_TEMP_UNKNOWN = by the name only
+- struct `struct tempBlock_t`
+- member `idDict tempBlock_t::values`
+- member `idStr tempBlock_t::name`
+
+## neo/renderer/RoomTemperature.h (ours)
+
+- typedef `typedef struct roomTempVolume_t roomTempVolume_t`
+- constant `const float ROOM_TEMP_BREATH`
+- constant `const float ROOM_TEMP_FROST`
+- constant `const float ROOM_TEMP_LOWEST` what a texel of the volume can hold (shaders/room_temperature.glsl has the same two numbers)
+- constant `const float ROOM_TEMP_MILD` a room nobody said anything about
+- constant `const float ROOM_TEMP_RANGE`
+- constant `const float ROOM_TEMP_SHIMMER`
+- constant `const float ROOM_TEMP_UNKNOWN` SetArea(): the caller only knows the room's name
+- class `class idRoomTemperature`
+- enum `enum idRoomTemperature::source_t`
+- typedef `typedef enum source_t idRoomTemperature::source_t`
+- typedef `typedef struct room_t idRoomTemperature::room_t`
+- member `bool idRoomTemperature::haveVolume`
+- member `bool idRoomTemperature::resolved`
+- member `idList<idBounds> idRoomTemperature::hot` the hot rooms, a little larger
+- member `idList<room_t> idRoomTemperature::rooms` one per area
+- member `idStr idRoomTemperature::level` "mars_city1"
+- member `roomTempVolume_t idRoomTemperature::volume`
+- constant `idRoomTemperature::FROM_DEFAULT = 0`
+- constant `idRoomTemperature::FROM_FILE = 4`
+- constant `idRoomTemperature::FROM_MAP = 3`
+- constant `idRoomTemperature::FROM_SURFACES = 1`
+- constant `idRoomTemperature::FROM_WORD = 2`
+- struct `struct idRoomTemperature::room_t`
+- member `float idRoomTemperature::room_t::celsius`
+- member `float idRoomTemperature::room_t::fromMap` ROOM_TEMP_UNKNOWN = the map says nothing
+- member `float idRoomTemperature::room_t::fromSurfaces`
+- member `idStr idRoomTemperature::room_t::name` of its info_location
+- member `source_t idRoomTemperature::room_t::source`
+- struct `struct roomTempVolume_t`
+- member `float roomTempVolume_t::coldest` of the rooms
+- member `float roomTempVolume_t::hottest` of the rooms
+- member `idBounds roomTempVolume_t::bounds`
+- member `idList<byte> roomTempVolume_t::texels` size[0] * size[1] * size[2], see ROOM_TEMP_LOWEST
+- member `int roomTempVolume_t::generation` another number after every change, in every world
+- member `int[3] roomTempVolume_t::size`
+
 ## neo/renderer/ScreenColor.h (ours)
 
 - typedef `typedef struct screenColorService_s screenColorService_t`
@@ -5462,6 +5915,42 @@ Made by tools/api/api.py, see [README](README.md).
 - member `std::unordered_map<edgeKey_t, std::vector<curveMiddle_t>> idCurveSmoother::middles` places of an edge's ends -> its curves
 - member `std::unordered_map<edgeKey_t, std::vector<int>> idCurveSmoother::cells`
 - member `std::vector<curvePlace_t> idCurveSmoother::places`
+
+## neo/renderer/SurfaceShine.cpp (ours)
+
+- typedef `typedef idList<shineRule_t> shineRules_t` A list is never changed once the back end can see it: a reload makes a new one. The old ones stay allocated, a few hundred bytes per level load, which is cheaper than a lock around every lookup.
+- typedef `typedef struct shineRule_t shineRule_t`
+- function `bool R_Shine_Parse( idLexer &src, idStr *pattern, shine_t &shine )` "&lt;kind> [first] [second]" up to the end of the line, with the name pattern after the kind when a list is read. Numbers that are left out get the kind's usual ones. False and a warning for an unknown kind, false at the end of a list.
+- function `static shine_t R_Shine_Find( const idMaterial *material, const char *&from )` Reads no state but the published list, so any thread may ask
+- function `unsigned int R_Shine_Pack( const idMaterial *material )` what the surface record of the back end holds (vkGpuSurface_t::shine), 0 = a plain surface or r_vkShine 0. Back end only: it remembers its answers.
+- function `void R_ListShine_f( const idCmdArgs &args )` Every loaded material that got a kind and where the answer came from, to check a list against a level
+- function `void R_ReloadShine_f( const idCmdArgs &args )`
+- function `void R_Shine_LoadLists( void )` reads shine/*.txt again; at startup, with every level and by the command reloadShine. Main thread.
+- variable `static const char *const[4] shineNames`
+- variable `static const shineRules_t *volatile shineRules`
+- variable `static const shine_t[4] shineUsual` the numbers of a kind when nobody gives any
+- variable `static const struct[13] shineWords` Names that say what a thing is made of. Few on purpose: a word that fits by accident puts a sheen on something that has none, and shine/*.txt or the material's own keyword can always say more. What a word asks for is still weighed against each texel's roughness and metalness (shine_gbuffer.glsl), so "cloth" on a uniform leaves its buckles alone.
+- member `const char *word`
+- member `int kind`
+- cvar `r_vkShine "1"` brushed metal, lacquer and cloth catch the light each in its own way (PBR materials, needs r_pbr 1): 0 = all of them have the same round highlight
+- struct `struct shineRule_t`
+- member `idStr shineRule_t::pattern`
+- member `shine_t shineRule_t::shine`
+
+## neo/renderer/SurfaceShine.h (ours)
+
+- enum `enum shineKind_t`
+- typedef `typedef enum shineKind_t shineKind_t`
+- typedef `typedef struct shine_t shine_t`
+- constant `SHINE_BRUSHED = 1` these three are the kinds of shaders/shine_gbuffer.glsl
+- constant `SHINE_CLOTH = 3`
+- constant `SHINE_LACQUER = 2`
+- constant `SHINE_NONE = 0`
+- constant `SHINE_UNSET = -1` the material doesn't say: lists and names decide
+- struct `struct shine_t`
+- member `float shine_t::first`
+- member `float shine_t::second`
+- member `int shine_t::kind` shineKind_t
 
 ## neo/renderer/VertexCache.cpp
 
@@ -5711,6 +6200,83 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int vtVkSurface_t::numLevels`
 - member `int vtVkSurface_t::pagesWide` pages per side at mip 0
 
+## neo/renderer/Visor.cpp (ours)
+
+- typedef `typedef struct visorDrop_t visorDrop_t`
+- typedef `typedef struct visorSplash_t visorSplash_t`
+- function `bool R_Visor_Frame( int time, const idMat3 &viewAxis, float aspect, const byte **texels, int *serial )` Called once when the renderer begins the player's view. time is the view's, so a paused game keeps its drops. Returns false while there is nothing on the visor. texels is always a picture, and serial changes when it does.
+- function `static bool R_Visor_MoveDrop( visorDrop_t &drop, float dt, const idVec2 &turn, float aspect, float dry )` false = it is gone
+- function `static visorDrop_t *R_Visor_AddDrop( visorKind_t kind, const idVec2 &pos, float radius )`
+- function `static void R_Visor_AddSplash( const visorSplash_t &splash, float aspect )` Water arrives as a handful of drops of all sizes. Blood arrives as a few heavy drops that were thrown outwards from where it hit, so they smear before they stop, and a spray of fine ones around them.
+- function `static void R_Visor_Advance( float dt, const idVec2 &turn, float aspect )`
+- function `static void R_Visor_Clear_f( const idCmdArgs &args )`
+- function `static void R_Visor_Merge( void )` A running drop takes up what it touches
+- function `static void R_Visor_OutOfAim( idVec2 &pos, float radius, float aspect )` Moves a point out of the circle around the crosshair
+- function `static void R_Visor_Paint( float aspect )` The drops into the fields, the fields into texels: RG = which way the liquid's surface leans (128 = flat), B = the field of all liquid, A = the field of the blood, film included. The shader draws the liquid's edge where a field crosses VISOR_EDGE: between texels the field is still smooth, so small drops stay round, which an edge drawn here would not.
+- function `static void R_Visor_Splash_f( const idCmdArgs &args )`
+- function `void R_Visor_Clear( void )`
+- function `void R_Visor_Init( void )`
+- function `void R_Visor_Splash( visorKind_t kind, float amount, float x, float y, float spread )` x, y: 0..1 across and down the view, below 0 = anywhere. spread: share of the view's height. From any thread.
+- variable `static struct visor`
+- member `bool clean` texels are all "nothing"
+- member `bool clear`
+- member `bool haveAxis`
+- member `bool haveFilm`
+- member `byte[589824] texels`
+- member `float[147456] bloodField` the blood's share of it
+- member `float[147456] field` all liquid
+- member `float[147456] film` dried blood
+- member `float[2][147456] slope` which way the surface leans, weighted by the field
+- member `idMat3 lastAxis`
+- member `idRandom2 random`
+- member `int lastTime`
+- member `int numDrops`
+- member `int numNew`
+- member `int serial` of texels
+- member `std::mutex newLock` the game thread adds, the renderer takes
+- member `visorDrop_t[256] drops`
+- member `visorSplash_t[16] newSplashes`
+- constant `static const float BLOOD_DRAG`
+- constant `static const float BLOOD_DRY_TIME` seconds until a drop is only film
+- constant `static const float BLOOD_FILM_TIME` seconds until the film has half faded
+- constant `static const float BLOOD_GRAVITY`
+- constant `static const float BLOOD_SLIDE_RADIUS`
+- constant `static const float BLOOD_THICKEN_TIME` seconds until it runs half as fast
+- constant `static const float MAX_STEP` seconds: longer frames are not caught up on
+- constant `static const float TURN_PUSH` view heights per second per radian per second
+- constant `static const float VISOR_BUMP` a drop's bump in the field reaches this many radii
+- constant `static const float VISOR_FIELD_MOST` the texels hold fields up to this; VISOR_EDGE in post_visor.comp is where the liquid begins
+- constant `static const float VISOR_FILM_GONE` film below this is under the shader's edge everywhere
+- constant `static const float VISOR_LENS_RADIUS` drops of this size and larger bend the picture the most
+- constant `static const float WATER_DRAG` per second
+- constant `static const float WATER_DRY_TIME` seconds for a drop of the slide radius
+- constant `static const float WATER_GRAVITY` view heights per second^2, for a drop twice that size
+- constant `static const float WATER_SLIDE_RADIUS` larger drops run down
+- constant `static const int VISOR_MAX_DROPS`
+- constant `static const int VISOR_MAX_NEW` splashes waiting for the renderer
+- cvar `r_vkVisor "1"` water drops, blood, frost and fogging on the glass in front of the player's eyes. 0 = a clean view, as before
+- cvar `r_vkVisorAim "0.1"` radius around the crosshair that the visor keeps clear, as a share of the view's height (0 = drops everywhere)
+- cvar `r_vkVisorDry "1"` how long drops and blood stay on the visor: 2 = twice as long, 0.5 = half
+- cvar `r_vkVisorFrost "0"` internal: how far ice has grown in from the rim of the visor
+- cvar `r_vkVisorMist "0"` internal: how fogged the visor is
+- cvar `r_vkVisorRefract "1"` how strongly a drop on the visor bends the picture behind it
+- command `visorClear = R_Visor_Clear_f` wipes the visor
+- command `visorSplash = R_Visor_Splash_f` throws water or blood onto the visor
+- struct `struct visorDrop_t`
+- member `float visorDrop_t::age` seconds
+- member `float visorDrop_t::radius`
+- member `float visorDrop_t::sinceBead` distance run since the last bead
+- member `float visorDrop_t::wander` phase of its sideways drift
+- member `idVec2 visorDrop_t::pos` view heights, x from 0 to the aspect ratio, y down
+- member `idVec2 visorDrop_t::velocity`
+- member `visorKind_t visorDrop_t::kind`
+- struct `struct visorSplash_t`
+- member `float visorSplash_t::amount`
+- member `float visorSplash_t::spread` view heights
+- member `float visorSplash_t::x` 0..1 across and down the view, below 0 = anywhere
+- member `float visorSplash_t::y` 0..1 across and down the view, below 0 = anywhere
+- member `visorKind_t visorSplash_t::kind`
+
 ## neo/renderer/WallHoles.cpp (ours)
 
 - typedef `typedef std::vector<idDrawVert> holePoly_t`
@@ -5851,6 +6417,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef std::vector<idVec2> panelPiece_t` One convex piece of wall inside a copy of the picture, in the panel's own y and z, counter-clockwise seen from the room.
 - typedef `typedef std::vector<panelPoly_t> splitSurface_t` a surface's triangles, split. The place in the picture is in xyz.y and xyz.z
 - function `bool FindFront( std::vector<stepTop_t> &tops, size_t self )` A step's front is where the next lower step lies. The lowest step looks away from the one above it. A lone flat piece could be a shelf or a floor and stays as it is.
+- function `bool PartsOverlap( const bentPart_t &a, const bentPart_t &b )` true if both have the same piece of the picture, or see it from different sides
 - function `bool PartsTouch( const bentPart_t &a, const bentPart_t &b )` true if a corner of the one lies on the other, in the picture and in the level
 - function `bool R_WallPanels_BeginMap( const char *mapName )` true if panels are wanted, call before a level's models are parsed
 - function `bool TrianglePlacement( const srfTriangles_t *tri, int index, panelFace_t &face )` The picture's placement on a triangle, false if it is bent, skewed or has no area
@@ -5889,7 +6456,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `void R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 - function `void R_WallPanels_Turned( const wallPanel_t &panel, int time, idVec3 &origin, idMat3 &axis )` where a turning panel is at a time of the game in milliseconds
 - function `void ReplaceSteps( const std::vector<panelDef_t> &defs, srfTriangles_t *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel )` Puts modelled treads on the stairs in tri and takes the flat tops away. The risers and undersides stay.
-- function `void SeparateParts( const std::vector<bentPart_t> &parts, std::vector<std::vector<bentPart_t>> &places )` Where the picture runs around a shaft and back along another, the same copy of it lies in two places of the level. Each needs a panel of its own, one of them would stay empty otherwise.
+- function `void SeparateParts( const std::vector<bentPart_t> &parts, std::vector<std::vector<bentPart_t>> &places )` Where the picture runs around a shaft and back along another, the same copy of it lies in two places of the level. Each needs a panel of its own, one of them would stay empty otherwise. The places may hang together, where the picture turns back or meets itself behind a pipe. A panel with parts of both would reach across the shaft.
 - function `void ShareCorners( panelPoly_t &poly, const cornerGrid_t &grid, const std::vector<idVec2> &border, const panelDef_t &def )` Gives the edges of a polygon the corners of its neighbours that lie on them. That makes no difference on a flat panel, on a curve a gap would open there. border has points on the four sides of the picture that count at every depth.
 - function `void SplitPoly( const panelPoly_t &poly, int axis, int steps, splitSurface_t &out )` Cuts a triangle into strips along one direction of the picture. One that is no longer than a strip stays whole, small details need no more corners.
 - variable `std::map<std::string, std::vector<bentModel_t>> bentModels`
@@ -5900,6 +6467,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `std::unordered_map<std::string, panelDef_t> panelDefs`
 - variable `std::unordered_map<std::string, std::vector<panelDef_t>> stepDefs` one for each size that has been modelled
 - variable `std::vector<placedModel_t> placedModels` this level's
+- constant `const float BEND_LEAST_PART` square units, smaller parts of a copy are left out
 - constant `const float BEND_MOST_STRETCH`
 - constant `const float BEND_ROUND` how far the facets of the level are rounded towards their normals, a half makes circles
 - constant `const float BEND_SAG` units, a panel is split so often that no part of it is further away from the curve
@@ -6597,12 +7165,14 @@ Made by tools/api/api.py, see [README](README.md).
 - enum `enum program_t`
 - enum `enum renderCommand_t` RENDERER BACK END COMMAND QUEUE TR_CMDS
 - enum `enum shadowGen_t`
+- enum `enum visorKind_t`
 - typedef `typedef enum activeList_t activeList_t` what the lights do to some entities of a view. Worker threads fill one of these each, and the main thread puts them into the lists of the view in the order the entities have.
 - typedef `typedef enum demoCommand_t demoCommand_t`
 - typedef `typedef enum programParameter_t programParameter_t` All vertex programs use the same constant register layout: c[4] localLightOrigin c[5] localViewOrigin c[6] lightProjection S c[7] lightProjection T c[8] lightProjection Q c[9] lightFalloff S c[10] bumpMatrix S c[11] bumpMatrix T c[12] diffuseMatrix S c[13] diffuseMatrix T c[14] specularMatrix S c[15] specularMatrix T c[20] light falloff tq constant texture 0 was cube map texture 1 will be the ...
 - typedef `typedef enum program_t program_t`
 - typedef `typedef enum renderCommand_t renderCommand_t` RENDERER BACK END COMMAND QUEUE TR_CMDS
 - typedef `typedef enum shadowGen_t shadowGen_t`
+- typedef `typedef enum visorKind_t visorKind_t`
 - typedef `typedef struct activeLight_t activeLight_t`
 - typedef `typedef struct activeSurf_t activeSurf_t`
 - typedef `typedef struct areaReference_s areaReference_t` areas have references to hold all the lights and entities in them
@@ -6617,6 +7187,7 @@ Made by tools/api/api.py, see [README](README.md).
 - typedef `typedef struct frameData_t frameData_t` all of the information needed by the back end must be contained in a frameData_t. The back end can run on its own thread (RenderThread.cpp) while the game already prepares the next frame.
 - typedef `typedef struct frameMemoryBlock_s frameMemoryBlock_t` a request for frame memory will never fail (until malloc fails), but it may force the allocation of a new memory block that will be discontinuous with the existing memory
 - typedef `typedef struct glimpParms_t glimpParms_t` IMPLEMENTATION SPECIFIC FUNCTIONS
+- typedef `typedef struct glowLamp_s glowLamp_t`
 - typedef `typedef struct glstate_t glstate_t`
 - typedef `typedef struct localTrace_s localTrace_t` TR_TRACE
 - typedef `typedef struct optimizedShadow_t optimizedShadow_t` util/shadowopt3 dmap time optimization of shadow volumes, called from R_CreateShadowVolume
@@ -6647,6 +7218,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar r_gammaInShader` set gamma+brightness in shader instead of modifying system gamma tables
 - variable `idCVar r_ignoreGLErrors` ignore GL errors
 - variable `idCVar r_jitter` randomly subpixel jitter the projection matrix
+- variable `idCVar r_jointBlend` how much the skin between two bones follows the average of their motions instead of the average of their matrices: a bent elbow or knee keeps its volume, a twisted wrist or shoulder no longer pinches. 0 = the original blend, 1 = all the way
 - variable `idCVar r_jointNameOffset` offset of joint names when r_showskel is set to 1
 - variable `idCVar r_jointNameScale` size of joint names when r_showskel is set to 1
 - variable `idCVar r_lightAllBackFaces` light all the back faces, even when they would be shadowed
@@ -6793,6 +7365,8 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `RC_SWAP_BUFFERS = 4` can't just assume swap at end of list because
 - constant `SG_OFFLINE = 1` perform very time consuming optimizations
 - constant `SG_STATIC = 0` clip to bounds
+- constant `VISOR_BLOOD = 1`
+- constant `VISOR_WATER = 0`
 - constant `VPROG_AMBIENT = 10`
 - constant `VPROG_BUMPY_ENVIRONMENT = 3`
 - constant `VPROG_ENVIRONMENT = 2`
@@ -6803,6 +7377,7 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `VPROG_TEST = 5`
 - constant `const float DEFAULT_FOG_DISTANCE`
 - constant `const float FOG_ENTER`
+- constant `const float SKIN_WRINKLE_MIN_ST_AREA` a triangle that covers less of the texture than this (twice its area) has no direction worth measuring. Mirrored in shaders/skin.comp
 - constant `const int FALLOFF_TEXTURE_SIZE`
 - constant `const int FOG_ENTER_SIZE`
 - constant `const int GLASS_ADD_STAGE` glass without a reflection stage of its own
@@ -6848,8 +7423,11 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `const int GRAB_RELATIVEMOUSE`
 - constant `const int INITIAL_DRAWSURFS` this is the inital allocation for max number of drawsurfs in a given view, but it will automatically grow if needed
 - constant `const int MAX_CLIP_PLANES` we may expand this to six for some subview issues
+- constant `const int MAX_GLOW_LAMPS` a light entity that may stand for a glowing surface. GlowLamp in glow_build.comp
 - constant `const int MAX_GUI_SURFACES` default size of the drawSurfs list for guis, will
 - constant `const int MAX_MULTITEXTURE_UNITS`
+- constant `const int VISOR_HEIGHT`
+- constant `const int VISOR_WIDTH` water drops and blood on the glass in front of the player's eyes (Visor.cpp). The picture the Vulkan renderer draws the view through: RG = lean of the liquid's surface, B = all liquid, A = blood.
 - constant `static const int DSF_FOR_GI`
 - constant `static const int DSF_FOR_GLASS` viewDef_t::reflectionSurfs only: who asked for the surface (GlassReflections.cpp)
 - constant `static const int DSF_PROJECTED_DECAL` decals made during play (ModelDecal.cpp)
@@ -6904,6 +7482,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `renderCommand_t copyRenderCommand_t::commandId`
 - struct `struct deformInfo_s` deformable meshes precalculate as much as possible from a base frame, then generate complete srfTriangles_t from just a new set of vertexes
 - member `dominantTri_t *deformInfo_s::dominantTris`
+- member `float *deformInfo_s::restMetric` how long the skin is around each output vertex in the pose the mesh was made in, measured along its texture coordinates (three numbers each, see R_BuildRestMetric). NULL = this mesh never wrinkles
 - member `glIndex_t *deformInfo_s::indexes`
 - member `glIndex_t *deformInfo_s::silIndexes`
 - member `idVec3 *deformInfo_s::restXyz` the output vertexes in the rest pose, NULL until a body gets blood on it
@@ -6973,6 +7552,11 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int glimpParms_t::displayHz` TODO: SDL3 uses float
 - member `int glimpParms_t::height`
 - member `int glimpParms_t::width`
+- struct `struct glowLamp_s`
+- member `bool glowLamp_s::standIn` made like the lamps that relit levels put at a glowing surface
+- member `const void *glowLamp_s::light` its idRenderLightLocal, to compare only
+- member `idVec4 glowLamp_s::color` of length 1
+- member `idVec4 glowLamp_s::origin`
 - struct `struct glstate_t`
 - member `int glstate_t::currenttmu`
 - member `tmu_t[8] glstate_t::tmu`
@@ -7050,6 +7634,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool idRenderLightLocal::archived` and should go in the dynamic frame memory, or kept in the cached memory for demo writing
 - member `bool idRenderLightLocal::interpApplied`
 - member `bool idRenderLightLocal::interpListed`
+- member `bool idRenderLightLocal::lampKnown`
 - member `bool idRenderLightLocal::lightHasMoved` the light has changed its position since it was
 - member `bool idRenderLightLocal::lookListed` held by the player
 - member `bool idRenderLightLocal::lookTurned` ... and its planes are those of a turned view
@@ -7078,6 +7663,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idRenderLightLocal::numShadowFrustums` one for projected lights, usually six for point lights
 - member `int idRenderLightLocal::reflectionViewCount` collected for this view already
 - member `int idRenderLightLocal::viewCount` if == tr.viewCount, the light is on the viewDef->viewLights list
+- member `lamp_t idRenderLightLocal::lamp` R_Lamps_Resolve(), worked out at the first look at the light
 - member `renderLight_t idRenderLightLocal::parms` specification
 - member `shadowFrustum_t[6] idRenderLightLocal::shadowFrustums`
 - member `srfTriangles_t *idRenderLightLocal::frustumTris` triangulated frustumWindings[]
@@ -7190,9 +7776,11 @@ Made by tools/api/api.py, see [README](README.md).
 - member `bool viewDef_s::isSecondEye` the same moment as the view before it, from the right eye
 - member `bool viewDef_s::isSubview` true if this view is not the main view
 - member `bool viewDef_s::isXraySubview`
+- member `const struct causticsView_s *viewDef_s::caustics` NULL = no water or pane near (Caustics.h)
 - member `const struct drawSurf_s *viewDef_s::aheadSurfs` not drawn, only copied; chained by nextOnLight
 - member `const struct drawSurf_s *viewDef_s::reflectionSurfs` chained by nextOnLight
 - member `const struct drawSurf_s *viewDef_s::shadowCasters` what casts a shadow of any light, once; chained by nextOnLight
+- member `const struct glowLamp_s *viewDef_s::glowLamps` the lamps around the view, lit or not seen, for vk_glow.cpp
 - member `const struct marsSkyView_s *viewDef_s::marsSky` NULL = id's picture of a sky, if any
 - member `drawSurf_t **viewDef_s::drawSurfs` are the visible surfaces of the viewEntities, sorted by the material sort parameter we don't use an idList for this, because
 - member `float viewDef_s::floatTime`
@@ -7208,6 +7796,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int viewDef_s::maxDrawSurfs` may be resized
 - member `int viewDef_s::numClipPlanes` mirrors will often use a single clip plane
 - member `int viewDef_s::numDrawSurfs` it is allocated in frame temporary memory
+- member `int viewDef_s::numGlowLamps`
 - member `renderView_t viewDef_s::renderView` specified in the call to DrawScene()
 - member `struct decalVolumesView_s *viewDef_s::decalVolumes` NULL = none
 - member `struct drawSurf_s *viewDef_s::subviewSurface`
@@ -7266,6 +7855,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idScreenRect viewLight_s::litRect` the two lists above are filled for fog and blend lights only, the others just need to know what part of the screen they light. The casters of all lights are in viewDef_t::shadowCasters. union of the scissors of everything lit
 - member `idScreenRect viewLight_s::scissorRect` for scissor clipping, local inside renderView viewport scissorRect.Empty() is true if the viewEntity_t was never actually seen through any portals
 - member `idVec3 viewLight_s::globalLightOrigin` global light origin used by backend
+- member `lamp_t viewLight_s::lamp` render snapshot of idRenderLightLocal::lamp
 - member `struct viewLight_s *viewLight_s::next`
 - member `uint64_t viewLight_s::reachAreas` bit n: light can get to areas n, n + 64...; 0 = not known
 
@@ -7523,6 +8113,7 @@ Made by tools/api/api.py, see [README](README.md).
 - function `srfTriangles_t *R_MergeSurfaceList( const srfTriangles_t **surfaces, int numSurfaces )` Only deals with vertexes and indexes, not silhouettes, planes, etc. Does NOT perform a cleanup triangles, so there may be duplicated verts in the result.
 - function `srfTriangles_t *R_MergeTriangles( const srfTriangles_t *tri1, const srfTriangles_t *tri2 )` Only deals with vertexes and indexes, not silhouettes, planes, etc. Does NOT perform a cleanup triangles, so there may be duplicated verts in the result.
 - function `static bool R_FaceNegativePolarity( const srfTriangles_t *tri, int firstIndex )` Returns true if the texture polarity of the face is negative, false if it is positive or zero
+- function `static float *R_BuildRestMetric( const srfTriangles_t *tri )` Skin that gets shorter has to go somewhere: it folds. To see how much shorter it is in a pose, the graphics card needs its length in the pose the mesh was made in. A length on a surface has a direction, so each vertex gets the three numbers E, F and G of the surface's first fundamental form in texture space: with P the position and (s, t) the texture coordinates, E = |dP/ds|^2, F = dP/ds . ...
 - function `static int *R_CreateSilRemap( const srfTriangles_t *tri )`
 - function `static int IndexSort( const void *a, const void *b )`
 - function `static int SilEdgeSort( const void *a, const void *b )`

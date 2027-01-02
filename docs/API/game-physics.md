@@ -1507,6 +1507,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idPhysics_Player::FlyMove( void )`
 - method `void idPhysics_Player::Friction( void )` Handles both ground friction and water friction
 - method `void idPhysics_Player::LadderMove( void )`
+- method `void idPhysics_Player::LimitSpeedGain( const idVec3 &before )` Gives the player weight: only a part of what one move adds to the speed is kept. A lower PM_ACCELERATE can't do this: it has to win against the friction, and crouching at 80 would never get up to speed. Braking and the first half of a turn lose speed, so they stay as quick as they were.
 - method `void idPhysics_Player::MovePlayer( int msec )`
 - method `void idPhysics_Player::NoclipMove( void )`
 - method `void idPhysics_Player::Restore( idRestoreGame *savefile )`
@@ -1518,6 +1519,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idPhysics_Player::SetMovementType( const pmtype_t type )`
 - method `void idPhysics_Player::SetPlayerInput( const usercmd_t &cmd, const idAngles &newViewAngles )`
 - method `void idPhysics_Player::SetSpeed( const float newWalkSpeed, const float newCrouchSpeed )` initialisation
+- method `void idPhysics_Player::SetSpeedGain( const float normalSpeed, const float start, const float sprint )` How fast the player picks up speed on the ground, up to normalSpeed and beyond it. 1 = original.
 - method `void idPhysics_Player::SetWaterLevel( void )`
 - method `void idPhysics_Player::SpectatorMove( void )`
 - method `void idPhysics_Player::WalkMove( void )`
@@ -1554,6 +1556,9 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float idPhysics_Player::maxJumpHeight`
 - member `float idPhysics_Player::maxStepHeight`
 - member `float idPhysics_Player::playerSpeed`
+- member `float idPhysics_Player::sprintFrom` speeds above it are sprinting
+- member `float idPhysics_Player::sprintGain` and above it. None of the three is saved: set before every move
+- member `float idPhysics_Player::startGain` share of the original gain in speed below sprintFrom
 - member `float idPhysics_Player::walkSpeed` properties
 - member `idAngles idPhysics_Player::viewAngles`
 - member `idVec3 idPhysics_Player::ladderNormal`

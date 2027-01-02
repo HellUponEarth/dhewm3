@@ -2556,6 +2556,29 @@ static void VK_HalfResChoose( const drawSurf_t *surf ) {
 	}
 }
 
+extern idCVar r_vkPTGlowBright;		// vk_pathtracer.cpp
+
+/*
+====================
+VK_SetGlowBright
+
+	The screens and signs of a path traced view that are GUIs (r_vkPTGlowBright): the forward passes draw them over the lit
+	image, where pt_compose.comp can't make them brighter. Not the one on a weapon, and not a stage that multiplies or covers
+	what is below it.
+====================
+*/
+static void VK_SetGlowBright( const drawSurf_t *surf, int blendBits, vkStageUniforms_t &u ) {
+	// only idGuiModel::EmitSurface() makes a space without an entity in a 3D view
+	if ( !vkb.is3D || !vkb.lit || surf->space->entityDef || surf->space == &vkb.view->worldSpace || surf->space->weaponDepthHack ) {
+		return;
+	}
+	const int src = blendBits & GLS_SRCBLEND_BITS, dst = blendBits & GLS_DSTBLEND_BITS;
+	if ( ( src != GLS_SRCBLEND_ONE && src != GLS_SRCBLEND_SRC_ALPHA ) || dst == GLS_DSTBLEND_SRC_COLOR || !VK_PT_Wanted() || !VK_GI_Active() ) {
+		return;
+	}
+	u.alphaTest[2] = idMath::Sqrt( Max( r_vkPTGlowBright.GetFloat(), 1.0f ) );	// this target has display values, the path tracer's is linear
+}
+
 /*
 ====================
 VK_RenderShaderPasses
@@ -2657,6 +2680,7 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		VK_SetSoftParticle( surf, pStage, u );
 		VK_SetParticleLight( surf, pStage, u );
 		VK_SetBehindGas( blendBits, u );
+		VK_SetGlowBright( surf, blendBits, u );
 
 		const float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, u, pStage->drawStateBits, offset, needSkyCoords );
