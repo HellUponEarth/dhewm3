@@ -54,7 +54,7 @@ for name in sources:
 	text = open( os.path.join( here, name ) ).read()
 	if '#include "half.glsl"' in text:
 		builds.append( ( name + '.16', name, [ '-DHALF_FLOATS' ] ) )
-	# a compute shader that can also run as a ray generation shader, with and without sorting its rays (r_vkPTSort)
+	# a compute shader that can also run as a ray generation shader, with and without sorting its rays (r_vkPTSortRays)
 	if '#ifdef PT_RAYGEN' in text:
 		stem = name[:-len( '.comp' )]
 		builds.append( ( stem + '.rgen', name, [ '-S', 'rgen', '-DPT_RAYGEN' ] ) )

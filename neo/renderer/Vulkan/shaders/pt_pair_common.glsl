@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Paired path reuse (r_vkPTReusePaired), what its two passes share. Written from the paper, not from its code:
+// Paired path reuse (r_vkPTPairs), what its two passes share. Written from the paper, not from its code:
 //   Daqi Lin, Markus Kettunen, Chris Wyman: "ReSTIR PT Enhanced: Algorithmic Advances for Faster and More Robust ReSTIR Path
 //   Tracing", Proc. ACM Comput. Graph. Interact. Tech. 9, 1 (2026), section 3.
 //

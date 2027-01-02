@@ -92,6 +92,7 @@ static struct {
 	int							historyCount;
 	int							historyNext;
 	int							settleFrames;
+	int							detailFrames;	// so many more are measured in detail, after a long one
 	nvrhi::TimerQueryHandle		spanTimers[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];
 	int							spansUsed[VK_MAX_FRAMES];
 	bool						spansLost[VK_MAX_FRAMES];	// ran out of timers: not a sample
@@ -118,6 +119,7 @@ void VK_Graph_Init( void ) {
 	vkg.historyCount = 0;
 	vkg.historyNext = 0;
 	vkg.settleFrames = 0;
+	vkg.detailFrames = 0;
 	vkg.numPasses = 0;
 	vkg.begun = false;
 	// created on first use
@@ -512,7 +514,7 @@ VK_Graph_TakeDetailSpan
 ====================
 */
 int VK_Graph_TakeDetailSpan( const char *name ) {
-	if ( r_vkPassTimes.GetInteger() <= 0 && !R_Stats_Collecting() ) {
+	if ( r_vkPassTimes.GetInteger() <= 0 && !R_Stats_Collecting() && vkg.detailFrames <= 0 ) {
 		return -1;
 	}
 	const int slot = vkr.frameIndex;
@@ -863,6 +865,48 @@ static float VK_DynResTargetMs( void ) {
 
 /*
 ====================
+VK_Graph_LogLongFrame
+
+	The log's line of a stop only says that the graphics card took long. Which pass it was is known two frames later, and
+	gone by then, so it is written here. Such frames come in groups: the next ones are measured in detail.
+====================
+*/
+static void VK_Graph_LogLongFrame( int frameIndex, int used, const float *spanMs, float ms ) {
+	static int written;
+	const float LONG_FRAME_MS = 80.0f;
+	const int LONG_FRAMES = 200;
+	const int DETAIL_FRAMES = 1800;
+
+	vkg.detailFrames = Max( vkg.detailFrames - 1, 0 );
+	if ( ms < LONG_FRAME_MS || written >= LONG_FRAMES ) {
+		return;
+	}
+	written++;
+	vkg.detailFrames = DETAIL_FRAMES;
+	bool listed[VK_MAX_TIMED_SPANS] = {};
+	idStr line = va( "long frame on the graphics card, %.0f ms:", ms );
+	for ( int n = 0; n < 6; n++ ) {
+		int most = -1;
+		for ( int i = 0; i < used; i++ ) {
+			if ( !listed[i] && ( most < 0 || spanMs[i] > spanMs[most] ) ) {
+				most = i;
+			}
+		}
+		if ( most < 0 || spanMs[most] < 1.0f ) {
+			break;
+		}
+		listed[most] = true;
+		const char *name = vkg.spanNames[frameIndex][most];
+		while ( name && *name == ' ' ) {
+			name++;
+		}
+		line += va( "%s %.1f %s%s", n > 0 ? "," : "", spanMs[most], name ? name : "?", vkg.spanDetail[frameIndex][most] ? " (part)" : "" );
+	}
+	common->Printf( "%s\n", line.c_str() );
+}
+
+/*
+====================
 VK_Graph_FrameSlotReused
 ====================
 */
@@ -921,6 +965,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
+	VK_Graph_LogLongFrame( frameIndex, used, spanMs, ms );
 	VK_Stats_AddFrame( frameIndex, used, spanMs, ms, ( (float)endTick - (float)startTick ) * msPerTick );
 	vkGasPassMs = 0.0f;
 	for ( int i = 0; i < used; i++ ) {

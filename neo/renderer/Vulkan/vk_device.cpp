@@ -497,7 +497,7 @@ static const char *vkRequiredDeviceExtensions[] = {
 extern idCVar r_vkOpacityMicromaps;
 
 static const char *vkOptionalDeviceExtensions[] = {
-	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,		// the path tracer's sorted rays (r_vkPTSort)
+	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,		// the path tracer's sorted rays (r_vkPTSortRays)
 	VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME,
 	VK_EXT_MEMORY_BUDGET_EXTENSION_NAME,
 	VK_EXT_DEVICE_FAULT_EXTENSION_NAME,
@@ -930,7 +930,7 @@ static bool VK_CreateDevice( void ) {
 			}
 		}
 	}
-	// Ray generation shaders, and the card sorting their rays before they are shaded (r_vkPTSort). Every RTX card takes the
+	// Ray generation shaders, and the card sorting their rays before they are shaded (r_vkPTSortRays). Every RTX card takes the
 	// sorting extension; only those from the RTX 40 series on really sort, which the hint tells.
 	vkr.rayPipelines = false;
 	vkr.raySorting = 0;
@@ -968,7 +968,7 @@ static bool VK_CreateDevice( void ) {
 			}
 		}
 	}
-	common->Printf( "Vulkan: ray generation shaders %s, sorted rays (r_vkPTSort) %s\n", vkr.rayPipelines ? "yes" : "no",
+	common->Printf( "Vulkan: ray generation shaders %s, sorted rays (r_vkPTSortRays) %s\n", vkr.rayPipelines ? "yes" : "no",
 		vkr.raySorting == 2 ? "yes" : vkr.raySorting == 1 ? "accepted, but this card doesn't sort" : "no" );
 	dinfo.queueCreateInfoCount = numQueueInfos;
 	dinfo.pQueueCreateInfos = qinfos;

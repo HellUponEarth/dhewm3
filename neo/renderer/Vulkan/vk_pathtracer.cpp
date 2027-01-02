@@ -32,11 +32,11 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 // Faster, each on its own switch:
 //   r_vkPTHalfRes       the passes before the denoiser trace one pixel of every 2 x 2 block, a different one each frame (the
 //                       "grid" of pt_common.glsl), and pt_upsample.comp fills the picture for the denoiser
-//   r_vkPTReusePaired   the neighbors that share paths are partners by a table, with one ray a partner and the light of all
+//   r_vkPTPairs         the neighbors that share paths are partners by a table, with one ray a partner and the light of all
 //                       their paths (pt_pair_common.glsl, after "ReSTIR PT Enhanced", Lin, Kettunen and Wyman 2026), with the
 //                       paper's reconnection test (r_vkPTReuseFootprint) and its map of repeated paths (r_vkPTReuseRepeats)
-//   r_vkPTSort          the trace pass runs as a ray generation shader that sorts its rays by what they hit before shading
-//                       them (shader execution reordering, RTX 40 and newer)
+//   r_vkPTSortRays      the trace pass runs as a ray generation shader that sorts its rays by what they hit before shading
+//                       them (shader execution reordering, RTX 40 and newer). Neither was faster on a real card, see their cvars
 // r_vkPassTimes lists the steps (PT lights, PT trace, PT share, PT rebuild, PT denoise).
 //
 // It needs the GI world (light grid, volumes, cache: r_vkGI) and the ray tracing world. Only the history
@@ -88,7 +88,9 @@ idCVar r_vkPTReuseRoughness( "r_vkPTReuseRoughness", "0.25", CVAR_RENDERER | CVA
 idCVar r_vkPTReuseDistance( "r_vkPTReuseDistance", "8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"path reuse: hits nearer than this are traced again instead of shared (world units)", 0.0f, 256.0f );
 
-idCVar r_vkPTReusePaired( "r_vkPTReusePaired", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+// Not saved and not in the menu, like r_vkPTSortRays below: on an RTX 4060 Ti the sharing took 43 ms with pairs and 5 without.
+// Their former names, r_vkPTReusePaired and r_vkPTSort, were saved as on by players who tried them, and must not come back.
+idCVar r_vkPTPairs( "r_vkPTPairs", "0", CVAR_RENDERER | CVAR_BOOL,
 	"path reuse: neighbors are partners by a table and every pixel shows the light of all their paths, with one ray a partner; "
 	"0 = each pixel picks its own neighbors and shows one of their paths, with one ray more (as before)" );
 idCVar r_vkPTReuseKeep( "r_vkPTReuseKeep", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -104,7 +106,8 @@ idCVar r_vkPTReuseRepeatsPower( "r_vkPTReuseRepeatsPower", "0.1", CVAR_RENDERER 
 idCVar r_vkPTHalfRes( "r_vkPTHalfRes", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"path tracing traces one pixel of four and fills in the rest: 0 = never, 1 = always, 2 = while the GPU needs more than 90% of r_vkPTAutoMs (needs r_vkPTAuto)", 0, 2 );
 
-idCVar r_vkPTSort( "r_vkPTSort", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+// for tests only: frames took about 90 ms on an RTX 4060 Ti while it sorted, the unsorted trace step takes 3
+idCVar r_vkPTSortRays( "r_vkPTSortRays", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"path tracing lets the card sort its rays by what they hit before it shades them (shader execution reordering): 0 = no, "
 	"1 = where the card sorts (RTX 40 and newer), 2 = the same shaders without sorting (to compare, any card with ray generation shaders)", 0, 2 );
 
@@ -118,6 +121,7 @@ static struct vkPTLoad_t {
 	int		load;
 	int		frames;			// since the last step
 	int		wait;			// frames of normal lighting before the next try
+	int		stuck;			// frames in a row that took far too long
 	float	ms;
 } vkptLoad;
 
@@ -140,6 +144,17 @@ static int VK_PT_UpdateLoad( void ) {
 	l.ms = l.ms > 0.0f ? l.ms + ( vkr.gpuFrameMs - l.ms ) * 0.15f : vkr.gpuFrameMs;
 	l.frames++;
 	const float target = r_vkPTAutoMs.GetFloat();
+	// Going down step by step takes 20 frames each. Where a frame takes several times too long that is seconds of standstill,
+	// again at every try, and fewer samples wouldn't save it. One or two such frames are a hitch and not the path tracer.
+	l.stuck = l.load < VK_PT_LOAD_OFF && vkr.gpuFrameMs > target * 2.5f ? l.stuck + 1 : 0;
+	if ( l.stuck >= 3 ) {
+		l.load = VK_PT_LOAD_OFF;
+		l.frames = 0;
+		l.stuck = 0;
+		l.ms = 0.0f;		// what those frames took says nothing about the normal lighting
+		l.wait = idMath::ClampInt( 1800, 7200, l.wait * 4 );
+		return l.load;
+	}
 	if ( l.load == VK_PT_LOAD_OFF ) {
 		if ( l.ms < target * 0.6f && l.frames > l.wait ) {
 			l.load--;
@@ -236,7 +251,7 @@ typedef struct {
 	int								pushBytes;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::ComputePipelineHandle	pipeline;
-	// the pass as a ray generation shader, plain and with sorted rays (r_vkPTSort); the trace passes have them
+	// the pass as a ray generation shader, plain and with sorted rays (r_vkPTSortRays); the trace passes have them
 	nvrhi::rt::PipelineHandle		rayPipelines[2];
 	nvrhi::rt::ShaderTableHandle	rayTables[2];
 	bool							rayFailed[2];
@@ -252,7 +267,7 @@ static struct {
 	// render resolution targets (window size)
 	nvrhi::BufferHandle				resInitial, resFinal[2];
 	nvrhi::BufferHandle				paths[2];		// while r_vkPTReuse is on
-	nvrhi::BufferHandle				pairLinks, pairData;	// while r_vkPTReusePaired is too
+	nvrhi::BufferHandle				pairLinks, pairData;	// while r_vkPTPairs is too
 	nvrhi::TextureHandle			seeds, repeats;
 	nvrhi::TextureHandle			tracedD, tracedS;	// half resolution: what pt_upsample.comp fills noisyD and noisyS from
 	std::vector<uint32_t>			linkEntries;	// the pairing tables, one after the other
@@ -506,7 +521,7 @@ static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int p
 ====================
 VK_PT_EnsureRays
 
-	The trace pass as a ray generation shader (r_vkPTSort). Made when first asked for: the game starts no slower without it,
+	The trace pass as a ray generation shader (r_vkPTSortRays). Made when first asked for: the game starts no slower without it,
 	and a driver that has trouble with it is left alone. False: the compute shader has to do it.
 ====================
 */
@@ -533,7 +548,7 @@ static bool VK_PT_EnsureRays( int index, int sorted ) {
 		}
 	}
 	if ( !pass.rayTables[sorted] ) {
-		common->Warning( "Vulkan: no ray generation pipeline for %s, r_vkPTSort stays off", name.c_str() );
+		common->Warning( "Vulkan: no ray generation pipeline for %s, r_vkPTSortRays stays off", name.c_str() );
 		pass.rayPipelines[sorted] = nullptr;
 		pass.rayFailed[sorted] = true;
 		return false;
@@ -1139,8 +1154,8 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 
 	// sorted rays: asked for, and the card sorts; 2 runs the ray generation shader without, to tell the two costs apart
 	vkpt.rays = -1;
-	if ( r_vkPTSort.GetInteger() > 0 ) {
-		const int sorted = r_vkPTSort.GetInteger() == 1 ? 1 : 0;
+	if ( r_vkPTSortRays.GetInteger() > 0 ) {
+		const int sorted = r_vkPTSortRays.GetInteger() == 1 ? 1 : 0;
 		if ( ( !sorted || vkr.raySorting == 2 ) && VK_PT_EnsureRays( vkpt.reuse ? PTP_REUSE_TRACE : PTP_TRACE, sorted ) ) {
 			vkpt.rays = sorted;
 		}
@@ -1160,7 +1175,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		c.reuse2[0] = r_vkPTReuseRoughness.GetFloat();
 		c.reuse2[1] = r_vkPTReuseDistance.GetFloat();
 		c.reuse2[2] = r_vkPTReuseRadius.GetFloat() / scale;
-		if ( r_vkPTReusePaired.GetBool() && neighbors > 0 ) {
+		if ( r_vkPTPairs.GetBool() && neighbors > 0 ) {
 			const int partners = Min( neighbors, VK_PT_MAX_LINKS );
 			VK_PT_EnsurePairs( partners, c.reuse2[2] );
 			vkpt.paired = true;
