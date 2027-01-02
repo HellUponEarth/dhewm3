@@ -638,7 +638,7 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 	c.liquidClear = r_vkLiquidClear.GetFloat();
 	// without blood there is nothing to bend
 	bool liquid = false;
-	for ( int i = 0; i < v->numMaterials; i++ ) {
+	for ( size_t i = 0; i < vkdv.materials.size(); i++ ) {
 		liquid |= vkdv.materials[i].mode == DECALMODE_LIQUID;
 	}
 	c.liquidBend = liquid ? VK_Material_LiquidBend() : 0.0f;
