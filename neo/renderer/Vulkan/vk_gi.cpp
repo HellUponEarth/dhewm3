@@ -150,6 +150,17 @@ static idCVar r_vkQuake4Fog( "r_vkQuake4Fog", "0", CVAR_RENDERER | CVAR_BOOL | C
 	"allow r_vkVolumetricFog in Quake 4 too" );
 // Every lamp lights the air, so thick fog lays a grey veil over all that should be black
 idCVar r_vkFogDensity( "r_vkFogDensity", "0.00002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit (0.0002 = thick, greys out the dark)" );
+// Beams without the veil: only the air that a strong lamp lights scatters more. The shares come from pictures of real levels
+idCVar r_vkLightShafts( "r_vkLightShafts", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"strength of the light shafts of strong lamps in the fog, 0 = none; needs r_vkVolumetricFog 1 and ray traced shadows", 0.0f, 8.0f );
+static idCVar r_vkLightShaftStart( "r_vkLightShaftStart", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of a lamp from which on it has a light shaft; lower = also weaker lamps", 0.0f, 4.0f );
+static idCVar r_vkLightShaftReach( "r_vkLightShaftReach", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"where a shaft has lost half of its light, in shares of the lamp's light radius; higher = longer and weaker shafts", 0.05f, 4.0f );
+static idCVar r_vkLightShaftFlashlight( "r_vkLightShaftFlashlight", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"strength of the flashlight's shaft next to that of a lamp", 0.0f, 4.0f );
+static idCVar r_vkLightShaftRays( "r_vkLightShaftRays", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"shadow rays per froxel inside light shafts; more = less grain, slower", 1, 4 );
 idCVar r_vkFogAnisotropy( "r_vkFogAnisotropy", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)", -0.9f, 0.9f );
 idCVar r_vkFogDistance( "r_vkFogDistance", "4096", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "far end of the fog volume (world units)" );
@@ -204,6 +215,7 @@ const int VK_GI_MAX_CASCADES	= 6;
 const int VK_GI_PROBE_TILE		= 10;	// octahedral tile with border
 const int VK_GI_CACHE_ENTRY		= 64;	// bytes, CacheEntry in gi_common.glsl
 const float VK_FOG_NEAR			= 8.0f;
+const float VK_LIGHT_SHAFT_SCATTER	= 1.0f;	// share of a lamp's light that its beam scatters at r_vkLightShafts 1
 
 const uint32_t VK_GI_GATHER_HISTORY	= 1;
 const uint32_t VK_GI_GATHER_VOLUMES	= 2;
@@ -263,6 +275,8 @@ typedef struct {
 	float		fogHidden[4];
 	int32_t		fogHzb[4];
 	vkSkyDust_t	dust;
+	float		shaftParams[4];
+	float		shaftParams2[4];
 } vkGIConstants_t;
 
 // what a light looked like when it last counted as changed
@@ -2134,7 +2148,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		return -1;
 	}
 	const bool gi = r_vkGI.GetBool() && in.tlasReal;
-	const bool fog = r_vkVolumetricFog.GetBool() && r_vkFogDensity.GetFloat() > 0.0f
+	const bool fog = r_vkVolumetricFog.GetBool() && ( r_vkFogDensity.GetFloat() > 0.0f || r_vkLightShafts.GetFloat() > 0.0f )
 		&& ( r_vkQuake4Fog.GetBool() || !Com_IsQuake4() );
 	if ( !gi && !fog ) {
 		vkgi.haveHistory = false;
@@ -2356,6 +2370,11 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 	c.fogParams2[2] = ( c.fogGrid[3] & VK_FOG_HISTORY ) ? VK_GI_Halton2( jitterIndex + 1 ) : 0.5f;
 	c.fogParams2[3] = (float)Max( 0, r_vkFogShadowedLights.GetInteger() );
+	c.shaftParams[0] = ( c.fogGrid[3] & VK_FOG_SHADOWS ) ? r_vkLightShafts.GetFloat() * VK_LIGHT_SHAFT_SCATTER : 0.0f;
+	c.shaftParams[1] = r_vkLightShaftStart.GetFloat();
+	c.shaftParams[2] = r_vkLightShaftFlashlight.GetFloat();
+	c.shaftParams[3] = (float)r_vkLightShaftRays.GetInteger();
+	c.shaftParams2[0] = r_vkLightShaftReach.GetFloat();
 	// the HZB is only built for the history view
 	int hzb[3];
 	VK_VisBuffer_HzbSize( hzb );

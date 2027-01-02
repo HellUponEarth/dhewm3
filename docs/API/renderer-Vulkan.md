@@ -1907,6 +1907,11 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkShowGI "0"` 1 = bounce light alone, 2 = screen probes, 3 = what they see, 4 = radiance cache cells, 5 = ray lengths, 6 = ray ends (red screen, green world, blue none), 7 = averaged frames (2, 3, 5, 6 need r_vkGIMode 1)
 - cvar `r_vkSwapHistory "1"` Vulkan renderer: the bounce light, fog and reflections of the last frame change places with this frame's instead of being copied
 - cvar `r_vkVolumetricFog "1"` froxel volumetric fog lit by the Doom 3 lights and the irradiance volumes
+- cvar `r_vkLightShafts "1"` strength of the light shafts of strong lamps in the fog, 0 = none; needs r_vkVolumetricFog 1 and ray traced shadows
+- cvar `r_vkLightShaftStart "0.25"` brightness of a lamp from which on it has a light shaft; lower = also weaker lamps
+- cvar `r_vkLightShaftReach "0.5"` where a shaft has lost half of its light, in shares of the lamp's light radius; higher = longer and weaker shafts
+- cvar `r_vkLightShaftFlashlight "0.25"` strength of the flashlight's shaft next to that of a lamp
+- cvar `r_vkLightShaftRays "1"` shadow rays per froxel inside light shafts; more = less grain, slower
 - class `class idVkGIStepTimer` Times one step of the bounce light for r_vkPassTimes.
 - method `idVkGIStepTimer::idVkGIStepTimer( nvrhi::ICommandList *cmd, int pass )`
 - method `idVkGIStepTimer::~idVkGIStepTimer( void )`

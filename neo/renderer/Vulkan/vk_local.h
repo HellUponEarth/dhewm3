@@ -1110,9 +1110,9 @@ typedef struct {
 	float		volumeS[4];
 	float		volumeT[4];
 	// the lamp (lamp_t, LampShapes.h)
-	float		shapeU[4];			// xyz: half of a tube's or panel's length, in the world
+	float		shapeU[4];			// xyz: half of a tube's or panel's length, w: half of the light volume's shortest side, in the world
 	float		shapeV[4];			// xyz: half of a panel's width
-	float		aim[4];				// xyz: the direction the lamp is mounted in, w: what 1 in the profile image stands for
+	float		aim[4];				// xyz: the direction the lamp is mounted in, zero: not known, w: what 1 in the profile image stands for
 	float		side[4];			// xyz: horizontal zero of the profile, w: r_vkLampProfiles
 	uint32_t	lamp[4];			// VK_LAMP_* shape, profile image (bindless slot | sampler << 24), 1 = it has a profile
 } vkGpuLight_t;

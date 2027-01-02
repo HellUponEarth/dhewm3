@@ -772,6 +772,8 @@ float VK_LampExtent( const viewLight_t *vLight ) {
 	return Max( VK_LampRadius( vLight ), Max( VK_LampHalfSize( vLight, true ), VK_LampHalfSize( vLight, false ) ) );
 }
 
+static const float VK_LAMP_LEAN = 8.0f;	// a light whose center is nearer to the middle of its volume points nowhere
+
 /*
 ====================
 VK_SetLamp
@@ -789,6 +791,10 @@ static void VK_SetLamp( const viewLight_t *vLight, vkGpuLight_t &l ) {
 			l.shapeV[a] = lamp.v[a] * halfV;
 		}
 	}
+	if ( vLight->frustumTris ) {
+		const idVec3 size = vLight->frustumTris->bounds[1] - vLight->frustumTris->bounds[0];
+		l.shapeU[3] = 0.5f * Min( size.x, Min( size.y, size.z ) );
+	}
 	const float strength = r_vkLampProfiles.GetFloat();
 	if ( strength > 0.0f && lamp.profile && r_vkLampSizes.GetBool() ) {
 		l.lamp[1] = VK_LightTextureCode( lamp.profile );
@@ -799,6 +805,19 @@ static void VK_SetLamp( const viewLight_t *vLight, vkGpuLight_t &l ) {
 		}
 		l.aim[3] = lamp.profileScale;
 		l.side[3] = strength;
+		return;
+	}
+	// The beams in the fog want to know where a lamp points as well. The level designers put the center of a light at its
+	// fixture and let the volume hang into the room, so the way to the middle of the volume is a good guess.
+	idVec3 aim = lamp.aim;
+	if ( aim.LengthSqr() < 0.5f && vLight->frustumTris ) {
+		aim = vLight->frustumTris->bounds.GetCenter() - vLight->globalLightOrigin;
+		if ( aim.Normalize() < VK_LAMP_LEAN ) {
+			aim.Zero();
+		}
+	}
+	for ( int a = 0; a < 3; a++ ) {
+		l.aim[a] = aim[a];
 	}
 }
 
