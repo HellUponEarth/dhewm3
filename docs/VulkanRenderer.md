@@ -217,6 +217,11 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTReuseRepeats` / `r_vkPTReuseRepeatsHistory` / `r_vkPTReuseRepeatsPower` | `1` / `1` / `0.1` | With `r_vkPTReuseKeep`: where many pixels hold a copy of the same path it is kept for a shorter time, down to this history, this soon. |
 | `r_vkPTHalfRes` | `0` | Trace one pixel of every 2 x 2 block, a different one each frame, and fill in the rest for the denoiser: `1` = always, `2` = while `r_vkPTAuto` needs to save time. A quarter of the rays, about twice the noise before the denoiser. |
 | `r_vkPTSortRays` | `0` | The trace pass runs as a ray generation shader and the card sorts its rays by what they hit before shading them (shader execution reordering). `1` = where the card sorts (RTX 40 and newer), `2` = the same shader without sorting, to compare. For tests, not saved: much slower on an RTX 4060 Ti. |
+| `r_vkGlowLights` | `1` | Path tracing: glowing surfaces and monitors are lights with their own shape, color and shadows (see "Glowing surfaces" in stage 10). `0` = only rays that happen to hit one bring its light, as before. |
+| `r_vkGlowStrength` | `70` | With it: how much more light a glowing surface gives than it shows, where no lamp stands beside it. Monitors have `r_vkScreenGlow` instead. |
+| `r_vkGlowLampDistance` | `96` | With it: a glow with a lamp of its color nearer than half of this gives no more light than it shows, from the whole of it on all of its light; `0` = always all. |
+| `r_vkGlowSamples` / `r_vkGlowNeighbors` | `8` / `2` | With it: glowing triangles a pixel looks at each frame, neighbors it asks for theirs. |
+| `r_vkShowGlowLights` | `0` | Print how many there are; `2` = also the nearest ones and how far each is from a lamp. |
 | `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
 | `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
@@ -973,6 +978,20 @@ the temporal upscale brings the result to the output resolution. Subviews keep t
   grid cell with a shadow ray. The path ends in the world radiance cache of stage 7 when its cell has light
   (the cache holds several bounces, the idea of NVIDIA's SHaRC) or else the irradiance volumes.
   `r_vkPTBounces 2` adds one more diffuse bounce. Indirect radiance is clamped against fireflies.
+* **Glowing surfaces** (`r_vkGlowLights`, `vk_glow.cpp`): signs, light panels, console lights and monitors are area lights. Before, a
+  random ray had to hit one, and the clamp against fireflies cut what it brought, so a sign never tinted the wall beside it.
+  `glow_build.comp` lists the triangles around the view with a glow stage that is on, and how much light each gives;
+  `glow_sum.comp` adds that up, `glow_cells.comp` draws 16 triangles for every cell of a world grid around the eye (the idea of
+  ReGIR, Boksansky, Jukarainen and Wyman 2021). In `pt_glow.comp` a pixel looks at 8 triangles of its cell, keeps one by
+  reservoir sampling with last frame's choice and two neighbors', and sends one shadow ray. The radiance cache and the hits of
+  paths pick from the cells too, so the light bounces on. Rays pass the glow over meanwhile, mirror images still show it.
+  - *Nothing is lit twice*: most fixtures of a level have a light entity that stands for their light. A glow with a lamp of its
+    color beside it gives only the light it shows, as before. In the relit Mars City Underground every glow has one and the
+    picture stays as it was; the option shows where there is none, like the consoles of Mars City 2.
+  - *Monitors* have the mean color of their picture. Static was counted as covering the whole screen, which made a red sign grey
+    (`idGuiModel::AverageColor`); the mask is looked at only while this option is on, the normal picture stays as it is.
+  - Measured with the software driver (Mars City 2, 320x180, 120 frames): the glow's light is 11 percent below that of 32 samples
+    without neighbors. Not measured on a GPU. Memory: 5 MB, and 32 bytes for every traced pixel (63 MB at 1080p).
 * **Shared light paths** (`r_vkPTReuse`): the indirect path goes into a reservoir, together with the path the same surface
   kept last frame and those of 3 neighbors; the pixel shows the one chosen in proportion to the light it brings. Adapted
   from [Lumen](https://github.com/yuphin/Lumen) by Yunus Can Cakir (MIT; not Epic's Lumen). ReSTIR GI connects a neighbor's
@@ -1450,6 +1469,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
+* `vk_glow.cpp`, `shaders/glow_*`, `shaders/pt_glow.comp`: glowing surfaces as lights of the path tracer (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
 * `vk_skin.cpp`, `neo/renderer/GpuSkinning.cpp`: skinning of animated models in a compute shader.

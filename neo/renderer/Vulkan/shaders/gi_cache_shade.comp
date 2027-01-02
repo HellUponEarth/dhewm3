@@ -23,6 +23,7 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "gi_common.glsl"
 #include "rt_shadow.glsl"
 #include "light_eval.glsl"
+#include "glow_lights.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -50,6 +51,9 @@ void main() {
 		direct = BestLightingAt( origin, n, gc.cacheParams3.x, float( PcgHash( index ^ PcgHash( gc.cacheParams.z ) ) >> 8u ) / 16777216.0 );
 	} else {
 		direct = e.mirrored != 0u ? MirroredLightingAt( origin, n, gc.cacheParams3.x ) : DiffuseLightingAt( origin, n, gc.cacheParams3.x );
+	}
+	if ( ( gc.cacheParams3.y & GIF_GLOW_LIGHTS ) != 0u && e.mirrored == 0u ) {
+		direct += GlowLightingAt( origin, n, PcgHash( index ^ PcgHash( gc.cacheParams.z + 77u ) ) );
 	}
 	vec3 bounce = vec3( 0.0 );
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {

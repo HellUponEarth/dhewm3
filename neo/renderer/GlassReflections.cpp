@@ -565,6 +565,55 @@ static int R_CompareGIMonsters( const void *a, const void *b ) {
 	return da < db ? -1 : ( da > db ? 1 : 0 );
 }
 
+extern idCVar r_vkPathTracing;
+extern idCVar r_vkGlowLights;
+
+/*
+====================
+R_AddGlowLamps
+
+	The light entities around the view, for the glowing surfaces that must not light a spot a second time (vk_glow.cpp).
+	Not the view's own lights: a lamp out of sight must not wake the surface beside it. A lamp that is switched off counts
+	for some seconds more, or a pair of a pulsing lamp and its glow would take turns.
+====================
+*/
+static void R_AddGlowLamps( viewDef_t *view, const idList<idRenderLightLocal *> &lights, float distance ) {
+	static idList<int> lastLit;		// by index, milliseconds
+	const int now = view->renderView.time;
+	const idVec3 &eye = view->renderView.vieworg;
+	glowLamp_t *lamps = (glowLamp_t *)R_FrameAlloc( MAX_GLOW_LAMPS * sizeof( glowLamp_t ) );
+	int num = 0;
+	if ( lastLit.Num() < lights.Num() ) {
+		lastLit.AssureSize( lights.Num(), -0x40000000 );
+	}
+	for ( int i = 0; i < lights.Num() && num < MAX_GLOW_LAMPS; i++ ) {
+		const idRenderLightLocal *light = lights[i];
+		if ( !light || !light->lightShader ) {
+			continue;
+		}
+		const renderLight_t &parms = light->parms;
+		const idVec3 color( Max( parms.shaderParms[0], 0.0f ), Max( parms.shaderParms[1], 0.0f ), Max( parms.shaderParms[2], 0.0f ) );
+		const bool lit = color.LengthSqr() > 0.0025f;
+		if ( lit || lastLit[i] > now ) {	// > now: another level
+			lastLit[i] = lit ? now : -0x40000000;
+		}
+		if ( now - lastLit[i] > 3000 || !light->globalLightOrigin.Compare( eye, distance ) ) {
+			continue;
+		}
+		// muzzle flashes, suns, fog, and the fill light of a whole room are no fixture's lamp
+		if ( parms.lightId != 0 || parms.parallel || light->lightShader->IsFogLight() || light->lightShader->IsBlendLight()
+			|| light->lightShader->IsAmbientLight() ) {
+			continue;
+		}
+		glowLamp_t &lamp = lamps[num++];
+		lamp.origin = idVec4( light->globalLightOrigin.x, light->globalLightOrigin.y, light->globalLightOrigin.z, 0.0f );
+		const float scale = lit ? idMath::InvSqrt( color.LengthSqr() ) : 0.0f;
+		lamp.color = lit ? idVec4( color.x * scale, color.y * scale, color.z * scale, 0.0f ) : idVec4( 0.577f, 0.577f, 0.577f, 0.0f );
+	}
+	view->glowLamps = lamps;
+	view->numGlowLamps = num;
+}
+
 /*
 ====================
 idRenderWorldLocal::AddGlassReflections
@@ -581,6 +630,8 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 	view->reflectionLights = NULL;
 	// glass on screen or bounce light (was: glass only)
 	view->giSurroundings = false;
+	view->glowLamps = NULL;
+	view->numGlowLamps = 0;
 	if ( !r_vkRayTracing.GetBool() || view->isSubview || !view->viewEntitys || view->areaNum < 0 ) {
 		return;
 	}
@@ -591,6 +642,9 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 	}
 	view->glassReflections = glass;
 	view->giSurroundings = gi;
+	if ( gi && r_vkPathTracing.GetBool() && r_vkGlowLights.GetBool() ) {
+		R_AddGlowLamps( view, lightDefs, r_vkGIWorldDistance.GetFloat() + 256.0f );
+	}
 	if ( gi ) {
 		// the back end may take a light of the view that ends up with nothing to light on screen as one of the surroundings
 		for ( viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {

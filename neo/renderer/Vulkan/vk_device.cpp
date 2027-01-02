@@ -2098,6 +2098,7 @@ static void VK_Cleanup( void ) {
 	VK_RayQueries_Shutdown();
 	VK_Reflections_Shutdown();
 	VK_GI_Shutdown();
+	VK_Glow_Shutdown();
 	// lighting reads the G-buffer and the ray tracing world.
 	VK_RTAO_Shutdown();
 	VK_Lighting_Shutdown();
@@ -2269,6 +2270,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_RT_Init();
 	VK_Sky_Init();		// the fog binds its air
 	// GI before lighting, which binds its targets
+	VK_Glow_Init();
 	VK_GI_Init();
 	// particle collisions (after the scene and ray tracing)
 	VK_Particles_Init();
