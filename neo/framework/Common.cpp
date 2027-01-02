@@ -158,6 +158,39 @@ static idCVar com_physicsVersion( "com_physicsVersion", "0", CVAR_INTEGER | CVAR
 	"internal: version of the physics settings this config was moved to" );
 // End of Code Modification - Jolt Physics
 
+// Code Modification - Carry Objects
+static idCVar com_carryKeyVersion( "com_carryKeyVersion", "0", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: 1 = this config was given a key for picking things up" );
+
+/*
+===============
+Com_BindCarryKey
+
+	  Neither id's default.cfg nor a config from before knows the key, so it gets one that does nothing yet, once. Who
+	  takes it away afterwards doesn't get it back. True if the config has to be written.
+===============
+*/
+static bool Com_BindCarryKey( void ) {
+	if ( com_carryKeyVersion.GetInteger() >= 1 || !Com_IsDoom3Profile() ) {
+		return false;
+	}
+	com_carryKeyVersion.SetInteger( 1 );
+	if ( idKeyInput::NumBinds( "_impulse41" ) > 0 ) {
+		return true;
+	}
+	static const char *const keys[] = { "e", "g", "v", "b", "x", "h", "k", "j" };
+	for ( int i = 0; i < int( sizeof( keys ) / sizeof( keys[0] ) ); i++ ) {
+		const int key = idKeyInput::StringToKeyNum( keys[i] );
+		if ( idKeyInput::GetBinding( key )[0] == '\0' ) {
+			idKeyInput::SetBinding( key, "_impulse41" );
+			common->Printf( "The key \"%s\" picks up crates and barrels now, see Pick Up / Put Down in the key bindings\n", keys[i] );
+			break;
+		}
+	}
+	return true;
+}
+// End of Code Modification - Carry Objects
+
 idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE, "Extension to use when creating language files." );
 
 // in the high-fps branch, the next three values will be set based on com_gameHz
@@ -3445,6 +3478,8 @@ void idCommonLocal::InitGame( void ) {
 	}
 	// End of Code Modification - Jolt Physics
 
+	const bool newKey = Com_BindCarryKey(); // Code Modification - Carry Objects
+
 	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
 
 	// re-override anything from the config files with command line args
@@ -3483,6 +3518,12 @@ void idCommonLocal::InitGame( void ) {
 		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
 	}
 	// End of Code Modification - Jolt Physics
+
+	// Code Modification - Carry Objects: and for the key
+	if ( newKey ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Carry Objects
 
 	// init the user command input code
 	usercmdGen->Init();

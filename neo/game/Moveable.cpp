@@ -292,6 +292,16 @@ bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
 		nextSoundTime = gameLocal.time + 500;
 	}
 
+	// Code Modification - Carry Objects: what the player carries hurts nobody, what he throws does
+	idEntity *owner = GetPhysics()->GetClipModel()->GetOwner();
+	if ( owner && owner->IsType( idPlayer::Type ) ) {
+		idPlayer *player = static_cast<idPlayer *>( owner );
+		if ( player->dragEntity.CarriedHit( player, this, collision, velocity ) ) {
+			return false;
+		}
+	}
+	// End of Code Modification - Carry Objects
+
 	if ( canDamage && damage.Length() && gameLocal.time > nextDamageTime ) {
 		ent = gameLocal.entities[ collision.c.entityNum ];
 		if ( ent && v > minDamageVelocity ) {

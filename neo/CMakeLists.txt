@@ -1137,6 +1137,7 @@ set(src_game_shared
 	game_shared/BloodTracks.cpp
 	game_shared/VisorDrops.cpp
 	game_shared/Breath.cpp
+	game_shared/Carry.cpp
 	game_shared/Cloth.cpp
 	game_shared/Coop.cpp
 	game_shared/DeathThroes.cpp

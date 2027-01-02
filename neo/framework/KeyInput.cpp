@@ -573,6 +573,10 @@ void Key_Unbindall_f( const idCmdArgs &args ) {
 	for ( i = 0; i < MAX_KEYS; i++ ) {
 		idKeyInput::SetBinding( i, "" );
 	}
+	// Code Modification - Carry Objects: id's default.cfg starts with this command and doesn't know that key, so the next
+	// start gives it one again. A config has its own value after the bindings
+	cvarSystem->SetCVarInteger( "com_carryKeyVersion", 0 );
+	// End of Code Modification - Carry Objects
 }
 
 /*

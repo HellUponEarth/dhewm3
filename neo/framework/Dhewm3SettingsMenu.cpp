@@ -1175,6 +1175,7 @@ static void InitBindingEntries()
 		{ "_impulse28",     "Vote Yes"       , "#str_02127" },
 		{ "_impulse29",     "Vote No"        , "#str_02128" },
 		{ "_impulse40",     "Use Vehicle"    , nullptr },
+		{ "_impulse41",     "Pick Up / Put Down", nullptr }, // Code Modification - Carry Objects
 	};
 
 	int numReserve = IM_ARRAYSIZE(betsMoveLookAttack) + IM_ARRAYSIZE(betsOther);
@@ -1268,7 +1269,7 @@ static void InitBindingEntries()
 		bindingEntries.Append( BindingEntry( "_impulse27", "_impulse27" ) );
 	}
 	for ( int i=28; i <= 63; ++i ) {
-		if ( i == 40 ) // _impulse40 is "use vehicle", handled above in "Other" section
+		if ( i == 40 || i == 41 ) // "use vehicle" and "pick up / put down", handled above in "Other" section
 			continue;
 
 		idStr impName = idStr::Format( "_impulse%d", i );
