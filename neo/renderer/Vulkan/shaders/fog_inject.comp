@@ -48,6 +48,10 @@ const float SHAFT_BALL	= 0.25;	// all around a lamp that points nowhere, next to
 const float SHAFT_ASIDE	= 0.06;	// beside the cone
 const float SHAFT_EDGE	= 0.64;	// cosine of the angle at which the cone ends, and at which it has all of its light
 const float SHAFT_CORE	= 0.92;
+const float SHAFT_LARGE	= 72.0;	// a longer beam gets weaker, or it greys out a whole hall
+const float SHAFT_NEAR	= 2.0;	// a lamp nearer to the eye than this many lengths has a weaker beam
+const float SHAFT_FILL_START	= 36.0;	// lengths between which the beams of id's fill lights go away
+const float SHAFT_FILL_END	= 60.0;
 
 /*
 ====================
@@ -231,6 +235,14 @@ vec3 LightShaft( Light l, vec3 light, vec3 p ) {
 	}
 	if ( beam.r + beam.g + beam.b <= 0.0 ) {
 		return vec3( 0.0 );		// most of the air, and the rest reads the lamp's images once more
+	}
+	// A beam twice as long, or half as far away, covers four times as much of the view, and is a veil instead of a beam
+	float size = SHAFT_LARGE / max( reach, SHAFT_LARGE ) * min( distance( l.origin.xyz, lc.viewOrigin.xyz ) / ( SHAFT_NEAR * reach ), 1.0 );
+	beam *= size * size;
+	if ( ( l.flags & LIGHT_FILL_SHADOWS ) != 0u ) {
+		// Small ones sit at a lamp. The large ones hang in the middle of a hall to brighten its walls, and a beam there
+		// comes from nowhere.
+		beam *= 1.0 - smoothstep( SHAFT_FILL_START, SHAFT_FILL_END, reach );
 	}
 	// from inside even a beam fills the whole view, so a lamp that shines at the eye has less of one
 	vec3 eye = LampBeam( l, LightColorAt( l, lc.viewOrigin.xyz ), lc.viewOrigin.xyz, reach );

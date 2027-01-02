@@ -583,7 +583,8 @@ stage 7.
   the dark as well. So the fog stays thin, and only the air in front of a strong lamp scatters more of that lamp's light; it
   hides no more of what is behind it. id's falloff is no help for the shape (brightest in the middle of a room, dim at the
   fixture), so a beam is a soft cone from the lamp towards the middle of its light volume, sized to the volume. A lamp that
-  shines at the eye has less of one: from inside, a beam is a veil. Fans keep their own shafts (`r_vkFanShafts`), lights without
+  shines at the eye has less of one: from inside, a beam is a veil. So is one that covers much of the view, so large beams and
+  those near the eye are weaker, and id's large fill lights, which hang in a hall without a fixture, have none. Fans keep their own shafts (`r_vkFanShafts`), lights without
   shadows and muzzle flashes have none, the sun only indoors. Works in path tracing too.
 * The world passes and the fog run on the async compute queue, overlapping SSDO and the gather; they wait
   only for the view's light tile pass and the TLAS.
