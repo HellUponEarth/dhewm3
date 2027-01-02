@@ -36,6 +36,8 @@ layout( std430, set = 0, binding = 24 ) readonly buffer PrevReservoirs { Reservo
 layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
 layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance, roughness
 
+#include "pt_dual_motion.glsl"
+
 /*
 ====================
 SameSurface
@@ -116,7 +118,14 @@ void main() {
 		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
 		ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
 		ivec2 prevCell = PrevGridCell( prev );
-		if ( all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, PrevGridPixel( prevCell ), 0 ), s ) ) {
+		bool same = all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, PrevGridPixel( prevCell ), 0 ), s );
+		// a surface that has just come into view takes the reservoir of the strip beside it
+		if ( !same && ( pt.params.z & PT_DUAL ) != 0u && DualPrevUv( pixel, s.w, uv ) ) {
+			prev = ivec2( floor( uv * lc.renderSize.xy ) );
+			prevCell = PrevGridCell( prev );
+			same = all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, PrevGridPixel( prevCell ), 0 ), s );
+		}
+		if ( same ) {
 			Reservoir pr = prevReservoirs[GridIndex( prevCell )];
 			if ( pr.light != PT_NO_LIGHT && pr.light < lc.counts.x && LightKey( lights[pr.light] ) == pr.key ) {
 				float m = min( pr.M, min( pt.params2.y, float( youngest ) ) * max( r.M, 1.0 ) );

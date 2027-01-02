@@ -1226,9 +1226,9 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		| ( r_vkPTSpatial.GetBool() ? VK_PT_SPATIAL : 0 )
 		| ( r_vkPTTemporal.GetBool() ? VK_PT_TEMPORAL : 0 )
 		| ( VK_GI_VolumesValid() ? VK_PT_VOLUMES : 0 )
+		| ( r_vkPTDualMotion.GetBool() ? VK_PT_DUAL : 0 )
 		// only frames with a young light pay for the look through the cell's lights
-		| ( r_vkPTNewLights.GetBool() && (float)VK_Lighting_YoungestLight() < r_vkPTHistory.GetFloat() ? VK_PT_NEW_LIGHTS : 0 )
-		| ( r_vkPTDualMotion.GetBool() ? VK_PT_DUAL : 0 );
+		| ( r_vkPTNewLights.GetBool() && (float)VK_Lighting_YoungestLight() < r_vkPTHistory.GetFloat() ? VK_PT_NEW_LIGHTS : 0 );
 	c.params[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTCandidates.GetInteger() >> load );
 	c.params2[0] = r_vkPTRayLength.GetFloat();
 	c.params2[1] = r_vkPTHistory.GetFloat();
@@ -1266,9 +1266,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	}
 
 	vkpt.paired = vkpt.keep = vkpt.countRepeats = false;
-	// only replayed paths are traced while sharing, and the paired passes have an order of their own
-	vkpt.compact = vkpt.reuse && r_vkPTReuseCompact.GetBool() && r_vkPTReuse.GetInteger() > 1 && !r_vkPTPairs.GetBool()
-		&& vkpt.passes[PTP_REUSE_HEAVY].pipeline;
+	vkpt.compact = false;
 	vkpt.pathOut = vkpt.pathLatest ^ 1;
 	if ( vkpt.reuse ) {
 		const int neighbors = r_vkPTReuseNeighbors.GetInteger() >> load;
@@ -1276,7 +1274,6 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 			| ( r_vkPTReuseRays.GetBool() ? VK_PT_REUSE_ASK : 0 )
 			| ( neighbors > 0 ? VK_PT_REUSE_SPATIAL : 0 )
 			| ( r_vkPTReuseTemporal.GetBool() && vkpt.historyReused ? VK_PT_REUSE_TEMPORAL : 0 )
-			| ( vkpt.compact ? VK_PT_REUSE_COMPACT : 0 )
 			| ( r_vkPTReuseMIS.GetInteger() > 0 ? VK_PT_REUSE_MIS : 0 )
 			| ( r_vkPTReuseMIS.GetInteger() > 1 ? VK_PT_REUSE_MIS_RAYS : 0 );
 		c.reuse[1] = (uint32_t)neighbors;
@@ -1310,6 +1307,9 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 				c.links[k][3] = VK_PT_LinkRandom( state ) & 7;
 			}
 		}
+		// only replayed paths are traced while sharing, and the paired passes have an order of their own
+		vkpt.compact = r_vkPTReuseCompact.GetBool() && r_vkPTReuse.GetInteger() > 1 && !vkpt.paired && vkpt.passes[PTP_REUSE_HEAVY].pipeline;
+		c.reuse[0] |= vkpt.compact ? VK_PT_REUSE_COMPACT : 0;
 		memcpy( c.prevInvRows, vkpt.prevInvRows, sizeof( c.prevInvRows ) );
 		memcpy( c.prevW0, vkpt.prevW0, sizeof( c.prevW0 ) );
 		memcpy( c.prevViewOrigin, vkpt.prevViewOrigin, sizeof( c.prevViewOrigin ) );
