@@ -201,6 +201,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTRayLength` | `4096` | Longest indirect ray. |
 | `r_vkPTReuse` | `1` | Pixels share their paths of indirect light: 1 = ReSTIR GI, 2 = ReSTIR PT (smooth reflections and near hits too), 0 = every pixel keeps its own, as before. |
 | `r_vkPTReuseTemporal` / `r_vkPTReuseHistory` | `1` / `10` | Take last frame's path along; how many frames' worth of confidence it may have. |
+| `r_vkPTReuseMIS` | `0` | How last frame's path and this frame's are weighted against each other. `0` = by sample counts, as before. `1` = by what each of the two frames could have found (the backward shift of GRIS / "ReSTIR PT Enhanced"): the same picture while nothing moves, no rays. `2` = rays ask what last frame could have found, one more a pixel. |
+| `r_vkPTReuseCompact` | `0` | With `r_vkPTReuse 2`: pixels that trace whole paths while sharing are noted in a list and done in a pass of their own, so that the other pixels of their group on the graphics card don't wait for them. The same picture. `0` = one pass, as before. |
+| `r_vkPTDualMotion` | `0` | A surface that has just come out from behind a monster, a door or an edge takes over last frame's path of the strip beside it (dual motion vectors) instead of starting from nothing. Up to 40 texels read for such pixels, none for the others. `0` = as before. |
 | `r_vkPTReuseCheck` | `4` | Every so many frames a ray checks that a kept path's hit is still there. |
 | `r_vkPTReuseNeighbors` / `r_vkPTReuseRadius` | `3` / `20` | Neighbors whose paths a pixel looks at (0 = none), and how many pixels away. |
 | `r_vkPTReuseRays` | `1` | Ask with rays which neighbors see the chosen path; 0 is faster and darkens corners. |

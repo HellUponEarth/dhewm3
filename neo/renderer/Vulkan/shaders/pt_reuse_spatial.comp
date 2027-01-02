@@ -7,6 +7,10 @@
 // corner could not (REUSE_ASK asks with a ray). Skipping the rays darkens corners a little.
 // The result isn't kept for the next frame. Neighbors that feed on each other's choice frame after frame end up with
 // the same few paths, which shows as blotches that the denoiser takes for light.
+// REUSE_COMPACT: cells that have to trace whole paths for replayed ones note themselves in a list and leave; the same code,
+// compiled with PT_HEAVY_LIST, then runs over that list alone. A graphics card runs a group of cells in step, so a few
+// cells that trace hold up all the others of their group (Lin, Kettunen and Wyman 2026, "ReSTIR PT Enhanced", section
+// 6.2.2, stream compaction for random replay: the idea, by whole cells here instead of by pairs).
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -34,7 +38,15 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "pt_path.glsl"
 #include "pt_reuse_common.glsl"
 
+#ifdef PT_HEAVY_LIST
+layout( local_size_x = 64 ) in;
+layout( std430, set = 0, binding = 41 ) readonly buffer HeavyCells { uint heavyCells[]; };	// how many, then x | y << 16 each
+#else
 layout( local_size_x = 8, local_size_y = 8 ) in;
+layout( std430, set = 0, binding = 408 ) buffer OutHeavyCells { uint outHeavyCells[]; };
+layout( std430, set = 0, binding = 409 ) buffer OutHeavyArgs { uint outHeavyArgs[]; };		// groups of PT_HEAVY_GROUP for the list's pass
+#endif
+const uint PT_HEAVY_GROUP = 64u;
 
 layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral normal, view distance
 layout( std430, set = 0, binding = 34 ) readonly buffer Paths { PackedPath paths[]; };
@@ -71,7 +83,15 @@ bool Neighbor( ivec2 cell, PTSurface s, inout uint state, out ivec2 q ) {
 }
 
 void main() {
+#ifdef PT_HEAVY_LIST
+	if ( gl_GlobalInvocationID.x >= heavyCells[0] ) {
+		return;
+	}
+	uint packed = heavyCells[1u + gl_GlobalInvocationID.x];
+	ivec2 cell = ivec2( packed & 0xffffu, packed >> 16u );
+#else
 	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+#endif
 	// Never true. Mesa's software driver (25.2, used for tests) crashes in the irradiance volumes when only some of a group's
 	// pixels have fetched gc before: this makes all of them fetch it.
 	if ( gc.probeParams.x > 1024u ) {
@@ -109,11 +129,46 @@ void main() {
 
 	ivec2 neighbors[MAX_NEIGHBORS];
 	int count = 0;
-	if ( ( pt.reuse.x & REUSE_SPATIAL ) != 0u ) {
-		int wanted = min( int( pt.reuse.y ), MAX_NEIGHBORS );
+	int wanted = ( pt.reuse.x & REUSE_SPATIAL ) != 0u ? min( int( pt.reuse.y ), MAX_NEIGHBORS ) : 0;
+
+	// With the list the neighbors are drawn ahead, from random numbers of their own: both passes have to draw the same ones,
+	// and the numbers of the choice below depend on what the paths bring.
+#ifdef PT_HEAVY_LIST
+	const bool ahead = true;
+#else
+	bool ahead = ( pt.reuse.x & REUSE_COMPACT ) != 0u;
+#endif
+	ivec2 drawn[MAX_NEIGHBORS];
+	bool found[MAX_NEIGHBORS];
+	if ( ahead ) {
+		uint draw = RngSeed( pixel, pt.params.x, 7u );
+		for ( int i = 0; i < wanted; i++ ) {
+			found[i] = Neighbor( cell, s, draw, drawn[i] );
+		}
+#ifndef PT_HEAVY_LIST
+		// a replayed path is traced again at every surface it is offered to or asked about
+		const uint traced = PATH_LIGHT | PATH_REPLAY;
+		bool heavy = ( pt.reuse.x & REUSE_ASK ) != 0u && ( own.flags & traced ) == traced;
+		for ( int i = 0; i < wanted; i++ ) {
+			heavy = heavy || ( found[i] && ( ( paths[PixelIndex( drawn[i] )].data.z >> 24u ) & traced ) == traced );
+		}
+		if ( heavy && wanted > 0 ) {
+			uint at = atomicAdd( outHeavyCells[0], 1u );
+			outHeavyCells[1u + at] = uint( cell.x ) | ( uint( cell.y ) << 16u );
+			atomicMax( outHeavyArgs[0], at / PT_HEAVY_GROUP + 1u );
+			return;
+		}
+#endif
+	}
+	{
 		for ( int i = 0; i < wanted; i++ ) {
 			ivec2 q;
-			if ( !Neighbor( cell, s, state, q ) ) {
+			if ( ahead ) {
+				if ( !found[i] ) {
+					continue;
+				}
+				q = drawn[i];
+			} else if ( !Neighbor( cell, s, state, q ) ) {
 				continue;
 			}
 			neighbors[count] = q;

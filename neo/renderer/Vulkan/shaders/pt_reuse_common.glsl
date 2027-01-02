@@ -44,6 +44,9 @@ const uint REUSE_REPLAY		= 1u;	// pt.reuse.x: smooth reflections and near hits a
 const uint REUSE_ASK		= 2u;	// neighbors are asked with rays whether they see the chosen path
 const uint REUSE_SPATIAL	= 4u;
 const uint REUSE_TEMPORAL	= 8u;
+const uint REUSE_MIS		= 16u;	// last frame's path and this frame's are weighted by what each frame could find (MergeLastFrame)
+const uint REUSE_COMPACT		= 64u;	// pt_reuse_spatial.comp: cells that trace paths are done in a pass of their own
+const uint REUSE_MIS_RAYS	= 32u;	// and rays ask what last frame could find: one more a pixel
 
 const uint PATH_LIGHT		= 1u;	// the path brings light: without this only the sample count means something
 const uint PATH_SPECULAR	= 2u;	// it left the surface as a reflection
