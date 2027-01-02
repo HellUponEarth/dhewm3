@@ -63,8 +63,8 @@ static const float	BLUR_CLEAR			= 6.0f;		// meters that a sound travels without 
 static const float	BLUR_CLEAR_VOICE	= 10.0f;	// what people say has to be understood across a room
 static const float	BLUR_RUMBLE			= 40.0f;	// meters until nothing but a rumble is left
 static const float	BLUR_REACH			= 2.0f;		// shots, screams and explosions carry this much farther than the original
-static const float	BLUR_LATE_GAIN		= 1.7f;		// makes the smeared part as loud as the clear one
 static const float	BLUR_FAR_VOLUME		= 0.3f;		// and this loud, falling to nothing at the end
+static const float	BLUR_LATE_GAIN		= 1.7f;		// makes the smeared part as loud as the clear one
 
 static const int	RT_COPY_TRIS		= 40000;	// copied from the renderer's models per update
 static const float	RT_ENTITY_RADIUS	= 3000.0f;	// Doom units; doors, machines etc. farther away are left out
