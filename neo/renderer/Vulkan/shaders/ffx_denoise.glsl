@@ -40,7 +40,7 @@ layout( set = 0, binding = 4 ) uniform texture2D historyImage;		// rgb, a: varia
 layout( set = 0, binding = 5 ) uniform texture2D historyCount;
 layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D outAverage;	// one texel for 8 x 8
 layout( set = 0, binding = 386, r16f ) uniform writeonly image2D outCount;
-layout( set = 0, binding = 387, rgba16f ) uniform writeonly image2D outChange;	// one texel for 8 x 8: light now, light before, square of the light now, pixels
+layout( set = 0, binding = 387, rgba16f ) uniform writeonly image2D outChange;	// one texel for 8 x 8: light now, light before, square of the change, pixels
 #else
 layout( set = 0, binding = 2 ) uniform texture2D averageImage;
 #endif

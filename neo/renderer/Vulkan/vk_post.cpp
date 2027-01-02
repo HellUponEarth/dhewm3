@@ -68,6 +68,8 @@ idCVar r_vkTAA( "r_vkTAA", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"temporal anti-aliasing and upscaling (jittered frames accumulated); 0 = spatial upscale only" );
 idCVar r_vkTAAFeedback( "r_vkTAAFeedback", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of the new frame in the temporal accumulation (smaller = smoother, more ghosting)", 0.02f, 1.0f );
+static idCVar r_vkTAAReact( "r_vkTAAReact", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"temporal anti-aliasing lets go of the old light where the light changes. 0 = it trails behind for ten frames, as before" );
 idCVar r_vkMotionBlur( "r_vkMotionBlur", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"motion blur shutter (share of a frame's motion, 0 = off)", 0.0f, 2.0f );
 idCVar r_vkMotionBlurMax( "r_vkMotionBlurMax", "32", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -1319,6 +1321,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.taa[1] = ( vkpp.haveHistory && lit ) ? 1.0f : 0.0f;
 	// the reconstruction kernel widens with the upscale so it covers a render pixel
 	c.taa[2] = Max( 1.0f, (float)outW / vkpp.sceneRect[2] );
+	c.taa[3] = r_vkTAAReact.GetBool() ? 1.0f : 0.0f;
 	const bool headset = R_Stats_Eyes() > 0;	// without what makes people sick in one
 	c.motionBlur[0] = r_vkMotionBlur.GetFloat();
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();

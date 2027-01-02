@@ -63,6 +63,26 @@ vec3 SampleHistory( vec2 pos ) {
 	return max( c / w, vec3( 0.0 ) );
 }
 
+/*
+====================
+LightChange
+
+	How much of the history's light is out of date, 0 - 1. The color box lets everything between its darkest and brightest
+	sample pass, and the light of a lamp that moves on slowly stays within it: it trailed behind for ten frames. Here the
+	light of the whole neighborhood is compared. What an edge between two pixels may shift it by is taken off.
+====================
+*/
+float LightChange( vec2 pos, float now, float sigma ) {
+	vec2 reach = 0.75 * vec2( pc.outRect.zw ) / vec2( pc.sceneRect.zw );
+	vec2 lo = vec2( 0.5 ), hi = vec2( pc.outRect.zw ) - 0.5;
+	float before = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		vec2 tap = pos + reach * vec2( ( i & 1 ) * 2 - 1, ( i & 2 ) - 1 );
+		before += 0.25 * RGBToYCoCg( textureLod( sampler2D( history, linearClamp ), clamp( tap, lo, hi ) / pc.sizes.xy, 0.0 ).rgb ).x;
+	}
+	return smoothstep( 0.01, 0.05, ( abs( now - before ) - 0.65 * sigma ) / ( max( now, before ) + 0.01 ) );
+}
+
 void main() {
 	ivec2 o = ivec2( gl_GlobalInvocationID.xy );
 	if ( any( greaterThanEqual( o, pc.outRect.zw ) ) ) {
@@ -134,6 +154,9 @@ void main() {
 			hist = max( YCoCgToRGB( h ), vec3( 0.0 ) );
 			// more of the new frame where a sample lands close to the pixel
 			float alpha = clamp( pc.taa.x * mix( 0.5, 1.5, nearest ), 0.0, 1.0 );
+			if ( pc.taa.w > 0.0 ) {
+				alpha = max( alpha, 0.8 * LightChange( prevUV * outSize, mean.x, sigma.x ) );
+			}
 			float wh = ( 1.0 - alpha ) / ( 1.0 + Luminance( hist ) );
 			float wc = alpha / ( 1.0 + Luminance( current ) );
 			result = ( hist * wh + current * wc ) / max( wh + wc, 1e-6 );
