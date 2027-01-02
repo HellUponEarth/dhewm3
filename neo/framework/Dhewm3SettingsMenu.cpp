@@ -1788,6 +1788,8 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkGIMode", "Bounce Light Method (2 fast, 1 finer and slower, 0 former)", OT_INT, 0, 2 ),
 	CVarOption( "r_vkGIQuality", "Bounce Light Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
 	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
+	CVarOption( "r_vkGIColorBoost", "Bounce Light from Dark Surfaces (0 as painted, 0.5 stronger colors)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkGIFlashlight", "Flashlight Bounce Light (1 like any lamp)", OT_FLOAT, 0.0f, 16.0f ),
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkPTAuto", "Path Tracing Steps Down to Hold 60 FPS", OT_BOOL ),	// Code Modification - Path Tracing Step Down

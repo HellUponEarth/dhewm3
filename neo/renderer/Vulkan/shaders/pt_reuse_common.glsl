@@ -183,7 +183,7 @@ vec3 LobeLight( PTSurface s, bool specular, vec3 dir, out float pdf ) {
 	}
 	if ( !specular ) {
 		pdf = ( 1.0 - share ) * density;
-		return vec3( density );
+		return vec3( density * BounceLift( s.albedo ) );
 	}
 	float alpha = max( s.roughness * s.roughness, 0.002 );
 	vec3 fresnel = s.pbr || s.wet ? PBR_F_Schlick( f0, clamp( dot( s.v, normalize( s.v + dir ) ), 0.0, 1.0 ) ) : f0;

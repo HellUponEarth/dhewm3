@@ -402,14 +402,11 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 	// the half shadow of a tube or panel is as wide as the lamp is long
 	radius = max( radius, max( length( l.shapeU.xyz ), length( l.shapeV.xyz ) ) * LampFit( l, p ) );
 	// the player's body is a shadow caster (g_showPlayerShadow). His own lamp is not
-	// blocked by the hand and gun around it, and the gun in view, which hangs in front of the body, not by the body
+	// blocked by the hand and gun around it (ShadowRayEnd), and the gun in view, which hangs in front of the body, not by the body
 	float bodySize = lc.penumbra.z;
 	if ( bodySize > 0.0 ) {
 		vec3 toLamp = target - rayOrigin;
 		float reach = length( toLamp );
-		if ( ( l.flags & LIGHT_HELD ) != 0u ) {
-			target -= toLamp * min( bodySize / max( reach, 1.0 ), 0.9 );
-		}
 		if ( distance( p, lc.viewOrigin.xyz ) < bodySize ) {
 			rayOrigin += toLamp * min( 2.5 * bodySize / max( reach, 1.0 ), 0.9 );
 		}
@@ -780,7 +777,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
 		}
 		if ( linear ) {
 			visibility = useSsao ? visibility : ToLinear( visibility );
-			bounce *= albedoOcc.rgb * ( visibility * ToLinear( lc.ssdo.w ) );
+			bounce *= albedoOcc.rgb * ( BounceLift( albedoOcc.rgb ) * visibility * ToLinear( lc.ssdo.w ) );
 			total += bounce;
 			shown += sqrt( Luminance( bounce ) );
 		} else {

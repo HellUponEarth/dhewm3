@@ -100,7 +100,11 @@ void RefreshRadiance( inout Path path ) {
 				cacheRequests[at] = slot;
 			}
 		}
-		vec3 radiance = ClampRadiance( cacheEntries[slot].radiance.rgb );
+		vec3 radiance = cacheEntries[slot].radiance.rgb;
+		if ( ( path.flags & PATH_SPECULAR ) == 0u ) {	// as HitRadiance() reads it
+			radiance = BounceRadiance( radiance, cacheEntries[slot].albedo, cacheEntries[slot].emissiveRG, cacheEntries[slot].emissiveB );
+		}
+		radiance = ClampRadiance( radiance );
 		if ( !Broken( radiance ) ) {
 			path.radiance = radiance;
 		}

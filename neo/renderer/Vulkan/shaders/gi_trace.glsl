@@ -165,7 +165,7 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	hit.albedo = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_LIT ) != 0u ) {
 		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformST( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );
-		if ( ( s.flags & SURFACE_PBR ) != 0u && s.metalness > 0.0 ) {
+		if ( ( s.flags & SURFACE_PBR ) != 0u && s.metalness > 0.0 && BounceBoost() <= 0.0 ) {
 			hit.albedo *= 1.0 - s.metalness;	// metals reflect, they don't scatter diffusely
 		}
 	}
@@ -324,7 +324,7 @@ uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, ve
 				vec3 newEmissive = ( emissive + oldEmissive ) * 0.5;
 				cacheEntries[index].albedo = PackAlbedo( ( albedo + UnpackAlbedo( cacheEntries[index].albedo ) ) * 0.5 );
 				cacheEntries[index].emissiveRG = packHalf2x16( newEmissive.rg );
-				cacheEntries[index].emissiveB = packHalf2x16( vec2( newEmissive.b, 0.0 ) );
+				cacheEntries[index].emissiveB = packHalf2x16( vec2( newEmissive.b, unpackHalf2x16( cacheEntries[index].emissiveB ).y ) );
 			}
 			uint at = atomicAdd( cacheCounter[0], 1u );
 			if ( at < gc.cacheParams.y ) {
@@ -414,6 +414,21 @@ CacheRadiance
 vec3 CacheRadiance( uint index, out bool shaded ) {
 	shaded = index != ~0u && cacheEntries[index].lastShaded != GI_NEVER;
 	return shaded ? cacheEntries[index].radiance.rgb : vec3( 0.0 );
+}
+
+/*
+====================
+CacheBounceRadiance
+
+	The same for the bounce light. The gain comes on reading, because reflections show the surface itself and read the same entry.
+====================
+*/
+vec3 CacheBounceRadiance( uint index, out bool shaded ) {
+	vec3 radiance = CacheRadiance( index, shaded );
+	if ( shaded ) {
+		radiance = BounceRadiance( radiance, cacheEntries[index].albedo, cacheEntries[index].emissiveRG, cacheEntries[index].emissiveB );
+	}
+	return radiance;
 }
 
 /*
