@@ -2670,6 +2670,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
 	CVarOption( "r_bloodDropSize", "3D Blood Thickness (lower = thinner streams)", OT_FLOAT, 0.4f, 1.2f ),
 	CVarOption( "r_vkLiquidBody", "Blood Brightness (lower = darker red)", OT_FLOAT, 0.1f, 0.6f ),
+	CVarOption( "r_vkLiquidClear", "Floor Shows Through Blood (0 = covers it)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
 	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
 	CVarOption( "g_bloodFluidWeaken", "3D Blood Spurts Get Weaker (0 = steady, higher = sooner)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray

@@ -106,8 +106,9 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 		vec4 diffuse = diffuseMap * vertexScale;
 		if ( ( v.info & ( DECAL_SOAKED | DECAL_BEAD | DECAL_POOL ) ) != 0u ) {
 			vec2 slope;
-			diffuseMap = vec4( 1.0 );
-			diffuse = vec4( DecalShape( v, st, p, slope ) * color.a );
+			float thickness;
+			diffuse = vec4( DecalShape( v, st, p, slope, thickness ) * color.a );
+			diffuseMap = vec4( mix( 1.0, thickness, rd.dc.liquidClear ) );
 		}
 		if ( mode == DECALMODE_FILTER ) {
 			vec3 texel = clamp( diffuse.rgb, 0.0, 1.0 );
@@ -151,9 +152,9 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 	surface.albedo = vec4( ToDisplay( albedo ), 1.0 );
 	surface.normal = vec3( 0.0, 0.0, 1.0 );
 	surface.specular = surface.params = vec4( 0.0 );
-	ApplyDecalLayer( layers[0], 0u, 0.0, 0.0, surface );
-	ApplyDecalLayer( layers[1], 1u, rd.dc.joinDeepen, 0.0, surface );
-	ApplyDecalLayer( layers[2], 2u, rd.dc.liquidDeepen, rd.dc.liquidBody, surface );
+	ApplyDecalLayer( layers[0], 0u, 0.0, 0.0, 0.0, surface );
+	ApplyDecalLayer( layers[1], 1u, rd.dc.joinDeepen, 0.0, 0.0, surface );
+	ApplyDecalLayer( layers[2], 2u, rd.dc.liquidDeepen, rd.dc.liquidBody, rd.dc.liquidClear, surface );
 	albedo = ToLinear( clamp( surface.albedo.rgb * left, 0.0, 1.0 ) );
 	emissive = any( lessThan( left, vec3( 1.0 ) ) ) ? ToLinear( ToDisplay( emissive ) * left ) : emissive;
 }

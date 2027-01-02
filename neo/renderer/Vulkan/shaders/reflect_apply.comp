@@ -100,7 +100,10 @@ void main() {
 	if ( model == SHADING_WET ) {
 		vec3 surface = ToDisplay( lit.rgb );
 		vec3 added = ToDisplay( reflected ) * weight * occlusion;
-		lit.rgb = ToLinear( surface + KeepShine( surface, added, rc.shine ) );
+		// One lift for all colors. Blood has hardly any green and blue, and lifted one by one they caught up with its
+		// red: the more it mirrored, the greyer it got
+		vec3 brightest = vec3( max( surface.r, max( surface.g, surface.b ) ) );
+		lit.rgb = ToLinear( surface + KeepShine( brightest, added, rc.shine ) );
 	} else {
 		if ( linear && !ShadingIsPBR( model ) ) {
 			// the fit gives every surface the grazing shine of a dielectric; a black specular map says there is none

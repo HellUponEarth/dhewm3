@@ -63,6 +63,7 @@ the console.
 | `g_bloodFluidPour` | 0.5 | how much a wound pours; grows with the square root of the gore amount too |
 | `r_bloodDropSize` | 0.5 | size of the drops, so how thick streams are; 1.2 = the thick blood of the first versions. Changing it removes the blood that is there |
 | `r_vkLiquidBody` | 0.28 | brightness of the blood's red, on the 3D blood and all stains; lower = darker |
+| `r_vkLiquidClear` | 1 | how clearly the floor shows through blood; 0 = covers it |
 | `g_bloodFluidMaxDrops` | 8192 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
 | `r_vkBloodFluid` | 1 | 1 = the graphics card simulates the blood, 0 = the processor. The same look; changing it removes the blood that is there |
 | `r_vkBloodFluidMs` | 3 | ms per frame the graphics card may spend on it; above that the particle limit goes down by itself |

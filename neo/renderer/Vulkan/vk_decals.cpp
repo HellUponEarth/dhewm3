@@ -42,7 +42,7 @@ idCVar r_decalVolumesRays( "r_decalVolumesRays", "1", CVAR_RENDERER | CVAR_BOOL 
 idCVar r_vkShowDecalBlocks( "r_vkShowDecalBlocks", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)", 0, 2 );
 
-extern idCVar r_vkDecalJoinDeepen, r_vkLiquidMinLight, r_vkLiquidBody;
+extern idCVar r_vkDecalJoinDeepen, r_vkLiquidMinLight, r_vkLiquidBody, r_vkLiquidClear;
 
 const uint32_t DECAL_TILE			= 32;			// pixels, decals_common.glsl
 const uint32_t DECAL_SLICES			= 24;
@@ -55,6 +55,7 @@ const uint32_t MAX_REST_VERTS		= 6 * 1024 * 1024;	// 72 MB, dozens of kinds of r
 const uint32_t DECALS_HZB			= 1;
 const uint32_t APPLY_CONSTANTS		= 8;			// bindings of decals_apply.comp's own set
 const uint32_t APPLY_BUFFERS		= 32;
+const uint32_t APPLY_FLOOR			= 37;			// and 38
 
 // mirrors of the structures in shaders/decals_common.glsl
 typedef struct {
@@ -76,6 +77,9 @@ typedef struct {
 	float				joinDeepen;
 	float				liquidDeepen;
 	float				liquidBody;
+	float				liquidClear;
+	float				liquidBend;
+	float				pad[2];
 } vkDecalConstants_t;
 
 // what a ray's hit needs: found through its address in the constants of the bounce light, decals_rays.glsl
@@ -113,7 +117,7 @@ static struct {
 	nvrhi::ComputePipelineHandle			binPipelines[NUM_DECALPASSES], applyPipeline;
 	nvrhi::BufferHandle						volumeBuffer, boxBuffer, spaceBuffer, materialBuffer, restBuffer, rayBuffer;
 	nvrhi::BindingSetHandle					applySet;
-	const void *							applyKey[6];
+	const void *							applyKey[8];
 	decalGrid_t								view, world;
 
 	// what the buffers hold
@@ -206,6 +210,8 @@ void VK_Decals_Init( void ) {
 	for ( int i = 0; i < 5; i++ ) {
 		apply.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( APPLY_BUFFERS + i ) );
 	}
+	apply.addItem( nvrhi::BindingLayoutItem::Texture_SRV( APPLY_FLOOR ) );
+	apply.addItem( nvrhi::BindingLayoutItem::Texture_SRV( APPLY_FLOOR + 1 ) );
 	vkdv.applyLayout = vkr.device->createBindingLayout( apply );
 
 	vkdv.initialized = VK_Material_Layout() != NULL;
@@ -543,6 +549,9 @@ VK_DecalApplyPass
 ====================
 */
 static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * ) {
+	if ( vkdv.view.parms.liquidBend > 0.0f ) {
+		VK_Material_KeepFloor( cmd );
+	}
 	nvrhi::ComputeState state;
 	state.pipeline = vkdv.applyPipeline;
 	state.bindings = { VK_Material_Set(), VK_BindlessTable(), vkdv.applySet };
@@ -626,6 +635,13 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 	c.joinDeepen = r_vkDecalJoinDeepen.GetFloat();
 	c.liquidDeepen = r_vkLiquidMinLight.GetFloat() > 0.0f ? -idMath::Log( Max( r_vkLiquidMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f ) : 0.0f;
 	c.liquidBody = r_vkLiquidBody.GetFloat();
+	c.liquidClear = r_vkLiquidClear.GetFloat();
+	// without blood there is nothing to bend
+	bool liquid = false;
+	for ( int i = 0; i < v->numMaterials; i++ ) {
+		liquid |= vkdv.materials[i].mode == DECALMODE_LIQUID;
+	}
+	c.liquidBend = liquid ? VK_Material_LiquidBend() : 0.0f;
 	VK_DecalGrid( vkdv.view, "view", c.grid[0] * c.grid[1] * c.grid[2], VIEW_PAIRS );
 
 	// the world around the camera, for the rays
@@ -651,7 +667,7 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 		VK_DecalBuffer( vkdv.rayBuffer, "decals for rays", sizeof( vkDecalRays_t ), 16, false );
 	}
 
-	const void *key[6] = { vkdv.volumeBuffer.Get(), vkdv.materialBuffer.Get(), vkdv.view.blocks.Get(), vkdv.view.indexes.Get(), vkdv.restBuffer.Get(), vkdv.view.constants.Get() };
+	const void *key[8] = { vkdv.volumeBuffer.Get(), vkdv.materialBuffer.Get(), vkdv.view.blocks.Get(), vkdv.view.indexes.Get(), vkdv.restBuffer.Get(), vkdv.view.constants.Get(), VK_Material_Floor( 0 ), VK_Material_Floor( 1 ) };
 	if ( !vkdv.applySet || memcmp( key, vkdv.applyKey, sizeof( key ) ) ) {
 		memcpy( vkdv.applyKey, key, sizeof( key ) );
 		nvrhi::BindingSetDesc set;
@@ -659,6 +675,9 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 		nvrhi::IBuffer *buffers[5] = { vkdv.volumeBuffer, vkdv.materialBuffer, vkdv.view.blocks, vkdv.view.indexes, vkdv.restBuffer };
 		for ( int i = 0; i < 5; i++ ) {
 			set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( APPLY_BUFFERS + i, buffers[i] ) );
+		}
+		for ( int i = 0; i < 2; i++ ) {
+			set.addItem( nvrhi::BindingSetItem::Texture_SRV( APPLY_FLOOR + i, VK_Material_Floor( i ) ) );
 		}
 		vkdv.applySet = vkr.device->createBindingSet( set, vkdv.applyLayout );
 	}

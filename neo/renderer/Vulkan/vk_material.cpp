@@ -83,6 +83,8 @@ idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_F
 idCVar r_vkLiquidMinLight( "r_vkLiquidMinLight", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"decalTransmittance materials (blood): part of the surface's color that the deepest pool still lets through in its brightest channel; higher = brighter red, 0 = the material's exact values, which get nearly black", 0.0f, 0.9f );
 extern idCVar r_vkLiquidBody;	// vk_scene.cpp
+extern idCVar r_vkLiquidClear;
+extern idCVar r_vkLiquidBend;
 
 typedef struct {
 	uint32_t	tileCapacity;
@@ -132,6 +134,10 @@ typedef struct {
 	int32_t		join;
 	float		deepen;	// largest optical depth, 0 = no limit
 	float		body;	// see r_vkLiquidBody
+	float		clear;	// r_vkLiquidClear
+	float		bend;	// r_vkLiquidBend
+	float		pad;
+	float		invRows[3][4];	// VK_DecalUnproject()
 } vkUpdateParms_t;
 
 typedef struct {
@@ -166,6 +172,8 @@ static struct {
 	// window sized targets
 	nvrhi::TextureHandle			gbuffer[VK_GBUFFER_COUNT];
 	// a fourth target carries the decal's own roughness (was decalTargets[3])
+	nvrhi::TextureHandle			floor[2];			// colors and normals below blood, for the refraction; one texel without
+	float							floorUnproject[3][4];
 	nvrhi::TextureHandle			decalTargets[VK_DECAL_TARGETS];	// premultiplied albedo, normal, specular, roughness
 	nvrhi::FramebufferHandle		decalFramebuffer;
 	nvrhi::GraphicsPipelineHandle	joinedDecalPipeline;
@@ -186,7 +194,7 @@ static struct {
 
 	nvrhi::BindingSetHandle			classifySet, detailSet, argsSet, materialSet, updateSet, debugSet;
 	// 23 with the MIP feedback buffer
-	const void *					setKey[25];	// + virtual texturing buffers, the room temperatures
+	const void *					setKey[27];	// + virtual texturing buffers, the room temperatures
 	int								vtSlot;		// feedback readback, -1 = none
 
 	// this view
@@ -292,6 +300,11 @@ void VK_Material_Init( void ) {
 	}
 	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );	// decal roughness
 	update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 3 ) );	// G-buffer params
+	// the floor below blood
+	update.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );
+	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 5 ) );
+	update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );
 	update.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateLayout = vkr.device->createBindingLayout( update );
 
@@ -366,6 +379,7 @@ void VK_Material_Shutdown( void ) {
 	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
 		vkm.decalTargets[i] = nullptr;
 	}
+	vkm.floor[0] = vkm.floor[1] = nullptr;
 	vkm.decalFramebuffer = nullptr;
 	vkm.tileRates = nullptr;
 	vkm.viewDepth = nullptr;
@@ -438,6 +452,56 @@ static void VK_EnsureMaterialTargets( void ) {
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
 }
 
+/*
+====================
+VK_Material_LiquidBend
+
+	Blood that hides the floor has nothing to bend
+====================
+*/
+float VK_Material_LiquidBend( void ) {
+	return r_vkLiquidClear.GetFloat() > 0.0f ? r_vkLiquidBend.GetFloat() : 0.0f;
+}
+
+/*
+====================
+VK_EnsureFloorTextures
+====================
+*/
+static void VK_EnsureFloorTextures( void ) {
+	const bool needed = VK_Material_LiquidBend() > 0.0f;
+	const int width = needed ? vkm.targetWidth : 1, height = needed ? vkm.targetHeight : 1;
+	for ( int i = 0; i < 2; i++ ) {
+		if ( !vkm.floor[i] || (int)vkm.floor[i]->getDesc().width != width || (int)vkm.floor[i]->getDesc().height != height ) {
+			vkm.floor[i] = VK_MaterialTarget( i == 0 ? "floor color below blood" : "floor normal below blood", width, height,
+				vkGBufferFormats[VK_GBUFFER_ALBEDO + i], false, false );
+		}
+	}
+}
+
+/*
+====================
+VK_Material_Floor
+====================
+*/
+nvrhi::ITexture *VK_Material_Floor( int index ) {
+	return vkm.floor[index];
+}
+
+/*
+====================
+VK_Material_KeepFloor
+
+	Before blood goes into the G-buffer
+====================
+*/
+void VK_Material_KeepFloor( nvrhi::ICommandList *cmd ) {
+	const nvrhi::TextureSlice rect = nvrhi::TextureSlice().setWidth( vkm.renderWidth ).setHeight( vkm.renderHeight ).setDepth( 1 );
+	for ( int i = 0; i < 2; i++ ) {
+		cmd->copyTexture( vkm.floor[i], rect, vkm.gbuffer[VK_GBUFFER_ALBEDO + i], rect );
+	}
+}
+
 // Blend layers: uploads the painted volume when it changed (map load, editor strokes; at most 8 MB, once
 // per change) and fills in the volume parameters of the material passes.
 extern idCVar r_showBlendLayers;	// tr_blendlayers.cpp
@@ -498,13 +562,13 @@ VK_EnsureMaterialSets
 */
 static void VK_EnsureMaterialSets( void ) {
 	// 23 with the MIP feedback buffer, 25 with the room temperatures
-	const void *key[25] = {	// 22
+	const void *key[27] = {	// 22, 27 with the floor below blood
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles.Get(), VK_VisBuffer_IDs(), VK_VisBuffer_Depth(),
 		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(),
 		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), VK_Stream_FeedbackBuffer(), VK_Motion_History(),
-		VK_Temperature_Volume(), VK_Temperature_Constants() };
+		VK_Temperature_Volume(), VK_Temperature_Constants(), vkm.floor[0].Get(), vkm.floor[1].Get() };
 	if ( !memcmp( key, vkm.setKey, sizeof( key ) ) && vkm.materialSet ) {
 		return;
 	}
@@ -564,6 +628,10 @@ static void VK_EnsureMaterialSets( void ) {
 	}
 	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkm.decalTargets[3] ) );
 	update.addItem( nvrhi::BindingSetItem::Texture_UAV( 3, vkm.gbuffer[VK_GBUFFER_PARAMS] ) );
+	update.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, VK_VisBuffer_ViewConstants() ) );
+	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkm.floor[0] ) );
+	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 5, vkm.floor[1] ) );
+	update.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );
 	update.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateSet = vkr.device->createBindingSet( update, vkm.updateLayout );
 
@@ -674,11 +742,17 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 	}
 
 	// the deferred G-buffer update
+	if ( join == 2 && VK_Material_LiquidBend() > 0.0f ) {
+		VK_Material_KeepFloor( cmd );
+	}
 	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join, join == 1 ? r_vkDecalJoinDeepen.GetFloat() : 0.0f };
 	if ( join == 2 && r_vkLiquidMinLight.GetFloat() > 0.0f ) {
 		update.deepen = -idMath::Log( Max( r_vkLiquidMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f );
 	}
 	update.body = join == 2 ? r_vkLiquidBody.GetFloat() : 0.0f;
+	update.clear = join == 2 ? r_vkLiquidClear.GetFloat() : 0.0f;
+	update.bend = join == 2 ? VK_Material_LiquidBend() : 0.0f;
+	memcpy( update.invRows, vkm.floorUnproject, sizeof( update.invRows ) );
 	nvrhi::ComputeState cs;
 	cs.pipeline = vkm.updatePipeline;
 	cs.bindings = { vkm.updateSet };
@@ -738,6 +812,10 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 		return;
 	}
 	VK_EnsureMaterialTargets();
+	VK_EnsureFloorTextures();
+	float viewProj[16];
+	VK_ViewProjection( view, viewProj );
+	VK_DecalUnproject( viewProj, vkm.floorUnproject );
 	if ( !vkm.initialized ) {
 		return;
 	}

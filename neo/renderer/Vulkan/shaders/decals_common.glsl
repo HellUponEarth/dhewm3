@@ -66,6 +66,9 @@ struct DecalConstants {
 	float	joinDeepen;		// ApplyDecalLayer()
 	float	liquidDeepen;
 	float	liquidBody;
+	float	liquidClear;
+	float	liquidBend;		// how deep the floor seems to lie under blood, 0 = no refraction
+	float	pad0, pad1;
 };
 
 const uint DECALS_HZB			= 1u;		// the view has a depth pyramid
@@ -128,13 +131,15 @@ DecalShape
 
 	Blood on clothes has no picture: a trail grows while the drop at its end runs, and a stretched picture would show it.
 	The same goes for patches and pools, which get larger as a wound bleeds.
+	thickness: a pool is shallow near its rim and deep in the middle, 1 for all others.
 	soaked: how much blood is in the cloth. bead and pool: the thickness, slope gets the sides. p: the point, as in DecalColor()
 ====================
 */
-float DecalShape( DecalVolume v, vec2 st, vec3 p, out vec2 slope ) {
+float DecalShape( DecalVolume v, vec2 st, vec3 p, out vec2 slope, out float thickness ) {
 	vec2 size = 1.0 / max( vec2( length( v.s.xyz ), length( v.t.xyz ) ), vec2( 1e-4 ) );	// units
 	vec2 at = ( st - 0.5 ) * size;
 	slope = vec2( 0.0 );
+	thickness = 1.0;
 	if ( ( v.info & DECAL_BEAD ) != 0u ) {
 		// heavy at the lower end, thin where it came from
 		vec2 q = vec2( ( st.x * 2.0 - 1.0 ) / mix( 0.45, 1.0, smoothstep( 0.0, 0.65, st.y ) ), st.y * 2.0 - 1.0 );
@@ -151,6 +156,7 @@ float DecalShape( DecalVolume v, vec2 st, vec3 p, out vec2 slope ) {
 			float edge = 0.62 + 0.36 * ( DecalNoise( q * 0.11 ) * 0.65 + DecalNoise( q * 0.37 ) * 0.35 );
 			float rim = min( 1.4 / size.x, 0.4 );		// as thick at its end as liquid stands on a floor, whatever the size
 			float h = 1.0 - smoothstep( edge - rim, edge, away );
+			thickness = 1.0 - 0.7 * smoothstep( 0.35 * edge, edge, away );
 			slope = away > 1e-3 ? round / away * ( 4.0 * h * ( 1.0 - h ) * 0.8 ) : vec2( 0.0 );
 			return h;
 		}

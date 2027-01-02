@@ -967,6 +967,10 @@ void					VK_Material_AddDetailPass( nvrhi::ITexture *litImage );
 // r_vkShowGBuffer
 void					VK_Material_DrawDebug( nvrhi::ICommandList *cmd );
 nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
+// the floor below blood, blood_floor.glsl
+float					VK_Material_LiquidBend( void );		// r_vkLiquidBend, 0 = the copies aren't needed
+nvrhi::ITexture *		VK_Material_Floor( int index );		// copies of the colors and the normals
+void					VK_Material_KeepFloor( nvrhi::ICommandList *cmd );
 // per pixel view distance (clip w, R32F), unaffected by depth
 // hacks: the lighting passes reconstruct world positions from it
 nvrhi::ITexture *		VK_Material_ViewDepth( void );
