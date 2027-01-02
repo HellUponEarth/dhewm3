@@ -1175,6 +1175,7 @@ set(src_game_shared
 	game_shared/SoftTets.cpp
 	game_shared/SteamLeaks.cpp
 	game_shared/Tear.cpp
+	game_shared/TouchShapes.cpp
 	game_shared/TetFlesh.cpp
 	game_shared/Vehicle.cpp
 	game_shared/PropBreak.cpp

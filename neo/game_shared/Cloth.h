@@ -23,6 +23,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #define __GAME_CLOTH_H__
 
 #include "Entity.h"
+#include "TouchShapes.h"
 
 // New entity class, see Cloth.cpp for the description.
 
@@ -37,8 +38,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 	on the origin, and it hangs down along -z, facing the entity's forward (+x)
 	axis. Pinned particles follow the entity, so binding the cloth to a mover works.
 
-	The simulation is visual only: the cloth has no clip model, never blocks
-	anything and is not part of the network state.
+	It lies against everything solid ( idTouchShapes ), but only the cloth gives
+	way: it has no clip model, never blocks anything and is not part of the
+	network state. Savegames keep its folds.
 
 ===============================================================================
 */
@@ -59,6 +61,8 @@ public:
 	virtual void			ClientPredictionThink( void );
 	virtual void			Present( void );
 
+	static void				Test_f( const idCmdArgs &args );
+
 	static bool				ModelCallback( renderEntity_s *renderEntity, const renderView_t *renderView );
 
 private:
@@ -68,23 +72,17 @@ private:
 		float				stiffness;
 	};
 
-	struct clothPusher_t {
-		idVec3				center;
-		float				radius;
-		float				minZ, maxZ;
-	};
-
 	// parameters
 	int						numX, numY;	// particles along the width / height
 	float					width, height;
 	float					gravityScale;
 	float					damping;	// fraction of velocity lost per step
-	int						iterations;	// constraint relaxation iterations per step
+	int						iterations;	// parts that a step is divided into
 	idVec3					wind;		// world space wind velocity
 	float					windScale;
 	float					turbulence;
-	bool					collideWorld;
-	bool					collideActors;
+	bool					collide;
+	float					friction;	// how well it holds on to what it lies on
 	bool					twoSided;
 	const idMaterial *		material;
 
@@ -95,7 +93,14 @@ private:
 	idList<idVec3>			normals;	// world space vertex normals of the last step
 	idList<float>			invMass;	// 0 = pinned to the entity
 	idList<clothConstraint_t>	constraints;
-	idList<clothPusher_t>	pushers;
+	idList<idVec3>			lean;		// normal of the surface each particle rests on, zero = none
+	idList<bool>			caught;		// slips through limbs, props and doors, see FindCaught()
+	idList<bool>			scratch;
+	idTouchShapes			touching;
+	idList<idVec3>			stillPos;	// where the particles were when stillSteps began
+	int						stillSteps;	// how long nothing has moved, the cloth sleeps after CLOTH_SLEEP_STEPS
+	idVec3					lastOrigin;	// of the entity
+	idMat3					lastAxis;
 	int						timeAccumulator;
 	idBounds				localBounds;
 	mutable int				lastRenderEntityUpdate;
@@ -105,7 +110,9 @@ private:
 	void					AddConstraint( int a, int b, float stiffness );
 	void					Simulate( void );
 	void					Step( float dt, float time );
-	void					GatherPushers( void );
+	void					FindCaught( void );
+	void					Collide( void );
+	bool					IsAsleep( void ) const;
 	void					UpdateNormals( void );
 	void					UpdateBounds( void );
 	bool					UpdateRenderEntity( renderEntity_s *renderEntity, const renderView_t *renderView ) const;

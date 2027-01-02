@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
 #include "BloodTracks.h"	// Code Modification - Blood Tracks
+#include "Cloth.h"	// Code Modification - Cloth
 
 #include "SysCmds.h"
 #include "Horror.h"	// Code Modification - Horror Director
@@ -2749,6 +2750,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "listLines",				Cmd_ListDebugLines_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"lists all debug lines" );
 	cmdSystem->AddCommand( "playerModel",			Cmd_PlayerModel_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"sets the given model on the player", idCmdSystem::ArgCompletion_Decl<DECL_MODELDEF> );
 	cmdSystem->AddCommand( "testFx",				Cmd_TestFx_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
+	cmdSystem->AddCommand( "testCloth",			idCloth::Test_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"hang up a cloth where you look: testCloth [curtain|sheet|coat] [material]" );	// Code Modification - Cloth
 	cmdSystem->AddCommand( "testBoneFx",			Cmd_TestBoneFx_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system bound to a joint", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testLampFailure",		Cmd_TestLampFailure_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"makes a lamp nearby fail (g_lampFailures)" );	// Code Modification - Horror Director
 	cmdSystem->AddCommand( "scare",					Cmd_Scare_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"scare <name> [ending]: starts a scare as soon as it can happen here (g_scares), without a name lists them" );	// Code Modification - Horror Director

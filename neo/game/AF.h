@@ -106,6 +106,9 @@ public:
 	void					ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse );
 	void					AddForce( idEntity *ent, int id, const idVec3 &point, const idVec3 &force );
 	int						BodyForClipModelId( int id ) const;
+	// Code Modification - Cloth: shape and place of a limb in the current animation, without touching the ragdoll.
+	// False = there are no more limbs; trm is NULL for one without a simple shape
+	bool					GetLimb( idEntity *ent, int index, const idTraceModel *&trm, idVec3 &origin, idMat3 &axis ) const;
 
 	void					SaveState( idDict &args ) const;
 	void					LoadState( const idDict &args );

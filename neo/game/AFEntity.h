@@ -177,6 +177,7 @@ public:
 	bool					IsActiveAF( void ) const { return af.IsActive(); }
 	const char *			GetAFName( void ) const { return af.GetName(); }
 	idPhysics_AF *			GetAFPhysics( void ) { return af.GetPhysics(); }
+	const idAF &			GetAF( void ) const { return af; }		// Code Modification - Cloth
 
 	void					SetCombatModel( void );
 	idClipModel *			GetCombatModel( void ) const;
