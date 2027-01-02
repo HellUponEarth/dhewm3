@@ -174,7 +174,7 @@ void FindOldProbes( ScreenProbe probe, vec3 n ) {
 		if ( weight > 0.02 ) {
 			oldAt[numOld] = uvec2( SP_Atlas( o ) );
 			oldWeight[numOld] = weight;
-			oldFrames += old.frames * weight;
+			oldFrames += unpackHalf2x16( old.history ).x * weight;
 			sum += weight;
 			numOld++;
 		}
@@ -379,7 +379,7 @@ void main() {
 			distances += rayResult[i].a;
 		}
 		uint total = max( rayStats[0] + rayStats[1] + rayStats[2], 1u );
-		probes[index].frames = numOld > 0u ? frames : 1.0;
+		probes[index].history = packHalf2x16( vec2( numOld > 0u ? frames : 1.0, 1.0 - clamp( changeSum * 2.0, 0.0, 1.0 ) ) );
 		probes[index].stats = rayStats[0] | rayStats[1] << 8u | rayStats[2] << 16u | uint( clamp( distances / float( total ) / 4.0, 0.0, 255.0 ) ) << 24u;
 	}
 #endif

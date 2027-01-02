@@ -32,7 +32,7 @@ struct ScreenProbe {
 	float	depth;		// view distance, 0 = no probe here
 	uint	normal;		// geometric, octahedral snorm
 	uint	pixel;		// x | y << 16
-	float	frames;		// frames in its map
+	uint	history;	// halves: frames in its map | how far older light is still right, 0 - 1
 	uint	stats;		// rays that ended on screen | in the ray tracing world << 8 | nowhere << 16; average distance / 4 << 24
 };
 

@@ -36,7 +36,7 @@ layout( std430, set = 0, binding = 25 ) readonly buffer ProbeSH { ScreenProbeSH 
 layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D shR;
 layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D shG;
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D shB;
-layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;	// normal (octahedral), view depth, probe frames / most frames
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;	// normal (octahedral), view depth, how far the history is to be trusted
 
 #include "sp_geometry.glsl"
 
@@ -72,7 +72,9 @@ void main() {
 	vec2 f = at - vec2( base );
 	float footprint = SP_PixelSize( w ) * side * 0.5 + 0.25;
 	vec4 r = vec4( 0.0 ), gr = vec4( 0.0 ), b = vec4( 0.0 );
-	float weights = 0.0, frames = 0.0;
+	float weights = 0.0, trust = 0.0;
+	// Most probes on thin things are new in every frame. That says nothing about the pixels' own history, only a changed light does.
+	bool steady = ( gc.cacheParams3.y & GIF_STEADY ) != 0u;
 #ifdef SP_NEAR
 	uint picked = SP_NONE;	// one of the probes, as likely as its share of the blend
 	float pick = Rand( g, 1u );
@@ -101,7 +103,8 @@ void main() {
 			r += probeSH[probe].r * weight;
 			gr += probeSH[probe].g * weight;
 			b += probeSH[probe].b * weight;
-			frames += probes[probe].frames * weight;
+			vec2 known = unpackHalf2x16( probes[probe].history );
+			trust += ( steady ? known.y : known.x / float( gc.spParams.w ) ) * weight;
 			weights += weight;
 #ifdef SP_NEAR
 			float chance = weight / max( weights, 1e-20 );
@@ -118,7 +121,7 @@ void main() {
 		r /= weights;
 		gr /= weights;
 		b /= weights;
-		frames /= weights;
+		trust /= weights;
 	} else {
 		// no probe shares this pixel's surface (more edges than extra probes): the irradiance volumes, as even light
 		vec3 v = normalize( lc.viewOrigin.xyz - p );
@@ -126,7 +129,7 @@ void main() {
 		r = vec4( even.r, 0.0, 0.0, 0.0 );
 		gr = vec4( even.g, 0.0, 0.0, 0.0 );
 		b = vec4( even.b, 0.0, 0.0, 0.0 );
-		frames = float( gc.spParams.w );
+		trust = 1.0;
 #ifdef SP_NEAR
 		picked = SP_NONE;
 #endif
@@ -141,5 +144,5 @@ void main() {
 	imageStore( shR, g, r );
 	imageStore( shG, g, gr );
 	imageStore( shB, g, b );
-	imageStore( guide, g, vec4( OctEncode( bumped ), w, frames / float( gc.spParams.w ) ) );
+	imageStore( guide, g, vec4( OctEncode( bumped ), w, trust ) );
 }

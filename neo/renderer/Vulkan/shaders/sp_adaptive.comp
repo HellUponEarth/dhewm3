@@ -63,7 +63,7 @@ void main() {
 			break;
 		}
 		uint probe = gc.spGrid.x * gc.spGrid.y + at;
-		probes[probe] = ScreenProbe( p, w, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0.0, 0u );
+		probes[probe] = ScreenProbe( p, w, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0u, 0u );
 		extraPos[numExtra] = p;
 		extraNormal[numExtra] = n;
 		extra[numExtra] = probe;

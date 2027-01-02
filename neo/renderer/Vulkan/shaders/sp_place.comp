@@ -29,6 +29,6 @@ void main() {
 	vec3 p, n;
 	float w;
 	bool valid = SP_Surface( px, p, n, w );
-	probes[SP_Index( tile )] = ScreenProbe( p, valid ? w : 0.0, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0.0, 0u );
+	probes[SP_Index( tile )] = ScreenProbe( p, valid ? w : 0.0, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0u, 0u );
 	tiles[SP_Index( tile )] = uvec4( SP_NONE );
 }

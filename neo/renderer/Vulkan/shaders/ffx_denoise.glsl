@@ -28,6 +28,7 @@ struct DenoiseConstants {
 const int DENOISE_HISTORY	= 1;	// last frame's images are valid
 const int DENOISE_DIFFUSE	= 2;	// light on the surface, which moves with it; without: a mirror image
 const int DENOISE_REACT		= 4;	// r_vkDenoiserReact
+const int DENOISE_DARK		= 8;	// r_vkDenoiserDark
 
 layout( set = 0, binding = 256, std140 ) uniform DenoiseBlock { DenoiseConstants dn; };
 

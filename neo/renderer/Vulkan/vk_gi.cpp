@@ -163,6 +163,10 @@ idCVar r_vkFogPickLight( "r_vkFogPickLight", "1", CVAR_RENDERER | CVAR_BOOL | CV
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
+// In a dark room the contrast of the picture turns small differences of the bounce light into spots that come and go. Most
+// came from pixels that lost their average although no light had changed.
+static idCVar r_vkGISteady( "r_vkGISteady", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1: pixels keep their bounce light until a light changes, so that dark floors and gratings don't get blotches; 0 = as before" );
 static idCVar r_vkGIReactVolumes( "r_vkGIReactVolumes", "0.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of its old light that an irradiance volume keeps per update next to a light that changes (0.7 = bounce light follows its lamps as slowly as before)", 0.0f, 0.95f );
 static idCVar r_vkGIReactFog( "r_vkGIReactFog", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -219,6 +223,7 @@ const uint32_t VK_GIF_LATE_TEXTURES	= 64;
 const uint32_t VK_GIF_ONE_RAY		= 128;
 const uint32_t VK_GIF_CONTACT		= 256;
 const uint32_t VK_GIF_NO_GLOW_LIGHT	= 512;
+const uint32_t VK_GIF_STEADY			= 2048;
 const uint32_t VK_GIF_GLOW_LIGHTS	= 1024;	// the glowing surfaces are lights (vk_glow.cpp)
 const uint32_t VK_SPF_HISTORY		= 1;
 const uint32_t VK_SPF_SCREEN_TRACE	= 2;
@@ -2278,6 +2283,8 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.cacheParams3[1] |= glow ? VK_GIF_GLOW_LIGHTS : 0;
 	c.cacheParams3[1] |= vkgi.contact && !vkgi.referenceActive ? VK_GIF_CONTACT : 0;
 	c.cacheParams3[1] |= vkgi.mode == 2 ? VK_GIF_ONE_RAY : 0;
+	const bool steady = vkgi.mode == 1 && r_vkGISteady.GetBool();
+	c.cacheParams3[1] |= steady ? VK_GIF_STEADY : 0;
 	if ( view->giSurroundings ) {
 		c.gridParams[3] = (uint32_t)in.numWorldLights;
 		c.cacheParams3[1] |= VK_GIF_WORLD | ( VK_Scene_HasScreens() ? VK_GIF_SCREENS : 0 );	// + GIF_SCREENS
@@ -2331,7 +2338,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		| ( vkgi.cascadeUpdates >= vkgi.probeCascades ? VK_GI_GATHER_VOLUMES : 0 );
 	c.gatherParams2[0] = r_vkGIRayLength.GetFloat();
 	c.gatherParams2[1] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );
-	c.gatherParams2[2] = (float)r_vkGIMaxFrames.GetInteger() * ( vkgi.mode == 2 ? 2.0f : 1.0f );	// * 2, for its fewer rays
+	c.gatherParams2[2] = (float)r_vkGIMaxFrames.GetInteger() * ( vkgi.mode == 2 ? 2.0f : steady ? 3.0f : 1.0f );	// * 2, for its fewer rays
 	c.gatherParams2[3] = 0.05f;	// depth difference, relative to the view distance, that separates surfaces
 	memcpy( c.prevViewProj, history && vkgi.havePrevViewProj ? vkgi.prevViewProj : viewProj, sizeof( c.prevViewProj ) );
 	// fog

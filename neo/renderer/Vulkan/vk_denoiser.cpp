@@ -39,6 +39,8 @@ idCVar r_vkDenoiserStability( "r_vkDenoiserStability", "0.7", CVAR_RENDERER | CV
 idCVar r_vkDenoiserFrames( "r_vkDenoiserFrames", "32", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "AMD denoiser: most frames it averages", 8, 128 );
 static idCVar r_vkDenoiserReact( "r_vkDenoiserReact", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"AMD denoiser: where the light changes, last frames' light is dropped. 0 = it fades out, as before" );
+static idCVar r_vkDenoiserDark( "r_vkDenoiserDark", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"AMD denoiser: dark places are averaged with their surroundings as well as bright ones. 0 = they keep their noise, as before" );
 idCVar r_vkDenoiserLight( "r_vkDenoiserLight", "0.5", CVAR_RENDERER | CVAR_FLOAT,
 	"AMD denoiser: scale of the light while it is filtered. AMD's filter leaves out what is much brighter than its surroundings. "
 	"Less = keeps more of it and of the room's light, more = fewer bright dots", 0.01f, 1000.0f );
@@ -58,6 +60,7 @@ typedef struct {
 const int VK_DENOISE_HISTORY	= 1;
 const int VK_DENOISE_DIFFUSE	= 2;
 const int VK_DENOISE_REACT		= 4;
+const int VK_DENOISE_DARK		= 8;
 
 enum {
 	DNP_REPROJECT,
@@ -310,7 +313,7 @@ nvrhi::ITexture *VK_Denoiser_Prepare( denoiseSignal_t signal, const vkDenoiserIn
 	c.pixel[1] = in.cell % in.scale;
 	c.pixel[2] = in.cell / in.scale;
 	c.pixel[3] = ( s.haveHistory ? VK_DENOISE_HISTORY : 0 ) | ( signal == DENOISE_PT_DIFFUSE ? VK_DENOISE_DIFFUSE : 0 )
-		| ( r_vkDenoiserReact.GetBool() ? VK_DENOISE_REACT : 0 );
+		| ( r_vkDenoiserReact.GetBool() ? VK_DENOISE_REACT : 0 ) | ( r_vkDenoiserDark.GetBool() ? VK_DENOISE_DARK : 0 );
 	c.params[0] = r_vkDenoiserLight.GetFloat();
 	c.params[1] = VK_DENOISER_METERS;
 	c.params[2] = r_vkDenoiserStability.GetFloat();
