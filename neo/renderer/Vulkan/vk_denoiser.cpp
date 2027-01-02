@@ -37,6 +37,8 @@ idCVar r_vkDenoiser( "r_vkDenoiser", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_AR
 idCVar r_vkDenoiserStability( "r_vkDenoiserStability", "0.7", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"AMD denoiser: how far last frame's light may be from this frame's. Less = less ghosting, more = less noise", 0.0f, 1.0f );
 idCVar r_vkDenoiserFrames( "r_vkDenoiserFrames", "32", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "AMD denoiser: most frames it averages", 8, 128 );
+static idCVar r_vkDenoiserReact( "r_vkDenoiserReact", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"AMD denoiser: where the light changes, last frames' light is dropped. 0 = it fades out, as before" );
 idCVar r_vkDenoiserLight( "r_vkDenoiserLight", "0.5", CVAR_RENDERER | CVAR_FLOAT,
 	"AMD denoiser: scale of the light while it is filtered. AMD's filter leaves out what is much brighter than its surroundings. "
 	"Less = keeps more of it and of the room's light, more = fewer bright dots", 0.01f, 1000.0f );
@@ -55,6 +57,7 @@ typedef struct {
 
 const int VK_DENOISE_HISTORY	= 1;
 const int VK_DENOISE_DIFFUSE	= 2;
+const int VK_DENOISE_REACT		= 4;
 
 enum {
 	DNP_REPROJECT,
@@ -69,7 +72,7 @@ typedef struct {
 	vkDenoiserInputs_t				in;
 	vkDenoiseConstants_t			frameConstants;
 	nvrhi::BufferHandle				constants;
-	nvrhi::TextureHandle			reprojected, prefiltered, average, history[2], count[2];
+	nvrhi::TextureHandle			reprojected, prefiltered, average, change, history[2], count[2];
 	int								targetWidth, targetHeight;
 	int								cur;
 	bool							haveHistory;
@@ -111,6 +114,7 @@ static void VK_Denoiser_Fill( int pass, const vkDenoiseSignal_t &s, nvrhi::Bindi
 			out( s.reprojected );
 			out( s.average );
 			out( s.count[cur] );
+			out( s.change );
 			break;
 		case DNP_PREFILTER:
 			in( s.in.signal );
@@ -124,8 +128,9 @@ static void VK_Denoiser_Fill( int pass, const vkDenoiseSignal_t &s, nvrhi::Bindi
 			in( s.in.guide );
 			in( s.average );
 			in( s.reprojected );
-			in( s.count[cur] );
+			in( s.change );
 			out( s.history[cur] );
+			out( s.count[cur] );
 			break;
 	}
 }
@@ -205,6 +210,7 @@ static void VK_Denoiser_EnsureTargets( vkDenoiseSignal_t &s, int width, int heig
 	s.reprojected = VK_CreateImage( "denoiser reprojected", width, height, nvrhi::Format::RGBA16_FLOAT );
 	s.prefiltered = VK_CreateImage( "denoiser prefiltered", width, height, nvrhi::Format::RGBA16_FLOAT );
 	s.average = VK_CreateImage( "denoiser average", ( width + 7 ) / 8, ( height + 7 ) / 8, nvrhi::Format::RGBA16_FLOAT );
+	s.change = VK_CreateImage( "denoiser change", ( width + 7 ) / 8, ( height + 7 ) / 8, nvrhi::Format::RGBA16_FLOAT );
 	for ( int i = 0; i < 2; i++ ) {
 		s.history[i] = VK_CreateImage( "denoiser history", width, height, nvrhi::Format::RGBA16_FLOAT );
 		s.count[i] = VK_CreateImage( "denoiser frames", width, height, nvrhi::Format::R16_FLOAT );
@@ -303,7 +309,8 @@ nvrhi::ITexture *VK_Denoiser_Prepare( denoiseSignal_t signal, const vkDenoiserIn
 	c.pixel[0] = in.scale;
 	c.pixel[1] = in.cell % in.scale;
 	c.pixel[2] = in.cell / in.scale;
-	c.pixel[3] = ( s.haveHistory ? VK_DENOISE_HISTORY : 0 ) | ( signal == DENOISE_PT_DIFFUSE ? VK_DENOISE_DIFFUSE : 0 );
+	c.pixel[3] = ( s.haveHistory ? VK_DENOISE_HISTORY : 0 ) | ( signal == DENOISE_PT_DIFFUSE ? VK_DENOISE_DIFFUSE : 0 )
+		| ( r_vkDenoiserReact.GetBool() ? VK_DENOISE_REACT : 0 );
 	c.params[0] = r_vkDenoiserLight.GetFloat();
 	c.params[1] = VK_DENOISER_METERS;
 	c.params[2] = r_vkDenoiserStability.GetFloat();

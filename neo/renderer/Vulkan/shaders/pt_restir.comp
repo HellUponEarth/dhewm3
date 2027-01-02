@@ -109,6 +109,13 @@ void main() {
 		}
 	}
 
+	// A reservoir stands for the light of all lamps that reach its surface: a weak lamp that was picked next to a strong
+	// one got a large W for it. When the strong one goes out its own reservoirs end, those of the weak one remained, and
+	// the whole room was too bright until they were forgotten. So all of them start again there.
+	if ( ( pt.params.z & PT_LOST_LIGHTS ) != 0u && all( greaterThanEqual( s.p, pt.lostMins.xyz ) ) && all( lessThanEqual( s.p, pt.lostMaxs.xyz ) ) ) {
+		youngest = 0u;
+	}
+
 	// temporal reuse
 	if ( ( pt.params.z & ( PT_HISTORY | PT_TEMPORAL ) ) == ( PT_HISTORY | PT_TEMPORAL ) ) {
 		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;

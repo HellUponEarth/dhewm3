@@ -54,7 +54,7 @@ struct GIConstants {
 	uvec4	spParams3;			// directions of a screen probe per ray and frame (1, 2, 4), share of the volume probes that rest
 								// (1 none, 2 half, 4 three quarters), rounds of the volume cascades so far; unused
 	uvec4	refParams;			// reference: samples per frame, frames accumulated, bounces; unused
-	uvec4	changedCount;		// x: boxes below in use
+	uvec4	changedCount;		// x: boxes below in use; next to them: y: share the volumes keep per update, z: the fog (floats)
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
 	vec4	changedMaxs[GI_MAX_CHANGED];
 	uvec4	decals;				// xy: address of the RayDecals, 0 = no blood or bullet holes in the ray hits (decals_rays.glsl)

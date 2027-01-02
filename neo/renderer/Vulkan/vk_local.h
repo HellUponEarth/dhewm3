@@ -1075,7 +1075,7 @@ typedef struct {
 	uint32_t	projectionTexture;	// bindless slot | sampler << 24
 	uint32_t	falloffTexture;
 	uint32_t	flags;				// VK_LIGHT_*
-	uint32_t	pad;				// which light and stage this is, the same every frame (CPU only)
+	uint32_t	pad;				// which light and stage this is, the same every frame (0: sparks and embers)
 	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
 	float		depthRange[2];		// min, max view distance of the light volume
 	uint32_t	areas[2];			// viewLight_t::reachAreas
@@ -1256,6 +1256,7 @@ void					VK_GI_WorldItems( nvrhi::BindingSetDesc &desc );	// GI constants, surfa
 void					VK_GI_SurfaceItems( nvrhi::BindingSetDesc &desc );	// depth, ids and normals of the pixels (slots 1 to 3)
 void					VK_Refl_GBufferItems( nvrhi::BindingSetDesc &desc );	// these and albedo, specular, parameters (slots 5 to 7)
 int						VK_GI_WorldPassHandle( void );		// the pass that shades the radiance cache, -1 for none
+bool					VK_GI_LostLights( float mins[4], float maxs[4] );	// where lights went out in this frame
 bool					VK_GI_VolumesValid( void );			// the irradiance volumes hold light
 // the light table entries of a lit particle surface of the current view (bindless slot of the table, first entry,
 // vertexes per entry as a shift or -1 for one entry); false when the surface isn't lit

@@ -30,6 +30,8 @@ struct PTConstants {
 	vec4	pair2;		// x: footprint of a ray in pixel footprints that allows a reconnection, y: least history where paths repeat,
 						// z: how fast repeats lower the history (exponent), w: unused
 	uvec4	links[PT_MAX_LINKS];	// a pairing table: x: first entry in pairLinks, y: its width, z: offset x | y << 16, w: turn (0 - 7)
+	vec4	lostMins;			// with PT_LOST_LIGHTS: the box around the lights that went out in this frame
+	vec4	lostMaxs;
 };
 
 const uint PAIR_FOOTPRINT	= 1u;	// reconnections go by the footprint of the rays, not by fixed roughness and distance
@@ -43,6 +45,7 @@ const uint PT_TEMPORAL	= 8u;	// temporal reservoir reuse
 const uint PT_VOLUMES	= 16u;	// the irradiance volumes have data (the last vertex's indirect light)
 const uint PT_DENOISE_HISTORY	= 32u;	// last frame's denoiser history is valid
 const uint PT_NEW_LIGHTS	= 64u;	// a light of this view came on within the reservoirs' history
+const uint PT_LOST_LIGHTS	= 256u;	// a light went out in this frame: reservoirs start again in its box (128 is taken)
 
 layout( set = 0, binding = 258, std140 ) uniform PTBlock { PTConstants pt; };
 
@@ -112,10 +115,16 @@ const uint PT_NO_LIGHT = 0xffffffffu;
 /*
 ====================
 LightKey
+
+	Recognises a light in the next frame, whose list is a new one. The flashlight sways in the player's hand: while its place
+	was the key it lost its history in every frame, next to lamps that kept theirs, and hardly lit anything
 ====================
 */
 uint LightKey( Light l ) {
-	// the light's origin on a 1 unit grid and its first color channel: stable while the light stays put
+	if ( l.pad != 0u ) {
+		return l.pad;		// vkGpuLight_t::pad
+	}
+	// sparks and embers: the origin on a 1 unit grid and the first color channel, stable while the light stays put
 	ivec3 o = ivec3( floor( l.origin.xyz ) );
 	return PcgHash( uint( o.x ) * 73856093u ^ uint( o.y ) * 19349663u ^ uint( o.z ) * 83492791u ^ floatBitsToUint( l.color.r ) ) | 1u;
 }
