@@ -35,16 +35,26 @@ const vec4 CAUSTIC_WAVE[CAUSTIC_WAVES] = vec4[](
 // where the waves of glass stand
 const float CAUSTIC_STILL[CAUSTIC_WAVES] = float[]( 0.4, 2.9, 5.1, 1.3, 3.8, 0.9, 4.6, 2.2 );
 // The lamps are three times the size of their fixtures, for shadows that look soft (r_vkLampScale). A lamp that
-// large would smear every ripple away, so the ripples count a third of it, and a fifth behind glass, whose
-// ripples are finer.
+// large would smear every ripple away, so the ripples of water count a third of it. Glass has finer ones and
+// counts far less (CausticLampGlass, r_vkCausticsGlassSharp).
 const float CAUSTIC_LAMP = 0.33;
-const float CAUSTIC_LAMP_GLASS = 0.08;
 // wave.x of a surface
 const float CAUSTIC_KIND_PANE = 0.0;
 const float CAUSTIC_KIND_WATER = 1.0;
 const float CAUSTIC_KIND_TUBE = 2.0;
 // the darkest that the light behind a tube gets, times the light without the tube
 const float CAUSTIC_TUBE_SHADOW = 0.45;
+
+/*
+====================
+CausticLampGlass
+
+	The share of a lamp's size that blurs the lines behind glass. Its sign is the flag of r_vkCausticsShow.
+====================
+*/
+float CausticLampGlass() {
+	return abs( lc.caustics.params.w );
+}
 
 /*
 ====================
@@ -195,7 +205,7 @@ vec3 CausticTube( int n, Light l, vec3 p, float footprint ) {
 	float rim = 1.0 - offset * offset;
 	float turn = spread * lc.caustics.surfaces[n].normal.w / ( rim * sqrt( rim ) );
 	// the lamp's size and the pixel's, as seen from where the light crossed: a line is at most as bright as they are small
-	float blur = ( CAUSTIC_LAMP_GLASS * l.origin.w * behind / before + footprint ) * before / across;
+	float blur = ( CausticLampGlass() * l.origin.w * behind / before + footprint ) * before / across;
 	float soft = clamp( blur / radius, 0.02, 1.0 ) * turn * 1.5;
 	vec3 bent = turn * ( vec3( 1.0 ) + lc.caustics.params.z * vec3( -1.0, 0.0, 1.0 ) );
 	vec3 focus = inversesqrt( ( 1.0 - bent ) * ( 1.0 - bent ) + soft * soft );
@@ -231,13 +241,13 @@ vec3 CausticThrough( Light l, vec3 p, uint near, float footprint ) {
 			continue;
 		}
 		float behind = distance( at, p );
-		float blur = ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER ? CAUSTIC_LAMP : CAUSTIC_LAMP_GLASS ) * l.origin.w * behind / max( distance( at, l.origin.xyz ), 1.0 ) + footprint;
+		float blur = ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER ? CAUSTIC_LAMP : CausticLampGlass() ) * l.origin.w * behind / max( distance( at, l.origin.xyz ), 1.0 ) + footprint;
 		vec3 focus = CausticFocus( n, uv, at, behind * lc.caustics.surfaces[n].normal.w, blur );
 		// the rectangle is wider than a pool that isn't one: no hard line where it ends
 		gain *= mix( vec3( 1.0 ), focus, clamp( edge * 0.25, 0.0, 1.0 ) * min( strength, 1.0 ) );
 		crossed = true;
 	}
-	if ( lc.caustics.params.w != 0.0 && ( crossed || gain != vec3( 1.0 ) ) ) {
+	if ( lc.caustics.params.w < 0.0 && ( crossed || gain != vec3( 1.0 ) ) ) {
 		return vec3( 3.0, 3.0 * max( gain.g - 1.0, 0.0 ), 0.0 );	// r_vkCausticsShow
 	}
 	return gain;
@@ -306,7 +316,7 @@ vec3 CausticMirrored( vec3 p, vec3 normal, vec3 rayOrigin, uint near, float foot
 			mirrored = through ? window * ( 1.0 - min( mirrored, 1.0 ) ) : mirrored;
 			// the light image holds the lamp's light at the surface; from there it thins out on its way like any light
 			float thinned = ( l.flags & LIGHT_PARALLEL ) != 0u ? 1.0 : before * before / ( ( before + after ) * ( before + after ) );
-			float blur = ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER ? CAUSTIC_LAMP : CAUSTIC_LAMP_GLASS ) * l.origin.w * after / before + footprint;
+			float blur = ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER ? CAUSTIC_LAMP : CausticLampGlass() ) * l.origin.w * after / before + footprint;
 			vec3 focus = CausticFocus( n, uv, at, after * ( through ? lc.caustics.surfaces[n].normal.w : lc.caustics.surfaces[n].wave.z ), blur );
 			light *= mirrored * thinned * focus * clamp( edge * 0.25, 0.0, 1.0 );
 			if ( through ) {

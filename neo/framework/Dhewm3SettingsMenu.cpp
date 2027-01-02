@@ -1798,6 +1798,13 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkPTHalfRes", "Path Tracing at Half Resolution (0 never, 1 always, 2 when needed for 60 FPS)", OT_INT, 0, 2 ),	// Code Modification - Faster Path Tracing
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	// Code Modification - Light Ripples: the strengths a player tunes by eye
+	CVarOption( "r_vkCaustics", "Light Ripples from Water and Glass", OT_BOOL ),
+	CVarOption( "r_vkCausticsWater", "Water Ripple Strength (0 = none)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkCausticsGlass", "Glass Ripple Strength (0 = flat glass)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "r_vkCausticsGlassSharp", "Glass Ripple Sharpness (1 soft, 4 fine lines)", OT_FLOAT, 0.25f, 16.0f ),
+	CVarOption( "r_vkCausticsWindowLight", "Light Through Windows into Dark Rooms (0 = none)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Light Ripples
 	// Code Modification - Mars Sky
 	CVarOption( "r_vkMarsSky", "Real Sky over Mars with Dust and Storms (off = the pictures of 2004)", OT_BOOL ),
 	CVarOption( "r_vkMarsStorm", "Storms on Mars (below 0 = they come and go, 0 = never, 1 = always)", OT_FLOAT, -1.0f, 1.0f ),

@@ -54,6 +54,8 @@ idCVar r_vkCausticsShadows( "r_vkCausticsShadows", "1", CVAR_RENDERER | CVAR_INT
 idCVar r_vkCausticsBrightest( "r_vkCausticsBrightest", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"light ripples: how many times the light without ripples the brightest lines of a ripple may be", 1.0f, 16.0f );
 
+idCVar r_vkCausticsGlassSharp( "r_vkCausticsGlassSharp", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how sharp the lines of light behind glass are. The lamps are larger than their fixtures for soft shadows, which smears the lines: 1 = soft blotches under most lamps, higher = finer and brighter lines", 0.25f, 32.0f );
 idCVar r_vkCausticsShow( "r_vkCausticsShow", "0", CVAR_RENDERER | CVAR_BOOL,
 	"light ripples: paints red where the light of a lamp has crossed water or glass and green where it gathers it, "
 	"for finding out why a window makes none" );
@@ -78,6 +80,8 @@ static const float	VK_WATER_WAVELENGTH = 60.0f;
 static const float	VK_WATER_SLOPE = 0.08f;
 static const float	VK_GLASS_WAVELENGTH = 64.0f;
 static const float	VK_GLASS_SLOPE = 0.06f;
+// the share of a lamp's size that blurs the lines behind glass at r_vkCausticsGlassSharp 1
+static const float	VK_GLASS_LAMP = 0.08f;
 // Crown glass bends blue 2 % more than red around the middle. Three times that is what the eye finds.
 static const float	VK_GLASS_COLOR_SPLIT = 0.03f;
 // A tube of glass with air in it hardly bends light, a rod or a tank full of liquid gathers it one to two radii behind
@@ -249,7 +253,7 @@ void VK_Caustics_Fill( const viewDef_t *view, const vkGpuLight_t *lights, int nu
 	out.params[0] = r_vkCausticsBrightest.GetFloat();
 	out.params[1] = r_liquidRippleCell.GetFloat();
 	out.params[2] = VK_GLASS_COLOR_SPLIT * r_vkCausticsGlassColor.GetFloat();
-	out.params[3] = r_vkCausticsShow.GetBool() ? 1.0f : 0.0f;
+	out.params[3] = VK_GLASS_LAMP / Max( r_vkCausticsGlassSharp.GetFloat(), 0.25f ) * ( r_vkCausticsShow.GetBool() ? -1.0f : 1.0f );
 	for ( int i = 0; i < CAUSTICS_WAVES; i++ ) {
 		out.phases[i >> 2][i & 3] = caustics->phases[i];
 	}

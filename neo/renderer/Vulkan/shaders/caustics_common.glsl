@@ -23,7 +23,7 @@ struct CausticSurface {
 struct CausticConstants {
 	uvec4	counts;		// x: surfaces, y: ripple field texture (bindless slot | sampler << 24), z: shadow rays of the mirrored light (0, 1, 2), w: strength of the window light, the bits of a float
 	vec4	ripple;		// world xy to ripple field uv: scale x, y, offset x, y; scale 0 = the field is flat
-	vec4	params;		// x: brightest a ripple gets, times the light without it, y: size of a ripple field cell in world units, z: how much more glass bends blue than green, w: 1 = paint where light crossed (r_vkCausticsShow)
+	vec4	params;		// x: brightest a ripple gets, times the light without it, y: size of a ripple field cell in world units, z: how much more glass bends blue than green, w: the share of a lamp's size that blurs the lines behind glass, below 0 = also paint where light crossed (r_vkCausticsShow)
 	vec4	phases[2];	// of the moving waves
 	CausticSurface	surfaces[CAUSTIC_SURFACES];
 };

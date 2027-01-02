@@ -46,11 +46,14 @@ two functions, so the look matches.
 
 ## Cvars
 
+The five strengths a player tunes by eye are also in the F10 menu.
+
 | Cvar | Default | Meaning |
 |---|---|---|
 | `r_vkCaustics` | 1 | 0 = no light ripples, the picture as before |
 | `r_vkCausticsWater` | 1 | strength of the ripples of water, 0 = none |
 | `r_vkCausticsGlass` | 1 | how uneven window glass is: 1 = clearly seen, 0.3 = faint as before, 0 = flat |
+| `r_vkCausticsGlassSharp` | 4 | how sharp the lines behind glass are. Lamps are larger than their fixtures for soft shadows, which smears the lines: 1 = soft blotches, higher = finer, brighter lines |
 | `r_vkCausticsGlassColor` | 1 | colour edges on the bands of glass, 0 = none |
 | `r_vkCausticsWindowLight` | 1 | light that lamps throw through a window onto its dark side, 0 = none, up to 4 |
 | `r_vkCausticsShow` | 0 | test: paints where light of panes and tubes lands |
@@ -80,10 +83,14 @@ with water or windows; measure it there with `r_vkCaustics 0` and `1`.
 - Breakable panes have no model until the player has seen them once, so they join then.
 - Window light is new light in the picture. It is the one part of this that brightens dark
   corridors; `r_vkCausticsWindowLight` is the slider for it.
-- Under the large ceiling panels of the levels the bands inside window light are soft blotches,
-  not sharp lines: a large lamp blurs them, as it does in reality. Sharp lines need a small lamp.
+- Large ceiling panels give softer bands than small lamps, as in reality;
+  `r_vkCausticsGlassSharp` sets how much of a lamp's size counts.
 - The light of a tube was too faint to make out in the cloud test pictures.
-- The flashlight through glass was not tested.
+- The flashlight through a window: its spot behind the glass gets broad, weak patches only. The
+  player always sees that spot through the same dirty, frosted pane, which hides fine lines, and
+  it is far behind the glass. A small lamp whose light lands in plain view shows clear bands.
+- No lamp light crosses the tubes checked in Administration (their glow is not a lamp), so a
+  stronger setting changes nothing there.
 - The waves are a formula, not the animated texture of the material, so the net does not line up
   wave by wave with what the surface shows.
 - A surface mirrors only lamps that are in the light list of the view. With bounce light off, a
