@@ -1134,6 +1134,10 @@ const uint32_t VK_LIGHT_FILL_SHADOWS	= 256;
 const uint32_t VK_LIGHT_HELD			= 128;	// carried by the player
 const uint32_t VK_LIGHT_SUN				= 512;	// outdoors: shadow rays end at the border of the light's volume
 const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// the player's, for whoever has to pick lights
+// bits 16 to 23: frames since the light came on or got much brighter, 255 = long ago (VK_Lighting_YoungestLight).
+// Who keeps a memory of which lights reach a surface must not trust what is older than that.
+const uint32_t VK_LIGHT_AGE_SHIFT		= 16;
+const uint32_t VK_LIGHT_AGE_SETTLED		= 255;
 
 // the radius that soft shadows of this light use (r_vkLampSizes, r_vkShadowSoftness)
 float					VK_LampRadius( const viewLight_t *vLight );
@@ -1466,6 +1470,7 @@ void					VK_Gas_FogItems( nvrhi::BindingSetDesc &desc );	// what fog_inject.comp
 const void *			VK_Gas_FogKey( void );		// changes when those do
 float					VK_Graph_GasMs( void );		// GPU time of the "gas" passes of the last finished frame
 nvrhi::IBuffer *		VK_Lighting_Lights( void );	// this view's vkGpuLight_t list
+int						VK_Lighting_YoungestLight( void );	// least age of this view's lights in frames, VK_LIGHT_AGE_SETTLED = none came on lately
 
 /*
 ================================================================================================

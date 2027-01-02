@@ -43,6 +43,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
 #include <vector>
+#include <unordered_map>
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -183,6 +184,13 @@ const uint32_t VK_LIGHTING_BOUNCE_OPEN	= 4096;
 const uint32_t VK_LIGHTING_SHOW_BOUNCE	= 8192;
 const uint32_t VK_LIGHTING_LAMP_SHAPES	= 16384;	// highlights of the lamps' shapes (r_vkLampShapes)
 
+// a light as VK_AgeLights last saw it
+typedef struct {
+	float		brightness;		// largest color channel
+	uint64_t	seen;			// frame
+	uint64_t	cameOn;			// frame it appeared or got much brighter
+} vkLightAge_t;
+
 typedef struct {
 	int32_t		viewport[4];
 	int32_t		renderSize[2];
@@ -257,6 +265,9 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 	int								viewportRect[4];
 	bool							haveView;
 	int								numViewLights;	// the lights after these are only for mirror images
+	// when each light came on (VK_AgeLights), by vkGpuLight_t::pad
+	std::unordered_map<uint32_t, vkLightAge_t>	lightAges;
+	int								youngestLight;
 	// the TLAS this view's shadow rays use (the empty one when
 	// there is none), for the forward interaction pass
 	nvrhi::rt::IAccelStruct *		frameTlas;
@@ -892,6 +903,65 @@ static std::vector<const viewLight_t *> vklOffScreenLights;
 
 /*
 ====================
+VK_AgeLights
+
+	Writes into each light how many frames ago it came on. A lamp that flickers or is switched on, a muzzle flash
+	and a light that comes into view are new to every surface they reach: the path tracer's light reservoirs hold
+	up to r_vkPTHistory frames of samples drawn without them, and gave such a light a twentieth of its strength at
+	first (pt_restir.comp). Sparks and embers have no identity (pad 0) and stay as they were.
+====================
+*/
+static void VK_AgeLights( void ) {
+	const uint64_t frame = vkr.frameSerial;
+	const float rise = 2.0f;	// a smaller step is followed well enough: the old samples do hold the light
+	vkl.youngestLight = (int)VK_LIGHT_AGE_SETTLED;
+	for ( size_t i = 0; i < vkl.lights.size(); i++ ) {
+		vkGpuLight_t &l = vkl.lights[i];
+		uint32_t age = VK_LIGHT_AGE_SETTLED;
+		if ( l.pad ) {
+			const float brightness = Max( l.color[0], Max( l.color[1], l.color[2] ) );
+			std::unordered_map<uint32_t, vkLightAge_t>::iterator it = vkl.lightAges.find( l.pad );
+			if ( it == vkl.lightAges.end() ) {
+				vkLightAge_t a;
+				a.brightness = brightness;
+				a.seen = a.cameOn = frame;
+				it = vkl.lightAges.insert( std::make_pair( l.pad, a ) ).first;
+			} else if ( it->second.seen != frame ) {	// a later view of the same frame changes nothing
+				vkLightAge_t &a = it->second;
+				if ( a.seen + 1 != frame || brightness > a.brightness * rise ) {
+					a.cameOn = frame;
+				}
+				a.brightness = brightness;
+				a.seen = frame;
+			}
+			age = (uint32_t)Min( frame - it->second.cameOn, (uint64_t)VK_LIGHT_AGE_SETTLED );
+		}
+		l.flags |= age << VK_LIGHT_AGE_SHIFT;
+		vkl.youngestLight = Min( vkl.youngestLight, (int)age );
+	}
+	// lights that are gone: now and then is soon enough, the list is small
+	if ( ( frame & 255 ) == 0 ) {
+		for ( std::unordered_map<uint32_t, vkLightAge_t>::iterator it = vkl.lightAges.begin(); it != vkl.lightAges.end(); ) {
+			if ( it->second.seen + 1 < frame ) {
+				it = vkl.lightAges.erase( it );
+			} else {
+				++it;
+			}
+		}
+	}
+}
+
+/*
+====================
+VK_Lighting_YoungestLight
+====================
+*/
+int VK_Lighting_YoungestLight( void ) {
+	return vkl.youngestLight;
+}
+
+/*
+====================
 VK_AddLevelLights
 ====================
 */
@@ -1300,6 +1370,7 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 	for ( size_t i = 0; view->giSurroundings && i < vklOffScreenLights.size() && (int)vkl.lights.size() < vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS; i++ ) {
 		VK_AddLevelLights( view, vklOffScreenLights[i], true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS, true );
 	}
+	VK_AgeLights();
 }
 
 /*
