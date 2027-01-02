@@ -1923,6 +1923,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkArcFlash", "Arc Flash Brightness (0 = arcs light nothing)", OT_FLOAT, 0.0f, 8.0f ),
 	CVarOption( "r_vkSparkForks", "Sparks Split in Flight (0 = never)", OT_INT, 0, 4 ),
 	// End of Code Modification - Electric Arcs
+	CVarOption( "g_plasmaLights", "Plasma Bolts Light the Room", OT_BOOL ),	// Code Modification - Plasma Bolt Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
 	// Code Modification - Talking Faces
 	CVarOption( "g_talkingFaces", "Faces Follow the Voices (0 = original faces)", OT_FLOAT, 0.0f, 1.5f ),
