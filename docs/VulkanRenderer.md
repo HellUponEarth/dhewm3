@@ -1068,6 +1068,11 @@ the game keeps its own physics. On by default, and switched on once for settings
   follows its clip model each frame. Doors and lifts push and carry what Jolt moves through it; `idPush` leaves
   those entities alone until one is squeezed (`idJoltWorld::IsSqueezed`): then the mover stops, turns back or crushes
   as in the original.
+* A proxy has endless mass for Jolt, so what hits a player or monster gives them its impulse through
+  `idJoltWorld::HitOther`: both masses and only the object's own movement count, not that of the one who landed on it.
+  Players and monsters that move faster than `MAX_WALKER_SPEED` were put there and sweep nothing away. What the player
+  pushes keeps the way Jolt already moved it in that step (`idPhysics_RigidBody::Translate`), and a landing pushes with
+  no more than the player's own momentum.
 * What nothing may push (`notPushable`, `noimpact`) is solid ground while it rests, like the floor grates that wait
   for their trigger to fall.
 * Collision surfaces are one-sided, so nothing would hold a part whose middle got behind one: `GoesThroughWall` keeps

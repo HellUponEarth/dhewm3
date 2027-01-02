@@ -47,6 +47,8 @@ static const int JOLT_PROXY_CONTENTS = CONTENTS_SOLID | CONTENTS_BODY | CONTENTS
 
 // farther than this in one frame (units) is a teleport and must not kick everything on its way
 static const float MAX_MOVE_PER_FRAME = 64.0f;
+// players and monsters faster than this (units per second) were put there, too: a short teleport threw what stood near
+static const float MAX_WALKER_SPEED = 2000.0f;
 
 // Nearly everything in a level just stands there. What doesn't think is looked at once in so many frames, that is soon
 // enough to notice that a script hid or moved it.
@@ -259,6 +261,41 @@ bool idJoltWorld::IsSimulated( const idEntity *ent ) {
 		return static_cast<const idPhysics_RigidBody *>( phys )->JoltBody() != 0;
 	}
 	return phys->IsType( idPhysics_AF::Type ) && static_cast<const idPhysics_AF *>( phys )->IsJoltFigure();
+}
+
+/*
+====================
+idJoltWorld::HitOther
+
+	The same impulse as CollisionImpulse. For Jolt a player or monster is a body of endless mass that follows them, so
+	Jolt's speed also counts what they did themselves: a player who jumped on a resting crate of 15,000 kg was hit by
+	it with the speed of the own fall, and thrown across the level. Only the way self moved counts, and both masses.
+====================
+*/
+float idJoltWorld::HitOther( idEntity *self, int id, idEntity *other, const trace_t &collision, const idVec3 &linear,
+							const idVec3 &angular, float speed, float bouncyness ) {
+	if ( !other || other == self || other->entityNumber == ENTITYNUM_WORLD || IsSimulated( other ) ) {
+		return speed;		// Jolt did it
+	}
+
+	const idVec3 &normal = collision.c.normal;
+	impactInfo_t own, info;
+	self->GetPhysics()->GetImpactInfo( id, collision.c.point, &own );
+	other->GetImpactInfo( self, collision.c.id, collision.c.point, &info );
+
+	const float approach = -( ( linear + angular.Cross( own.position ) ) * normal );
+	const float hit = Min( speed, Min( approach, approach + info.velocity * normal ) );
+	if ( hit <= 0.0f ) {
+		return 0.0f;
+	}
+	float invMass = own.invMass + ( own.invInertiaTensor * own.position.Cross( normal ) ).Cross( own.position ) * normal;
+	if ( info.invMass ) {
+		invMass += info.invMass + ( info.invInertiaTensor * info.position.Cross( normal ) ).Cross( info.position ) * normal;
+	}
+	if ( invMass > 0.0f ) {
+		other->ApplyImpulse( self, collision.c.id, collision.c.point, normal * ( -( 1.0f + bouncyness ) * hit / invMass ) );
+	}
+	return hit;
 }
 
 /*
@@ -593,7 +630,8 @@ void idJoltWorld::SyncEntityProxies( idEntity *ent, float seconds ) {
 			p.group = group;
 			service->SetBodyFilter( p.body, p.group, p.contents, 0, false );
 		}
-		if ( p.isStatic || ( o - p.origin ).LengthSqr() > Square( MAX_MOVE_PER_FRAME ) ) {
+		const float maxMove = ent->IsType( idActor::Type ) ? Min( MAX_MOVE_PER_FRAME, MAX_WALKER_SPEED * seconds ) : MAX_MOVE_PER_FRAME;
+		if ( p.isStatic || ( o - p.origin ).LengthSqr() > Square( maxMove ) ) {
 			if ( changed ) {
 				service->SetBodyTransform( p.body, o.ToFloatPtr(), a.ToFloatPtr(), true );
 			}
