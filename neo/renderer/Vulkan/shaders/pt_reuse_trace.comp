@@ -54,18 +54,25 @@ layout( std430, set = 0, binding = 404 ) writeonly buffer OutPaths { PackedPath 
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;		// direct light / diffuse albedo
 layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;
 
+#include "pt_dual_motion.glsl"
+
 /*
 ====================
-PrevOrigin
+PrevSurface
 
-	Where last frame's paths of a pixel started
+	The surface that last frame's paths of a pixel started at. Only where it was and how it faced the eye is kept from last
+	frame: what it is made of is taken from the surface that is there now, which PreviousPath has found to be the same one.
 ====================
 */
-vec3 PrevOrigin( ivec2 pixel, vec4 g ) {
+PTSurface PrevSurface( ivec2 pixel, vec4 g, PTSurface now ) {
 	vec2 ndc = PixelToNdc( pixel );
 	vec3 r = vec3( ndc.x * g.z - pt.prevW0.x, ndc.y * g.z - pt.prevW0.y, g.z - pt.prevW0.z );
-	vec3 p = vec3( dot( pt.prevInvRows[0].xyz, r ), dot( pt.prevInvRows[1].xyz, r ), dot( pt.prevInvRows[2].xyz, r ) );
-	return p + ( OctDecode( g.xy ) + normalize( pt.prevViewOrigin.xyz - p ) ) * ( lc.shadow.x + lc.shadow.y * g.z );
+	PTSurface s = now;
+	s.p = vec3( dot( pt.prevInvRows[0].xyz, r ), dot( pt.prevInvRows[1].xyz, r ), dot( pt.prevInvRows[2].xyz, r ) );
+	s.n = OctDecode( g.xy );
+	s.v = normalize( pt.prevViewOrigin.xyz - s.p );
+	s.w = g.z;
+	return s;
 }
 
 /*
@@ -112,21 +119,40 @@ void RefreshRadiance( inout Path path ) {
 
 /*
 ====================
-PreviousPath
+PrevCell
 
-	Last frame's path of the same surface
+	The cell of last frame's grid at uv, when it shows the same surface
 ====================
 */
-bool PreviousPath( ivec2 pixel, PTSurface s, out Path path, out vec3 origin ) {
-	vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
-	ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
+bool PrevCell( vec2 uv, PTSurface s, out ivec2 prevCell, out ivec2 prev, out vec4 g ) {
+	prev = ivec2( floor( uv * lc.renderSize.xy ) );
+	prevCell = ivec2( 0 );
+	g = vec4( 0.0 );
 	if ( any( lessThan( prev, ivec2( 0 ) ) ) || any( greaterThanEqual( prev, ivec2( lc.renderSize.xy ) ) ) ) {
 		return false;
 	}
-	ivec2 prevCell = PrevGridCell( prev );
+	prevCell = PrevGridCell( prev );
 	prev = PrevGridPixel( prevCell );
-	vec4 g = texelFetch( prevGuide, prev, 0 );
-	if ( g.z <= 0.0 || abs( g.z - s.w ) >= 0.1 * s.w || dot( OctDecode( g.xy ), s.n ) <= 0.9 ) {
+	g = texelFetch( prevGuide, prev, 0 );
+	return g.z > 0.0 && abs( g.z - s.w ) < 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) > 0.9;
+}
+
+/*
+====================
+PreviousPath
+
+	Last frame's path of the same surface, and the surface as it was then. Where the surface was hidden last frame, PT_DUAL
+	takes the path of the strip beside it (DualPrevUv).
+====================
+*/
+bool PreviousPath( ivec2 pixel, PTSurface s, out Path path, out PTSurface then, out vec3 origin ) {
+	then = s;
+	origin = vec3( 0.0 );
+	vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
+	ivec2 prev, prevCell;
+	vec4 g;
+	if ( !PrevCell( uv, s, prevCell, prev, g )
+		&& ( ( pt.params.z & PT_DUAL ) == 0u || !DualPrevUv( pixel, s.w, uv ) || !PrevCell( uv, s, prevCell, prev, g ) ) ) {
 		return false;
 	}
 	path = UnpackPath( prevPaths[GridIndex( prevCell )] );
@@ -138,8 +164,87 @@ bool PreviousPath( ivec2 pixel, PTSurface s, out Path path, out vec3 origin ) {
 	}
 	path.samples = min( path.samples, most );
 	path.flags &= ~PATH_SEEN;
-	origin = PrevOrigin( prev, g );
+	then = PrevSurface( prev, g, s );
+	origin = PathOrigin( then );
 	return path.samples > 0.0;
+}
+
+/*
+====================
+TargetLastFrame
+
+	What this frame's path would have counted for at the surface as it was last frame, per unit of this frame's measure:
+	the target there times the stretch of the way back. 0 where last frame could not have found the path.
+
+	This is the backward shift of temporal reuse in generalized resampled importance sampling (Lin, Kettunen, Bitterli,
+	Pantaleoni, Yuksel and Wyman 2022, "Generalized Resampled Importance Sampling: Foundations of ReSTIR", section 5;
+	Lin, Kettunen and Wyman 2026, "ReSTIR PT Enhanced", section 6.3). Written from the papers.
+
+	The light at the hit is this frame's for both frames: nothing keeps last frame's. So a lamp that has just come on still
+	takes its frames to arrive.
+====================
+*/
+float TargetLastFrame( PTSurface s, vec3 origin, PTSurface then, vec3 thenOrigin, Path path, float target ) {
+	Shifted back;
+	if ( ( path.flags & PATH_REPLAY ) == 0u ) {
+		if ( !ReconnectPath( then, thenOrigin, path, origin, back ) ) {
+			return 0.0;
+		}
+		if ( ( pt.reuse.x & REUSE_MIS_RAYS ) != 0u && !PathArrives( thenOrigin, path.hit ) ) {
+			return 0.0;
+		}
+		return back.target * back.jacobian;
+	}
+	if ( ( pt.reuse.x & REUSE_REPLAY ) == 0u ) {
+		return 0.0;		// last frame's reservoir never holds replayed paths then
+	}
+	if ( ( pt.reuse.x & REUSE_MIS_RAYS ) == 0u ) {
+		return target;	// without a ray: as if the surface had not moved, which is what the former weights assume everywhere
+	}
+	Path there;
+	// a seed whose path could be reconnected there belongs to the other kind
+	if ( !TracePath( then, thenOrigin, path.seed, there, back ) || ( there.flags & PATH_REPLAY ) == 0u ) {
+		return 0.0;
+	}
+	return back.target;
+}
+
+/*
+====================
+MergeLastFrame
+
+	This frame's path and last frame's, each weighted by how likely either frame was to find it (the generalized balance
+	heuristic with confidence weights of the papers named at TargetLastFrame). The former merge weights by sample counts
+	alone, which is the same thing while nothing moves. Where the two frames see a path differently (the eye moved, a
+	shiny surface, an edge) sample counts give a path too much or too little: noise on shiny surfaces and darkened edges.
+
+	In:  chosen, target, weightSum hold this frame's path (weightSum = target * contribution weight), prev last frame's.
+	Out: the path that stays, its target here and its contribution weight in chosen.weight.
+====================
+*/
+void MergeLastFrame( PTSurface s, vec3 origin, PTSurface then, vec3 thenOrigin, inout Path chosen, inout float target, Path prev, inout uint state ) {
+	float count = prev.samples;
+	// this frame's path
+	float weightSum = 0.0;
+	if ( target > 0.0 ) {
+		float there = count * TargetLastFrame( s, origin, then, thenOrigin, chosen, target );
+		weightSum = target / ( target + there ) * target * chosen.weight;
+	}
+	// last frame's, brought here
+	if ( ( prev.flags & PATH_LIGHT ) != 0u ) {
+		float own = count * OwnPath( then, thenOrigin, prev ).target;	// before the shift: a replayed path becomes the one found here
+		float contribution = prev.weight;
+		Shifted shifted;
+		if ( own > 0.0 && ShiftPath( s, origin, prev, thenOrigin, shifted ) ) {
+			float here = shifted.target * shifted.jacobian;
+			float w = own / ( here + own ) * here * contribution;
+			if ( !Broken( vec3( w ) ) && ReservoirAdd( weightSum, w, state ) ) {
+				chosen = prev;
+				target = shifted.target;
+			}
+		}
+	}
+	chosen.weight = target > 0.0 ? weightSum / target : 0.0;
 }
 
 void main() {
@@ -192,9 +297,11 @@ void main() {
 	// last frame's
 	float samples = 1.0;
 	bool both = false;		// last frame's reservoir could have held the chosen path as well
+	bool merged = false;	// MergeLastFrame has set the contribution weight
 	Path prev;
+	PTSurface then;
 	vec3 prevOrigin;
-	if ( ( pt.params.z & PT_HISTORY ) != 0u && ( pt.reuse.x & REUSE_TEMPORAL ) != 0u && PreviousPath( pixel, s, prev, prevOrigin ) ) {
+	if ( ( pt.params.z & PT_HISTORY ) != 0u && ( pt.reuse.x & REUSE_TEMPORAL ) != 0u && PreviousPath( pixel, s, prev, then, prevOrigin ) ) {
 		bool replay = ( prev.flags & PATH_REPLAY ) != 0u;
 		bool alive = true;
 		if ( ( prev.flags & PATH_LIGHT ) != 0u && !replay ) {
@@ -206,7 +313,11 @@ void main() {
 				prev.flags |= alive ? PATH_SEEN : 0u;
 			}
 		}
-		if ( alive ) {
+		if ( alive && ( pt.reuse.x & REUSE_MIS ) != 0u ) {
+			samples += prev.samples;
+			MergeLastFrame( s, origin, then, prevOrigin, chosen, target, prev, state );
+			merged = true;
+		} else if ( alive ) {
 			if ( ( prev.flags & PATH_LIGHT ) != 0u && ShiftPath( s, origin, prev, prevOrigin, shifted )
 				&& ReservoirMerge( weightSum, shifted, prev.weight, prev.samples, state ) ) {
 				chosen = prev;
@@ -217,7 +328,9 @@ void main() {
 			samples += prev.samples;
 		}
 	}
-	chosen.weight = target > 0.0 ? weightSum / ( target * ( both ? samples : 1.0 ) ) : 0.0;
+	if ( !merged ) {
+		chosen.weight = target > 0.0 ? weightSum / ( target * ( both ? samples : 1.0 ) ) : 0.0;
+	}
 	if ( chosen.weight <= 0.0 || Broken( vec3( chosen.weight ) ) ) {
 		chosen.weight = 0.0;
 		chosen.flags = 0u;

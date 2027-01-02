@@ -350,6 +350,13 @@ vk_pathtracer.cpp) follows the method of Daqi Lin, Markus Kettunen and Chris Wym
 for Faster and More Robust ReSTIR Path Tracing", Proc. ACM Comput. Graph. Interact. Tech. 9, 1 (2026). The code is our own,
 written from the paper; none of NVIDIA's code is used.
 
+Three more parts follow published methods, also in code of our own: the weights between last frame's path and this frame's
+(r_vkPTReuseMIS, pt_reuse_trace.comp) follow Daqi Lin, Markus Kettunen, Benedikt Bitterli, Jacopo Pantaleoni, Cem Yuksel and
+Chris Wyman, "Generalized Resampled Importance Sampling: Foundations of ReSTIR", ACM Trans. Graph. 41, 4 (2022); the pass
+of its own for pixels that trace while sharing (r_vkPTReuseCompact) follows section 6.2.2 of "ReSTIR PT Enhanced"; and the
+second place to look for history (r_vkPTDualMotion, pt_dual_motion.glsl) follows Zheng Zeng, Shiqiu Liu, Jinglei Yang, Lu
+Wang and Ling-Qi Yan, "Temporally Reliable Motion Vectors for Real-time Ray Tracing", Computer Graphics Forum 40, 2 (2021).
+
 ## Lumen (yuphin)
 
 neo/renderer/Vulkan/shaders/pt_reuse_common.glsl, pt_reuse_trace.comp and pt_reuse_spatial.comp, adapted from the ReSTIR

@@ -78,6 +78,12 @@ idCVar r_vkPTReuse( "r_vkPTReuse", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCH
 idCVar r_vkPTReuseTemporal( "r_vkPTReuseTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "path reuse: keep good paths from the last frames" );
 idCVar r_vkPTReuseHistory( "r_vkPTReuseHistory", "10", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"path reuse: a kept path counts as at most this many new ones; more = less noise, slower to follow changes", 1, 100 );
+idCVar r_vkPTReuseMIS( "r_vkPTReuseMIS", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"path reuse: how last frame's path and this frame's are weighted. 0 = by sample counts, 1 = by what each frame could find (less noise on shiny surfaces and fewer dark edges in motion, no rays), 2 = and a ray per pixel asks what last frame could find", 0, 2 );
+idCVar r_vkPTReuseCompact( "r_vkPTReuseCompact", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"path reuse with r_vkPTReuse 2: pixels that trace whole paths while sharing are done in a pass of their own, so that the others of their group on the graphics card don't wait for them. 0 = one pass, as before" );
+idCVar r_vkPTDualMotion( "r_vkPTDualMotion", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"path tracing: a surface that has just come out from behind a monster, a door or an edge takes over the paths of the strip beside it instead of starting from nothing (dual motion vectors). 0 = as before" );
 idCVar r_vkPTReuseCheck( "r_vkPTReuseCheck", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"path reuse: every this many frames a ray checks that a kept path's hit is still there", 1, 32 );
 idCVar r_vkPTReuseNeighbors( "r_vkPTReuseNeighbors", "3", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "path reuse: neighbors whose paths a pixel looks at, 0 = none", 0, 8 );
@@ -204,12 +210,16 @@ const uint32_t VK_PT_TEMPORAL	= 8;
 const uint32_t VK_PT_VOLUMES	= 16;
 const uint32_t VK_PT_DENOISE_HISTORY	= 32;
 const uint32_t VK_PT_NEW_LIGHTS	= 64;
+const uint32_t VK_PT_DUAL		= 128;
 
 // REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
 const uint32_t VK_PT_REUSE_REPLAY	= 1;
 const uint32_t VK_PT_REUSE_ASK		= 2;
 const uint32_t VK_PT_REUSE_SPATIAL	= 4;
 const uint32_t VK_PT_REUSE_TEMPORAL	= 8;
+const uint32_t VK_PT_REUSE_MIS		= 16;
+const uint32_t VK_PT_REUSE_MIS_RAYS	= 32;
+const uint32_t VK_PT_REUSE_COMPACT	= 64;
 const int VK_PT_PATH_BYTES			= 32;
 
 // PAIR_* in pt_common.glsl
@@ -223,6 +233,7 @@ enum {
 	PTP_TRACE,
 	PTP_REUSE_TRACE,	// these two instead of PTP_TRACE
 	PTP_REUSE_SPATIAL,
+	PTP_REUSE_HEAVY,	// pt_reuse_spatial.comp over the list of cells that trace paths (r_vkPTReuseCompact)
 	PTP_PAIR_SHIFT,		// these two instead of PTP_REUSE_SPATIAL
 	PTP_PAIR_RESOLVE,
 	PTP_REPEATS,
@@ -270,6 +281,7 @@ static struct {
 	nvrhi::BufferHandle				resInitial, resFinal[2];
 	nvrhi::BufferHandle				paths[2];		// while r_vkPTReuse is on
 	nvrhi::BufferHandle				pairLinks, pairData;	// while r_vkPTPairs is too
+	nvrhi::BufferHandle				heavyCells, heavyArgs;	// while r_vkPTReuse is on: the list of PTP_REUSE_HEAVY, its dispatch
 	nvrhi::TextureHandle			seeds, repeats;
 	nvrhi::TextureHandle			tracedD, tracedS;	// half resolution: what pt_upsample.comp fills noisyD and noisyS from
 	std::vector<uint32_t>			linkEntries;	// the pairing tables, one after the other
@@ -302,6 +314,7 @@ static struct {
 	bool							historyDenoised;
 
 	bool							reuse;
+	bool							compact;		// PTP_REUSE_HEAVY runs
 	bool							historyReused;
 	bool							historyHalf;
 	bool							historyRepeats;
@@ -385,6 +398,16 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
 			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[pathOut] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, outS ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 24, vkpt.heavyCells ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 25, vkpt.heavyArgs ) );
+			break;
+		case PTP_REUSE_HEAVY:
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkpt.resFinal[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 34, vkpt.paths[pathOut] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 41, vkpt.heavyCells ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, outS ) );
 			break;
@@ -588,6 +611,7 @@ void VK_PT_Init( void ) {
 	VK_PT_SetupPass( PTP_TRACE, "pt_trace.comp", true, 0 );
 	VK_PT_SetupPass( PTP_REUSE_TRACE, "pt_reuse_trace.comp", true, 0 );
 	VK_PT_SetupPass( PTP_REUSE_SPATIAL, "pt_reuse_spatial.comp", true, 0 );
+	VK_PT_SetupPass( PTP_REUSE_HEAVY, "pt_reuse_spatial.heavy.comp", true, 0 );
 	VK_PT_SetupPass( PTP_PAIR_SHIFT, "pt_pair_shift.comp", true, 0 );
 	VK_PT_SetupPass( PTP_PAIR_RESOLVE, "pt_pair_resolve.comp", true, 0 );
 	VK_PT_SetupPass( PTP_REPEATS, "pt_repeats.comp", false, 0 );
@@ -631,6 +655,7 @@ void VK_PT_Shutdown( void ) {
 	vkpt.resInitial = vkpt.resFinal[0] = vkpt.resFinal[1] = nullptr;
 	vkpt.paths[0] = vkpt.paths[1] = nullptr;
 	vkpt.pairLinks = vkpt.pairData = nullptr;
+	vkpt.heavyCells = vkpt.heavyArgs = nullptr;
 	vkpt.seeds = vkpt.repeats = vkpt.tracedD = vkpt.tracedS = nullptr;
 	vkpt.pairWords = 0;
 	vkpt.noisyD = vkpt.noisyS = vkpt.accD = vkpt.accS = nullptr;
@@ -687,6 +712,7 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.historySerial = 0;
 	vkpt.paths[0] = vkpt.paths[1] = nullptr;	// the window has a new size
 	vkpt.pairData = nullptr;
+	vkpt.heavyCells = vkpt.heavyArgs = nullptr;
 	vkpt.seeds = vkpt.repeats = vkpt.tracedD = vkpt.tracedS = nullptr;
 	vkpt.pairWords = 0;
 	vkpt.accD = nullptr;
@@ -771,7 +797,7 @@ static bool VK_PT_PrepareFfx( bool history ) {
 VK_PT_EnsurePaths
 
 	64 bytes per pixel, 127 MB at 1080p, that only its users pay for. The map of repeated paths comes with them (5 bytes per
-	pixel), because the trace pass has a slot for it.
+	pixel), because the trace pass has a slot for it, and the list of cells that trace while sharing (4 bytes per pixel).
 ====================
 */
 static void VK_PT_EnsurePaths( void ) {
@@ -783,6 +809,10 @@ static void VK_PT_EnsurePaths( void ) {
 	}
 	vkpt.seeds = vkpt.reuse ? VK_CreateImage( "kept path seeds", vkr.width, vkr.height, nvrhi::Format::R32_UINT ) : nullptr;
 	vkpt.repeats = vkpt.reuse ? VK_CreateImage( "repeated paths", vkr.width, vkr.height, nvrhi::Format::R8_UNORM ) : nullptr;
+	// the count, then a cell each
+	const uint64_t cells = (uint64_t)Max( vkr.width, 1 ) * Max( vkr.height, 1 ) + 1;
+	vkpt.heavyCells = vkpt.reuse ? VK_CreateBuffer( "cells that trace while sharing", cells * sizeof( uint32_t ), sizeof( uint32_t ), true ) : nullptr;
+	vkpt.heavyArgs = vkpt.reuse ? VK_CreateIndirectArgs( "dispatch of the cells that trace", 4 * sizeof( uint32_t ), nvrhi::ResourceStates::ShaderResource ) : nullptr;
 	vkpt.historyReused = false;
 	if ( !vkpt.reuse ) {
 		vkpt.pairData = vkpt.pairLinks = nullptr;
@@ -1039,7 +1069,22 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 				VK_PT_Dispatch( cmd, PTP_REPEATS, grid, true );
 			}
 		} else {
+			if ( vkpt.compact ) {
+				// no cells yet; the pass counts them and the groups of 64 that the list's pass needs
+				const uint32_t none = 0, args[4] = { 0, 1, 1, 0 };
+				cmd->writeBuffer( vkpt.heavyCells, &none, sizeof( none ) );
+				cmd->writeBuffer( vkpt.heavyArgs, args, sizeof( args ) );
+			}
 			VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, grid, true );
+			nvrhi::IBindingSet *set = vkpt.compact ? VK_PT_Set( PTP_REUSE_HEAVY, grid ) : NULL;
+			if ( set ) {
+				nvrhi::ComputeState state;
+				state.pipeline = vkpt.passes[PTP_REUSE_HEAVY].pipeline;
+				state.bindings = { set, VK_BindlessTable() };
+				state.indirectParams = vkpt.heavyArgs;
+				cmd->setComputeState( state );
+				cmd->dispatchIndirect( 0 );
+			}
 		}
 	}
 	if ( vkpt.half ) {
@@ -1128,7 +1173,8 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		| ( r_vkPTTemporal.GetBool() ? VK_PT_TEMPORAL : 0 )
 		| ( VK_GI_VolumesValid() ? VK_PT_VOLUMES : 0 )
 		// only frames with a young light pay for the look through the cell's lights
-		| ( r_vkPTNewLights.GetBool() && (float)VK_Lighting_YoungestLight() < r_vkPTHistory.GetFloat() ? VK_PT_NEW_LIGHTS : 0 );
+		| ( r_vkPTNewLights.GetBool() && (float)VK_Lighting_YoungestLight() < r_vkPTHistory.GetFloat() ? VK_PT_NEW_LIGHTS : 0 )
+		| ( r_vkPTDualMotion.GetBool() ? VK_PT_DUAL : 0 );
 	c.params[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTCandidates.GetInteger() >> load );
 	c.params2[0] = r_vkPTRayLength.GetFloat();
 	c.params2[1] = r_vkPTHistory.GetFloat();
@@ -1166,13 +1212,19 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	}
 
 	vkpt.paired = vkpt.keep = vkpt.countRepeats = false;
+	// only replayed paths are traced while sharing, and the paired passes have an order of their own
+	vkpt.compact = vkpt.reuse && r_vkPTReuseCompact.GetBool() && r_vkPTReuse.GetInteger() > 1 && !r_vkPTPairs.GetBool()
+		&& vkpt.passes[PTP_REUSE_HEAVY].pipeline;
 	vkpt.pathOut = vkpt.pathLatest ^ 1;
 	if ( vkpt.reuse ) {
 		const int neighbors = r_vkPTReuseNeighbors.GetInteger() >> load;
 		c.reuse[0] = ( r_vkPTReuse.GetInteger() > 1 ? VK_PT_REUSE_REPLAY : 0 )
 			| ( r_vkPTReuseRays.GetBool() ? VK_PT_REUSE_ASK : 0 )
 			| ( neighbors > 0 ? VK_PT_REUSE_SPATIAL : 0 )
-			| ( r_vkPTReuseTemporal.GetBool() && vkpt.historyReused ? VK_PT_REUSE_TEMPORAL : 0 );
+			| ( r_vkPTReuseTemporal.GetBool() && vkpt.historyReused ? VK_PT_REUSE_TEMPORAL : 0 )
+			| ( vkpt.compact ? VK_PT_REUSE_COMPACT : 0 )
+			| ( r_vkPTReuseMIS.GetInteger() > 0 ? VK_PT_REUSE_MIS : 0 )
+			| ( r_vkPTReuseMIS.GetInteger() > 1 ? VK_PT_REUSE_MIS_RAYS : 0 );
 		c.reuse[1] = (uint32_t)neighbors;
 		c.reuse[2] = (uint32_t)idMath::ClampInt( 1, 100, r_vkPTReuseHistory.GetInteger() );
 		c.reuse[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTReuseCheck.GetInteger() );

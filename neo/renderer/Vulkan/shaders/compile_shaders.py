@@ -60,6 +60,10 @@ for name in sources:
 		builds.append( ( stem + '.rgen', name, [ '-S', 'rgen', '-DPT_RAYGEN' ] ) )
 		builds.append( ( stem + '.sort.rgen', name, [ '-S', 'rgen', '-DPT_RAYGEN', '-DPT_SORT' ] ) )
 
+	# a pass that can also run over a list of the cells that are dear (r_vkPTReuseCompact)
+	if '#ifdef PT_HEAVY_LIST' in text:
+		builds.append( ( name[:-len( '.comp' )] + '.heavy.comp', name, [ '-DPT_HEAVY_LIST' ] ) )
+
 with tempfile.TemporaryDirectory() as tmp:
 	for name, source, options in builds:
 		spv = os.path.join( tmp, name + '.spv' )
