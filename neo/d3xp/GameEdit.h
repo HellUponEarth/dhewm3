@@ -81,6 +81,23 @@ public:
 	void					BindSelected( void );
 	void					UnbindSelected( void );
 
+	// Code Modification - Carry Objects: dragging without the cursor, the player's own hands. See game_shared/Carry.cpp
+	void					ClearCarry( void );
+	void					SaveCarry( idSaveGame *savefile ) const;
+	void					RestoreCarry( idRestoreGame *savefile );
+	idEntity *				FindCarryable( idPlayer *player ) const;
+	void					PickUp( idPlayer *player, idEntity *ent, const int weapon );
+	void					Release( idPlayer *player, const float throwSpeed );
+	bool					Steer( idPlayer *player );
+	void					UpdateReleased( idPlayer *player );
+	bool					CarriedHit( idPlayer *player, idEntity *ent, const trace_t &collision, const idVec3 &velocity );
+	idEntity *				GetCarried( void ) const { return carried.GetEntity(); }
+	int						GetCarryWeapon( void ) const { return carryWeapon; }
+	float					CarrySpeedScale( void ) const;
+
+	int						carryTipTime;		// when the player may be told about the key again
+	// End of Code Modification - Carry Objects
+
 private:
 	idEntityPtr<idEntity>	dragEnt;			// entity being dragged
 	jointHandle_t			joint;				// joint being dragged
@@ -90,6 +107,22 @@ private:
 	idStr					bodyName;			// name of the body being dragged
 	idCursor3D *			cursor;				// cursor entity
 	idEntityPtr<idEntity>	selected;			// last dragged entity
+
+	// Code Modification - Carry Objects
+	typedef struct {
+		idEntityPtr<idEntity>	ent;
+		int						time;			// when the player let go of it
+		int						solidTime;		// it passes through the player at least until then
+		bool					thrown;			// hurts what it hits
+		bool					burst;			// a barrel that hit something and explodes now
+	} releasedObject_t;
+
+	idEntityPtr<idEntity>	carried;			// in the player's hands
+	idMat3					carryAxis;			// of it, relative to the player's yaw
+	int						carryWeapon;		// selected when it was picked up
+	int						carryLostTime;		// when it was last where it should be
+	idList<releasedObject_t> released;			// still owned by the player
+	// End of Code Modification - Carry Objects
 
 	void					StopDrag( void );
 };

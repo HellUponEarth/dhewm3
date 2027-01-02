@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/Physics_RigidBody.h"
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 #include "Projectile.h"			// Code Modification - Jolt Physics: idDebris
+#include "Moveable.h"				// Code Modification - Carry Objects
 
 CLASS_DECLARATION( idPhysics_Base, idPhysics_RigidBody )
 END_CLASS
@@ -1716,6 +1717,11 @@ idPhysics_RigidBody::JoltPushRules
 void idPhysics_RigidBody::JoltPushRules( void ) {
 	idPhysicsService *ps = gameJolt.Service();
 	const idEntity *master = self->GetTeamMaster();
+	// Code Modification - Carry Objects: a prop passes through its owner, as in idClip. He carries or threw it
+	if ( clipModel->GetOwner() && self->IsType( idMoveable::Type ) ) {
+		master = clipModel->GetOwner();
+	}
+	// End of Code Modification - Carry Objects
 	ps->SetBodyFilter( joltBody, ( master ? master->entityNumber : self->entityNumber ) + 1, clipModel->GetContents(), clipMask, false );
 	if ( joltGravity != gravityVector ) {
 		joltGravity = gravityVector;

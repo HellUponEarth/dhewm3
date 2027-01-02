@@ -1940,6 +1940,13 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 		hud->SetStateString( "message", common->GetLanguageDict()->GetString( "#str_02916" ) );
 		hud->HandleNamedEvent( "Message" );
 	}
+
+	// Code Modification - Carry Objects
+	{
+		idSaveBlock block( savefile, "carry" );
+		dragEntity.SaveCarry( savefile );
+	}
+	// End of Code Modification - Carry Objects
 }
 
 /*
@@ -2192,6 +2199,15 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 
 	savefile->ReadFloat( set );
 	pm_stamina.SetFloat( set );
+
+	// Code Modification - Carry Objects
+	{
+		idRestoreBlock block( savefile, "carry" );
+		if ( block.Found() ) {
+			dragEntity.RestoreCarry( savefile );
+		}
+	}
+	// End of Code Modification - Carry Objects
 
 	// create combat collision hull for exact collision detection
 	SetCombatModel();
@@ -4280,6 +4296,11 @@ void idPlayer::UpdateWeapon( void ) {
 		weapon.GetEntity()->LowerWeapon();
 		tearManager.Mouse( this );
 	// End of Code Modification - Deep Cuts
+	// Code Modification - Carry Objects
+	} else if ( dragEntity.GetCarried() ) {
+		StopFiring();
+		weapon.GetEntity()->LowerWeapon();
+	// End of Code Modification - Carry Objects
 	// Code Modification - Drivable Vehicles
 	} else if ( idAFEntity_Vehicle::DrivenBy( this ) || ( focusVehicle && focusVehicle->IsDrivable() ) ) {
 		Weapon_Vehicle();
@@ -5924,6 +5945,12 @@ void idPlayer::PerformImpulse( int impulse ) {
 			UseVehicle();
 			break;
 		}
+		// Code Modification - Carry Objects
+		case IMPULSE_41: {
+			ToggleCarry();
+			break;
+		}
+		// End of Code Modification - Carry Objects
 	}
 }
 
@@ -6043,6 +6070,11 @@ void idPlayer::AdjustSpeed( void ) {
 
 	speed *= PowerUpModifier(SPEED);
 	walkSpeed *= PowerUpModifier(SPEED);
+
+	// Code Modification - Carry Objects
+	speed *= dragEntity.CarrySpeedScale();
+	walkSpeed *= dragEntity.CarrySpeedScale();
+	// End of Code Modification - Carry Objects
 
 	if ( influenceActive == INFLUENCE_LEVEL3 ) {
 		speed *= 0.33f;
@@ -6678,6 +6710,8 @@ void idPlayer::Think( void ) {
 	CalculateRenderView();
 
 	inventory.UpdateArmor();
+
+	UpdateCarry();	// Code Modification - Carry Objects
 
 	if ( spectating ) {
 		UpdateSpectating();

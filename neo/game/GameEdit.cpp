@@ -159,6 +159,7 @@ void idDragEntity::Clear() {
 	localPlayerPoint.Zero();
 	bodyName.Clear();
 	selected		= NULL;
+	ClearCarry();	// Code Modification - Carry Objects
 }
 
 /*

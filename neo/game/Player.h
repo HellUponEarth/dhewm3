@@ -332,7 +332,7 @@ public:
 	idVec3					firstPersonViewOrigin;
 	idMat3					firstPersonViewAxis;
 
-	idDragEntity			dragEntity;
+	idDragEntity			dragEntity;			// Code Modification - Carry Objects: also what the player carries
 
 public:
 	CLASS_PROTOTYPE( idPlayer );
@@ -718,6 +718,11 @@ private:
 	void					Weapon_Vehicle( void );
 	void					FocusVehicle( idAFEntity_Vehicle *oldVehicle );
 	// End of Code Modification - Drivable Vehicles
+	// Code Modification - Carry Objects: see game_shared/Carry.cpp
+	bool					CanUseHands( void ) const;
+	void					ToggleCarry( void );
+	void					UpdateCarry( void );
+	// End of Code Modification - Carry Objects
 
 	void					Event_GetButtons( void );
 	void					Event_GetMove( void );
