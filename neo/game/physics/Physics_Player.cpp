@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 
 #include "physics/Physics_Player.h"
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
 CLASS_DECLARATION( idPhysics_Actor, idPhysics_Player )
 END_CLASS
@@ -1082,7 +1083,15 @@ void idPhysics_Player::CheckGround( void ) {
 		impactInfo_t info;
 		groundEntityPtr.GetEntity()->GetImpactInfo( self, groundTrace.c.id, groundTrace.c.point, &info );
 		if ( info.invMass != 0.0f ) {
-			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity * gameLocal.ticScale / ( info.invMass * 10.0f ) );	// Code Modification - Game Steps: ticScale
+			// Code Modification - Game Steps: ticScale
+			// Code Modification - Jolt Physics: a tenth of the speed whatever it weighs made a crate of 15,000 kg rock
+			// under a jumping player, and its rim threw them off. Jolt gets no more than the player's own momentum
+			float pushMass = 1.0f / ( info.invMass * 10.0f );
+			if ( idJoltWorld::IsSimulated( groundEntityPtr.GetEntity() ) ) {
+				pushMass = Min( pushMass, mass );
+			}
+			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity * ( pushMass * gameLocal.ticScale ) );
+			// End of Code Modification - Jolt Physics
 		}
 	}
 }

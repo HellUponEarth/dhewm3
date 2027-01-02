@@ -88,6 +88,10 @@ public:
 	int						WorldBody( void ) const { return worldBody; }
 	// Jolt moves this entity, so it already felt every hit
 	static bool				IsSimulated( const idEntity *ent );
+	// What Jolt moves hit something: gives other the impulse, if Jolt doesn't simulate it. linear and angular =
+	// velocity of self before the step; speed = Jolt's. Returns the speed of the hit, for idEntity::Collide.
+	static float			HitOther( idEntity *self, int id, idEntity *other, const trace_t &collision, const idVec3 &linear,
+										const idVec3 &angular, float speed, float bouncyness );
 	// no step in this frame: a cinematic holds everything that isn't part of it
 	bool					IsHeld( void ) const;
 	// a part of ent has nowhere left to go between the pusher, on its way to there, and what is behind that part

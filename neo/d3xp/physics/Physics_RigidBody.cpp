@@ -1244,7 +1244,20 @@ void idPhysics_RigidBody::Translate( const idVec3 &translation, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, clipModel->GetAxis() );
 
 	Activate();
-	JoltPushTransform();	// Code Modification - Jolt Physics
+	// Code Modification - Jolt Physics: the player pushes before the pushed entity thinks, and Jolt has already moved
+	// it for this frame. Put back to where it was before that, a barrel never got away from the player while every
+	// push made it faster, until it slipped off and shot across the room. Only what is missing is added.
+	physBodyState_t st;
+	if ( joltBody && gameJolt.Service()->GetBodyState( joltBody, st ) ) {
+		idVec3 origin( st.origin[0], st.origin[1], st.origin[2] );
+		const float length = translation.LengthSqr();
+		if ( length > 0.0f ) {
+			const idVec3 moved = origin - ( current.i.position - translation );
+			origin += translation * idMath::ClampFloat( 0.0f, 1.0f, 1.0f - ( moved * translation ) / length );
+		}
+		gameJolt.Service()->SetBodyTransform( joltBody, origin.ToFloatPtr(), st.axis, current.atRest < 0 );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1823,6 +1836,7 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	idMat3 oldAxis = current.i.orientation;
 	const idVec3 oldLinearMomentum = current.i.linearMomentum;
 	const idVec3 oldAngularMomentum = current.i.angularMomentum;
+	const idVec3 oldAngularVelocity = GetAngularVelocity();
 	current.i.position.Set( st.origin[0], st.origin[1], st.origin[2] );
 	current.i.orientation = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
 	idVec3 linear( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] );
@@ -1894,13 +1908,10 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 		collision.c.entityNum = other ? other->entityNumber : ENTITYNUM_WORLD;
 		collision.c.id = 0;
 		// the velocity into the surface at the impact
-		idVec3 velocity = -collision.c.normal * c.speed;
-		if ( self->Collide( collision, velocity ) ) {
+		const float speed = idJoltWorld::HitOther( self, clipModel->GetId(), other, collision, oldLinearMomentum * inverseMass, oldAngularVelocity,
+														c.speed, bouncyness );
+		if ( self->Collide( collision, -collision.c.normal * speed ) ) {
 			cameToRest = true;
-		}
-		// entities Jolt doesn't simulate (actors, movers) feel the hit like with the game's solver
-		if ( other && other != self && other->entityNumber != ENTITYNUM_WORLD && !idJoltWorld::IsSimulated( other ) ) {
-			other->ApplyImpulse( self, 0, collision.c.point, collision.c.normal * ( -c.speed * mass * ( 1.0f + bouncyness ) ) );
 		}
 	}
 	joltContacts.Clear();

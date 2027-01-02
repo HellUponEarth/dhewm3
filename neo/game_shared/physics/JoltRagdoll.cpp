@@ -71,6 +71,7 @@ struct joltFigureBody_t {
 	float					friction;
 	bool					stuck;				// out of its joint
 	bool					behindWall;			// and something solid is between the two
+	idVec3					linear, angular;	// velocity before the step
 };
 
 struct joltFigureJoint_t {
@@ -456,6 +457,8 @@ bool idPhysics_AF::JoltCreate( const idList<joltFigureJoint_t> &joints ) {
 		b.friction = -1.0f;
 		b.stuck = false;
 		b.behindWall = false;
+		b.linear.Zero();
+		b.angular.Zero();
 
 		physBodyDesc_t desc;
 		b.handle = 0;
@@ -668,6 +671,8 @@ bool idPhysics_AF::JoltBeforeStep( float seconds, int stamp ) {
 		if ( angular.LengthSqr() > Square( MAX_SPIN ) ) {
 			angular *= MAX_SPIN * angular.LengthFast() / angular.LengthSqr();
 		}
+		b.linear = linear;
+		b.angular = angular;
 		linear *= scale;
 		angular *= scale;
 		ps->SetBodyVelocity( b.handle, linear.ToFloatPtr(), angular.ToFloatPtr() );		// wakes it
@@ -941,12 +946,11 @@ bool idPhysics_AF::JoltImpacts( void ) {
 		collision.c.contents = CONTENTS_SOLID;
 		collision.c.material = c.otherMaterial;
 		collision.c.entityNum = other ? other->entityNumber : ENTITYNUM_WORLD;
-		const float speed = c.speed / joltFigure->timeScale;
-		if ( other && !gameJolt.IsSimulated( other ) ) {
-			other->ApplyImpulse( self, 0, collision.c.point, collision.c.normal * ( -speed * bodies[id]->mass * ( 1.0f + bodies[id]->bouncyness ) ) );
-		} else if ( other && other->GetPhysics()->IsType( idPhysics_AF::Type ) ) {
+		if ( other && other->GetPhysics()->IsType( idPhysics_AF::Type ) && gameJolt.IsSimulated( other ) ) {
 			collision.c.id = Max( static_cast<idPhysics_AF *>( other->GetPhysics() )->JoltBodyId( c.otherBody ), 0 );
 		}
+		const float speed = idJoltWorld::HitOther( self, id, other, collision, joltFigure->bodies[id].linear, joltFigure->bodies[id].angular,
+														c.speed / joltFigure->timeScale, bodies[id]->bouncyness );
 		if ( self->Collide( collision, collision.c.normal * -speed ) ) {
 			return true;
 		}
