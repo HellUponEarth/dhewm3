@@ -58,6 +58,7 @@ idCVar r_vkPTBounces( "r_vkPTBounces", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_
 idCVar r_vkPTCandidates( "r_vkPTCandidates", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "light candidates per pixel (ReSTIR)", 1, 32 );
 idCVar r_vkPTTemporal( "r_vkPTTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "temporal reuse of the light reservoirs" );
 idCVar r_vkPTNewLights( "r_vkPTNewLights", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "a lamp that comes on or flickers is at full strength at once: the reservoirs it reaches forget what is older than it. 0 = it fades in over r_vkPTHistory frames, as before" );
+idCVar r_vkPTLostLights( "r_vkPTLostLights", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "a room is at its new brightness at once when a strong lamp goes out, dims or moves on. 0 = its weaker lamps shine too brightly for r_vkPTHistory frames, as before" );
 idCVar r_vkPTHistory( "r_vkPTHistory", "20", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"most samples a reused reservoir keeps, in multiples of this frame's candidates", 1.0f, 64.0f );
 idCVar r_vkPTSpatial( "r_vkPTSpatial", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "spatial reuse of the light reservoirs" );
@@ -204,6 +205,8 @@ typedef struct {
 	uint32_t	pair[4];
 	float		pair2[4];
 	uint32_t	links[VK_PT_MAX_LINKS][4];
+	float		lostMins[4];
+	float		lostMaxs[4];
 } vkPTConstants_t;
 
 const uint32_t VK_PT_HISTORY	= 1;
@@ -214,6 +217,7 @@ const uint32_t VK_PT_VOLUMES	= 16;
 const uint32_t VK_PT_DENOISE_HISTORY	= 32;
 const uint32_t VK_PT_NEW_LIGHTS	= 64;
 const uint32_t VK_PT_DUAL		= 128;
+const uint32_t VK_PT_LOST_LIGHTS	= 256;
 
 // REUSE_* in pt_reuse_common.glsl, and the size of a PackedPath
 const uint32_t VK_PT_REUSE_REPLAY	= 1;
@@ -1228,7 +1232,8 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		| ( VK_GI_VolumesValid() ? VK_PT_VOLUMES : 0 )
 		| ( r_vkPTDualMotion.GetBool() ? VK_PT_DUAL : 0 )
 		// only frames with a young light pay for the look through the cell's lights
-		| ( r_vkPTNewLights.GetBool() && (float)VK_Lighting_YoungestLight() < r_vkPTHistory.GetFloat() ? VK_PT_NEW_LIGHTS : 0 );
+		| ( r_vkPTNewLights.GetBool() && (float)VK_Lighting_YoungestLight() < r_vkPTHistory.GetFloat() ? VK_PT_NEW_LIGHTS : 0 )
+		| ( VK_GI_LostLights( c.lostMins, c.lostMaxs ) && r_vkPTLostLights.GetBool() ? VK_PT_LOST_LIGHTS : 0 );
 	c.params[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTCandidates.GetInteger() >> load );
 	c.params2[0] = r_vkPTRayLength.GetFloat();
 	c.params2[1] = r_vkPTHistory.GetFloat();

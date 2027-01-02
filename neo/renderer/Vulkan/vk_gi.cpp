@@ -157,6 +157,10 @@ idCVar r_vkFogPickLight( "r_vkFogPickLight", "1", CVAR_RENDERER | CVAR_BOOL | CV
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
+static idCVar r_vkGIReactVolumes( "r_vkGIReactVolumes", "0.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"share of its old light that an irradiance volume keeps per update next to a light that changes (0.7 = bounce light follows its lamps as slowly as before)", 0.0f, 0.95f );
+static idCVar r_vkGIReactFog( "r_vkGIReactFog", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"share of its old light that the fog keeps per frame next to a light that changes (1 = as before, r_vkFogTemporal alone)", 0.0f, 1.0f );
 static idCVar r_vkFogInterleave( "r_vkFogInterleave", "1", CVAR_RENDERER | CVAR_BOOL,
 	"light half of the fog in every frame, the halves take turns (0 = all of it, slower; needs r_vkFogTemporal)" );
 static idCVar r_vkFogSkipHidden( "r_vkFogSkipHidden", "1", CVAR_RENDERER | CVAR_BOOL,
@@ -262,6 +266,7 @@ typedef struct {
 	vkLightBounds_t	bounds;
 	uint64_t		seen;			// frame
 	uint64_t		changed;		// frame
+	uint64_t		lost;			// frame it went out or lost much of its light
 } vkGITrackedLight_t;
 
 // a pass's shader, its binding layout (derived from its binding set description) and its sets per TLAS
@@ -409,6 +414,10 @@ static struct {
 	bool							havePrevViewProj;
 	int								nextCascade;
 	int								cascadeUpdates;		// cascades updated since the volumes were created
+	int								lastCascade;		// the one before
+	bool							lightsChanged;		// last frame, near the player or not
+	bool							lostLights;			// lights went out in this frame, lostBounds: a box around all of them
+	vkLightBounds_t					lostBounds;
 } vkgi;
 
 /*
@@ -1399,6 +1408,7 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 			t.origin = origin;
 			t.bounds = in.bounds[i];
 			t.seen = t.changed = frame;
+			t.lost = 0;
 			vkgi.trackedLights[l.pad] = t;
 			continue;
 		}
@@ -1408,6 +1418,9 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 		const idVec3 apart = color - t.color;
 		const float difference = Max( idMath::Fabs( apart.x ), Max( idMath::Fabs( apart.y ), idMath::Fabs( apart.z ) ) );
 		if ( difference > largest * 0.1f || ( origin - t.origin ).LengthSqr() > 4.0f ) {
+			if ( Max( color.x, Max( color.y, color.z ) ) < 0.7f * Max( t.color.x, Max( t.color.y, t.color.z ) ) ) {
+				t.lost = frame;
+			}
 			t.color = color;
 			t.origin = origin;
 			t.changed = frame;
@@ -1415,10 +1428,11 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 		t.bounds = in.bounds[i];
 	}
 	uint32_t count = 0;
+	vkgi.lostLights = false;
 	for ( std::unordered_map<uint32_t, vkGITrackedLight_t>::iterator it = vkgi.trackedLights.begin(); it != vkgi.trackedLights.end(); ) {
 		vkGITrackedLight_t &t = it->second;
 		if ( t.seen + 1 == frame ) {
-			t.changed = frame;		// it just went out
+			t.changed = t.lost = frame;		// it just went out
 		}
 		if ( t.changed + settle < frame ) {
 			if ( t.seen != frame ) {
@@ -1439,9 +1453,35 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 				c.changedMaxs[count - 1][a] = Max( c.changedMaxs[count - 1][a], t.bounds.maxs[a] );
 			}
 		}
+		if ( t.lost == frame ) {
+			for ( int a = 0; a < 3; a++ ) {
+				vkgi.lostBounds.mins[a] = vkgi.lostLights ? Min( vkgi.lostBounds.mins[a], t.bounds.mins[a] ) : t.bounds.mins[a];
+				vkgi.lostBounds.maxs[a] = vkgi.lostLights ? Max( vkgi.lostBounds.maxs[a], t.bounds.maxs[a] ) : t.bounds.maxs[a];
+			}
+			vkgi.lostLights = true;
+		}
 		++it;
 	}
 	c.changedCount[0] = count;
+	// What is kept of the past next to these lights. The irradiance volumes come up every few frames only, so at 0.7 the
+	// light that bounced off two walls outlived its lamp by half a second.
+	const float keepVolumes = r_vkGIReactVolumes.GetFloat(), keepFog = r_vkGIReactFog.GetFloat();
+	vkgi.lightsChanged = count > 0 && keepVolumes < 0.7f;	// for the next frame's turn
+	memcpy( &c.changedCount[1], &keepVolumes, sizeof( keepVolumes ) );
+	memcpy( &c.changedCount[2], &keepFog, sizeof( keepFog ) );
+}
+
+/*
+====================
+VK_GI_LostLights
+
+	The box around the lights that went out or lost much of their light in this frame, false when none did
+====================
+*/
+bool VK_GI_LostLights( float mins[4], float maxs[4] ) {
+	memcpy( mins, vkgi.lostBounds.mins, sizeof( vkgi.lostBounds.mins ) );
+	memcpy( maxs, vkgi.lostBounds.maxs, sizeof( vkgi.lostBounds.maxs ) );
+	return vkgi.lostLights;
 }
 
 /*
@@ -2175,7 +2215,14 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 	if ( gi && vkgi.worldUpdate ) {
 		vkgi.updatedCascade = vkgi.nextCascade;
-		vkgi.nextCascade = ( vkgi.nextCascade + 1 ) % vkgi.probeCascades;
+		// While lights change, every other turn goes to the finest cascade, the one around the player: each further bounce
+		// of the old light waits for its next turn.
+		if ( vkgi.lightsChanged && vkgi.lastCascade != 0 && vkgi.cascadeUpdates >= vkgi.probeCascades ) {
+			vkgi.updatedCascade = 0;
+		} else {
+			vkgi.nextCascade = ( vkgi.nextCascade + 1 ) % vkgi.probeCascades;
+		}
+		vkgi.lastCascade = vkgi.updatedCascade;
 	}
 	c.probeParams[0] = (uint32_t)vkgi.probeCascades;
 	c.probeParams[1] = (uint32_t)idMath::ClampInt( 16, 64, r_vkGIProbeRays.GetInteger() );
@@ -2203,6 +2250,8 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 			| ( r_vkGIReact.GetBool() ? VK_GIF_REFRESH : 0 ) | ( r_vkGIRelocate.GetBool() ? VK_GIF_RELOCATE : 0 );
 		if ( r_vkGIReact.GetBool() && vkgi.historyView ) {
 			VK_GI_TrackLights( in, c );
+		} else if ( vkgi.historyView ) {
+			vkgi.lightsChanged = vkgi.lostLights = false;
 		}
 		if ( r_vkGIQuality.GetInteger() == 0 || vkgi.load >= 2 ) {
 			c.cacheParams[1] = Min( c.cacheParams[1], 16384u );

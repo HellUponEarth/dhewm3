@@ -279,7 +279,10 @@ void main() {
 	vec4 prev = FroxelHistory( hasShafts ? middle : p );	// Turning Fans: + middle
 	if ( prev.a >= 0.0 ) {
 		// the usual share of the past would smear the shadows of the blades into an even cone
-		result = mix( result, prev, hasShafts ? min( gc.fogParams2.y, 0.6 ) : gc.fogParams2.y );
+		float keep = hasShafts ? min( gc.fogParams2.y, 0.6 ) : gc.fogParams2.y;
+		// the haze around a lamp that went out or moved on
+		keep = NearChangedLight( p ) ? min( keep, uintBitsToFloat( gc.changedCount.z ) ) : keep;
+		result = mix( result, prev, keep );
 	}
 	imageStore( froxels, ivec3( f ), Broken( result ) ? vec4( 0.0 ) : result );
 }

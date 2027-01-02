@@ -27,6 +27,7 @@ struct DenoiseConstants {
 
 const int DENOISE_HISTORY	= 1;	// last frame's images are valid
 const int DENOISE_DIFFUSE	= 2;	// light on the surface, which moves with it; without: a mirror image
+const int DENOISE_REACT		= 4;	// r_vkDenoiserReact
 
 layout( set = 0, binding = 256, std140 ) uniform DenoiseBlock { DenoiseConstants dn; };
 
@@ -39,12 +40,14 @@ layout( set = 0, binding = 4 ) uniform texture2D historyImage;		// rgb, a: varia
 layout( set = 0, binding = 5 ) uniform texture2D historyCount;
 layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D outAverage;	// one texel for 8 x 8
 layout( set = 0, binding = 386, r16f ) uniform writeonly image2D outCount;
+layout( set = 0, binding = 387, rgba16f ) uniform writeonly image2D outChange;	// one texel for 8 x 8: light now, light before, square of the light now, pixels
 #else
 layout( set = 0, binding = 2 ) uniform texture2D averageImage;
 #endif
 #ifdef DENOISE_RESOLVE
 layout( set = 0, binding = 3 ) uniform texture2D reprojectedImage;
-layout( set = 0, binding = 4 ) uniform texture2D countImage;
+layout( set = 0, binding = 4 ) uniform texture2D changeImage;
+layout( set = 0, binding = 385, r16f ) uniform image2D countImage;
 #endif
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;	// rgb, a: variance
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
@@ -123,6 +126,7 @@ bool onlySurface = false;
 const float NOWHERE = -8.0;
 const mat4 TO_NOWHERE = mat4( vec4( 0.0 ), vec4( 0.0 ), vec4( 0.0 ), vec4( 2.0 * NOWHERE - 1.0, 1.0 - 2.0 * NOWHERE, 0.0, 1.0 ) );
 vec3 thisNormal = vec3( 0.0, 0.0, 1.0 );
+float framesKept = 0.0;		// for the resolve: the count that is left after a change
 
 mat4 InvProjection() { return dn.invProjection; }
 mat4 InvView() { return dn.invView; }
@@ -227,7 +231,7 @@ void FFX_DNSR_Reflections_StorePrefilteredReflections( ivec2 p, vec3 c, float va
 
 #ifdef DENOISE_RESOLVE
 float FFX_DNSR_Reflections_LoadVariance( ivec2 p ) { return texelFetch( signalImage, p, 0 ).a; }
-float FFX_DNSR_Reflections_LoadNumSamples( ivec2 p ) { return texelFetch( countImage, p, 0 ).r; }
+float FFX_DNSR_Reflections_LoadNumSamples( ivec2 p ) { return framesKept; }
 vec3 FFX_DNSR_Reflections_LoadRadianceReprojected( ivec2 p ) { return LightIn( texelFetch( reprojectedImage, p, 0 ).rgb ); }
 
 void FFX_DNSR_Reflections_StoreTemporalAccumulation( ivec2 p, vec3 c, float variance ) {

@@ -187,8 +187,10 @@ const uint32_t VK_LIGHTING_LAMP_SHAPES	= 16384;	// highlights of the lamps' shap
 // a light as VK_AgeLights last saw it
 typedef struct {
 	float		brightness;		// largest color channel
+	idVec3		origin;			// where it was when it last counted as new, and how it was turned
+	idVec3		turned;
 	uint64_t	seen;			// frame
-	uint64_t	cameOn;			// frame it appeared or got much brighter
+	uint64_t	cameOn;			// frame it appeared, got much brighter or moved on
 } vkLightAge_t;
 
 typedef struct {
@@ -909,27 +911,41 @@ VK_AgeLights
 	and a light that comes into view are new to every surface they reach: the path tracer's light reservoirs hold
 	up to r_vkPTHistory frames of samples drawn without them, and gave such a light a twentieth of its strength at
 	first (pt_restir.comp). Sparks and embers have no identity (pad 0) and stay as they were.
+
+	The same goes for a light that reaches other surfaces than before: a plasma bolt on its way, a flashlight or a beacon
+	that turns.
 ====================
 */
 static void VK_AgeLights( void ) {
 	const uint64_t frame = vkr.frameSerial;
 	const float rise = 2.0f;	// a smaller step is followed well enough: the old samples do hold the light
+	const float moved = 0.05f;	// of the light's volume, which is twice its reach
+	const float turned = 0.9976f;	// cosine of 4 degrees
 	vkl.youngestLight = (int)VK_LIGHT_AGE_SETTLED;
 	for ( size_t i = 0; i < vkl.lights.size(); i++ ) {
 		vkGpuLight_t &l = vkl.lights[i];
 		uint32_t age = VK_LIGHT_AGE_SETTLED;
 		if ( l.pad ) {
 			const float brightness = Max( l.color[0], Max( l.color[1], l.color[2] ) );
+			const idVec3 origin( l.origin[0], l.origin[1], l.origin[2] );
+			idVec3 axis( l.projectS[0], l.projectS[1], l.projectS[2] );
+			axis.Normalize();
 			std::unordered_map<uint32_t, vkLightAge_t>::iterator it = vkl.lightAges.find( l.pad );
 			if ( it == vkl.lightAges.end() ) {
 				vkLightAge_t a;
 				a.brightness = brightness;
+				a.origin = origin;
+				a.turned = axis;
 				a.seen = a.cameOn = frame;
 				it = vkl.lightAges.insert( std::make_pair( l.pad, a ) ).first;
 			} else if ( it->second.seen != frame ) {	// a later view of the same frame changes nothing
 				vkLightAge_t &a = it->second;
-				if ( a.seen + 1 != frame || brightness > a.brightness * rise ) {
+				const float perUnit = Max( idVec3( l.volumeS[0], l.volumeS[1], l.volumeS[2] ).Length(), idVec3( l.volumeT[0], l.volumeT[1], l.volumeT[2] ).Length() );
+				const bool elsewhere = ( origin - a.origin ).Length() * perUnit > moved || axis * a.turned < turned;
+				if ( a.seen + 1 != frame || brightness > a.brightness * rise || elsewhere ) {
 					a.cameOn = frame;
+					a.origin = origin;
+					a.turned = axis;
 				}
 				a.brightness = brightness;
 				a.seen = frame;

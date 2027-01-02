@@ -9,8 +9,53 @@
 #include "ffx_denoise.glsl"
 #include "denoiser/ffx_denoiser_reflections_resolve_temporal.h"
 
+/*
+====================
+ChangeAt
+
+	0: the light here is what it was, 1: it is another one. AMD's resolve only holds the old light within the colors around
+	the pixel, and with one ray per pixel nearly every color is around: a lamp that went out stayed for half a second.
+====================
+*/
+float ChangeAt( ivec2 p ) {
+	ivec2 last = ( dn.size.xy + 7 ) / 8 - 1;
+	vec2 at = ( vec2( p ) + 0.5 ) / 8.0 - 0.5;
+	ivec2 base = ivec2( floor( at ) );
+	vec2 f = at - vec2( base );
+	vec4 near = vec4( 0.0 ), far = vec4( 0.0 );
+	for ( int y = -1; y <= 2; y++ ) {
+		for ( int x = -1; x <= 2; x++ ) {
+			vec4 c = texelFetch( changeImage, clamp( base + ivec2( x, y ), ivec2( 0 ), last ), 0 );
+			c.xyz *= c.w;
+			far += c;
+			if ( x >= 0 && x <= 1 && y >= 0 && y <= 1 ) {
+				near += c * ( x == 1 ? f.x : 1.0 - f.x ) * ( y == 1 ? f.y : 1.0 - f.y );
+			}
+		}
+	}
+	// the small area finds the shadow of a hand, the large one a lamp in the next room
+	float change = 0.0;
+	for ( int i = 0; i < 2; i++ ) {
+		vec4 s = i == 0 ? near : far;
+		if ( s.w < 8.0 ) {
+			continue;
+		}
+		s.xyz /= s.w;
+		// pixels share their paths with their neighbors, so a few of them are only as good as one
+		float doubt = 2.5 * sqrt( max( s.z - s.x * s.x, 0.0 ) * 4.0 / s.w );
+		float off = max( abs( s.x - s.y ) - doubt, 0.0 ) / max( max( s.x, s.y ), 0.0001 );
+		change = max( change, smoothstep( 0.03, 0.25, off ) );
+	}
+	return change;
+}
+
 void main() {
 	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	framesKept = imageLoad( countImage, p ).r;
+	if ( ( dn.pixel.w & DENOISE_REACT ) != 0 && framesKept > 2.0 ) {
+		framesKept = mix( framesKept, 2.0, sqrt( ChangeAt( p ) ) );
+		imageStore( countImage, p, vec4( framesKept ) );
+	}
 	FFX_DNSR_Reflections_ResolveTemporal( p, ivec2( gl_LocalInvocationID.xy ), RenderSize(), InverseRenderSize(), TemporalStabilityFactor() );
 	StoreResult( p );
 }

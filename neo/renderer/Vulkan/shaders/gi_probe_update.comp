@@ -128,7 +128,7 @@ void main() {
 			h = pow( h, float( max( gc.spParams3.y, 1u ) ) );	// fewer updates, each counts for more
 			h = min( h, n / ( n + 1.0 ) );
 			if ( ( gc.cacheParams3.y & GIF_REFRESH ) != 0u && NearChangedLight( ProbePosition( cascade, coord ) ) ) {
-				h = min( h, 0.7 );
+				h = min( h, uintBitsToFloat( gc.changedCount.y ) );
 			}
 		}
 		irradiance = mix( irradiance, imageLoad( probeIrradiance, at ).rgb, h );
