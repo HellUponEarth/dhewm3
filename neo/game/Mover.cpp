@@ -3131,6 +3131,7 @@ idDoor::idDoor( void ) {
 	syncLock.Clear();
 	companionDoor = NULL;
 	normalAxisIndex = 0;
+	pressedTime = 0.0f;	// Code Modification - Doors Push Bodies
 }
 
 /*
@@ -3727,6 +3728,7 @@ idDoor::Event_Reached_BinaryMover
 void idDoor::Event_Reached_BinaryMover( void ) {
 	if ( moverState == MOVER_2TO1 ) {
 		SetBlocked( false );
+		pressedTime = 0.0f;	// Code Modification - Doors Push Bodies
 		const idKeyValue *kv = spawnArgs.MatchPrefix( "triggerClosed" );
 		while( kv ) {
 			idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
@@ -3748,6 +3750,77 @@ void idDoor::Event_Reached_BinaryMover( void ) {
 	idMover_Binary::Event_Reached_BinaryMover();
 }
 
+// Code Modification - Doors Push Bodies
+static idCVar g_doorsPushBodies( "g_doorsPushBodies", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"locked doors push dead bodies out of the doorway as they close, 0 = a body holds them open" );
+
+static const float	BODY_PUSH_SPEED	= 80.0f;
+static const float	BODY_PUSH_TIME	= 1.0f;		// seconds before the door opens again to let go of a pinched limb
+
+/*
+================
+idDoor::PushBodyAside
+
+	Slides a dead body out of the doorway, to the side where most of it lies. The door waits where it is and closes on
+	as soon as it can. Returns false if the door has to open again, as it always did before: it isn't locked, something
+	else is in the way, or it holds the body too tightly. Then the body gets a harder shove, and the next try finds it
+	further out.
+================
+*/
+bool idDoor::PushBodyAside( idEntity *body ) {
+	if ( !g_doorsPushBodies.GetBool() || !IsLocked() || moverState != MOVER_2TO1 ) {
+		return false;
+	}
+	if ( !body || !body->IsType( idAFEntity_Gibbable::Type ) || !static_cast<idAFEntity_Gibbable *>( body )->IsActiveAF() ) {
+		return false;
+	}
+	if ( body->IsType( idActor::Type ) && body->health > 0 ) {
+		return false;
+	}
+
+	// one goes through a door where it is thinnest
+	const idBounds &size = GetPhysics()->GetBounds();
+	int thin = 0;
+	for ( int i = 1; i < 3; i++ ) {
+		if ( size[1][i] - size[0][i] < size[1][thin] - size[0][thin] ) {
+			thin = i;
+		}
+	}
+	idVec3 dir = GetPhysics()->GetAxis()[thin];
+	dir.z = 0.0f;
+	if ( dir.Normalize() < 0.7f ) {
+		return false;		// a hatch in the floor
+	}
+
+	idPhysics *phys = body->GetPhysics();
+	const idVec3 center = GetPhysics()->GetAbsBounds().GetCenter();
+	float side = 0.0f;
+	for ( int i = 0; i < phys->GetNumClipModels(); i++ ) {
+		side += ( phys->GetOrigin( i ) - center ) * dir * phys->GetMass( i );
+	}
+	if ( side < 0.0f ) {
+		dir = -dir;
+	}
+
+	pressedTime += MS2SEC( gameLocal.time - gameLocal.previousTime );
+	const bool stuck = pressedTime > BODY_PUSH_TIME;
+	const float pushSpeed = stuck ? 2.0f * BODY_PUSH_SPEED : BODY_PUSH_SPEED;
+	if ( stuck ) {
+		pressedTime = 0.0f;
+	}
+
+	// the whole figure, or its joints would hold it back
+	for ( int i = 0; i < phys->GetNumClipModels(); i++ ) {
+		const idVec3 velocity = phys->GetLinearVelocity( i );
+		const float speed = velocity * dir;
+		if ( speed < pushSpeed ) {
+			phys->SetLinearVelocity( velocity + dir * ( pushSpeed - speed ), i );
+		}
+	}
+	return !stuck;
+}
+// End of Code Modification - Doors Push Bodies
+
 /*
 ================
 idDoor::Blocked_Door
@@ -3759,6 +3832,13 @@ void idDoor::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntit
 	if ( crusher ) {
 		return;		// crushers don't reverse
 	}
+
+	// Code Modification - Doors Push Bodies: a body must not hold a locked door open. Whoever slips out of the room
+	// meanwhile would be locked out for good, for example at the trap in Alpha Labs 3.
+	if ( PushBodyAside( blockingEntity ) ) {
+		return;
+	}
+	// End of Code Modification - Doors Push Bodies
 
 	// reverse direction
 	Use_BinaryMover( moveMaster->GetActivator() );

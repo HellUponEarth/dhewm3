@@ -421,8 +421,10 @@ private:
 	idStr					syncLock;
 	int						normalAxisIndex;		// door faces X or Y for spectator teleports
 	idDoor *				companionDoor;
+	float					pressedTime;			// Code Modification - Doors Push Bodies: seconds it has pressed against a body, not saved
 
 	void					SetAASAreaState( bool closed );
+	bool					PushBodyAside( idEntity *body );	// Code Modification - Doors Push Bodies
 
 	void					GetLocalTriggerPosition( const idClipModel *trigger );
 	void					CalcTriggerBounds( float size, idBounds &bounds );
