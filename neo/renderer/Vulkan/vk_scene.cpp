@@ -2752,6 +2752,11 @@ idCVar r_vkLiquidGloss( "r_vkLiquidGloss", "0.12", CVAR_RENDERER | CVAR_FLOAT | 
 // the 3D blood, so they always match. A few instructions per pixel under blood.
 idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.28", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)", 0.0f, 1.0f );
+// User, 2027-01-02: "a little transmission and some refraction", the floor has to be visible underneath
+idCVar r_vkLiquidClear( "r_vkLiquidClear", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much of the floor shows through blood where it is thin: 1 = the deep middle of a pool hides most of it, 0 = none of it. Needs r_vkLiquidBody. No cost", 0.0f, 1.0f );
+idCVar r_vkLiquidBend( "r_vkLiquidBend", "1.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how deep the floor seems to lie under blood, in units: what shows through is bent like under water. 0 = straight, and saves the copies of the picture it takes (two textures, only while there is blood in view)", 0.0f, 4.0f );
 
 static idCVar r_vkMarsSkyLight( "r_vkMarsSkyLight", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"how strongly the sky of Mars (r_vkMarsSky) lights rooms and mirrors through the bounce light: 0 = not at all, 1 = as bright as it looks", 0.0f, 10.0f );
@@ -2925,9 +2930,10 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		}
 		if ( r_vkLiquidGloss.GetFloat() > 0.0f ) {
 			out.specularTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
-			// a material without a specular picture can ask for more, like the blood pools of the levels
+			// Whatever the material asks for: the blood of the levels had three times as much, and on light floors its pools
+			// were mirrors without any red (user, 2027-01-02)
 			for ( int i = 0; i < 3; i++ ) {
-				out.specularColor[i] = Max( specular == globalImages->whiteImage ? out.specularColor[i] : 0.0f, r_vkLiquidGloss.GetFloat() );
+				out.specularColor[i] = r_vkLiquidGloss.GetFloat();
 			}
 			out.specularColor[3] = 1.0f;
 		}

@@ -48,7 +48,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
 | `r_vkLiquidMinLight` | `0.22` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red, `0` gets black where splats pile up. |
 | `r_vkLiquidBody` | `0.28` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
-| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). A material whose specular stage is `_white` with an `rgb` asks for more with that value (the level blood: 0.35). |
+| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). All liquids use this one value, the blood that lies in the levels included. |
+| `r_vkLiquidClear` | `1` | How clearly the floor shows through stains and pools of blood: thin edges let it through, deep parts stay dark red. `0` = blood's own red covers the floor, as before. |
+| `r_vkLiquidBend` | `1.2` | How far blood bends the view of the floor below it (refraction), in units. Copies the floor's color and normals once per frame while blood is in view. `0` = straight through, no copies. |
 | `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
 | `r_decalVolumes` | `1` | Bullet holes and blood as boxes that the card sorts into blocks of the view, see [Decal volumes](#decal-volumes-r_decalvolumes-1). `0` = pieces cut from the meshes, as before; then none of the new passes run. |
@@ -389,7 +391,9 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     without) and metalness 0 replace the surface's by coverage. Cost: a further decal round (clear and G-buffer
     update) in views that show such decals together with other lit ones.
   * Such liquids use their own shading model (`SHADING_WET`, `wet_surface.glsl`): a tight lamp highlight and a neutral
-    reflectance (`r_vkLiquidGloss`) for the reflection passes, over the diffuse color. An opaque material with the
+    reflectance (`r_vkLiquidGloss`) for the reflection passes, over the diffuse color.
+    Thin blood lets the floor through (`r_vkLiquidClear`), bent like under water (`r_vkLiquidBend`, `blood_floor.glsl`),
+    joints and dents included. What blood mirrors is lifted by one value for all colors, so red stays red. An opaque material with the
     `decalTransmittance` keyword (the 3D blood) gets it too, with the same red as deep stains instead of its diffuse map. No extra rays: these pixels
     were already traced, their reflection was just too weak to see.
   * Ray traced bounces don't see the level's own decals. They see blood and bullet holes with `r_decalVolumesRays 1`.

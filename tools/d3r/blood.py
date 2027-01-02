@@ -66,7 +66,7 @@ DECALS.update({
 })
 FADES = ("footprint", "bootprint")      # the game leaves these behind the player and fades them (decalFade)
 
-GLOSS = 0.35            # share of the light a pool mirrors when looked at from above. Water: 0.02, hardly visible in dark rooms
+GLOSS = 0.12            # share of the light a pool mirrors when looked at from above, like r_vkLiquidGloss, which goes first
 
 MATERIAL = """%(name)s
 {

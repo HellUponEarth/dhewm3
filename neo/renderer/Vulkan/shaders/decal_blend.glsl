@@ -107,6 +107,11 @@ vec3 ReorientNormal( vec3 below, vec3 detail ) {
 const vec3 BODY_COLOR = vec3( 1.0, 0.03, 0.04 );
 const vec3 BODY_GREEN = vec3( 0.12, 0.6, 0.03 );	// of spiders
 const float BODY_DEEP = 0.65;		// how much of the brightness is left where the blood is thick
+const float CLEAR_FALLOFF = 0.8;	// clear blood: how fast its body hides the floor with the depth
+const float CLEAR_MOST = 0.65;		// and how much of the floor it hides at most
+const float CLEAR_DYE = 1.6;		// the dye is stronger for it: a white floor below thin blood would be as bright as ketchup
+const float CLEAR_DEEPEST = 1.2;	// largest optical depth of that dye, in the brightest color
+const float CLEAR_HELP = 1.5;		// on dark floors there is nothing to see through to, so the blood's own red gets brighter
 
 /*
 ====================
@@ -143,9 +148,10 @@ ApplyDecalLayer
 
 	deepen: 1: most that piled-up decals darken; 2: largest optical depth; 0 = off
 	body: 2: brightness of thin blood's own red, 0 = clear liquid
+	clear: 2: how much of the floor shows through the blood, 0 = none within a fraction of a layer
 ====================
 */
-void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, inout DecalSurface surface ) {
+void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, float clear, inout DecalSurface surface ) {
 	vec4 a = layer.albedo, n = layer.normal, s = layer.specular, r = layer.rough;
 	if ( join != 0u ? a.a <= 0.0 : a == vec4( 0.0 ) && s == vec4( 0.0 ) ) {
 		return;
@@ -168,16 +174,22 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 			// Blood Body: a clear liquid can only take light away from the floor, and Doom 3's floors
 			// are nearly black: no red was left, only the colorless reflection, so stains looked like clear gel (user,
 			// 2026-12-24). Real blood is full of cells that scatter red light back, so it has a color of its own that
-			// hides the floor within a fraction of a layer. The rims stay thin. Depends only on the summed depth, so
+			// hides the floor within a fraction of a layer. The rims stay thin. But with a light floor that looked like paint
+			// (user, 2027-01-02: see the floor underneath), so with "clear" it takes whole layers to hide it, and the
+			// clear part of the liquid dyes what still shows. Depends only on the summed depth, so
 			// the order of the splats still doesn't matter.
 			if ( body > 0.0 ) {
-				float solid = 1.0 - exp2( -3.0 * least );
+				float solid = ( 1.0 - exp2( -mix( 3.0, CLEAR_FALLOFF, clear ) * least ) ) * mix( 1.0, CLEAR_MOST, clear );
 				// Red and green blood in one pixel: what more of lies here wins, with a narrow seam. The optical depths
 				// tell which it is; red blood lets red through, so at least half of its depth is green's at any
 				// coverage: it keeps exactly its own color.
 				vec3 color = mix( BODY_GREEN, BODY_COLOR, smoothstep( 0.43, 0.5, a.g / max( a.r + a.g, 1e-6 ) ) );
 				own = color * ( body * mix( BODY_DEEP, 1.0, exp2( -least ) ) * solid );
-				tint *= 1.0 - solid;
+				// deep blood stops getting darker early, or the floor would only show at the rims
+				float deep = CLEAR_DEEPEST * ( 1.0 - exp( -least / CLEAR_DEEPEST ) ) / max( least, 1e-4 );
+				tint = pow( tint, vec3( mix( 1.0, CLEAR_DYE * deep, clear ) ) ) * ( 1.0 - solid );
+				vec3 below = surface.albedo.rgb * tint;
+				own *= 1.0 + clear * CLEAR_HELP * clamp( 1.0 - max( below.r, max( below.g, below.b ) ) / ( 0.5 * body ), 0.0, 1.0 );
 			}
 			a.rgb = vec3( 0.0 );
 		}

@@ -251,6 +251,9 @@ float LampOverlap( float shown, vec3 sum ) {
 	return max( shown * shown / max( Luminance( sum ), 1e-7 ), 1.0 );
 }
 
+// instead of the overlap: the light is a sum of display values (blood)
+const float OVERLAP_WET = -1.0;
+
 /*
 ====================
 OverlapGain
