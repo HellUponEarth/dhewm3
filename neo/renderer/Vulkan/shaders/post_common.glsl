@@ -13,7 +13,7 @@ struct PostConstants {
 	ivec4	sceneRect;		// x, y, width, height of the render resolution image in the window framebuffer (top down)
 	ivec4	outRect;		// x, y, width, height of the view in the window framebuffer (output resolution)
 	vec4	jitter;			// xy: this frame's jitter, zw: last frame's (render uv units, top down)
-	vec4	taa;			// x: share of the new frame, y: history valid, z: kernel radius scale, w: unused
+	vec4	taa;			// x: share of the new frame, y: history valid, z: kernel radius scale, w: r_vkTAAReact
 	vec4	motionBlur;		// x: shutter (share of the frame's motion), y: most pixels, z: samples, w: on
 	vec4	exposure;		// x: manual exposure, y: auto exposure on, z: key (target average), w: adaptation this frame
 	vec4	exposure2;		// x: smallest, y: largest auto exposure, z: frame time (s), w: r_vkToneMap 2 knee
