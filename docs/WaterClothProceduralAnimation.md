@@ -39,17 +39,35 @@ The image is updated on the CPU and uploaded once per simulation step.
 | CVar | Default | Meaning |
 |---|---|---|
 | `g_cloth` | `1` | simulate cloth entities; `0` = they hang still in their rest pose |
-| `g_clothCollision` | `1` | collide cloth with the world and with moving entities |
+| `g_clothCollision` | `1` | cloth lies against bodies, furniture, doors and the world; `0` = it hangs through everything |
+| `g_mapCloth` | `1` | old torn cloth in the original levels |
 | `g_clothMaxSteps` | `4` | maximum 16 ms simulation steps per game frame |
 
-Original maps contain no cloth, so `g_cloth 1` changes nothing there. Place an entity with
+The original map files contain no cloth. Place an entity with
 `"spawnclass" "idCloth"`; it hangs down from its origin, its width along the entity's left
 axis, facing the entity's forward axis. Keys: `material`, `width`, `height`, `segments_x`,
-`segments_y`, `pin` (`top`, `topcorners`, `left`, `corners`, `none`), `gravity`, `damping`,
-`stiffness`, `wind` (world space velocity), `wind_scale`, `turbulence`, `collide_world`,
-`collide_actors`, `twosided`. Bind it to a mover and the pinned edge follows.
-Cloth is visual only: no clip model, not networked, restarts at rest after loading a save.
-It is not simulated while it is outside every player's PVS.
+`segments_y`, `pin` (`top`, `topcorners`, `left`, `corners`, `hook` = a coat, `none` = a loose
+sheet), `gravity`, `damping`, `stiffness`, `wind` (world space velocity), `wind_scale`,
+`turbulence`, `collide`, `friction`, `twosided`, `torn` (0 to 1, how much of its edges is
+missing), `seed` (other rips), `texture_rect` (part of the material to use). Bind it to a mover and the pinned edge follows.
+
+`testCloth [curtain|sheet|coat] [material]` hangs one up where the player looks (a cheat).
+
+Alpha Labs 1 has blankets over four of its dead and four torn curtains, from the list in
+`neo/game_shared/MapCloth.cpp`. No map file is changed. `g_mapCloth 0` leaves them out from the
+next level start, and so does Original Doom 3 mode.
+
+What it touches comes from `idTouchShapes` (`neo/game_shared/TouchShapes.h`): living actors limb
+by limb through their ragdoll's shapes, bodies, props, doors and the world. Anything else made
+of points can use the same class. Only the cloth gives way: it has no clip model, blocks nobody
+and isn't networked, clients simulate their own.
+
+- It sleeps once it hangs still for half a second, until something near it moves. Outside
+  every player's PVS it isn't simulated.
+- Savegames keep its folds (block `cloth`). Older ones load, their cloth starts at rest.
+- Cloth that is pulled to both sides of a limb slips through it (`idCloth::FindCaught`), and one
+  that is pulled further than it is long slides off (`idCloth::HoldTethers`).
+- A new cloth moves unseen for up to ten seconds, so that nobody sees it fall into place.
 
 ## Procedural animation (monsters)
 

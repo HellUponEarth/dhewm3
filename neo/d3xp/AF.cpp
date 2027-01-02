@@ -300,6 +300,30 @@ void idAF::MatchPose( idEntity *ent, int time, bool setVelocity ) {
 	}
 }
 
+// Code Modification - Cloth
+/*
+================
+idAF::GetLimb
+================
+*/
+bool idAF::GetLimb( idEntity *ent, int index, const idTraceModel *&trm, idVec3 &origin, idMat3 &axis ) const {
+	if ( !IsLoaded() || index >= jointMods.Num() || !ent->GetAnimator() ) {
+		return false;
+	}
+	const jointConversion_t &mod = jointMods[index];
+	const idClipModel *clip = physicsObj.GetClipModel( mod.bodyId );
+	trm = ( clip != NULL && clip->IsTraceModel() && clip->GetTraceModel()->isConvex ) ? clip->GetTraceModel() : NULL;
+
+	const renderEntity_t *renderEntity = ent->GetRenderEntity();
+	idVec3 jointOrigin;
+	idMat3 jointAxis;
+	ent->GetAnimator()->GetJointTransform( mod.jointHandle, gameLocal.time, jointOrigin, jointAxis );
+	origin = renderEntity->origin + ( jointOrigin + mod.jointBodyOrigin * jointAxis ) * renderEntity->axis;
+	axis = mod.jointBodyAxis * jointAxis * renderEntity->axis;
+	return true;
+}
+// End of Code Modification - Cloth
+
 /*
 ================
 idAF::SetupPose
