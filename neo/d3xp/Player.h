@@ -827,6 +827,7 @@ private:
 	// Code Modification - Carry Objects: see game_shared/Carry.cpp
 	bool					CanUseHands( void ) const;
 	void					ToggleCarry( void );
+	void					KeepFromCarried( void );
 	void					UpdateCarry( void );
 	// End of Code Modification - Carry Objects
 

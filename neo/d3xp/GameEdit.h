@@ -94,6 +94,7 @@ public:
 	idEntity *				GetCarried( void ) const { return carried.GetEntity(); }
 	int						GetCarryWeapon( void ) const { return carryWeapon; }
 	float					CarrySpeedScale( void ) const;
+	float					TooClose( const idPlayer *player ) const;
 
 	int						carryTipTime;		// when the player may be told about the key again
 	// End of Code Modification - Carry Objects
@@ -121,6 +122,7 @@ private:
 	idMat3					carryAxis;			// of it, relative to the player's yaw
 	int						carryWeapon;		// selected when it was picked up
 	int						carryLostTime;		// when it was last where it should be
+	float					carryTurn;			// degrees it is behind the view, not saved
 	idList<releasedObject_t> released;			// still owned by the player
 	// End of Code Modification - Carry Objects
 

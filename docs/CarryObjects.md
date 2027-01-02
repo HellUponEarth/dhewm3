@@ -18,7 +18,9 @@ bindings of the settings menu (F10), "Pick Up / Put Down".
 
 * Small things fly further, large ones hurt more and make the player a little slower.
 * A barrel that explodes does so at the first hard impact after a throw. Put down with the key it stays whole.
-* An object stops at walls. Held back by something for half a second, it slips out of the hands.
+* An object stops at walls, and so does the player behind it. Turned towards a wall from close by, he steps back to make
+  room. An object that stays out of reach or squeezed for three quarters of a second slips out of the hands.
+* Turning round swings it around the player. On stairs it is lifted over the steps.
 * The player and the object don't collide while it is carried, and after that until they are apart.
 * There is no carrying in multiplayer.
 

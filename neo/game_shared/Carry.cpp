@@ -19,6 +19,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 //                           it stops at walls and never ends up inside one.
 //   Who it touches          The player owns the clip model (idClipModel::SetOwner), as he owns his missiles: the two never
 //                           collide. After letting go that lasts until they are apart, or the player would be pushed away.
+//   Why the view stays out  KeepFromCarried(): an object that is held back, by a wall say, holds back the player as well.
+//                           Turned towards a wall from close by, he makes room for it.
 //   What a throw does       CarriedHit(), called by idMoveable::Collide, and UpdateReleased().
 //
 // g_carry 0 is Doom 3 again. Single player only.
@@ -52,7 +54,13 @@ static const float	CARRY_MAX_SPIN			= 6.0f;			// radians per second
 static const float	FOLLOW_TIME_LIGHT		= 0.06f;		// seconds behind the view
 static const float	FOLLOW_TIME_HEAVY		= 0.12f;
 static const float	CARRY_LOST_DISTANCE		= 48.0f;		// stuck behind something
-static const int	CARRY_LOST_TIME			= 500;
+static const int	CARRY_LOST_TIME			= 750;
+static const float	CARRY_MAX_TURN			= 45.0f;		// degrees it cuts short when the player turns, or it would pass through him
+static const float	CARRY_HELD_BACK			= 3.0f;			// this much too close, the player can't walk towards it
+static const float	CARRY_SQUEEZED			= 14.0f;		// this much too close for CARRY_LOST_TIME, it slips out of the hands
+static const float	CARRY_MAKE_ROOM_TIME	= 0.1f;
+static const float	CARRY_MAKE_ROOM_SPEED	= 120.0f;
+static const float	CARRY_LIFT				= 48.0f;		// over stairs, whatever the view is
 static const float	CARRY_GONE_DISTANCE		= 256.0f;		// one of the two was put somewhere else
 static const float	CARRY_SLOWDOWN			= 0.3f;			// share of the walking speed the heaviest object takes
 
@@ -126,6 +134,24 @@ static idMat3 UprightAxis( const idMat3 &axis ) {
 }
 
 /*
+================
+CarryDistance
+
+	  from the player's middle to that of the object, if nothing holds it back
+================
+*/
+static float CarryDistance( const idEntity *ent, const idMat3 &carryAxis ) {
+	idBounds box;
+	box.FromTransformedBounds( ent->GetPhysics()->GetBounds(), vec3_origin, carryAxis );
+	return ( pm_bboxwidth.GetFloat() + box[1].x - box[0].x ) * 0.5f + CARRY_GAP;
+}
+
+static idVec3 CarryCenter( const idEntity *ent ) {
+	const idPhysics *physics = ent->GetPhysics();
+	return physics->GetOrigin() + physics->GetBounds().GetCenter() * physics->GetAxis();
+}
+
+/*
 ================================================================================================
 
 	idDragEntity
@@ -143,6 +169,7 @@ void idDragEntity::ClearCarry( void ) {
 	carryAxis.Identity();
 	carryWeapon = -1;
 	carryLostTime = 0;
+	carryTurn = 0.0f;
 	carryTipTime = 0;
 	released.Clear();
 }
@@ -302,32 +329,67 @@ bool idDragEntity::Steer( idPlayer *player ) {
 	const idVec3 half = ( box[1] - box[0] ) * 0.5f;
 
 	const idVec3 eye = player->GetEyePosition();
-	const float distance = pm_bboxwidth.GetFloat() * 0.5f + CARRY_GAP + half.x;
+	const float distance = CarryDistance( ent, carryAxis );
 	idVec3 goal = eye + view.ToForward() * distance;
 	// looking up or down brings it no closer to the player
 	const idVec3 ahead = yawAxis[0];
 	goal += ahead * ( distance - ( goal - eye ) * ahead );
-	goal.z = Max( goal.z - half.z - CARRY_BELOW_EYES, player->GetPhysics()->GetOrigin().z + half.z + CARRY_ABOVE_FEET );
+	goal.z -= half.z + CARRY_BELOW_EYES;
 
-	const idVec3 center = physics->GetOrigin() + physics->GetBounds().GetCenter() * physics->GetAxis();
-	const idVec3 way = goal - center;
+	const idVec3 center = CarryCenter( ent );
+	const float tooClose = TooClose( player );
+	if ( tooClose > CARRY_HELD_BACK ) {
+		// not in front of the eyes
+		goal.z = Min( goal.z, eye.z - half.z - CARRY_BELOW_EYES );
+	}
+	goal.z = Max( goal.z, player->GetPhysics()->GetOrigin().z + half.z + CARRY_ABOVE_FEET );
+
+	// stairs would stop it
+	trace_t trace;
+	const idVec3 toOrigin = physics->GetBounds().GetCenter() * axis;
+	for ( float lift = CARRY_LIFT; lift > 10.0f; lift *= 0.5f ) {
+		gameLocal.clip.Translation( trace, goal - toOrigin + idVec3( 0.0f, 0.0f, lift ), goal - toOrigin,
+			physics->GetClipModel(), axis, MASK_SOLID, player );
+		if ( trace.fraction > 0.0f ) {
+			if ( trace.fraction < 1.0f && trace.c.entityNum == ENTITYNUM_WORLD ) {
+				goal.z += lift * ( 1.0f - trace.fraction ) + 1.0f;
+			}
+			break;
+		}
+	}
+
+	idVec3 way = goal - center;
 	const float length = way.LengthFast();
 	if ( length > CARRY_GONE_DISTANCE ) {
 		return false;
 	}
 
 	// behind a corner, or held back by something
-	trace_t trace;
 	gameLocal.clip.TracePoint( trace, eye, center, MASK_SOLID, player );
-	if ( length < CARRY_LOST_DISTANCE && ( trace.fraction >= 1.0f || trace.c.entityNum == ent->entityNumber ) ) {
+	if ( length < CARRY_LOST_DISTANCE && tooClose < CARRY_SQUEEZED && ( trace.fraction >= 1.0f || trace.c.entityNum == ent->entityNumber ) ) {
 		carryLostTime = gameLocal.time;
 	} else if ( gameLocal.time - carryLostTime > CARRY_LOST_TIME ) {
 		return false;
 	}
 
+	// around the player, not through him
+	float turn = idMath::AngleNormalize180( view.yaw - ( center - eye ).ToYaw() );
+	if ( idMath::Fabs( turn ) > 135.0f && turn * carryTurn < 0.0f ) {
+		// right behind him both ways are as short, so it stays with the one it took
+		turn += turn < 0.0f ? 360.0f : -360.0f;
+	}
+	carryTurn = turn;
+	const bool turning = idMath::Fabs( turn ) > CARRY_MAX_TURN;
+	if ( turning ) {
+		const float yaw = view.yaw - turn + ( turn < 0.0f ? -CARRY_MAX_TURN : CARRY_MAX_TURN );
+		const idVec3 aside = eye + idAngles( 0.0f, yaw, 0.0f ).ToForward() * distance;
+		way.x = aside.x - center.x;
+		way.y = aside.y - center.y;
+	}
+
 	// what is heavy lags behind more
 	const float followTime = ByWeight( FOLLOW_TIME_LIGHT, FOLLOW_TIME_HEAVY, ent );
-	idVec3 velocity = way / followTime;
+	idVec3 velocity = way / ( turning ? FOLLOW_TIME_LIGHT : followTime );
 	velocity.Truncate( CARRY_MAX_SPEED );
 	velocity += player->GetPhysics()->GetLinearVelocity() + player->GetPhysics()->GetPushedLinearVelocity();
 	// gravity pulls in the step to come
@@ -342,6 +404,18 @@ bool idDragEntity::Steer( idPlayer *player ) {
 	spin.Truncate( CARRY_MAX_SPIN );
 	physics->SetAngularVelocity( spin );
 	return true;
+}
+
+/*
+================
+idDragEntity::TooClose
+
+	  how much closer to the player than it is held, seen from above
+================
+*/
+float idDragEntity::TooClose( const idPlayer *player ) const {
+	const idEntity *ent = carried.GetEntity();
+	return CarryDistance( ent, carryAxis ) - ( CarryCenter( ent ) - player->GetPhysics()->GetOrigin() ).ToVec2().Length();
 }
 
 /*
@@ -488,6 +562,42 @@ void idPlayer::ToggleCarry( void ) {
 		const idStr putDownKey = common->KeysFromBinding( "_impulse41" );
 		ShowTip( spawnArgs.GetString( "text_infoTitle" ), va( "%s: throw\n%s: put down", throwKey.c_str(), putDownKey.c_str() ), true );
 	}
+}
+
+/*
+================
+idPlayer::KeepFromCarried
+
+	  Called before the player moves. What he carries passes through him, so this is all that keeps his eyes out of it.
+================
+*/
+void idPlayer::KeepFromCarried( void ) {
+	const idEntity *ent = dragEntity.GetCarried();
+	if ( !ent ) {
+		return;
+	}
+	const float tooClose = dragEntity.TooClose( this );
+	if ( tooClose < CARRY_HELD_BACK || tooClose > CARRY_GONE_DISTANCE ) {
+		return;
+	}
+	idVec3 towards = CarryCenter( ent ) - physicsObj.GetOrigin();
+	towards.z = 0.0f;
+	if ( towards.Normalize() < 1.0f ) {
+		towards = idAngles( 0.0f, viewAngles.yaw, 0.0f ).ToForward();
+	}
+
+	const idMat3 yawAxis = idAngles( 0.0f, viewAngles.yaw, 0.0f ).ToMat3();
+	const idVec3 right = -yawAxis[1];
+	idVec3 move = yawAxis[0] * usercmd.forwardmove + right * usercmd.rightmove;
+	move -= towards * Max( 0.0f, move * towards );
+	usercmd.forwardmove = idMath::ClampChar( idMath::Ftoi( move * yawAxis[0] ) );
+	usercmd.rightmove = idMath::ClampChar( idMath::Ftoi( move * right ) );
+
+	// the gap is free to walk in, beyond that he has to step back
+	const float away = Min( Max( 0.0f, tooClose - CARRY_GAP ) / CARRY_MAKE_ROOM_TIME, CARRY_MAKE_ROOM_SPEED );
+	idVec3 velocity = physicsObj.GetLinearVelocity();
+	velocity -= towards * Max( 0.0f, velocity * towards + away );
+	physicsObj.SetLinearVelocity( velocity );
 }
 
 /*
