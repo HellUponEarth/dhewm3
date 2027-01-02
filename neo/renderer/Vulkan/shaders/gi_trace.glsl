@@ -23,6 +23,9 @@ uint giMoreMask					= 0u;
 // the last hit was the sky, which is no glowing material (GIF_NO_GLOW_LIGHT)
 bool giHitSky					= false;
 
+// the last hit glows and is a light of its own (GIF_GLOW_LIGHTS)
+bool giHitGlow					= false;
+
 struct SceneHit {
 	vec3	position;
 	vec3	normal;		// geometric, facing the ray
@@ -138,6 +141,7 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	vec2 st = SceneVertexST( dynamicPool, vi.x ) * w.x + SceneVertexST( dynamicPool, vi.y ) * w.y + SceneVertexST( dynamicPool, vi.z ) * w.z;
 	Surface s = surfaces[instanceIndex];
 	giHitSky = ( s.flags & SURFACE_SKY ) != 0u;
+	giHitGlow = ( gc.cacheParams3.y & GIF_GLOW_LIGHTS ) != 0u && ( s.flags & ( SURFACE_EMISSIVE | SURFACE_SKY ) ) == SURFACE_EMISSIVE;
 	if ( giHitSky ) {
 		vec2 uv = vec2( atan( dir.y, dir.x ) * 0.159154943 + 0.5, 0.5 - asin( clamp( dir.z, -1.0, 1.0 ) ) * 0.318309886 );
 		vec3 sky = SampleLod( s.emissiveTexture, uv, 0.0 ).rgb * s.emissiveColor.rgb;
@@ -171,7 +175,7 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	}
 	hit.emissive = vec3( 0.0 );
 	// a level lit by light entities at its lamps would get their light twice. Mirror images (giRayCone) still show the glow.
-	bool glowLight = ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) == 0u;
+	bool glowLight = ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) == 0u && !giHitGlow;
 	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u && ( glowLight || giRayCone >= 0.0 ) ) {
 		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformST( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );
 	}
@@ -344,7 +348,7 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	uint key, bucket;
 	float size;
 	CacheCell( p, n, key, bucket, size );
-	if ( ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) != 0u && !giHitSky ) {
+	if ( giHitGlow || ( ( gc.cacheParams3.y & GIF_NO_GLOW_LIGHT ) != 0u && !giHitSky ) ) {
 		emissive = vec3( 0.0 );	// a mirror ray brought it, CacheRadianceSharp() adds it to the mirror image again
 	}
 	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );

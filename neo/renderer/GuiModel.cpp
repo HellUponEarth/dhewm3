@@ -43,6 +43,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/GuiModel.h"
 #include "renderer/Vulkan/vk_public.h"	// Code Modification - Glowing Screens
 
+extern idCVar r_vkPathTracing;	// Code Modification - Glowing Screens: and the next one
+extern idCVar r_vkGlowLights;
+
 /*
 ================
 idGuiModel::idGuiModel
@@ -240,9 +243,14 @@ idGuiModel::AverageColor
 
 What the panel looks like from across the room: every rectangle covers its share of the 640x480 page with its
 picture's mean colour.
+
+Static and the like draw a mask into the alpha of the page first and then their noise through it. Without the mask the noise
+counts for the whole page and a red sign is a grey one. Only the glowing surfaces of the path tracer look at it, the lights
+of the normal picture were set up with the other colours.
 ================
 */
 void idGuiModel::AverageColor( idVec3 &color ) const {
+	const bool masks = r_vkGlowLights.GetBool() && r_vkPathTracing.GetBool();
 	color.Zero();
 	for ( int i = 0; i < surfaces.Num(); i++ ) {
 		const guiModelSurface_t &surf = surfaces[i];
@@ -270,8 +278,18 @@ void idGuiModel::AverageColor( idVec3 &color ) const {
 			surf.material->EvaluateRegisters( regs, parms, tr.viewDef, NULL );
 			stageRegs = regs;
 		}
+		float mask = 1.0f;
 		for ( int j = 0; j < surf.material->GetNumStages(); j++ ) {
 			const shaderStage_t *stage = surf.material->GetStage( j );
+			if ( masks && ( stage->drawStateBits & ( GLS_COLORMASK | GLS_ALPHAMASK ) ) == GLS_COLORMASK && stageRegs[ stage->conditionRegister ] ) {
+				mask = idMath::ClampFloat( 0.0f, 1.0f, stageRegs[ stage->color.registers[3] ] );
+				if ( !stage->texture.cinematic && stage->texture.dynamic == DI_STATIC && stage->texture.image && stage->texture.image->texnum != idImage::TEXTURE_NOT_LOADED ) {
+					float image[4];
+					VK_GLEmu_AverageColor( stage->texture.image->texnum, image );
+					mask *= image[3];
+				}
+				continue;
+			}
 			if ( stage->lighting != SL_AMBIENT || stage->newStage || !stageRegs[ stage->conditionRegister ] || ( stage->drawStateBits & GLS_COLORMASK ) == GLS_COLORMASK ) {
 				continue;
 			}
@@ -286,7 +304,7 @@ void idGuiModel::AverageColor( idVec3 &color ) const {
 			const int dst = stage->drawStateBits & GLS_DSTBLEND_BITS;
 			// the mean of colour times alpha isn't known, only each one's mean: a picture that is mostly transparent
 			// has most of its colour where it isn't, so this is a little too dark, never too bright
-			const float weight = share * ( src == GLS_SRCBLEND_SRC_ALPHA ? image[3] : 1.0f );
+			const float weight = share * ( src == GLS_SRCBLEND_SRC_ALPHA ? image[3] : ( src == GLS_SRCBLEND_DST_ALPHA ? mask : 1.0f ) );
 			const float keep = dst == GLS_DSTBLEND_ONE ? 1.0f : 1.0f - weight;
 			if ( dst == GLS_DSTBLEND_SRC_COLOR || src == GLS_SRCBLEND_DST_COLOR ) {
 				continue;	// filters

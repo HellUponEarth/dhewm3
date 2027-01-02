@@ -3481,6 +3481,15 @@ const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void ) {
 
 /*
 ====================
+VK_Scene_SurfaceTable
+====================
+*/
+const std::vector<vkGpuSurface_t> &VK_Scene_SurfaceTable( void ) {
+	return vks.surfaces;
+}
+
+/*
+====================
 VK_Scene_EmissiveStage
 ====================
 */

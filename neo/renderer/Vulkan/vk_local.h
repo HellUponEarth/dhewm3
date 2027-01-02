@@ -861,6 +861,7 @@ int								VK_Scene_NumTransmittingDecals( void );	// the last ones of those
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<int> &	VK_Scene_AheadGeometry( void );		// indexes into it: not in the view, but soon (MeshesAhead.cpp)
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
+const std::vector<vkGpuSurface_t> &	VK_Scene_SurfaceTable( void );	// one per instance
 bool					VK_Scene_HasScreens( void );
 const viewEntity_t *	VK_Scene_InstanceSpace( int instance );
 vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
@@ -1788,6 +1789,26 @@ void					VK_PT_Shutdown( void );
 // after the GI passes: true when the path tracer lights this view (the deferred lighting and the
 // reflection passes are then left out)
 bool					VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in );
+bool					VK_PT_Wanted( void );	// before the GI passes: does it look like this view will be path traced?
+
+/*
+================================================================================================
+
+	Glowing surfaces as lights of the path traced picture (vk_glow.cpp). The GI world pass runs its compute passes.
+
+================================================================================================
+*/
+
+void					VK_Glow_Init( void );	// before VK_GI_Init
+void					VK_Glow_Shutdown( void );
+bool					VK_Glow_Prepare( const viewDef_t *view );	// true: this view has glow lights
+bool					VK_Glow_Active( void );
+const void *			VK_Glow_Key( void );
+void					VK_Glow_Items( nvrhi::BindingSetDesc &desc );		// what glow_lights.glsl reads
+void					VK_Glow_BuildItems( nvrhi::BindingSetDesc &desc );
+void					VK_Glow_CellItems( nvrhi::BindingSetDesc &desc );
+void					VK_Glow_Upload( nvrhi::ICommandList *cmd, uint32_t &places, uint32_t &draws );
+
 void					VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc );	// the world light grid (slot 21)
 
 /*

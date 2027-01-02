@@ -25,6 +25,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //             bounces, SHaRC's idea) or the irradiance volumes
 //             With r_vkPTReuse the indirect ray's path is shared as well: the best of this pixel's, last
 //             frame's and the neighbors' (pt_reuse_common.glsl, after yuphin's Lumen, MIT)
+//   glow      the light of glowing surfaces, each triangle a light (r_vkGlowLights, vk_glow.cpp)
 //   denoise   temporal accumulation with moments (variance), a-trous wavelet filter (SVGF), demodulated
 //             diffuse and specular signals. AMD's denoiser takes its place with r_vkDenoiser (vk_denoiser.cpp)
 //   compose   into the lit image the deferred lighting pass would have written
@@ -37,7 +38,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 //                       paper's reconnection test (r_vkPTReuseFootprint) and its map of repeated paths (r_vkPTReuseRepeats)
 //   r_vkPTSort          the trace pass runs as a ray generation shader that sorts its rays by what they hit before shading
 //                       them (shader execution reordering, RTX 40 and newer)
-// r_vkPassTimes lists the steps (PT lights, PT trace, PT share, PT rebuild, PT denoise).
+// r_vkPassTimes lists the steps (PT lights, PT trace, PT share, PT glow, PT rebuild, PT denoise).
 //
 // It needs the GI world (light grid, volumes, cache: r_vkGI) and the ray tracing world. Only the history
 // view path traces; subviews and GUI 3D views keep the deferred lighting.
@@ -112,6 +113,8 @@ idCVar r_vkPTSort( "r_vkPTSort", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIV
 idCVar r_vkPTAuto( "r_vkPTAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough" );
 idCVar r_vkPTAutoMs( "r_vkPTAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "GPU time per frame that r_vkPTAuto aims for", 4.0f, 100.0f );
+
+extern idCVar r_vkGlowLights;
 
 static const int VK_PT_LOAD_OFF = 3;	// 0 = as set, 1 and 2 = fewer samples, 3 = the normal lighting
 
@@ -211,6 +214,7 @@ enum {
 	PTP_PAIR_SHIFT,		// these two instead of PTP_REUSE_SPATIAL
 	PTP_PAIR_RESOLVE,
 	PTP_REPEATS,
+	PTP_GLOW,
 	PTP_UPSAMPLE,
 	PTP_TEMPORAL,
 	PTP_ATROUS,		// variant: iteration * 2 + parity
@@ -226,11 +230,12 @@ enum {
 	PTS_LIGHTS,
 	PTS_TRACE,
 	PTS_SHARE,
+	PTS_GLOW,
 	PTS_REBUILD,
 	PTS_DENOISE,
 	PTS_COUNT
 };
-static const char *const vkptStepNames[PTS_COUNT] = { "  PT lights", "  PT trace", "  PT share", "  PT rebuild", "  PT denoise" };
+static const char *const vkptStepNames[PTS_COUNT] = { "  PT lights", "  PT trace", "  PT share", "  PT glow", "  PT rebuild", "  PT denoise" };
 
 typedef struct {
 	const char *					shader;
@@ -256,6 +261,7 @@ static struct {
 	nvrhi::BufferHandle				paths[2];		// while r_vkPTReuse is on
 	nvrhi::BufferHandle				pairLinks, pairData;	// while r_vkPTReusePaired is too
 	nvrhi::TextureHandle			seeds, repeats;
+	nvrhi::BufferHandle				glow[2];		// while there are glow lights: the one each cell chose
 	nvrhi::TextureHandle			tracedD, tracedS;	// half resolution: what pt_upsample.comp fills noisyD and noisyS from
 	std::vector<uint32_t>			linkEntries;	// the pairing tables, one after the other
 	int								linkStart[VK_PT_MAX_LINKS];
@@ -318,6 +324,7 @@ static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkpt.in.lights ) );
 		VK_GI_LightGridItems( d );	// slot 21
 		VK_AddSamplers( d );
+		VK_Glow_Items( d );
 	}
 }
 
@@ -394,6 +401,13 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 		case PTP_REPEATS:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 38, vkpt.seeds ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 23, vkpt.repeats ) );
+			break;
+		case PTP_GLOW:
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkpt.guide[prev] ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 46, vkpt.glow[prev] ) );
+			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, outD ) );
+			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 29, vkpt.glow[cur] ) );
 			break;
 		case PTP_UPSAMPLE:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 33, vkpt.guide[cur] ) );
@@ -576,6 +590,7 @@ void VK_PT_Init( void ) {
 	VK_PT_SetupPass( PTP_PAIR_SHIFT, "pt_pair_shift.comp", true, 0 );
 	VK_PT_SetupPass( PTP_PAIR_RESOLVE, "pt_pair_resolve.comp", true, 0 );
 	VK_PT_SetupPass( PTP_REPEATS, "pt_repeats.comp", false, 0 );
+	VK_PT_SetupPass( PTP_GLOW, "pt_glow.comp", true, 0 );
 	VK_PT_SetupPass( PTP_UPSAMPLE, "pt_upsample.comp", false, 0 );
 	VK_PT_SetupPass( PTP_TEMPORAL, "pt_temporal.comp", false, 0 );
 	VK_PT_SetupPass( PTP_ATROUS, "pt_atrous.comp", false, 16 );
@@ -618,6 +633,7 @@ void VK_PT_Shutdown( void ) {
 	vkpt.pairLinks = vkpt.pairData = nullptr;
 	vkpt.seeds = vkpt.repeats = vkpt.tracedD = vkpt.tracedS = nullptr;
 	vkpt.pairWords = 0;
+	vkpt.glow[0] = vkpt.glow[1] = nullptr;
 	vkpt.noisyD = vkpt.noisyS = vkpt.accD = vkpt.accS = nullptr;
 	for ( int i = 0; i < 2; i++ ) {
 		vkpt.guide[i] = vkpt.pingD[i] = vkpt.pingS[i] = vkpt.histD[i] = vkpt.histS[i] = vkpt.moments[i] = vkpt.length[i] = nullptr;
@@ -675,6 +691,27 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.seeds = vkpt.repeats = vkpt.tracedD = vkpt.tracedS = nullptr;
 	vkpt.pairWords = 0;
 	vkpt.accD = nullptr;
+	vkpt.glow[0] = vkpt.glow[1] = nullptr;
+}
+
+/*
+====================
+VK_PT_EnsureGlow
+
+	32 bytes per pixel, 63 MB at 1080p, from the first glowing surface on until r_vkGlowLights is switched off
+====================
+*/
+static void VK_PT_EnsureGlow( void ) {
+	if ( VK_Glow_Active() && !vkpt.glow[0] ) {
+		vkpt.glow[0] = VK_PT_Reservoirs( "glow choices 0" );
+		vkpt.glow[1] = VK_PT_Reservoirs( "glow choices 1" );
+	} else if ( !r_vkGlowLights.GetBool() && vkpt.glow[0] ) {
+		vkpt.glow[0] = vkpt.glow[1] = nullptr;
+		for ( int i = 0; i < VK_PT_VARIANTS; i++ ) {
+			vkpt.passes[PTP_GLOW].sets[i] = nullptr;
+			vkpt.passes[PTP_GLOW].setDescs[i] = nvrhi::BindingSetDesc();
+		}
+	}
 }
 
 /*
@@ -1027,6 +1064,10 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 			VK_PT_Dispatch( cmd, PTP_REUSE_SPATIAL, grid, true );
 		}
 	}
+	if ( VK_Glow_Active() ) {
+		const idVkSpanTimer timer( cmd, vkpt.spans[PTS_GLOW] );
+		VK_PT_Dispatch( cmd, PTP_GLOW, grid, true );
+	}
 	if ( vkpt.half ) {
 		const idVkSpanTimer timer( cmd, vkpt.spans[PTS_REBUILD] );
 		VK_PT_Dispatch( cmd, PTP_UPSAMPLE, cur, false );
@@ -1065,6 +1106,18 @@ static void VK_PT_Pass( nvrhi::ICommandList *cmd, void * ) {
 
 /*
 ====================
+VK_PT_Wanted
+
+	By the load of last frame. When it is wrong for one frame, that frame's bounce light goes without the glowing surfaces.
+====================
+*/
+bool VK_PT_Wanted( void ) {
+	return vkpt.initialized && r_vkPathTracing.GetBool() && R_Stats_Eyes() <= 0 && VK_Backend_IsHistoryView()
+		&& !( r_vkPTAuto.GetBool() && vkptLoad.load == VK_PT_LOAD_OFF );
+}
+
+/*
+====================
 VK_PT_AddPasses
 ====================
 */
@@ -1082,6 +1135,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	VK_PT_EnsureTargets();
 	vkpt.reuse = r_vkPTReuse.GetInteger() > 0;
 	VK_PT_EnsurePaths();
+	VK_PT_EnsureGlow();
 	vkpt.half = r_vkPTHalfRes.GetInteger() == 1 || ( r_vkPTHalfRes.GetInteger() == 2 && load > 0 );
 	VK_PT_EnsureHalf();
 	vkpt.in = in;
@@ -1205,7 +1259,7 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	}
 
 	for ( int i = 0; i < PTS_COUNT; i++ ) {
-		const bool runs = i == PTS_SHARE ? vkpt.reuse : i == PTS_REBUILD ? vkpt.half : true;
+		const bool runs = i == PTS_SHARE ? vkpt.reuse : i == PTS_REBUILD ? vkpt.half : i == PTS_GLOW ? VK_Glow_Active() : true;
 		vkpt.spans[i] = runs ? VK_Graph_TakeDetailSpan( vkptStepNames[i] ) : -1;
 	}
 	const int pass = VK_Graph_AddPass( "path tracing", VKQ_GRAPHICS, VK_PT_Pass, NULL );

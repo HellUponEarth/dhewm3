@@ -1,0 +1,191 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Glowing surfaces as lights, first step: one invocation per place in the list. A place that belongs to a triangle of a glowing
+// surface gets where it is, its picture and how much light it sends; the others weigh nothing. Every group of 64 leaves the
+// running sums of its weights, glow_sum.comp joins them.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#define GLOW_BUILD
+#define GLOW_LIST_ONLY
+#include "glow_lights.glsl"
+
+layout( local_size_x = 64 ) in;
+
+// mirror vkGlowSurface_t and glowLamp_t
+struct GlowSurface {
+	uint	first;			// its places in the list, sorted by this
+	uint	count;
+	uint	instance;
+	uint	age;
+};
+struct GlowLamp {
+	vec4	origin;
+	vec4	color;			// of length 1
+};
+
+layout( std430, set = 0, binding = 9 ) readonly buffer Surfaces { Surface surfaces[]; };
+layout( std430, set = 0, binding = 44 ) readonly buffer GlowSurfaces { GlowSurface glowSurfaces[]; };
+layout( std430, set = 0, binding = 45 ) readonly buffer GlowLamps { GlowLamp glowLamps[]; };
+layout( std430, set = 0, binding = 410 ) writeonly buffer OutTriangles { GlowTriangle outTriangles[]; };
+layout( std430, set = 0, binding = 411 ) buffer OutSums { float outSums[]; };
+
+shared float weights[GLOW_BLOCK];
+
+/*
+====================
+FindSurface
+
+	The surface that has a place, ~0u: nobody
+====================
+*/
+uint FindSurface( uint place ) {
+	uint low = 0u, high = glow.counts.y;
+	while ( low < high ) {
+		uint mid = ( low + high ) >> 1u;
+		if ( glowSurfaces[mid].first <= place ) {
+			low = mid + 1u;
+		} else {
+			high = mid;
+		}
+	}
+	return low > 0u && place - glowSurfaces[low - 1u].first < glowSurfaces[low - 1u].count ? low - 1u : ~0u;
+}
+
+/*
+====================
+LampShare
+
+	How much of its light a triangle keeps: none of it beside a lamp of its color, which the level's author put there to be this
+	surface's light. Both together would light the spot twice. A red sign next to a white lamp is no such pair.
+====================
+*/
+float LampShare( vec3 p, vec3 e1, vec3 e2, vec3 normal, bool bothSides, vec3 color ) {
+	float full = glow.light.y;
+	if ( full <= 0.0 ) {
+		return 1.0;
+	}
+	float share = 1.0;
+	vec3 hue = color / max( length( color ), 1e-6 );
+	for ( uint i = 0u; i < glow.counts.z; i++ ) {
+		vec3 lamp = glowLamps[i].origin.xyz;
+		float alike = smoothstep( 0.75, 0.92, dot( hue, glowLamps[i].color.rgb ) );
+		// a lamp behind the surface belongs to the next room, unless it sits in the fixture
+		if ( alike <= 0.0 || ( !bothSides && dot( lamp - p, normal ) < -24.0 ) ) {
+			continue;
+		}
+		float nearest = 1e30;
+		for ( int k = 0; k < 7; k++ ) {		// corners, middles of the edges, middle
+			vec2 b = k < 3 ? vec2( k == 1, k == 2 ) : ( k < 6 ? vec2( k != 4, k != 3 ) * 0.5 : vec2( 1.0 / 3.0 ) );
+			vec3 d = p + e1 * b.x + e2 * b.y - lamp;
+			nearest = min( nearest, dot( d, d ) );
+		}
+		share = min( share, mix( 1.0, smoothstep( 0.5 * full, full, sqrt( nearest ) ), alike ) );
+	}
+	return share;
+}
+
+/*
+====================
+WriteTriangle
+
+	Returns its weight
+====================
+*/
+float WriteTriangle( uint place ) {
+	uint found = FindSurface( place );
+	if ( found == ~0u ) {
+		return 0.0;
+	}
+	uint instance = glowSurfaces[found].instance;
+	Geometry geo = geometries[instances[instance].geometry];
+	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+	uint first = geo.firstIndex + ( place - glowSurfaces[found].first ) * 3u;
+	vec3 p[3];
+	vec2 st[3];
+	for ( uint c = 0u; c < 3u; c++ ) {
+		uint f = ( ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex ) * SCENE_VERTEX_WORDS;
+		vec3 v = dynamicPool ? vec3( dynamicVertices[f], dynamicVertices[f + 1u], dynamicVertices[f + 2u] )
+			: vec3( staticVertices[f], staticVertices[f + 1u], staticVertices[f + 2u] );
+		vec2 t = dynamicPool ? vec2( dynamicVertices[f + 3u], dynamicVertices[f + 4u] ) : vec2( staticVertices[f + 3u], staticVertices[f + 4u] );
+		p[c] = TransformPoint( instances[instance].model, v );
+		st[c] = vec2( dot( surfaces[instance].emissiveMatrix[0].xy, t ) + surfaces[instance].emissiveMatrix[0].w,
+			dot( surfaces[instance].emissiveMatrix[1].xy, t ) + surfaces[instance].emissiveMatrix[1].w );
+	}
+	// which side glows: see TraceSceneSurface() in gi_trace.glsl
+	if ( ( instances[instance].flags & INSTANCE_BACK_SIDED ) != 0u ) {
+		vec3 swapP = p[1];
+		p[1] = p[2];
+		p[2] = swapP;
+		vec2 swapT = st[1];
+		st[1] = st[2];
+		st[2] = swapT;
+	}
+	vec3 e1 = p[1] - p[0], e2 = p[2] - p[0];
+	vec3 normal = cross( e2, e1 );
+	float len = length( normal );
+	if ( !( len > 1e-4 ) ) {
+		return 0.0;
+	}
+	normal /= len;
+	// near 0, where half floats are exact
+	vec2 whole = floor( min( st[0], min( st[1], st[2] ) ) );
+	for ( int c = 0; c < 3; c++ ) {
+		st[c] -= whole;
+	}
+	uint picture = surfaces[instance].emissiveTexture;
+	uint color = GlowPackColor( surfaces[instance].emissiveColor.rgb );
+	// its mean brightness, from a level where the samples cover it
+	vec2 size = vec2( textureSize( textures2D[nonuniformEXT( picture & 0xffffffu )], 0 ) );
+	vec2 a = ( st[1] - st[0] ) * size, b = ( st[2] - st[0] ) * size;
+	float lod = max( 0.5 * log2( max( 0.5 * abs( a.x * b.y - a.y * b.x ) / 6.0, 1.0 ) ), 0.0 );
+	vec3 mean = vec3( 0.0 );
+	for ( int k = 0; k < 6; k++ ) {
+		vec2 at = k < 3 ? ( vec2( k == 1, k == 2 ) * 3.0 + 1.0 ) / 6.0 : ( vec2( k != 4, k != 3 ) * 1.5 + 1.0 ) / 6.0;
+		mean += GlowPicture( picture, color, st[0] * ( 1.0 - at.x - at.y ) + st[1] * at.x + st[2] * at.y, lod ) / 6.0;
+	}
+	// beside its lamp a surface lights like any other of its color: as bright as it looks, and no more
+	bool bothSides = ( instances[instance].flags & INSTANCE_TWO_SIDED ) != 0u;
+	// (a monitor's color already has the light it gives the room, SCREEN_LIGHT; its w takes that back)
+	bool screen = ( surfaces[instance].flags & SURFACE_SCREEN ) != 0u;
+	float share = LampShare( p[0], e1, e2, normal, bothSides, mean );
+	float scale = screen ? mix( min( surfaces[instance].emissiveColor.a, 1.0 ), 1.0, share ) : mix( 1.0, glow.light.x, share );
+	float weight = 0.5 * len * Luminance( mean ) * scale;
+	if ( !( weight > 1e-5 ) || isinf( weight ) ) {
+		return 0.0;
+	}
+	outTriangles[place].p = p[0];
+	outTriangles[place].weight = weight;
+	outTriangles[place].e1 = e1;
+	outTriangles[place].picture = picture;
+	outTriangles[place].e2 = e2;
+	outTriangles[place].color = color;
+	outTriangles[place].st = uvec3( packHalf2x16( st[0] ), packHalf2x16( st[1] ), packHalf2x16( st[2] ) );
+	outTriangles[place].scaleAge = packHalf2x16( vec2( bothSides ? -scale : scale, float( glowSurfaces[found].age ) ) );
+	return weight;
+}
+
+void main() {
+	uint place = gl_WorkGroupID.x * GLOW_BLOCK + gl_LocalInvocationIndex;
+	float weight = place < glow.counts.x ? WriteTriangle( place ) : 0.0;
+	if ( weight <= 0.0 ) {
+		outTriangles[place].weight = 0.0;
+	}
+	weights[gl_LocalInvocationIndex] = weight;
+	barrier();
+	float sum = 0.0;
+	for ( uint i = 0u; i <= gl_LocalInvocationIndex; i++ ) {
+		sum += weights[i];
+	}
+	outSums[GLOW_MAX_BLOCKS + place] = sum;
+}

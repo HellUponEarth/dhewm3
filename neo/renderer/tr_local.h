@@ -533,6 +533,15 @@ typedef struct viewEntity_s {
 
 const int	MAX_CLIP_PLANES	= 1;				// we may expand this to six for some subview issues
 
+// Code Modification - Glow Lights: a light entity that may stand for a glowing surface. GlowLamp in glow_build.comp
+const int MAX_GLOW_LAMPS = 1024;
+
+typedef struct glowLamp_s {
+	idVec4				origin;
+	idVec4				color;					// of length 1
+} glowLamp_t;
+// End of Code Modification - Glow Lights
+
 // viewDefs are allocated on the frame temporary stack memory
 typedef struct viewDef_s {
 	// specified in the call to DrawScene()
@@ -605,6 +614,10 @@ typedef struct viewDef_s {
 	const struct drawSurf_s	*reflectionSurfs;	// chained by nextOnLight
 	struct viewLight_s	*reflectionLights;
 	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
+	// Code Modification - Glow Lights: the lamps around the view, lit or not seen, for vk_glow.cpp
+	const struct glowLamp_s *	glowLamps;
+	int					numGlowLamps;
+	// End of Code Modification - Glow Lights
 	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
 	const struct drawSurf_s	*aheadSurfs;	// Code Modification - Meshes Ahead: not drawn, only copied; chained by nextOnLight
 	const struct marsSkyView_s *	marsSky;	// Code Modification - Mars Sky: NULL = id's picture of a sky, if any

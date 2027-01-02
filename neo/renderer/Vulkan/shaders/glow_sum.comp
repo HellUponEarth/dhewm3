@@ -1,0 +1,33 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Glowing surfaces as lights, second step: the running sum over the blocks of 64 triangles, by one invocation, as there are
+// a few hundred at most
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#define GLOW_BUILD
+#define GLOW_LIST_ONLY
+#include "glow_lights.glsl"
+
+layout( local_size_x = 1 ) in;
+
+layout( std430, set = 0, binding = 411 ) buffer OutSums { float outSums[]; };
+
+void main() {
+	uint blocks = ( glow.counts.x + GLOW_BLOCK - 1u ) / GLOW_BLOCK;
+	float sum = 0.0;
+	for ( uint i = 0u; i < blocks; i++ ) {
+		sum += outSums[GLOW_MAX_BLOCKS + i * GLOW_BLOCK + GLOW_BLOCK - 1u];
+		outSums[i] = sum;
+	}
+}

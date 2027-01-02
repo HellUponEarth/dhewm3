@@ -209,6 +209,7 @@ const uint32_t VK_GIF_LATE_TEXTURES	= 64;
 const uint32_t VK_GIF_ONE_RAY		= 128;
 const uint32_t VK_GIF_CONTACT		= 256;
 const uint32_t VK_GIF_NO_GLOW_LIGHT	= 512;
+const uint32_t VK_GIF_GLOW_LIGHTS	= 1024;	// the glowing surfaces are lights (vk_glow.cpp)
 const uint32_t VK_SPF_HISTORY		= 1;
 const uint32_t VK_SPF_SCREEN_TRACE	= 2;
 const uint32_t VK_SPF_FILTER		= 4;
@@ -306,6 +307,9 @@ enum {
 	GIP_SP_BLEND,
 	GIP_SP_INTEGRATE_NEAR,	// the place of GIP_SP_INTEGRATE with r_vkGIContact 2
 	GIP_FAST_GATHER,		// the place of GIP_GATHER in r_vkGIMode 2
+	GIP_GLOW_BUILD,			// r_vkGlowLights, before all the others
+	GIP_GLOW_SUM,
+	GIP_GLOW_CELLS,
 	GIP_COUNT
 };
 
@@ -381,8 +385,8 @@ static struct {
 
 	// one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are
 	// made again for every view
-	const void *					setKey[28];
-	const void *					otherSetKey[28];
+	const void *					setKey[29];
+	const void *					otherSetKey[29];
 	bool							swapPending;		// the last main view's results become the history
 
 	// this view (main thread -> recording threads)
@@ -521,6 +525,29 @@ static void VK_GI_FillShade( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 2, vkgi.cacheEntries ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 3, vkgi.cacheRequests ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 4, vkgi.cacheCounter ) );
+	VK_Glow_Items( d );
+}
+
+/*
+====================
+VK_GI_FillGlowBuild
+====================
+*/
+static void VK_GI_FillGlowBuild( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_Constants( d );
+	VK_GI_SceneItems( d, tlas, true );
+	VK_Glow_BuildItems( d );
+}
+
+/*
+====================
+VK_GI_FillGlowCells
+====================
+*/
+static void VK_GI_FillGlowCells( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_Constants( d );
+	VK_GI_SceneItems( d, tlas, false );
+	VK_Glow_CellItems( d );
 }
 
 /*
@@ -897,6 +924,8 @@ static bool VK_GI_PassNeeded( int pass ) {
 			return vkgi.referenceActive;
 		case GIP_DEBUG:
 			return vkgi.showMode > 0;
+		case GIP_GLOW_BUILD: case GIP_GLOW_SUM: case GIP_GLOW_CELLS:
+			return VK_Glow_Active();
 		default:
 			return true;
 	}
@@ -1033,6 +1062,9 @@ void VK_GI_Init( void ) {
 	VK_GI_SetupPass( GIP_SP_WORLD, "sp_world.comp", VK_GI_FillSpWorld, true );
 	VK_GI_SetupPass( GIP_SP_BLEND, "sp_blend.comp", VK_GI_FillSpWorld, true );
 	VK_GI_SetupPass( GIP_FAST_GATHER, "gi_fast.comp", VK_GI_FillFastGather, true );
+	VK_GI_SetupPass( GIP_GLOW_BUILD, "glow_build.comp", VK_GI_FillGlowBuild, true );
+	VK_GI_SetupPass( GIP_GLOW_SUM, "glow_sum.comp", VK_GI_FillGlowBuild, true );
+	VK_GI_SetupPass( GIP_GLOW_CELLS, "glow_cells.comp", VK_GI_FillGlowCells, true );
 	vkgi.load = vkgi.loadFrames = 0;
 	vkgi.loadMs = 0.0f;
 	vkgi.spWidth = vkgi.spHeight = 0;
@@ -1427,7 +1459,7 @@ static void VK_GI_CheckSetKey( void ) {
 		VK_Material_GBuffer( VK_GBUFFER_MOTION ), VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
 		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), VK_Scene_Surfaces(),
 		vkgi.spAtlas.Get(), vkgi.reference.Get(), vkgi.litImage, vkgi.spRays.Get(), vkgi.spDepth.Get(),	// + these four
-		VK_Gas_FogKey(), VK_Sky_Air() };
+		VK_Gas_FogKey(), VK_Sky_Air(), VK_Glow_Key() };
 	if ( memcmp( key, vkgi.setKey, sizeof( key ) ) ) {
 		memcpy( vkgi.setKey, key, sizeof( key ) );
 		VK_GI_ForgetSets();
@@ -1454,7 +1486,8 @@ static const char *const vkgiStepNames[GIP_COUNT] = {
 	"  GI light grid", "  GI volume rays", NULL, "  GI cache shading", "  GI volume update",
 	"  GI gather rays", NULL, NULL, "  GI pixel history", "  fog lighting", NULL, "  particle light",
 	"  GI depth pyramid", "  GI probe placement", "  GI extra probes", "  GI probe rays",
-	"  GI probe filter 1", "  GI probe filter 2", "  GI probes to pixels", NULL, NULL, "  GI probe rays, screen", "  GI probe rays, world", "  GI probe blend", "  GI probes to pixels", "  GI fast gather rays" };
+	"  GI probe filter 1", "  GI probe filter 2", "  GI probes to pixels", NULL, NULL, "  GI probe rays, screen", "  GI probe rays, world", "  GI probe blend", "  GI probes to pixels", "  GI fast gather rays",
+	"  glow triangles", NULL, "  glow cells" };
 static int vkgiSpans[GIP_COUNT];
 
 /*
@@ -1514,6 +1547,13 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 	if ( !vkgi.bounds.empty() ) {
 		cmd->writeBuffer( vkgi.lightBounds, vkgi.bounds.data(), vkgi.bounds.size() * sizeof( vkLightBounds_t ) );
+	}
+	if ( VK_Glow_Active() ) {
+		uint32_t places, draws;
+		VK_Glow_Upload( cmd, places, draws );
+		VK_GI_Dispatch( cmd, GIP_GLOW_BUILD, ( places + 63 ) / 64, 1, 1 );
+		VK_GI_Dispatch( cmd, GIP_GLOW_SUM, 1, 1, 1 );
+		VK_GI_Dispatch( cmd, GIP_GLOW_CELLS, ( draws + 63 ) / 64, 1, 1 );
 	}
 	const uint32_t groupsPerSide = VK_GI_GRID / 4;
 	VK_GI_Dispatch( cmd, GIP_GRID, groupsPerSide, groupsPerSide, groupsPerSide * vkgi.gridCascades );
@@ -2095,6 +2135,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.historyView = VK_Backend_IsHistoryView();
 	// the probes and the cache shading follow the main view; subviews (mirrors, cameras) read them
 	vkgi.worldUpdate = vkgi.historyView && !VK_Backend_IsSecondEye();
+	const bool glow = gi && vkgi.worldUpdate && VK_Glow_Prepare( view );
 	VK_GI_CheckSetKey();
 
 	// history: the previous main view of the last frame at the same render size
@@ -2175,6 +2216,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 	c.cacheParams3[1] |= r_vkGILateTextures.GetBool() ? VK_GIF_LATE_TEXTURES : 0;
 	c.cacheParams3[1] |= r_vkGlowLight.GetBool() ? 0 : VK_GIF_NO_GLOW_LIGHT;
+	c.cacheParams3[1] |= glow ? VK_GIF_GLOW_LIGHTS : 0;
 	c.cacheParams3[1] |= vkgi.contact && !vkgi.referenceActive ? VK_GIF_CONTACT : 0;
 	c.cacheParams3[1] |= vkgi.mode == 2 ? VK_GIF_ONE_RAY : 0;
 	if ( view->giSurroundings ) {

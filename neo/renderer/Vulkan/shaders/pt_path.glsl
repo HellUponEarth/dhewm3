@@ -7,6 +7,7 @@
 layout( std430, set = 0, binding = 24 ) readonly buffer Reservoirs { Reservoir reservoirs[]; };
 
 #include "caustics.glsl"	// light ripples from water and glass
+#include "glow_lights.glsl"
 
 const float PT_HIT_BIAS = 0.5;		// world units off a hit surface for the next rays
 const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
@@ -54,6 +55,22 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 
 /*
 ====================
+HitGlow
+
+	The light of the glowing surfaces at a hit. Nobody else brings it: the rays pass their glow over (GIF_GLOW_LIGHTS)
+====================
+*/
+vec3 HitGlow( SceneHit h, inout uint state ) {
+	if ( ( gc.cacheParams3.y & GIF_GLOW_LIGHTS ) == 0u ) {
+		return vec3( 0.0 );
+	}
+	uint seed = state;
+	Rand( state );
+	return GlowLightingAt( h.position + h.normal * PT_HIT_BIAS, h.normal, seed );
+}
+
+/*
+====================
 MonitorCell
 
 	A wall that shares its cache cell with a monitor finds the monitor's light in it, which is far too bright for a reflection.
@@ -93,7 +110,7 @@ vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout 
 			return cached;
 		}
 	}
-	vec3 radiance = h.emissive + h.albedo * HitDirect( h, state );
+	vec3 radiance = h.emissive + h.albedo * ( HitDirect( h, state ) + HitGlow( h, state ) );
 	if ( bouncesLeft > 0 ) {
 		vec3 next = CosineDirection( h.normal, vec2( Rand( state ), Rand( state ) ) );
 		SceneHit h2;
@@ -106,7 +123,7 @@ vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout 
 			}
 			vec3 l2 = cached;
 			if ( !shaded ) {
-				l2 = h2.emissive + h2.albedo * HitDirect( h2, state );
+				l2 = h2.emissive + h2.albedo * ( HitDirect( h2, state ) + HitGlow( h2, state ) );
 				if ( ( pt.params.z & PT_VOLUMES ) != 0u ) {
 					l2 += h2.albedo * SampleIrradianceVolumes( h2.position, h2.normal, -next );
 				}

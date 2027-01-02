@@ -767,6 +767,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_fsr.cpp			# Code Modification - FSR Upscaling
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_denoiser.cpp		# Code Modification - AMD Denoiser
+	renderer/Vulkan/vk_glow.cpp		# Code Modification - Glow Lights
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_motion.cpp		# Code Modification - Vertex Motion Vectors
