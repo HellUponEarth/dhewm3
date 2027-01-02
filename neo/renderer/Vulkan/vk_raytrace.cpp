@@ -717,9 +717,6 @@ int VK_RT_AddPasses( int scenePass ) {
 	if ( !vkrt.builds.empty() || compacting || VK_Micromap_HasWork() ) {	// + HasWork
 		const bool async = r_vkAsyncBlas.GetBool() && vkr.asyncCompute && !VK_Micromap_HasWork();	// micromaps sample textures the graphics queue owns
 		blasPass = VK_Graph_AddPass( "BLAS builds", async ? VKQ_ASYNC : VKQ_GRAPHICS, VK_BlasPass, NULL );
-		if ( async ) {
-			VK_Graph_CountAsync( blasPass );
-		}
 		VK_Graph_DependsOn( blasPass, scenePass );
 	}
 	const int tlasPass = VK_Graph_AddPass( "TLAS build", VKQ_ASYNC, VK_TlasPass, NULL );

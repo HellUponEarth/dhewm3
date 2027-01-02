@@ -2401,12 +2401,12 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		}
 	}
 
-	// the world passes wait for this view's light tile pass: it uploads the lights and the lighting
-	// constants, and everything the earlier views read is done on the graphics queue by then
+	// the world passes wait for the uploads of this view, and everything the earlier views read is done on the
+	// graphics queue by then
 	const vkQueue_t worldQueue = r_vkGIAsync.GetBool() ? VKQ_ASYNC : VKQ_GRAPHICS;
 	const int worldPass = VK_Graph_AddPass( "GI world, fog", worldQueue, VK_GI_WorldPass, NULL );
 	vkgi.worldPass = worldPass;
-	VK_Graph_DependsOn( worldPass, in.lightTilePass );
+	VK_Graph_DependsOn( worldPass, in.readyPass );
 	VK_Graph_DependsOn( worldPass, in.tlasPass );
 	if ( !vkgi.particlePlaces.empty() ) {
 		vkgiSets.sets[GIP_PARTICLE_LIGHT] = VK_GI_ParticleSet( in.tlas );

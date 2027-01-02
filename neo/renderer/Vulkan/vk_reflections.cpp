@@ -159,6 +159,7 @@ static struct {
 	bool							historyFfx;			// AMD's denoiser has it
 	nvrhi::ITexture *				ffx;				// where AMD's denoiser leaves its result, NULL: our own does it
 	bool							swapPending;		// the last main view's results become the history
+	int								traceSpan, denoiseSpan;	// r_vkPassTimes
 } vkrf;
 
 /*
@@ -679,11 +680,17 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 	uint32_t tx = (uint32_t)( vkrf.traceWidth + 7 ) / 8;
 	uint32_t ty = (uint32_t)( vkrf.traceHeight + 7 ) / 8;
-	VK_Refl_Dispatch( cmd, RFP_TRACE, vkrfSets.sets[RFP_TRACE], tx, ty, 1 );
-	if ( vkrf.ffx ) {
-		VK_Denoiser_Dispatch( cmd, DENOISE_REFLECTIONS );
-	} else {
-		VK_Refl_Dispatch( cmd, RFP_RESOLVE, vkrfSets.sets[RFP_RESOLVE], tx, ty, 1 );
+	{
+		const idVkSpanTimer timer( cmd, vkrf.traceSpan );
+		VK_Refl_Dispatch( cmd, RFP_TRACE, vkrfSets.sets[RFP_TRACE], tx, ty, 1 );
+	}
+	{
+		const idVkSpanTimer timer( cmd, vkrf.denoiseSpan );
+		if ( vkrf.ffx ) {
+			VK_Denoiser_Dispatch( cmd, DENOISE_REFLECTIONS );
+		} else {
+			VK_Refl_Dispatch( cmd, RFP_RESOLVE, vkrfSets.sets[RFP_RESOLVE], tx, ty, 1 );
+		}
 	}
 	VK_Refl_Dispatch( cmd, RFP_APPLY, vkrfSets.sets[RFP_APPLY], ( vkrf.in.renderWidth + 7 ) / 8, ( vkrf.in.renderHeight + 7 ) / 8, 1 );
 	if ( vkrf.historyView && !vkrf.swapPending ) {	// + swapPending
@@ -830,6 +837,8 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		VK_Graph_DependsOn( probePass, worldPass );
 	}
 	vkrf.viewProbes = probes;
+	vkrf.traceSpan = vkrf.historyView ? VK_Graph_TakeDetailSpan( "  reflection rays" ) : -1;
+	vkrf.denoiseSpan = vkrf.historyView ? VK_Graph_TakeDetailSpan( "  reflection denoiser" ) : -1;
 	const int pass = VK_Graph_AddPass( "reflections", VKQ_GRAPHICS, VK_Refl_ViewPass, NULL );
 	VK_Graph_DependsOn( pass, in.tlasPass );
 	VK_Graph_DependsOn( pass, worldPass );
