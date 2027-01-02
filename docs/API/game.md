@@ -1206,6 +1206,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idEntityFx::Spawn( void )`
 - method `void idEntityFx::Start( int time )`
 - method `void idEntityFx::Stop( void )`
+- method `void idEntityFx::UpdateSpawnLight( int time )` The fire burst monsters teleport in with never lit the room
 - method `static idClass *idTeleporter::CreateInstance( void )` idTeleporter
 - method `virtual idTypeInfo *idTeleporter::GetType( void ) const` idTeleporter
 - method `void idTeleporter::Event_DoAction( idEntity *activator )` teleporters to this location

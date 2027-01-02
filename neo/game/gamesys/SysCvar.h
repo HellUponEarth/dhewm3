@@ -48,6 +48,7 @@ extern idCVar	g_skipParticles;
 extern idCVar	g_bloodEffects;
 extern idCVar	g_projectileLights;
 extern idCVar	g_plasmaLights;	// Code Modification - Plasma Bolt Light
+extern idCVar	g_spawnLights;	// Code Modification - Monster Spawn Light
 extern idCVar	g_doubleVision;
 extern idCVar	g_hitEffect;
 extern idCVar	g_muzzleFlash;

@@ -726,6 +726,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar g_skipFX`
 - variable `idCVar g_skipParticles`
 - variable `idCVar g_skipViewEffects` skip damage and other view effects
+- variable `idCVar g_spawnLights` brightness of the light the fire burst of a monster teleporting in throws into the room, 0 = no light as in the original game
 - variable `idCVar g_stopTime`
 - variable `idCVar g_tearMouse` test mode: hold the left mouse button and move it across a body to cut, hold the right one to grab and pull
 - variable `idCVar g_testDeath`
