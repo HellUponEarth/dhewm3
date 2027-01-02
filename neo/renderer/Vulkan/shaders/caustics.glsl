@@ -35,8 +35,16 @@ const vec4 CAUSTIC_WAVE[CAUSTIC_WAVES] = vec4[](
 // where the waves of glass stand
 const float CAUSTIC_STILL[CAUSTIC_WAVES] = float[]( 0.4, 2.9, 5.1, 1.3, 3.8, 0.9, 4.6, 2.2 );
 // The lamps are three times the size of their fixtures, for shadows that look soft (r_vkLampScale). A lamp that
-// large would smear every ripple away, so the ripples count a third of it.
+// large would smear every ripple away, so the ripples count a third of it, and a fifth behind glass, whose
+// ripples are finer.
 const float CAUSTIC_LAMP = 0.33;
+const float CAUSTIC_LAMP_GLASS = 0.08;
+// wave.x of a surface
+const float CAUSTIC_KIND_PANE = 0.0;
+const float CAUSTIC_KIND_WATER = 1.0;
+const float CAUSTIC_KIND_TUBE = 2.0;
+// the darkest that the light behind a tube gets, times the light without the tube
+const float CAUSTIC_TUBE_SHADOW = 0.45;
 
 /*
 ====================
@@ -72,15 +80,16 @@ float CausticPast( float c ) {
 CausticFocus
 
 	How many times the light without waves arrives, for light that left surface n at uv (in the rectangle, world units
-	from its middle; at: the same point in the world)
+	from its middle; at: the same point in the world). Per color: glass bends blue light more than red, which puts
+	the red and the blue line of a ripple side by side.
 	+ spread: how far a unit of slope has moved the light sideways by now
 	+ blur: the width that the lamp's size and the pixel's size smear the light over, both in world units
 ====================
 */
-float CausticFocus( int n, vec2 uv, vec3 at, float spread, float blur ) {
+vec3 CausticFocus( int n, vec2 uv, vec3 at, float spread, float blur ) {
 	float slope = lc.caustics.surfaces[n].boundsMin.w;
 	float longest = lc.caustics.surfaces[n].boundsMax.w;
-	bool moving = lc.caustics.surfaces[n].wave.x > 0.0;
+	bool moving = lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER;
 	vec3 h = vec3( 0.0 );		// xx, yy, xy of the height's second derivative, times spread
 	float variance = 0.0;
 	for ( int i = 0; i < CAUSTIC_WAVES; i++ ) {
@@ -114,9 +123,11 @@ float CausticFocus( int n, vec2 uv, vec3 at, float spread, float blur ) {
 			h += f;
 		}
 	}
-	float det = ( 1.0 - h.x ) * ( 1.0 - h.y ) - h.z * h.z;
+	// red, green, blue: how much more or less than the middle each is bent
+	vec3 bent = vec3( 1.0 ) + ( moving ? 0.0 : lc.caustics.params.z ) * vec3( -1.0, 0.0, 1.0 );
+	vec3 det = ( 1.0 - bent * h.x ) * ( 1.0 - bent * h.y ) - bent * bent * ( h.z * h.z );
 	// the lines of a ripple are as bright as the lamp is small; on average the light is what came
-	return min( 1.0 / max( abs( det ), 1e-3 ), lc.caustics.params.x ) / ( 1.0 + min( variance, 2.0 ) );
+	return min( 1.0 / max( abs( det ), vec3( 1e-3 ) ), vec3( lc.caustics.params.x ) ) / ( 1.0 + min( variance, 2.0 ) );
 }
 
 /*
@@ -144,18 +155,75 @@ bool CausticCrossing( int n, vec3 p, vec3 from, out vec3 at, out vec2 uv, out fl
 
 /*
 ====================
+CausticTube
+
+	What a glass tube or tank (surface n, around a line) made of a lamp's light on its way to p. Seen along its line it
+	is a lens: light that crossed it near the middle is turned towards the middle a little, light near its rim a lot.
+	Some way behind it that gathers the light into two bright lines, which meet in one at the focus; further on
+	the light has crossed over and spreads, and the tube leaves a soft shadow with a brighter heart.
+	As in CausticFocus the gain is taken where the light would have crossed a tube that doesn't bend it.
+====================
+*/
+vec3 CausticTube( int n, Light l, vec3 p, float footprint ) {
+	vec3 along = lc.caustics.surfaces[n].normal.xyz;
+	float radius = lc.caustics.surfaces[n].axisU.w;
+	vec3 way = p - l.origin.xyz;
+	vec3 lamp = l.origin.xyz - lc.caustics.surfaces[n].center.xyz;
+	// the view along the tube: a circle, and the light's way a line past its middle
+	vec3 wayAcross = way - along * dot( along, way );
+	vec3 lampAcross = lamp - along * dot( along, lamp );
+	float across = dot( wayAcross, wayAcross );
+	if ( across < 1.0 ) {
+		return vec3( 1.0 );		// light along the tube
+	}
+	float t = -dot( lampAcross, wayAcross ) / across;
+	if ( t <= 0.0 || t >= 1.0 ) {
+		return vec3( 1.0 );
+	}
+	vec3 nearest = lamp + way * t;
+	float height = dot( along, nearest );
+	float offset = length( nearest - along * height ) / radius;
+	float ends = lc.caustics.surfaces[n].axisV.w - abs( height );
+	across = sqrt( across );
+	float before = t * across;
+	float behind = across - before;
+	if ( offset >= 1.0 || ends <= 0.0 || before < radius || behind < radius ) {
+		return vec3( 1.0 );		// past it, or the lamp or p is inside
+	}
+	// a lens at its focus makes one point of a far lamp; of a near lamp further back
+	float spread = behind * before / across;
+	float rim = 1.0 - offset * offset;
+	float turn = spread * lc.caustics.surfaces[n].normal.w / ( rim * sqrt( rim ) );
+	// the lamp's size and the pixel's, as seen from where the light crossed: a line is at most as bright as they are small
+	float blur = ( CAUSTIC_LAMP_GLASS * l.origin.w * behind / before + footprint ) * before / across;
+	float soft = clamp( blur / radius, 0.02, 1.0 ) * turn * 1.5;
+	vec3 bent = turn * ( vec3( 1.0 ) + lc.caustics.params.z * vec3( -1.0, 0.0, 1.0 ) );
+	vec3 focus = inversesqrt( ( 1.0 - bent ) * ( 1.0 - bent ) + soft * soft );
+	// what crossed over lands beside the tube's shadow too, where this doesn't put it: not all of it is taken away
+	focus = clamp( focus, vec3( CAUSTIC_TUBE_SHADOW ), vec3( lc.caustics.params.x ) );
+	float strength = lc.caustics.surfaces[n].wave.w * clamp( ends * 0.25, 0.0, 1.0 ) * clamp( 2.0 - 2.0 * behind / lc.caustics.surfaces[n].wave.z, 0.0, 1.0 );
+	return mix( vec3( 1.0 ), focus, min( strength, 1.0 ) );
+}
+
+/*
+====================
 CausticThrough
 
 	What the surfaces that a lamp's light crossed on its way to p made of it: 1 = nothing, more = gathered here
 	+ near: CausticsNear( p ), footprint: the size of the pixel at p in world units
 ====================
 */
-float CausticThrough( Light l, vec3 p, uint near, float footprint ) {
-	float gain = 1.0;
+vec3 CausticThrough( Light l, vec3 p, uint near, float footprint ) {
+	vec3 gain = vec3( 1.0 );
+	bool crossed = false;
 	while ( near != 0u ) {
 		int n = findLSB( near );
 		near &= near - 1u;
 		float strength = lc.caustics.surfaces[n].wave.w;
+		if ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_TUBE ) {
+			gain *= CausticTube( n, l, p, footprint );
+			continue;
+		}
 		vec3 at;
 		vec2 uv;
 		float edge;
@@ -163,10 +231,14 @@ float CausticThrough( Light l, vec3 p, uint near, float footprint ) {
 			continue;
 		}
 		float behind = distance( at, p );
-		float blur = CAUSTIC_LAMP * l.origin.w * behind / max( distance( at, l.origin.xyz ), 1.0 ) + footprint;
-		float focus = CausticFocus( n, uv, at, behind * lc.caustics.surfaces[n].normal.w, blur );
+		float blur = ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER ? CAUSTIC_LAMP : CAUSTIC_LAMP_GLASS ) * l.origin.w * behind / max( distance( at, l.origin.xyz ), 1.0 ) + footprint;
+		vec3 focus = CausticFocus( n, uv, at, behind * lc.caustics.surfaces[n].normal.w, blur );
 		// the rectangle is wider than a pool that isn't one: no hard line where it ends
-		gain *= mix( 1.0, focus, clamp( edge * 0.25, 0.0, 1.0 ) * min( strength, 1.0 ) );
+		gain *= mix( vec3( 1.0 ), focus, clamp( edge * 0.25, 0.0, 1.0 ) * min( strength, 1.0 ) );
+		crossed = true;
+	}
+	if ( lc.caustics.params.w != 0.0 && ( crossed || gain != vec3( 1.0 ) ) ) {
+		return vec3( 3.0, 3.0 * max( gain.g - 1.0, 0.0 ), 0.0 );	// r_vkCausticsShow
 	}
 	return gain;
 }
@@ -175,8 +247,14 @@ float CausticThrough( Light l, vec3 p, uint near, float footprint ) {
 ====================
 CausticMirrored
 
-	The light that the surfaces near p mirror onto it from their lamps, times N.L: what a matt surface shows of it
-	once multiplied by its color. Linear light.
+	The light that the surfaces near p throw onto it from their lamps, times N.L: what a matt surface shows of it
+	once multiplied by its color. Linear light. Two kinds:
+	 - mirrored: the lamp is on p's side of the surface, and its mirror image behind the surface lights p;
+	 - window light: the lamp is on the other side of a pane that it lights, and p is where the lamp's own volume
+	   ends. id's lamps are boxes that end at the wall of their room, so a lit office throws no light through its
+	   window onto the dark corridor floor. The pane passes it on here, with its ripples. Where the lamp's own
+	   light does reach p, only what the window light is brighter by is added, so nothing is lit twice and
+	   there is no seam where the volume ends.
 	+ rayOrigin: p moved off its surface, for the shadow rays
 ====================
 */
@@ -185,8 +263,9 @@ vec3 CausticMirrored( vec3 p, vec3 normal, vec3 rayOrigin, uint near, float foot
 	while ( near != 0u ) {
 		int n = findLSB( near );
 		near &= near - 1u;
-		float straight = lc.caustics.surfaces[n].center.w;
-		if ( straight <= 0.0 ) {
+		float straight = lc.caustics.surfaces[n].center.w;	// 0 for tubes
+		float window = lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_PANE ? uintBitsToFloat( lc.caustics.counts.w ) * lc.caustics.surfaces[n].wave.w : 0.0;
+		if ( straight <= 0.0 && window <= 0.0 ) {
 			continue;
 		}
 		vec3 center = lc.caustics.surfaces[n].center.xyz;
@@ -199,10 +278,11 @@ vec3 CausticMirrored( vec3 p, vec3 normal, vec3 rayOrigin, uint near, float foot
 			}
 			Light l = lights[index];
 			float lampHeight = dot( mirror, l.origin.xyz - center );
-			if ( height * lampHeight <= 0.0 ) {
-				continue;	// the lamp is behind the surface: CausticThrough()
+			bool through = height * lampHeight <= 0.0;
+			if ( through ? window <= 0.0 : straight <= 0.0 ) {
+				continue;
 			}
-			vec3 image = l.origin.xyz - mirror * ( 2.0 * lampHeight );
+			vec3 image = through ? l.origin.xyz : l.origin.xyz - mirror * ( 2.0 * lampHeight );
 			vec3 at;
 			vec2 uv;
 			float edge;
@@ -223,11 +303,17 @@ vec3 CausticMirrored( vec3 p, vec3 normal, vec3 rayOrigin, uint near, float foot
 			// Schlick's Fresnel: little seen straight on, all of it at a flat angle
 			float cosine = abs( lampHeight ) / before;
 			float mirrored = straight + ( 1.0 - straight ) * pow( 1.0 - cosine, 5.0 );
+			mirrored = through ? window * ( 1.0 - min( mirrored, 1.0 ) ) : mirrored;
 			// the light image holds the lamp's light at the surface; from there it thins out on its way like any light
 			float thinned = ( l.flags & LIGHT_PARALLEL ) != 0u ? 1.0 : before * before / ( ( before + after ) * ( before + after ) );
-			float blur = CAUSTIC_LAMP * l.origin.w * after / before + footprint;
-			float focus = CausticFocus( n, uv, at, after * lc.caustics.surfaces[n].wave.z, blur );
-			light *= mirrored * thinned * focus * nl * clamp( edge * 0.25, 0.0, 1.0 );
+			float blur = ( lc.caustics.surfaces[n].wave.x == CAUSTIC_KIND_WATER ? CAUSTIC_LAMP : CAUSTIC_LAMP_GLASS ) * l.origin.w * after / before + footprint;
+			vec3 focus = CausticFocus( n, uv, at, after * ( through ? lc.caustics.surfaces[n].normal.w : lc.caustics.surfaces[n].wave.z ), blur );
+			light *= mirrored * thinned * focus * clamp( edge * 0.25, 0.0, 1.0 );
+			if ( through ) {
+				// what the lamp's own volume brings here is lit already, ripples and all (CausticThrough)
+				light = max( light - ToLinear( LightColorAt( l, p ) ), vec3( 0.0 ) );
+			}
+			light *= nl;
 			if ( max( light.r, max( light.g, light.b ) ) < 0.000004 ) {
 				continue;	// half an 8 bit step, as NEGLIGIBLE_LINEAR in lighting.comp: not worth a ray
 			}
@@ -236,7 +322,8 @@ vec3 CausticMirrored( vec3 p, vec3 normal, vec3 rayOrigin, uint near, float foot
 				vec3 off = at + mirror * ( height > 0.0 ? 0.5 : -0.5 );
 				float lit = TraceShadowMask( rayOrigin, off, RT_MASK_SHADOW );
 				if ( lit > 0.0 && lc.caustics.counts.z >= 2u && CastsShadows( l ) ) {
-					lit = TraceShadowMask( off, ShadowRayEnd( l, off, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );
+					vec3 lampSide = through ? at + mirror * ( height > 0.0 ? -0.5 : 0.5 ) : off;
+					lit = TraceShadowMask( lampSide, ShadowRayEnd( l, lampSide, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );
 				}
 				light *= lit;
 			}

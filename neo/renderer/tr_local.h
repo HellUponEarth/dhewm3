@@ -1442,6 +1442,7 @@ void	R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount );
 
 // Code Modification - Light Ripples: the light that water and window panes throw around them (Caustics.cpp)
 struct causticsView_s *R_Caustics_AddView( viewDef_t *viewDef );
+void	R_Caustics_List_f( const idCmdArgs &args );
 // End of Code Modification - Light Ripples
 
 // Code Modification - Visor: water drops and blood on the glass in front of the player's eyes (Visor.cpp).

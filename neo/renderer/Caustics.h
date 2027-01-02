@@ -18,9 +18,10 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 ===============================================================================
 
 	Light ripples (caustics): the moving net of light that water throws onto
-	the walls above it and the floor below it, and the faint bands and the
-	patch of light that a window pane leaves on what is behind and in front
-	of it.
+	the walls above it and the floor below it, the net of bright lines that
+	the uneven glass of a window leaves on what is behind it, the patch of
+	light that it mirrors onto what is in front of it, and the bright line
+	behind a glass tube or tank.
 
 	Tracing that light is expensive (see docs/Caustics.md), so normal play
 	works it out instead. A liquid surface or a pane is one flat rectangle
@@ -47,7 +48,9 @@ const int CAUSTICS_WAVES		= 8;	// wave trains of a surface. Mirrored in shaders/
 
 typedef enum {
 	CAUSTIC_WATER,				// level, its waves move
-	CAUSTIC_GLASS				// any direction, its waves are in the pane
+	CAUSTIC_GLASS,				// any direction, its waves are in the pane
+	CAUSTIC_TUBE				// a glass tube, tank or bell: a lens around a line. axis[2]: along it, extents[0]: the radius,
+								// extents[1]: half its length
 } causticType_t;
 
 typedef struct {
@@ -55,6 +58,7 @@ typedef struct {
 	idMat3				axis;			// [0], [1]: along the sides, [2]: the normal
 	float				extents[2];		// half sizes along axis[0] and axis[1]
 	causticType_t		type;
+	float				whole;			// 1, or the share of a pane that is left once it is broken
 } causticSurface_t;
 
 // what a view gets, in frame memory
