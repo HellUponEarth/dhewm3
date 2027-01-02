@@ -1899,6 +1899,9 @@ void R_InitCommands( void ) {
 	cmdSystem->AddCommand( "listRenderLightDefs", R_ListRenderLightDefs_f, CMD_FL_RENDERER, "lists the light defs" );
 	cmdSystem->AddCommand( "listModes", R_ListModes_f, CMD_FL_RENDERER, "lists all video modes" );
 	cmdSystem->AddCommand( "reloadSurface", R_ReloadSurface_f, CMD_FL_RENDERER, "reloads the decl and images for selected surface" );
+	// Code Modification - Light Ripples
+	cmdSystem->AddCommand( "listCaustics", R_Caustics_List_f, CMD_FL_RENDERER, "lists the liquid and glass surfaces of the level and whether they make light ripples" );
+	// End of Code Modification - Light Ripples
 }
 
 /*

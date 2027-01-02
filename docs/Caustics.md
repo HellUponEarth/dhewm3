@@ -1,8 +1,9 @@
 # Light ripples (caustics)
 
 Water throws a moving net of light onto the floor below it and a paler one onto the walls and
-ceiling above it. A window pane leaves faint bands in the light that passes through it and a soft
-patch of light on what stands in front of it. This page says how the engine makes both, what it
+ceiling above it. A window pane leaves uneven bands with faint colour edges in the light that passes through it, a
+soft patch of light on what stands in front of it, and it lets the lamps of its room light the
+floor and walls on its dark side (window light). This page says how the engine makes both, what it
 costs, where it falls short, and what tracing the same light would cost.
 
 ## How it works
@@ -11,8 +12,12 @@ Tracing this light needs many rays (see below), so normal play works it out inst
 
 1. **Finding the surfaces** (`renderer/Caustics.cpp`). Four times a second, or when the viewer has
    moved 64 units, the entities around the viewer are searched for liquids (liquid models, water
-   materials) and window panes (the same test the glass reflections use, `R_IsWindowPane`). Each
-   becomes one flat rectangle. The nearest `r_vkCausticsSurfaces` within `r_vkCausticsReach` go to
+   materials) and window panes (the same test the glass reflections use, `R_IsWindowPane`). A water
+   surface becomes one flat rectangle. A glass surface is split into its flat panes, up to six (a
+   booth with several windows, both faces of a thick pane; two faces at one place count once); what
+   has no flat pane but is round becomes a tube (pipes, tanks). A pane that is broken in part fades
+   by the share of it that is left. `listCaustics` prints what was found in the level and why the
+   rest was left out. The nearest `r_vkCausticsSurfaces` within `r_vkCausticsReach` go to
    the view. Surfaces behind the viewer count, because their light falls in front of it.
 2. **Handing them to the shaders** (`renderer/Vulkan/vk_caustics.cpp`). The rectangles, their wave
    settings and, for each, up to four lamps that reach it are written to the end of the lighting
@@ -25,7 +30,15 @@ Tracing this light needs many rays (see below), so normal play works it out inst
 4. **Light that is mirrored** (`CausticMirrored`). The lamp is mirrored in the rectangle; where the
    line from that image to the pixel crosses the rectangle, the same formula applies. This light is
    new, so it is checked with one shadow ray (`r_vkCausticsShadows`).
-5. Water with `r_liquidSim 1` adds the ripples that monsters, shots and the player leave: their
+5. **Window light** (in `CausticMirrored`). id's lamps end at the walls of their room, so a lit
+   office never lit the corridor in front of its window. For a pixel on the side of a pane away
+   from the lamp, the lamp's light is taken where the line to it crosses the pane, with the pane's
+   bands, and checked with a shadow ray that starts on the lamp's side of the glass. What the lamp
+   already gives that pixel directly is taken off, so nothing is lit twice and no edge shows where
+   the lamp's own volume ends. `r_vkCausticsWindowLight` scales it, 0 removes it.
+6. **Tubes** (`CausticTube`). A round tube or tank works as a cylinder lens: light that crosses it
+   gathers in a line behind it and thins beside it.
+7. Water with `r_liquidSim 1` adds the ripples that monsters, shots and the player leave: their
    curvature is read from the ripple texture and joins the waves.
 
 Both the normal renderer (`lighting.comp`) and the path traced mode (`pt_path.glsl`) call the same
@@ -37,7 +50,10 @@ two functions, so the look matches.
 |---|---|---|
 | `r_vkCaustics` | 1 | 0 = no light ripples, the picture as before |
 | `r_vkCausticsWater` | 1 | strength of the ripples of water, 0 = none |
-| `r_vkCausticsGlass` | 1 | strength of the bands of panes, 0 = none |
+| `r_vkCausticsGlass` | 1 | how uneven window glass is: 1 = clearly seen, 0.3 = faint as before, 0 = flat |
+| `r_vkCausticsGlassColor` | 1 | colour edges on the bands of glass, 0 = none |
+| `r_vkCausticsWindowLight` | 1 | light that lamps throw through a window onto its dark side, 0 = none, up to 4 |
+| `r_vkCausticsShow` | 0 | test: paints where light of panes and tubes lands |
 | `r_vkCausticsMirror` | 4 | strength of mirrored light. 1 = what physics gives (2 % off water, 8 % off glass), which is hard to see; 4 is a choice for looks |
 | `r_vkCausticsShadows` | 1 | shadow rays for mirrored light: 0 none (leaks through walls), 1, 2 |
 | `r_vkCausticsBrightest` | 4 | cap on how much a ripple may brighten a lamp |
@@ -59,14 +75,22 @@ with water or windows; measure it there with `r_vkCaustics 0` and `1`.
 
 ## Limits
 
-- A surface is one flat rectangle. A curved tank or a pane in pieces gets a rough fit.
+- A pane is a flat rectangle, a tube a straight cylinder. Bottles, bent pipes, small door
+  windows with several faces, telepad and fridge glass are not found (`listCaustics` names them).
+- Breakable panes have no model until the player has seen them once, so they join then.
+- Window light is new light in the picture. It is the one part of this that brightens dark
+  corridors; `r_vkCausticsWindowLight` is the slider for it.
+- Under the large ceiling panels of the levels the bands inside window light are soft blotches,
+  not sharp lines: a large lamp blurs them, as it does in reality. Sharp lines need a small lamp.
+- The light of a tube was too faint to make out in the cloud test pictures.
+- The flashlight through glass was not tested.
 - The waves are a formula, not the animated texture of the material, so the net does not line up
   wave by wave with what the surface shows.
 - A surface mirrors only lamps that are in the light list of the view. With bounce light off, a
   lamp that lights nothing in view is not in it.
 - Light through glass is subtle on purpose: old panes bend light very little.
 - Only the four strongest lamps of a surface are mirrored.
-- No colour split (rainbow edges), no caustics from curved objects such as bottles or pipes.
+- The colour split is three samples of the same formula, not a spectrum.
 
 ## What traced caustics would cost
 
@@ -91,3 +115,8 @@ Recommendation: the worked-out ripples for play, as built. If traced ones are wa
 and videos, option 1 behind a cvar for the path traced mode is the one to build, because it also
 handles curved glass and reuses the ray tracing structures we have; it is about a week of work and
 needs a real card to tune. These times are estimates from published figures, not measurements.
+
+For glass (looked at again for the window light): the answer is the same. Window glass in the
+levels is flat and lit by large panels, so traced light through it would give the same soft patch
+the formula gives, at the cost above. Traced caustics would only pay off for curved glass under
+small lamps, which the levels hardly have. Both modes therefore use the worked-out light.

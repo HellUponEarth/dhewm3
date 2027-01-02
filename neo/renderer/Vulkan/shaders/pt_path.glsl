@@ -190,7 +190,7 @@ void ReservoirLight( uint cellIndex, PTSurface s, vec3 origin, vec3 albedoD, ino
 		vec3 total, diff;
 		if ( EvalLight( l, s, total, diff ) ) {
 			// light ripples: the lamp's light crossed water or glass
-			float ripple = ( l.flags & LIGHT_AMBIENT ) == 0u ? CausticThrough( l, s.p, CausticsNear( s.p ), distance( s.p, lc.viewOrigin.xyz ) / max( lc.penumbra.x, 1.0 ) ) : 1.0;
+			vec3 ripple = ( l.flags & LIGHT_AMBIENT ) == 0u ? CausticThrough( l, s.p, CausticsNear( s.p ), distance( s.p, lc.viewOrigin.xyz ) / max( lc.penumbra.x, 1.0 ) ) : vec3( 1.0 );
 			total *= ripple;
 			diff *= ripple;
 			float visibility = 1.0;
