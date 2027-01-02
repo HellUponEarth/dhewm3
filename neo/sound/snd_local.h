@@ -448,6 +448,10 @@ public:
 	ALuint				echoSource;				// plays only the echo, with a pitch of its own; 0 = openalSource does it
 	bool				waveSend;				// the source goes through the equalizer of the baked waves
 	// End of Code Modification - Doppler and Sound Waves
+	// Code Modification - Blur over Distance
+	bool				IsSpeech( void ) const;	// somebody says something
+	bool				blurSend;				// the source goes through the reverb of far sounds
+	// End of Code Modification - Blur over Distance
 
 };
 

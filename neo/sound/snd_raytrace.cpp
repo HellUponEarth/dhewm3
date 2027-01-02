@@ -54,6 +54,18 @@ static idCVar s_rtUpdateHz( "s_rtUpdateHz", "20", CVAR_SOUND | CVAR_INTEGER | CV
 static idCVar s_waves( "s_waves", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced sound: low sounds bend around corners as waves, in levels baked with bakeSoundWaves; 0 = only rays" );
 
+// Costs one more reverb in OpenAL as soon as the first far sound plays, and the voices of sounds that used to be
+// silent at that distance. With 0 neither of them exists.
+static idCVar s_distanceBlur( "s_distanceBlur", "1", CVAR_SOUND | CVAR_FLOAT | CVAR_ARCHIVE,
+	"ray traced sound: the farther a sound travels, the less distinct it is, until only a low rumble is left; 2 = at half the distance, 0 = off", 0.0f, 4.0f );
+
+static const float	BLUR_CLEAR			= 6.0f;		// meters that a sound travels without any loss
+static const float	BLUR_CLEAR_VOICE	= 10.0f;	// what people say has to be understood across a room
+static const float	BLUR_RUMBLE			= 40.0f;	// meters until nothing but a rumble is left
+static const float	BLUR_REACH			= 2.0f;		// shots, screams and explosions carry this much farther than the original
+static const float	BLUR_FAR_VOLUME		= 0.3f;		// and this loud, falling to nothing at the end
+static const float	BLUR_LATE_GAIN		= 1.7f;		// makes the smeared part as loud as the clear one
+
 static const int	RT_COPY_TRIS		= 40000;	// copied from the renderer's models per update
 static const float	RT_ENTITY_RADIUS	= 3000.0f;	// Doom units; doors, machines etc. farther away are left out
 static const int	RT_MAX_CHANGES		= 16;		// a model that changes more often (falling glass, cloth) stops blocking sound
@@ -91,6 +103,8 @@ idSoundTracer::idSoundTracer( void ) {
 	jobWaves = false;
 	waveSlot = waveEffect = waveCenterSlot = waveCenterEffect = 0;
 	waveFailed = false;
+	blurSlot = blurEffect = 0;
+	blurFailed = false;
 	halves[0].listener.numRays = halves[1].listener.numRays = 0;
 	jobReady = false;
 	jobRays = jobBounces = jobSeed = 0;
@@ -558,6 +572,31 @@ bool idSoundTracer::WavesEnabled( void ) {
 
 /*
 ====================
+idSoundTracer::BlurEnabled
+====================
+*/
+bool idSoundTracer::BlurEnabled( void ) {
+	return s_rayTracing.GetBool() && s_rtOcclusion.GetBool() && s_distanceBlur.GetFloat() > 0.0f && idSoundSystemLocal::EFXAvailable > 0;
+}
+
+/*
+====================
+idSoundTracer::Reach
+
+	The original silences a sound at its maximum distance, often before it has lost much. Single sounds go on as a
+	rumble. Loops don't: a level holds hundreds of humming machines, and all of them at once would be a carpet of noise.
+====================
+*/
+float idSoundTracer::Reach( const idSoundChannel *chan ) {
+	const int clear = SSF_LOOPING | SSF_GLOBAL | SSF_NO_OCCLUSION | SSF_PRIVATE_SOUND | SSF_OMNIDIRECTIONAL;
+	if ( !BlurEnabled() || ( chan->parms.soundShaderFlags & clear ) || chan->IsSpeech() ) {
+		return chan->parms.maxDistance;
+	}
+	return chan->parms.maxDistance * BLUR_REACH;
+}
+
+/*
+====================
 FollowWave
 ====================
 */
@@ -856,7 +895,7 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 		const char *note = "";
 		channelAcoustics_t heard;
 		heard.gain = heard.gainHF = heard.pitch = heard.echoPitch = 1.0f;
-		heard.waveGain = 0.0f;
+		heard.waveGain = heard.blur = 0.0f;
 		for ( int j = 0; j < SOUND_MAX_CHANNELS; j++ ) {
 			const idSoundChannel &chan = e->channels[j];
 			if ( chan.triggerState && chan.soundShader ) {
@@ -864,15 +903,15 @@ void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
 				if ( chan.parms.soundShaderFlags & ( SSF_GLOBAL | SSF_NO_OCCLUSION ) ) {
 					note = ", plays through walls by its sound shader";
 				} else {
-					ChannelAcoustics( e, chan.parms.minDistance, chan.parms.maxDistance, heard );
+					ChannelAcoustics( e, &chan, chan.parms.maxDistance, heard );
 				}
 				break;
 			}
 		}
-		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f, heard at %.1f dB, treble %.1f dB, waves %.1f dB over %.1f m, pitch %.3f, echo %.3f%s%s  %s\n", i, e->realDistance,
+		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f, heard at %.1f dB, treble %.1f dB, waves %.1f dB over %.1f m, pitch %.3f, echo %.3f, blur %.0f%%%s%s  %s\n", i, e->realDistance,
 			p.direct[0], p.direct[1], p.direct[2], p.indirect[0], p.indirect[1], p.indirect[2],
 			20.0f * log10f( Max( 1e-4f, heard.gain ) ), 20.0f * log10f( Max( 1e-4f, heard.gain * heard.gainHF ) ),
-			20.0f * log10f( Max( 1e-4f, heard.waveGain ) ), e->acoustics.wave.weight > 0.0f ? e->acoustics.wave.dist : 0.0f, heard.pitch, heard.echoPitch,
+			20.0f * log10f( Max( 1e-4f, heard.waveGain ) ), e->acoustics.wave.weight > 0.0f ? e->acoustics.wave.dist : 0.0f, heard.pitch, heard.echoPitch, heard.blur * 100.0f,
 			e->portalBlocked ? ", door closed" : e->acoustics.window ? ", window" : "", note, name );
 	}
 }
@@ -903,14 +942,51 @@ static float DistanceFalloff( float distance, float minDistance, float maxDistan
 
 /*
 ====================
+FarFalloff
+
+	The original volume, and behind it the quiet rest that reaches on
+====================
+*/
+static float FarFalloff( float distance, float minDistance, float maxDistance, float reach ) {
+	const float original = DistanceFalloff( distance, minDistance, maxDistance );
+	if ( reach <= maxDistance || distance <= BLUR_CLEAR || distance >= reach ) {
+		return original;
+	}
+	const float rest = BLUR_FAR_VOLUME * idMath::Sqrt( 1.0f - distance / reach ) * Min( 1.0f, ( distance - BLUR_CLEAR ) / BLUR_CLEAR );
+	return Max( original, rest );
+}
+
+/*
+====================
+BlurOverDistance
+
+	What a sound loses on its way, by the meters it really travelled: first the crisp highs, then the sharp attacks
+	and the words, because more and more of it arrives over many ways at different times. The mixer plays that part
+	through a thick, dark reverb (SendBlur) instead of straight.
+====================
+*/
+static void BlurOverDistance( const idSoundChannel *chan, float way, channelAcoustics_t &out ) {
+	way *= s_distanceBlur.GetFloat();
+	if ( way <= BLUR_CLEAR || !idSoundTracer::BlurEnabled() ) {
+		return;
+	}
+	const float clear = chan->IsSpeech() ? BLUR_CLEAR_VOICE : BLUR_CLEAR;
+	const float t = idMath::ClampFloat( 0.0f, 1.0f, ( way - clear ) / ( BLUR_RUMBLE - clear ) );
+	out.gainHF *= powf( 10.0f, -2.0f * t );
+	out.blur = 0.99f * powf( t, 0.75f );
+}
+
+/*
+====================
 idSoundTracer::ChannelAcoustics
 
 	Two ways to the listener, each with the original falloff over its own distance: the straight one with what the
 	walls let through or what bends around them, and the one through the rooms (the portals the original sound
-	system follows) with what the rooms reflect. In the open this is exactly the original volume.
+	system follows) with what the rooms reflect. In the open this is the original volume, up to the distance where
+	FarFalloff takes over.
 ====================
 */
-void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float minDistance, float maxDistance, channelAcoustics_t &out ) const {
+void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, const idSoundChannel *chan, float maxDistance, channelAcoustics_t &out ) const {
 	// An open doorway passes on this much even when no ray of the listener finds the way. The level's portals
 	// also lead through windows, whose glass must not count as open.
 	static const float doorway[ACOUSTIC_BANDS] = { 0.10f, 0.05f, 0.015f };
@@ -920,14 +996,16 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	static const float earlyPart[ACOUSTIC_BANDS] = { 0.35f, 0.18f, 0.07f };
 
 	const acousticPath_t &p = emitter->acoustics.path;
-	const float straight = DistanceFalloff( emitter->realDistance, minDistance, maxDistance );
-	const float around = DistanceFalloff( emitter->distance, minDistance, maxDistance );
+	const float minDistance = chan->parms.minDistance;
+	const float reach = Reach( chan ) * ( maxDistance / Max( 0.01f, chan->parms.maxDistance ) );		// slow motion shortens it
+	const float straight = FarFalloff( emitter->realDistance, minDistance, maxDistance, reach );
+	const float around = FarFalloff( emitter->distance, minDistance, maxDistance, reach );
 	const bool otherRoom = emitter->distance != emitter->realDistance;
 
 	out.volume = Max( straight, around );
 	out.gain = out.gainHF = 1.0f;
 	out.useDir = false;
-	out.waveGain = 0.0f;
+	out.waveGain = out.blur = 0.0f;
 	out.pitch = out.echoPitch = 1.0f;
 
 	const idSoundWorldLocal *world = emitter->soundWorld;
@@ -938,7 +1016,11 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 		out.pitch = Doppler_Pitch( world->listenerMotion, toSource, emitter->motion, -toSource );
 		out.echoPitch = Doppler_Pitch( world->listenerMotion, p.indirectDir, emitter->motion, p.indirectLeave );
 	}
-	if ( out.volume <= 0.0f || p.direct[ACOUSTIC_HIGH] >= 0.999f ) {
+	if ( out.volume <= 0.0f ) {
+		return;
+	}
+	if ( p.direct[ACOUSTIC_HIGH] >= 0.999f ) {
+		BlurOverDistance( chan, emitter->realDistance, out );
 		return;
 	}
 	const float scale = 1.0f / ( out.volume * out.volume );
@@ -957,7 +1039,7 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 	}
 	float waveEnergy = 0.0f;
 	if ( useWaves ) {
-		waveEnergy = Square( Min( wave.gain, 1.41f ) * DistanceFalloff( wave.dist, minDistance, maxDistance ) / out.volume );
+		waveEnergy = Square( Min( wave.gain, 1.41f ) * FarFalloff( wave.dist, minDistance, maxDistance, reach ) / out.volume );
 	}
 
 	float energy[ACOUSTIC_BANDS];
@@ -1014,6 +1096,20 @@ void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float 
 		}
 	}
 	out.useDir = out.dir.Normalize() > 1e-6f;
+
+	// every way counts by how much of the sound it brings
+	const float bent = reflectedMid + doorwayMid;
+	const float wavesMid = more > 0.0f ? more * wave.weight : 0.0f;
+	const float sum = directMid + bent + wavesMid;
+	float way = emitter->realDistance;
+	if ( sum > 1e-8f ) {
+		way = directMid * emitter->realDistance + bent * emitter->distance;
+		if ( wavesMid > 0.0f ) {
+			way += wavesMid * wave.dist;		// holds nothing without waves
+		}
+		way /= sum;
+	}
+	BlurOverDistance( chan, way, out );
 }
 
 /*
@@ -1202,6 +1298,67 @@ bool idSoundTracer::SendWaves( ALuint source, float gain ) {
 
 /*
 ====================
+idSoundTracer::SendBlur
+
+	The smeared part of a far sound. A reverb without single echoes: it only pulls the sound apart in time, so beats
+	and words run into each other. All far sounds share it.
+====================
+*/
+bool idSoundTracer::SendBlur( ALuint source, float gain, float gainHF ) {
+	if ( !blurSlot && !blurFailed && gain > 0.0f ) {
+		ALCint sends = 0;
+		alcGetIntegerv( soundSystemLocal.openalDevice, ALC_MAX_AUXILIARY_SENDS, 1, &sends );
+		alGetError();
+		if ( sends >= 3 ) {
+			static const struct { ALenum name; float value; } settings[] = {
+				{ AL_EAXREVERB_DENSITY, 1.0f }, { AL_EAXREVERB_DIFFUSION, 1.0f }, { AL_EAXREVERB_GAIN, 1.0f },
+				{ AL_EAXREVERB_GAINHF, 0.25f }, { AL_EAXREVERB_HFREFERENCE, 2500.0f },
+				{ AL_EAXREVERB_DECAY_TIME, 1.4f }, { AL_EAXREVERB_DECAY_HFRATIO, 0.5f }, { AL_EAXREVERB_DECAY_LFRATIO, 1.0f },
+				{ AL_EAXREVERB_REFLECTIONS_GAIN, 0.0f }, { AL_EAXREVERB_REFLECTIONS_DELAY, 0.0f },
+				{ AL_EAXREVERB_LATE_REVERB_GAIN, BLUR_LATE_GAIN }, { AL_EAXREVERB_LATE_REVERB_DELAY, 0.0f }
+			};
+			soundSystemLocal.alGenEffects( 1, &blurEffect );
+			soundSystemLocal.alGenAuxiliaryEffectSlots( 1, &blurSlot );
+			soundSystemLocal.alEffecti( blurEffect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB );
+			for ( int i = 0; i < (int)( sizeof( settings ) / sizeof( settings[0] ) ); i++ ) {
+				soundSystemLocal.alEffectf( blurEffect, settings[i].name, settings[i].value );
+			}
+			soundSystemLocal.alAuxiliaryEffectSloti( blurSlot, AL_EFFECTSLOT_EFFECT, blurEffect );
+		}
+		if ( sends < 3 || alGetError() != AL_NO_ERROR ) {
+			common->Warning( "Blur over distance: this OpenAL has no third effect for it, far sounds only lose their highs" );
+			FreeBlurEffect();
+			blurFailed = true;
+		}
+	}
+	if ( !blurSlot || gain <= 0.0f ) {
+		alSource3i( source, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 2, AL_FILTER_NULL );
+		return false;
+	}
+	SetFilter( gain, gainHF );
+	alSource3i( source, AL_AUXILIARY_SEND_FILTER, blurSlot, 2, filter );
+	return true;
+}
+
+/*
+====================
+idSoundTracer::FreeBlurEffect
+====================
+*/
+void idSoundTracer::FreeBlurEffect( void ) {
+	if ( blurSlot ) {
+		soundSystemLocal.alAuxiliaryEffectSloti( blurSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+		soundSystemLocal.alDeleteAuxiliaryEffectSlots( 1, &blurSlot );
+		blurSlot = 0;
+	}
+	if ( blurEffect ) {
+		soundSystemLocal.alDeleteEffects( 1, &blurEffect );
+		blurEffect = 0;
+	}
+}
+
+/*
+====================
 idSoundTracer::FreeWaveEffect
 ====================
 */
@@ -1257,6 +1414,7 @@ idSoundTracer::FreeAL
 ====================
 */
 void idSoundTracer::FreeAL( void ) {
+	FreeBlurEffect();
 	FreeWaveEffect();
 	if ( filter ) {
 		soundSystemLocal.alDeleteFilters( 1, &filter );

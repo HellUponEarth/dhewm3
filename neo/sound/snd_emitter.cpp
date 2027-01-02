@@ -178,16 +178,7 @@ float idSoundWorldLocal::HushDb( idSoundEmitterLocal *sound, const idSoundChanne
 	} else {
 		db = hush.FadeDbAt44kHz( current44kHz );
 	}
-	if ( db == 0.0f || !chan->leadinSample ) {
-		return 0.0f;
-	}
-	static const char * const speech[] = { "/vo/", "/voc/", "/voices/", "/video/", "/cinematics/" };
-	for ( int i = 0; i < (int)( sizeof( speech ) / sizeof( speech[0] ) ); i++ ) {
-		if ( chan->leadinSample->name.Find( speech[i], false ) >= 0 ) {
-			return 0.0f;
-		}
-	}
-	return db;
+	return db == 0.0f || !chan->leadinSample || chan->IsSpeech() ? 0.0f : db;
 }
 // End of Code Modification - Horror Director
 
@@ -276,6 +267,7 @@ void idSoundChannel::Clear( void ) {
 	// Code Modification - Doppler and Sound Waves
 	echoSource = 0;
 	waveSend = false;
+	blurSend = false;	// Code Modification - Blur over Distance
 	// End of Code Modification - Doppler and Sound Waves
 	for( j = 0; j < 6; j++ ) {
 		lastV[j] = 0.0f;
@@ -316,6 +308,25 @@ void idSoundChannel::Stop( void ) {
 	}
 }
 
+// Code Modification - Blur over Distance
+/*
+===================
+idSoundChannel::IsSpeech
+
+	The sound shaders don't tell voices from other sounds, but id keeps the recordings in folders of their own
+===================
+*/
+bool idSoundChannel::IsSpeech( void ) const {
+	static const char * const speech[] = { "/vo/", "/voc/", "/voices/", "/video/", "/cinematics/" };
+	for ( int i = 0; leadinSample && i < (int)( sizeof( speech ) / sizeof( speech[0] ) ); i++ ) {
+		if ( leadinSample->name.Find( speech[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Blur over Distance
+
 /*
 ===================
 idSoundChannel::ALStop
@@ -335,6 +346,12 @@ void idSoundChannel::ALStop( void ) {
 			waveSend = false;
 		}
 		// End of Code Modification - Doppler and Sound Waves
+		// Code Modification - Blur over Distance
+		if ( blurSend ) {
+			alSource3i( openalSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 2, AL_FILTER_NULL );
+			blurSend = false;
+		}
+		// End of Code Modification - Blur over Distance
 		soundSystemLocal.FreeOpenALSource( openalSource );
 	}
 
@@ -647,9 +664,12 @@ void idSoundEmitterLocal::Spatialize( idVec3 listenerPos, int listenerArea, idRe
 		if ( !chan->triggerState ) {
 			continue;
 		}
-		if ( chan->parms.maxDistance > maxDistance ) {
-			maxDistance = chan->parms.maxDistance;
+		// Code Modification - Blur over Distance: single sounds carry farther, menus have no listener entity and stay as they are
+		const float reach = soundWorld->listenerPrivateId > 0 ? idSoundTracer::Reach( chan ) : chan->parms.maxDistance;
+		if ( reach > maxDistance ) {
+			maxDistance = reach;
 		}
+		// End of Code Modification - Blur over Distance
 	}
 
 	//

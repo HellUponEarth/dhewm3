@@ -2436,6 +2436,17 @@ static void DrawAudioOptionsMenu()
 	AddTooltip( "s_waves" );
 	AddDescrTooltip( "Growls, machines and explosions bend around corners like real sound waves.\nOnly in levels that were baked with the console command bakeSoundWaves, and only with ray traced sound." );
 
+	// Code Modification - Blur over Distance
+	float distanceBlur = cvarSystem->GetCVarFloat( "s_distanceBlur" );
+	ImGui::BeginDisabled( !rayTracedSound );
+	if ( NamedSliderFloat( "Blur over distance", &distanceBlur, 0.0f, 4.0f, distanceBlur > 0.0f ? "%.1f" : "Off", ImGuiSliderFlags_AlwaysClamp ) ) {
+		cvarSystem->SetCVarFloat( "s_distanceBlur", distanceBlur );
+	}
+	ImGui::EndDisabled();
+	AddTooltip( "s_distanceBlur" );
+	AddDescrTooltip( "The farther a sound travels to you, the less distinct it gets, until only a low rumble is left.\nHigher blurs sooner. Needs ray traced sound." );
+	// End of Code Modification - Blur over Distance
+
 	float doppler = cvarSystem->GetCVarFloat( "s_doppler" );
 	if ( NamedSliderFloat( "Doppler effect", &doppler, 0.0f, 5.0f, doppler > 0.0f ? "%.1f" : "Off", ImGuiSliderFlags_AlwaysClamp ) ) {
 		cvarSystem->SetCVarFloat( "s_doppler", doppler );

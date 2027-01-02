@@ -1838,7 +1838,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	channelAcoustics_t acoustics;
 	acoustics.gain = acoustics.gainHF = 1.0f;
 	acoustics.pitch = acoustics.echoPitch = 1.0f;
-	acoustics.waveGain = 0.0f;
+	acoustics.waveGain = acoustics.blur = 0.0f;
 	// End of Code Modification - Ray Traced Sound
 	if ( !global ) {
 		float	dlen;
@@ -1855,7 +1855,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 
 		// Code Modification - Ray Traced Sound: walls, corners and the way through the rooms decide instead
 		if ( tracer && sound->acoustics.valid && !noOcclusion ) {
-			tracer->ChannelAcoustics( sound, mind, maxd, acoustics );
+			tracer->ChannelAcoustics( sound, chan, maxd, acoustics );
 			volume *= acoustics.volume;
 			if ( acoustics.useDir ) {
 				spatializedOriginInMeters = listenerPos + acoustics.dir * Max( 0.5f, sound->realDistance );
@@ -2008,6 +2008,20 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 				chan->echoSource = soundSystemLocal.AllocEchoSource( chan );
 			}
 			// End of Code Modification - Doppler and Sound Waves
+
+			// Code Modification - Blur over Distance: what is smeared leaves the straight sound
+			if ( tracer && ( acoustics.blur > 0.0f || chan->blurSend ) && idSoundSystemLocal::EFXAvailable > 0 ) {
+				const bool suit = idSoundSystemLocal::useEFXReverb && enviroSuitActive;
+				const float all = Min( 1.0f, idMath::Sqrt( Square( acoustics.gain ) + Square( acoustics.waveGain ) ) );
+				chan->blurSend = tracer->SendBlur( chan->openalSource, acoustics.blur * all * ( suit ? 0.718208f : 1.0f ),
+					acoustics.gainHF * ( suit ? 0.266073f : 1.0f ) );
+				if ( chan->blurSend ) {
+					const float clear = idMath::Sqrt( 1.0f - Square( acoustics.blur ) );
+					acoustics.gain *= clear;
+					acoustics.waveGain *= clear;
+				}
+			}
+			// End of Code Modification - Blur over Distance
 
 			// Code Modification - Ray Traced Sound: the filters of this channel, on top of the environment suit's
 			const bool filtered = acoustics.gain < 1.0f || acoustics.gainHF < 1.0f;

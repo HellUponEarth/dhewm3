@@ -114,7 +114,7 @@ bool idSoundSystemLocal::alOutputModeAvailable = false;
 idSoundSystemLocal	soundSystemLocal;
 idSoundSystem	*soundSystem  = &soundSystemLocal;
 
-enum { D3_ALC_ATTRLIST_LEN = 6 }; // currently we set at most two setting-pairs + terminating 0, 0
+enum { D3_ALC_ATTRLIST_LEN = 8 }; // currently we set at most three setting-pairs + terminating 0, 0
 
 static ALCint cvarToAlcBoolish( const idCVar& cvar )
 {
@@ -139,6 +139,10 @@ static void SetAlcAttrList( ALCint attrList[D3_ALC_ATTRLIST_LEN] )
 		attrList[idx++] = ALC_OUTPUT_LIMITER_SOFT;
 		attrList[idx++] = cvarToAlcBoolish( idSoundSystemLocal::s_alOutputLimiter );
 	}
+	// Code Modification - Blur over Distance: room echo, baked waves and blur, the default is only two
+	attrList[idx++] = ALC_MAX_AUXILIARY_SENDS;
+	attrList[idx++] = 3;
+	// End of Code Modification - Blur over Distance
 	// terminating 0, 0
 	attrList[idx++] = 0;
 	attrList[idx++] = 0;
