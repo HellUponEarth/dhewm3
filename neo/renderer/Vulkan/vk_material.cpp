@@ -35,6 +35,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 idCVar r_vkMaterialShine( "r_vkMaterialShine", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"materials without a roughness map get their roughness from the specular map, and distant bumps stop glittering; "
 	"0 = every original material reflects like a mirror" );
+idCVar r_vkPTMetalShine( "r_vkPTMetalShine", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much smoother than its maps say clean metal is in the path traced mode, so that it mirrors lamps and signs; 0 = as the maps say", 0.0f, 1.0f );
 idCVar r_vkVRCS( "r_vkVRCS", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: variable rate compute shading of the material pass (coarse rates on low contrast, dark "
 	"or fast moving tiles); 0 shades every pixel" );
@@ -764,6 +766,10 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.materialParms.streamFlags = VK_Stream_BeginView( VK_Backend_IsHistoryView() );
 	vkm.materialParms.streamFlags |= r_vkMaterialShine.GetBool() ? 2 : 0;
 	vkm.materialParms.streamFlags |= frost ? 4 : 0;	// MATERIAL_FROST
+	// only where a path traced picture mirrors with it; by last frame's load, like the glowing surfaces
+	if ( VK_PT_Wanted() && VK_GI_Active() ) {
+		vkm.materialParms.streamFlags |= idMath::Ftoi( idMath::ClampFloat( 0.0f, 1.0f, r_vkPTMetalShine.GetFloat() ) * 255.0f ) << 16;
+	}
 	vkm.materialParms.textureDetail = VK_Fsr_TextureDetail();
 	VK_EnsureMaterialSets();
 

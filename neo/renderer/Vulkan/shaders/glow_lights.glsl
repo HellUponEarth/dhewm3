@@ -14,6 +14,7 @@ struct GlowConstants {
 	uvec4	counts;			// places in the list, surfaces, lamps, frame
 	vec4	light;			// x: strength, y: no lamp nearer than this leaves a triangle all of it, z: most light of one sample, w: most history
 	uvec4	samples;		// x: triangles a pixel looks at, y: neighbors it asks, z: GLOW_* flags, w: unused
+	vec4	own;			// x: strength of a screen whose lamp is out, over that of other screens, yzw: unused
 };
 
 struct GlowTriangle {

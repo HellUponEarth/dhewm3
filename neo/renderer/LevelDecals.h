@@ -14,6 +14,8 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 #ifndef __LEVELDECALS_H__
 #define __LEVELDECALS_H__
 
+#include "renderer/DecalVolumes.h"
+
 /*
 ===============================================================================
 
@@ -30,6 +32,9 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 	four deep. The ones above that are drawn as meshes, and so are curved ones
 	and whatever covers them.
 
+	The rays of the bounce light and the reflections have no pixel. For them
+	each flat piece is a box as well, like those of DecalVolumes.h.
+
 ===============================================================================
 */
 
@@ -42,6 +47,8 @@ typedef struct {
 	idBounds	bounds;
 	float		s[4], t[4];		// dot( row, vec4( position, 1 ) ), world space
 	float		plane[4];		// the normal points out of the wall
+	bool		flat;			// s, t and plane hold for all of it
+	idVec2		st[2];			// smallest and largest texture coordinates
 } levelDecalPiece_t;
 
 /*
@@ -63,9 +70,17 @@ public:
 	const levelDecalPiece_t *	Find( const srfTriangles_t *tri, int &numPieces ) const;
 	void						PrintStats( void ) const;
 
+	// The boxes for the rays. They are all there is until the next level, which has another id. The materials are counted
+	// from the end of the table that both kinds of boxes share: the first one is MAX_DECAL_MATERIALS - 1.
+	uint32_t					RayId( void ) const { return rayId; }
+	const idList<decalVolume_t> &	RayVolumes( void ) const { return rayVolumes; }
+	const idList<decalBox_t> &	RayBoxes( void ) const { return rayBoxes; }
+	const idList<const idMaterial *> &	RayMaterials( void ) const { return rayMaterials; }
+
 private:
 	typedef struct {
 		const srfTriangles_t *	tri;
+		const idMaterial *		material;
 		int						numIndexes;
 		int						firstPiece;
 		int						numPieces;
@@ -75,7 +90,13 @@ private:
 	idHashIndex					hash;
 	idList<levelDecalPiece_t>	pieces;
 
-	void						AddSurface( const srfTriangles_t *tri, bool numbers );
+	uint32_t					rayId = 0;
+	idList<decalVolume_t>		rayVolumes;
+	idList<decalBox_t>			rayBoxes;	// the same indexes
+	idList<const idMaterial *>	rayMaterials;
+
+	void						AddSurface( const modelSurface_t *surf, bool numbers );
+	void						AddRayVolumes( void );
 	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
 };
 

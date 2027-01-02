@@ -84,9 +84,14 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 		}
 		uint m = v.info & DECAL_MATERIAL_MASK;
 		vec2 st;
+		vec4 covers = vec4( 0.0, 0.0, 1.0, 1.0 );
+		if ( ( v.info & ( DECAL_BODY | DECAL_LEVEL ) ) == DECAL_LEVEL ) {
+			covers = unpackUnorm4x8( uint( v.startTime ) );
+			v.startTime = rd.dc.time;
+		}
 		vec4 color = DecalColor( v, rd.materials.materials[m].start, rd.materials.materials[m].end, rd.materials.materials[m].stayTime,
 			rd.materials.materials[m].fadeTime, p, -dot( face, v.z.xyz / max( length( v.z.xyz ), 1e-12 ) ), rd.dc.slices.z, rd.dc.time, st );
-		if ( st.x < 0.0 ) {
+		if ( st.x < 0.0 || any( lessThan( st, covers.xy ) ) || any( greaterThan( st, covers.zw ) ) ) {
 			continue;
 		}
 		uint flags = rd.materials.materials[m].surface.flags;

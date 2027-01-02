@@ -31,6 +31,7 @@ void main() {
 	}
 	PTSurface s = LoadSurface( pixel );
 	vec3 emissive = ToLinear( texelFetch( gEmissive, pixel, 0 ).rgb );
+	emissive *= GlowBright( emissive );
 	if ( s.unlit ) {
 		imageStore( litImage, pixel, vec4( emissive, 1.0 ) );
 		return;

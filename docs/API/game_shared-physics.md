@@ -66,6 +66,8 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float joltFigureBody_t::linearFriction`
 - member `float joltFigureBody_t::mass`
 - member `idMat3 joltFigureBody_t::axis`
+- member `idVec3 joltFigureBody_t::angular` velocity before the step
+- member `idVec3 joltFigureBody_t::linear` velocity before the step
 - member `idVec3 joltFigureBody_t::origin` what Jolt has
 - member `int joltFigureBody_t::handle`
 - struct `struct joltFigureJoint_t`
@@ -95,6 +97,7 @@ Made by tools/api/api.py, see [README](README.md).
 
 - function `static float Reach( const idClipModel *clip, const idVec3 &middle, const idVec3 &dir )` How far a trace model reaches from its middle in this direction (unit length)
 - constant `static const float MAX_MOVE_PER_FRAME` farther than this in one frame (units) is a teleport and must not kick everything on its way
+- constant `static const float MAX_WALKER_SPEED` players and monsters faster than this (units per second) were put there, too: a short teleport threw what stood near
 - constant `static const float SQUEEZE_DEPTH` how deep a mover presses something into the world (units) before it counts as stuck, and through how many others
 - constant `static const int IDLE_FRAMES` Nearly everything in a level just stands there. What doesn't think is looked at once in so many frames, that is soon enough to notice that a script hid or moved it.
 - constant `static const int JOLT_PROXY_CONTENTS` what rigid bodies collide with: the same as the rigid body clip masks of the game's moveables
@@ -110,6 +113,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `static bool idJoltWorld::GoesThroughWall( const idEntity *self, const idClipModel *clip, const idVec3 &oldOrigin, const idMat3 &oldAxis, const idVec3 &origin, const idMat3 &axis )` the middle of the clip model gets behind the world or something fixed on this way. Surfaces only hold what comes from the front, so Jolt must not press anything through: it would fall out of the level
 - method `static bool idJoltWorld::IsSimulated( const idEntity *ent )` Jolt moves this entity, so it already felt every hit
 - method `static bool idJoltWorld::IsSqueezed( const idEntity *ent, const idEntity *pusher, const idVec3 &newOrigin, const idMat3 &newAxis )` Compares the room between the pusher and what doesn't give way, on a line through the middle of each part, with the size of the part. Clip models would not do: what lies on the floor always sinks into it a little.
+- method `static float idJoltWorld::HitOther( idEntity *self, int id, idEntity *other, const trace_t &collision, const idVec3 &linear, const idVec3 &angular, float speed, float bouncyness )` The same impulse as CollisionImpulse. For Jolt a player or monster is a body of endless mass that follows them, so Jolt's speed also counts what they did themselves: a player who jumped on a resting crate of 15,000 kg was hit by it with the speed of the own fall, and thrown across the level. Only the way self moved counts, and both masses.
 - method `static idEntity *idJoltWorld::EntityFromUserData( int userData )`
 - method `static int idJoltWorld::EntityUserData( const idEntity *ent )`
 - method `void idJoltWorld::BeginMap( void )` after the map's collision models were loaded / before they are freed

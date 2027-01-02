@@ -18,7 +18,7 @@ struct PTConstants {
 	uvec4	denoise2;	// x: most frames of history, y: a-trous iterations, z: unused, w: unused
 	// path reuse (pt_reuse_*.comp)
 	uvec4	reuse;		// x: REUSE_* flags, y: neighbors, z: most samples kept from last frame, w: frames between checks of a kept path
-	vec4	reuse2;		// x: least roughness and y: least distance of a hit that is shared, z: radius (pixels), w: unused
+	vec4	reuse2;		// x: least roughness and y: least distance of a hit that is shared, z: radius (pixels), w: r_vkPTMetalMirror
 	vec4	prevInvRows[3];		// last frame's lc.invRows, lc.w0 and lc.viewOrigin
 	vec4	prevW0;
 	vec4	prevViewOrigin;
@@ -28,7 +28,7 @@ struct PTConstants {
 	// paired path reuse (pt_pair_*.comp)
 	uvec4	pair;		// x: PAIR_* flags, y: partners of a cell, z: unused, w: unused
 	vec4	pair2;		// x: footprint of a ray in pixel footprints that allows a reconnection, y: least history where paths repeat,
-						// z: how fast repeats lower the history (exponent), w: unused
+						// z: how fast repeats lower the history (exponent), w: r_vkPTGlowBright
 	uvec4	links[PT_MAX_LINKS];	// a pairing table: x: first entry in pairLinks, y: its width, z: offset x | y << 16, w: turn (0 - 7)
 	vec4	lostMins;			// with PT_LOST_LIGHTS: the box around the lights that went out in this frame
 	vec4	lostMaxs;
@@ -174,6 +174,18 @@ struct PTSurface {
 
 /*
 ====================
+GlowBright
+
+	How much brighter than its picture a glowing surface looks. A picture ends at white, where a sign looked like painted
+	metal; above it the bloom gives it a halo. Dim parts stay, or the dark frame of a panel would turn grey.
+====================
+*/
+float GlowBright( vec3 emissive ) {
+	return mix( 1.0, pt.pair2.w, smoothstep( 0.02, 0.35, max( emissive.r, max( emissive.g, emissive.b ) ) ) );
+}
+
+/*
+====================
 DiffuseAlbedo
 
 	The share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
@@ -200,7 +212,12 @@ vec3 SpecularF0( PTSurface s ) {
 	if ( s.eye ) {
 		return vec3( EYE_F0 );
 	}
-	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );
+	if ( !s.pbr ) {
+		return ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );
+	}
+	// the remade metals keep id's dark paint as their color and would mirror 2 to 5 percent, real metal mirrors over half
+	vec3 metal = s.albedo * pow( clamp( max( s.albedo.r, max( s.albedo.g, s.albedo.b ) ), 1e-4, 1.0 ), -pt.reuse2.w );
+	return mix( vec3( 0.04 ), metal, s.metalness );
 }
 
 #ifndef PT_NO_LIGHTS

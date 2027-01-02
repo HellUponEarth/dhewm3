@@ -570,6 +570,24 @@ extern idCVar r_vkGlowLights;
 
 /*
 ====================
+R_IsStandInLamp
+
+	The relit levels have a small lamp at every sign, panel and screen, named d3r_glow_* and d3r_screen_*. Names stay in the
+	game code, but those lamps are all made alike: a round light without an offset, with the plainest light image and up to
+	112 units of reach. The guide lamps have fixtures of their own and are 16, 32 or 64. A few of id's lamps look the same,
+	so a glowing surface has to be right there as well (VK_Glow_TakeLamps in vk_glow.cpp).
+====================
+*/
+static bool R_IsStandInLamp( const idRenderLightLocal *light ) {
+	static const idStr image( "lights/biground1" );
+	const renderLight_t &parms = light->parms;
+	const float r = parms.lightRadius.x;
+	return parms.pointLight && r == parms.lightRadius.y && r == parms.lightRadius.z && r < 113.0f
+		&& r != 16.0f && r != 32.0f && r != 64.0f && parms.lightCenter == vec3_origin && image.Icmp( light->lightShader->GetName() ) == 0;
+}
+
+/*
+====================
 R_AddGlowLamps
 
 	The light entities around the view, for the glowing surfaces that must not light a spot a second time (vk_glow.cpp).
@@ -606,6 +624,8 @@ static void R_AddGlowLamps( viewDef_t *view, const idList<idRenderLightLocal *> 
 			continue;
 		}
 		glowLamp_t &lamp = lamps[num++];
+		lamp.light = light;
+		lamp.standIn = R_IsStandInLamp( light );
 		lamp.origin = idVec4( light->globalLightOrigin.x, light->globalLightOrigin.y, light->globalLightOrigin.z, 0.0f );
 		const float scale = lit ? idMath::InvSqrt( color.LengthSqr() ) : 0.0f;
 		lamp.color = lit ? idVec4( color.x * scale, color.y * scale, color.z * scale, 0.0f ) : idVec4( 0.577f, 0.577f, 0.577f, 0.0f );

@@ -59,6 +59,22 @@ layout( push_constant ) uniform MaterialParms {
 } parms;
 const uint MATERIAL_SHINE = 2u;
 const uint MATERIAL_FROST = 4u;	// streamFlags: the level has a freezing room (vk_temperature.cpp)
+const uint MATERIAL_METAL_SHIFT = 16u;	// streamFlags bits 16-23: r_vkPTMetalShine * 255 in a path traced view, else 0
+
+/*
+====================
+PolishMetal
+
+	Most metal of Doom 3 is so rough that it mirrors nothing but a grey haze, and a path traced room lives from what its floor
+	and walls mirror. Paint, concrete and plastic stay as they are, and so do rust and dirt: where the material is rough on
+	purpose (above 0.7 to 0.95).
+====================
+*/
+float PolishMetal( float roughness, float metal ) {
+	float amount = float( ( parms.streamFlags >> MATERIAL_METAL_SHIFT ) & 255u ) / 255.0;
+	float clean = 1.0 - smoothstep( 0.7, 0.95, roughness );
+	return roughness * ( 1.0 - 0.7 * amount * metal * clean );
+}
 
 // blend layers, the math of the OpenGL blend layer program
 // (tr_blendlayers.cpp). RGBA8 weights of layer 1-3 and wetness, sampled with linear filtering.
@@ -417,6 +433,12 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		float shine = max( specular.r, max( specular.g, specular.b ) );
 		roughness = mix( 0.72, 0.18, sqrt( clamp( shine, 0.0, 1.0 ) ) );
 		roughness = mix( roughness, 0.3, sheen );
+		// bright in the specular map and dark in the diffuse map: that is how id painted metal
+		float paint = max( diffuse.r, max( diffuse.g, diffuse.b ) );
+		roughness = PolishMetal( roughness, smoothstep( 0.1, 0.35, shine ) * ( 1.0 - smoothstep( 1.0, 2.0, paint / max( shine, 0.01 ) ) ) );
+	}
+	if ( model == SHADING_PBR ) {
+		roughness = PolishMetal( roughness, metalness );
 	}
 	// 0 is "no roughness known" (r_vkMaterialShine 0), not a mirror to scratch
 	if ( roughness > 0.0 ) {

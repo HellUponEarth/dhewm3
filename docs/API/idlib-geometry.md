@@ -25,10 +25,17 @@ Made by tools/api/api.py, see [README](README.md).
 
 ## neo/idlib/geometry/JointTransform.cpp
 
+- method `static idVec3 idJointDualQuat::BlendOffset( const idJointDualQuat *skin, const idJointMat *joints, const idVec4 *weights, const int *index, const int numWeights )` A vertex between an upper and a lower arm is the average of where each of the two bones would carry it. That average lies on the straight line between two points of a circle around the elbow, so the further the elbow bends or the wrist twists, the closer the skin comes to the bone. Averaging the two motions instead keeps the vertex on the circle.
+- method `void idJointDualQuat::Set( const idJointMat &joint )` a scaled or sheared joint gets all zeros
 - method `idJointQuat idJointMat::ToJointQuat( void ) const`
 
 ## neo/idlib/geometry/JointTransform.h
 
+- class `class idJointDualQuat` Joint Dual Quaternion A rotation and a translation that can be averaged without the result shrinking: the weighted sum of two joint matrices is no rotation any more, which is why a twisted wrist pinches and a bent elbow loses its volume. The sum of two dual quaternions, made unit length again, still is one. Rotates like the matrix it was made from, that is the other way round than idQuat. ...
+- method `idVec3 idJointDualQuat::Untransform( const idVec3 &v ) const`
+- method `idVec3 idJointDualQuat::operator*( const idVec3 &v ) const` rotate and translate
+- member `idVec4 idJointDualQuat::dual` half the translation times the rotation
+- member `idVec4 idJointDualQuat::real` the rotation: x, y, z, w. All zero = a joint that only blends linearly
 - class `class idJointMat` Joint Matrix idMat3 m; idVec3 t; m[0][0], m[1][0], m[2][0], t[0] m[0][1], m[1][1], m[2][1], t[1] m[0][2], m[1][2], m[2][2], t[2]
 - method `bool idJointMat::Compare( const idJointMat &a ) const` exact compare, no epsilon
 - method `bool idJointMat::Compare( const idJointMat &a, const float epsilon ) const` compare with epsilon

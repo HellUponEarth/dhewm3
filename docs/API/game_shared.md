@@ -5,20 +5,30 @@ Made by tools/api/api.py, see [README](README.md).
 ## neo/game_shared/BendDoor.cpp (ours)
 
 - typedef `typedef struct bendBlow_s bendBlow_t`
+- typedef `typedef struct bendJob_s bendJob_t`
 - typedef `typedef struct bendModel_s bendModel_t`
 - variable `static const bendModel_t[1] bendModels`
 - variable `static const char *bendDoor_SnapshotName`
 - constant `static const float BEND_EDGE_SIZE` the lattice is about 7 wide, finer triangles show nothing more
 - constant `static const float DOOR_BREAK_DIST`
+- constant `static const float RIGID_SIZE` what is smaller than this in every direction doesn't bend
+- constant `static const float WELD_DIST`
 - constant `static const idBendLattice::bendMaterial_t doorMetal` chosen on the door of Administration: it buckles, drags the frame along, and about a third of its rim comes out of the frame on the last two blows
 - constant `static const idBendLattice::bendMaterial_t frameMetal`
 - constant `static const int BLOW_HOLD_TIME`
 - constant `static const int BLOW_RISE_TIME`
-- cvar `g_bendDoors "1"` the door a demon beats in is bent by the blows, different every time. 0 = original animation. Costs about 2 ms of processor time per frame while it bends, takes effect when the scene starts, single player only
+- cvar `g_bendDoors "1"` the door a demon beats in is bent by the blows, different every time. 0 = original animation. Costs a few ms of processor time per frame while it bends, shared by all cores, takes effect when the scene starts, single player only
 - struct `struct bendBlow_s`
 - member `idVec3 bendBlow_s::center` y = how deep it goes
 - member `idVec3 bendBlow_s::radius`
 - member `int bendBlow_s::time` after the animation has started, this is where its sounds are
+- struct `struct bendJob_s`
+- member `const idBendDoor *bendJob_s::door`
+- member `idDrawVert *bendJob_s::verts`
+- member `idMat3 bendJob_s::turn`
+- member `idVec3 bendJob_s::center` of a rigid surface
+- member `idVec3 bendJob_s::centerNow`
+- member `int bendJob_s::surface`
 - struct `struct bendModel_s`
 - member `bendBlow_t[4] bendModel_s::blows`
 - member `const char *bendModel_s::model`
@@ -30,11 +40,13 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idBendDoor::Init( void )`
 - method `bool idBendDoor::LoadSurfaces( const char *fileName )` The renderer may keep the vertexes on the graphics card only, so read them from the file.
 - method `bool idBendDoor::SetPushers( const int time )` Returns true as long as there are blows to come.
+- method `bool idBendDoor::Start( void )` the animation begins now. False if the door should not bend after all
 - method `idBendDoor::idBendDoor( void )`
 - method `idBendDoor::~idBendDoor( void )`
 - method `static bool idBendDoor::ModelCallback( renderEntity_t *renderEntity, const renderView_t *renderView )`
-- method `static idBendDoor *idBendDoor::Create( idAnimatedEntity *owner )` NULL if the model isn't in the table. The door must be in its undamaged pose
+- method `static idBendDoor *idBendDoor::Create( idAnimatedEntity *owner, const int anim )` NULL if the model isn't in the table. The undamaged pose is the first frame of the animation. Reads the whole model, so call it while a level loads and not when the scene begins
 - method `static idBendDoor *idBendDoor::Restore( idRestoreGame *savefile, idAnimatedEntity *owner )` Everything but the bend itself is made again from the model.
+- method `static void idBendDoor::BendVertsJob( void *data, int begin, int end )` Any part of the vertexes of a surface, so that all cores can share a door with 100000 of them.
 - method `void idBendDoor::BuildLattice( void )` The frame is grid 0, held by the wall around it, the door is grid 1, held by the frame.
 - method `void idBendDoor::Present( void )`
 - method `void idBendDoor::Save( idSaveGame *savefile ) const`
@@ -48,8 +60,10 @@ Made by tools/api/api.py, see [README](README.md).
 - class `class idBendDoor` Bend Door The door a demon beats in. The original is an animation that jumps between four dents someone modelled. The animation still runs, it has the sounds and the timing, but what is drawn is the undamaged door on a lattice of metal, and the blows bend it. Which models can do this, where they are hit and when is in a table in BendDoor.cpp.
 - typedef `typedef struct bendSurface_s idBendDoor::bendSurface_t`
 - typedef `typedef struct bendVert_s idBendDoor::bendVert_t`
+- method `bool idBendDoor::IsStarted( void ) const` until then the owner is drawn as always
 - member `bool idBendDoor::asleep`
 - member `bool idBendDoor::changed`
+- member `bool idBendDoor::started`
 - member `const struct bendModel_s *idBendDoor::type`
 - member `idAnimatedEntity *idBendDoor::self`
 - member `idBendLattice idBendDoor::lattice`
@@ -99,6 +113,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idBendLattice::RestoreState( idRestoreGame *savefile )` Reads everything even if the lattice has changed since then: what follows in the file has to be found
 - method `void idBendLattice::SaveState( idSaveGame *savefile ) const` not the lattice itself, the owner builds that again
 - method `void idBendLattice::Step( const float deltaTime )` Solves ( mass + dt^2 stiffness ) velocity = mass * old velocity + dt * forces
+- method `void idBendLattice::UpdateMoves( void )` What Deform reads: how far each node has moved, with one more node around each grid along x and z. Past the edge the metal goes on the way it was going, so that the edge itself is met exactly.
 
 ## neo/game_shared/BendLattice.h (ours)
 
@@ -121,6 +136,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idList<bendPusher_t> idBendLattice::pushers` set before each step
 - member `idList<bendTet_t> idBendLattice::tets`
 - member `idList<idMat3> idBendLattice::blocks`
+- member `idList<idVec3> idBendLattice::moves` see UpdateMoves
 - member `idList<int> idBendLattice::attachBlock` 81 per attachment, the node itself is the ninth
 - member `idList<int> idBendLattice::blockColumn`
 - member `idList<int> idBendLattice::rowStart` the system matrix: 3x3 blocks, rows sorted by node
@@ -133,6 +149,7 @@ Made by tools/api/api.py, see [README](README.md).
 - struct `struct idBendLattice::bendGrid_s`
 - member `idBounds idBendLattice::bendGrid_s::bounds`
 - member `idVec3 idBendLattice::bendGrid_s::cellSize`
+- member `int idBendLattice::bendGrid_s::firstMove`
 - member `int idBendLattice::bendGrid_s::firstNode`
 - member `int[3] idBendLattice::bendGrid_s::cells`
 - struct `struct idBendLattice::bendMaterial_s`
@@ -454,6 +471,44 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idBloodTracks::walker_t::nextFoot`
 - member `int idBloodTracks::walker_t::numFeet`
 - member `int idBloodTracks::walker_t::print` PRINT_*
+
+## neo/game_shared/Breath.cpp (ours)
+
+- function `static const idDeclParticle *MakeCloud( void )` Made here, since no file of the game holds it: five small puffs that leave the mouth one after the other, slow down, grow and are gone in a second and a half. Dim: the lamps of the room light it.
+- constant `const float BREATH_BELOW` degrees Celsius: ROOM_TEMP_BREATH of the engine
+- constant `const float BREATH_RUNNING` units per second from which the player gets out of breath
+- constant `const int BREATH_OUT_MSEC` the cloud's particles all leave the mouth in this time
+- constant `const int BREATH_REST_MSEC` from one breath to the next: at rest, as R_RoomTemperature_Visor()
+- constant `const int BREATH_SEARCH_MSEC`
+- constant `const int BREATH_SPENT_MSEC` ... and out of breath
+- constant `static const char *const BREATH_MATERIAL` id's smoke picture. The word "smoke" in its name is what makes the live gas take the cloud over.
+- constant `static const char *const BREATH_PARTICLE`
+- cvar `g_breath "8"` in cold rooms the breath of the player and of this many others near them shows (0 = nobody's, 1 = only the player's)
+- cvar `g_breathDistance "700"` how far from the player somebody's breath still shows
+- method `idBreath::idBreath( void )`
+- method `static bool idBreath::Breathes( const idActor *actor )` Everybody but machines, what burns and what is too small for a cloud. "breath" in an entity's def overrules the guess.
+- method `static void idBreath::Mouth( const idActor *actor, idVec3 &origin, idMat3 &axis )` The cloud flies along z of the axis. An actor's eyes are known, its mouth is a hand below and in front of them.
+- method `static void idBreath::NameRooms( idLocationEntity *const *locations, int numAreas )` the engine learns the rooms' names and what the map says about their temperature: after the locations are spread over the areas, and after loading a game
+- method `static void idBreath::Precache( void )` while a level loads
+- method `void idBreath::Clear( void )`
+- method `void idBreath::Search( const idVec3 &ear )` Who of the living is near enough, the nearest first. Those known already keep their rhythm.
+- method `void idBreath::Think( void )` The temperature is asked once per breath, at the mouth: somebody who walks out of the freezer breathes one more cloud.
+
+## neo/game_shared/Breath.h (ours)
+
+- variable `idBreath breath`
+- class `class idBreath`
+- typedef `typedef struct breather_t idBreath::breather_t`
+- member `float idBreath::effort` of the player, 0 = at rest, 1 = out of breath
+- member `idList<breather_t> idBreath::breathers`
+- member `idRandom idBreath::random`
+- member `int idBreath::nextSearch`
+- struct `struct idBreath::breather_t`
+- member `float idBreath::breather_t::diversity`
+- member `idEntityPtr<idActor> idBreath::breather_t::actor`
+- member `int idBreath::breather_t::exhale` start of the breath out that shows, 0 = none
+- member `int idBreath::breather_t::next` when the next one starts
+- member `int idBreath::breather_t::period` msec from one breath out to the next
 
 ## neo/game_shared/Cloth.cpp (ours)
 
@@ -813,6 +868,25 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idDeathThroes::throes_t::startTime`
 - member `jerk_t[8] idDeathThroes::throes_t::jerks`
 - member `kind_t idDeathThroes::throes_t::kind`
+
+## neo/game_shared/ElectricArcs.cpp (ours)
+
+- constant `const float BROKEN_REACH`
+- constant `const float PLASMA_LIGHT`
+- constant `const float PLASMA_REACH`
+- constant `const int BROKEN_MSEC`
+- constant `const int BROKEN_SPARKS`
+- constant `const int PLASMA_MSEC` A plasma gun fires eight balls a second and a fight has several of them: each burst is small, short and has few sparks.
+- constant `const int PLASMA_SPARKS`
+- constant `static const idVec3 HOT_SPARKS` burning metal, the renderer cools it to orange
+- constant `static const idVec3 PLASMA_COLOR`
+- cvar `g_arcs "1"` plasma hits, breaking lamps and breaking screens throw electric arcs and sparks that light the room
+- method `static void idElectricArcs::Broken( const idVec3 &origin, const idVec3 &dir )` Something electric broke. It arcs to what is next to it for a moment and throws sparks. dir points out of it.
+- method `static void idElectricArcs::PlasmaHit( const idDict &projectile, const char *projectileName, const trace_t &collision )` A plasma ball burst on what it hit: forks run over the surface, sparks fly off. Other projectiles get them with "arcs" "1" in their def, "arcs_color" tints them.
+
+## neo/game_shared/ElectricArcs.h (ours)
+
+- class `class idElectricArcs` Electric Arcs Where the game throws forked arcs and sparks that split in flight: a plasma ball that bursts, a lamp or a screen that breaks. The level's own sparking panels and cables need nothing from the game, the renderer gives their spark bursts an arc by itself, and a level maker places one with a beam entity that has "lightning" "1" (idBeam). Only the picture and its light, drawn by ...
 
 ## neo/game_shared/FaceAnim.cpp (ours)
 
@@ -1985,6 +2059,20 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `idOrgan::MAX_POINTS = 20`
 - constant `idOrgan::NOWHERE = 3`
 
+## neo/game_shared/OwnBody.cpp (ours)
+
+- variable `static const char *OWN_BODY_HIDDEN` of id's marine, alone and in multiplayer
+- constant `static const float OWN_BODY_CHEST_DROP` the chest joint is at least this far below the eyes
+- constant `static const float OWN_BODY_SHRINK` not 0: a normal has to stay a direction
+- cvar `g_ownBody "1"` see your own body when you look down; 0 = no body below the eyes, as in Doom 3
+- cvar `g_ownBodyBack "13"` how far behind the eyes the chest of the own body is, in units; more shows less of it
+- method `bool idPlayer::OwnBodyInView( void ) const` CalculateRenderView() gives the view from the eyes the number of the player. Cameras of cutscenes, the third person and a vehicle's chase camera have none, and they show the model as it is.
+- method `void idPlayer::FreeOwnBody( void )`
+- method `void idPlayer::OwnBodyOffset( idVec3 &origin ) const` For GetPhysicsToVisualTransform(): origin is in the space of the model, x ahead and z up. The chest hangs below the eyes as a neck would hold it, whatever the pose does with it: a runner leans forward into the view, and the crouching model is taller than the eyes of a crouching player are high.
+- method `void idPlayer::PoseOwnBody( void )` The pose of the model without what the eyes must not see. A hidden joint keeps its directions at a hundredth of their length, so its vertices end up in one point inside the body.
+- method `void idPlayer::SetupOwnBody( void )` For every joint the joint it shrinks into: the first one above it that is shown
+- method `void idPlayer::UpdateOwnBody( void )`
+
 ## neo/game_shared/PlayBot.cpp (ours)
 
 - enum `enum botGoalType_t`
@@ -2008,9 +2096,11 @@ Made by tools/api/api.py, see [README](README.md).
 - constant `BOTSTATE_REST = 3` nothing to do right now
 - constant `BOTSTATE_USE = 2` at the goal
 - constant `static const float FIGHT_DIST`
+- constant `static const float TOUCH_PUSH` how far from its place it goes on to reach a trigger
 - constant `static const float USE_DIST` idPlayer::UpdateFocus reaches 80
 - constant `static const int MAX_BUTTONS`
 - constant `static const int MAX_CINEMATIC` seconds, the longest of id's takes about three minutes
+- constant `static const int MAX_SLIPS` how often one step of a puzzle is tried again
 - constant `static const int NODES_PER_TIC`
 - cvar `g_playBot "0"` a bot plays the level instead of you, to find crashes and dead ends, see docs/PlaytestBot.md
 - cvar `g_playBotDebug "0"` prints everything the bot decides
@@ -2036,6 +2126,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `float botPress_t::hold` seconds
 - member `float botPress_t::wait` seconds until the next one
 - member `int botPress_t::axis`
+- member `int botPress_t::slips` how often it was pressed without getting there
 - member `std::string botPress_t::button`
 - member `std::string botPress_t::ent`
 - member `std::string botPress_t::mover` held down until this entity is at the place, "" = just the time
@@ -2060,6 +2151,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idPlayBotLocal::IsStanding( void ) const` A slope too steep to walk on touches the player as well, but whoever is put back there only slides down again.
 - method `bool idPlayBotLocal::NextPlace( idVec3 &origin ) const`
 - method `bool idPlayBotLocal::RepeatPresses( const botPress_t &missing )` The button that comes next isn't there, so a step before it failed: the crane missed the barrel. Does everything since the last time that button was pressed again.
+- method `bool idPlayBotLocal::Touching( idEntity *ent ) const` The same test as in idEntity::TouchTriggers.
 - method `bool idPlayBotLocal::Waiting( void )` True while a player has to wait as well
 - method `const botPress_t *idPlayBotLocal::NextPress( idEntity *ent ) const` The button of this screen that the route asks for next, or NULL
 - method `float idPlayBotLocal::MoverDist( const botPress_t &press ) const` How far the thing that this button moves still has to go, the sign says in which direction
@@ -2097,6 +2189,7 @@ Made by tools/api/api.py, see [README](README.md).
 - method `void idPlayBotLocal::UseScreen( void )` Presses the buttons one after the other. When one of them sets something in motion the bot looks at the level again first, because the next button may undo it.
 - member `bool idPlayBotLocal::cinematicReported`
 - member `bool idPlayBotLocal::dropped` and it got there by falling, an airlock is no trap
+- member `bool idPlayBotLocal::helpWay` open the way, or only put the player at helpPlace
 - member `bool idPlayBotLocal::routeDone`
 - member `botGoal_t idPlayBotLocal::goal`
 - member `botPress_t idPlayBotLocal::pressing` the one that is being done
@@ -2112,6 +2205,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `idVec3 idPlayBotLocal::airOrigin`
 - member `idVec3 idPlayBotLocal::detourOrigin`
 - member `idVec3 idPlayBotLocal::fallOrigin` put back here after the last fall
+- member `idVec3 idPlayBotLocal::helpPlace`
 - member `idVec3 idPlayBotLocal::hopDir` the way down from something the bot stands on
 - member `idVec3 idPlayBotLocal::lastOrigin`
 - member `idVec3 idPlayBotLocal::rideOrigin`
@@ -2125,6 +2219,7 @@ Made by tools/api/api.py, see [README](README.md).
 - member `int idPlayBotLocal::doorState` grid.DoorState before the button
 - member `int idPlayBotLocal::doorTime`
 - member `int idPlayBotLocal::focusTime`
+- member `int idPlayBotLocal::helpTime` when the bot helps itself after a finding, 0 = no need. The savegame has to be written first
 - member `int idPlayBotLocal::hopTime` until then
 - member `int idPlayBotLocal::jumpTime`
 - member `int idPlayBotLocal::lastFrame`
@@ -3564,6 +3659,44 @@ Made by tools/api/api.py, see [README](README.md).
 - method `bool idActor::IsOutOfSight( void ) const` Hidden from its enemies. A driver is hidden, too, but everybody can see the vehicle.
 - method `void idPlayer::FocusVehicle( idAFEntity_Vehicle *oldVehicle )` Says how to drive the vehicle the player looks at, once per look
 - method `void idPlayer::Weapon_Vehicle( void )` The gun is down, attack gets in
+
+## neo/game_shared/VisorDrops.cpp (ours)
+
+- variable `static const char *const[4] DRIP_WORDS`
+- variable `static const char *const[5] STEAM_WORDS` Particle effects of id's levels that are water in the air. The level designers named them freely, so this goes by the words in the names; an effect that is none of these leaves the visor dry.
+- constant `static const float BLOOD_RANGE` units from the eyes
+- constant `static const float DRIP_RANGE` sideways from the eyes to a drip overhead
+- constant `static const float LOOK_RANGE` emitters further away are not remembered
+- constant `static const float STEAM_RANGE`
+- constant `static const int LOOK_MSEC`
+- constant `static const int SPLASH_MSEC` the renderer takes few splashes per frame
+- cvar `g_visorBlood "1"` how much blood of close kills splashes onto the visor; it runs, dries and is gone within half a minute (0 = none, needs r_vkVisor)
+- cvar `g_visorWater "1"` how much water steam, dripping pipes and diving leave on the visor (0 = none, needs r_vkVisor)
+- method `bool idVisorDrops::OnView( const idPlayer *player, const idVec3 &origin, float range, idVec2 &at, float &nearness ) const` Where a point of the level is on the player's view, and how near it is: 1 at the eyes, 0 at range. False if it can't hit the glass: too far, or behind the player.
+- method `const idPlayer *idVisorDrops::Wearer( void ) const` The player whose visor this computer shows, NULL while there is no glass to hit
+- method `idVisorDrops::idVisorDrops( void )`
+- method `void idVisorDrops::Blood( const idVec3 &origin, float amount, bloodKind_t kind )` blood that bursts at origin in the level, amount as idBloodFluid::Burst counts it
+- method `void idVisorDrops::Clear( void )` a level begins or ends
+- method `void idVisorDrops::LookForEmitters( const idPlayer *player )` The particle emitters of the level around the player that are steam or dripping water
+- method `void idVisorDrops::Send( const char *kind, float amount, const idVec2 &at, float spread ) const`
+- method `void idVisorDrops::Think( void )` once per game frame
+- method `void idVisorDrops::ThinkEmitters( const idPlayer *player )` Called ten times a second
+- method `void idVisorDrops::Water( const idVec3 &origin, float strength )` steam or spray at origin, strength 1 = a leak as thick as an arm
+
+## neo/game_shared/VisorDrops.h (ours)
+
+- variable `idVisorDrops visorDrops`
+- class `class idVisorDrops` What lands on the glass in front of the player's eyes. The renderer keeps the drops, lets them run and dry and draws them (renderer/Visor.cpp, r_vkVisor); this only says when something hits the visor and where: - blood that bursts out of a body close in front of the player ( g_visorBlood ), - water: steam the player walks through beads on the glass, a dripping pipe overhead leaves a drop now ...
+- member `bool idVisorDrops::headUnder` the eyes were under water
+- member `float idVisorDrops::blood` what waits to be thrown: several hits of one game frame become one splash
+- member `float idVisorDrops::bloodSpread`
+- member `float idVisorDrops::water`
+- member `idList<idEntityPtr<idEntity>> idVisorDrops::emitters` steam and drips near the player
+- member `idVec2 idVisorDrops::bloodAt` on the view, 0..1
+- member `idVec2 idVisorDrops::waterAt`
+- member `int idVisorDrops::nextDrip`
+- member `int idVisorDrops::nextLook` for emitters around the player
+- member `int idVisorDrops::nextSplash`
 
 ## neo/game_shared/WallDamage.cpp (ours)
 

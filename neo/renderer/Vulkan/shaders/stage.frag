@@ -94,5 +94,12 @@ void main() {
 			color *= clamp( vec4( pow( max( gas.w, 1e-4 ), before ) ) + parms.prog[1], 0.0, 1.0 );
 		}
 	}
+	// VK_SetGlowBright in vk_backend.cpp, GlowBright() in pt_common.glsl. Strong colors only: a white page with a code on it
+	// would become a white spot, and the player has to read it
+	if ( parms.alphaTest.z > 1.0 ) {
+		float most = max( color.r, max( color.g, color.b ) );
+		float strong = 1.0 - min( color.r, min( color.g, color.b ) ) / max( most, 1e-4 );
+		color.rgb *= mix( 1.0, parms.alphaTest.z, smoothstep( 0.14, 0.6, most ) * smoothstep( 0.5, 0.9, strong ) );
+	}
 	outColor = color;
 }

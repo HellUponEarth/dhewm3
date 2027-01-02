@@ -66,6 +66,10 @@ idCVar r_vkPTSpatialSamples( "r_vkPTSpatialSamples", "4", CVAR_RENDERER | CVAR_I
 idCVar r_vkPTSpatialRadius( "r_vkPTSpatialRadius", "16", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of the spatial reuse (pixels)", 1.0f, 64.0f );
 idCVar r_vkPTCache( "r_vkPTCache", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "end paths at the world radiance cache where it has radiance" );
 idCVar r_vkPTRayLength( "r_vkPTRayLength", "4096", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "length of the indirect rays (world units)" );
+idCVar r_vkPTGlowBright( "r_vkPTGlowBright", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"path tracing: how many times brighter than its picture a sign, panel or screen looks, with a halo around it (r_vkBloom); 1 = as its picture", 1.0f, 16.0f );
+idCVar r_vkPTMetalMirror( "r_vkPTMetalMirror", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much more metal with a roughness map mirrors than its dark paint would; 0 = as painted, 1 = like a polished mirror", 0.0f, 1.0f );
 idCVar r_vkPTDenoise( "r_vkPTDenoise", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "denoise the path traced lighting (0 shows the raw samples)" );
 idCVar r_vkPTFilterIterations( "r_vkPTFilterIterations", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "a-trous filter iterations of the denoiser", 0, 5 );
 idCVar r_vkPTHistoryFrames( "r_vkPTHistoryFrames", "32", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "most frames the denoiser accumulates", 1, 128 );
@@ -1273,6 +1277,8 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	vkpt.paired = vkpt.keep = vkpt.countRepeats = false;
 	vkpt.compact = false;
 	vkpt.pathOut = vkpt.pathLatest ^ 1;
+	c.reuse2[3] = idMath::ClampFloat( 0.0f, 1.0f, r_vkPTMetalMirror.GetFloat() );
+	c.pair2[3] = Max( r_vkPTGlowBright.GetFloat(), 1.0f );
 	if ( vkpt.reuse ) {
 		const int neighbors = r_vkPTReuseNeighbors.GetInteger() >> load;
 		c.reuse[0] = ( r_vkPTReuse.GetInteger() > 1 ? VK_PT_REUSE_REPLAY : 0 )
