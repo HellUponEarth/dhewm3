@@ -1904,6 +1904,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "g_muzzleFlashReach", "Muzzle Flash Reach (1 = original game)", OT_FLOAT, 1.0f, 8.0f ),
 	CVarOption( "g_muzzleFlashBrightness", "Muzzle Flash Brightness (1 = original game)", OT_FLOAT, 0.0f, 4.0f ),
 	// End of Code Modification - Muzzle Flash Light
+	CVarOption( "g_plasmaLights", "Plasma Bolts Light the Room", OT_BOOL ),	// Code Modification - Plasma Bolt Light
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
 	// Code Modification - Talking Faces
 	CVarOption( "g_talkingFaces", "Faces Follow the Voices (0 = original faces)", OT_FLOAT, 0.0f, 1.5f ),

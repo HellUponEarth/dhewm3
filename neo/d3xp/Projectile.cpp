@@ -229,6 +229,36 @@ idEntity *idProjectile::GetOwner( void ) const {
 	return owner.GetEntity();
 }
 
+// Code Modification - Plasma Bolt Light
+/*
+================
+SetPlasmaLight
+
+id commented out the lights of the plasma bolt and its impact in weapon_plasmagun.def, so they crossed
+dark rooms without lighting them. They get the light of the gun's own flash here. A mod that gives them a light keeps its
+own. Returns false for everything else.
+================
+*/
+static bool SetPlasmaLight( const idEntity *projectile, const char *shaderKey, renderLight_t &light ) {
+	const char *plasma = "projectile_plasmablast";	// and projectile_plasmablast_mp
+	if ( !g_plasmaLights.GetBool() || idStr::Icmpn( projectile->GetEntityDefName(), plasma, idStr::Length( plasma ) ) != 0
+		|| projectile->spawnArgs.GetString( shaderKey )[0] != '\0' ) {
+		return false;
+	}
+	light.shader = declManager->FindMaterial( "muzzleflash", false );
+	light.pointLight = true;
+	SetMuzzleFlashLight( light, idVec3( 0.18f, 0.70f, 0.82f ), 120.0f );	// flashColor and flashRadius of the plasma gun
+	// The flash material fades with time times alpha, so alpha 0 holds it at its first value of 0.45. Doubled, that is as
+	// bright as the flash is on average.
+	for ( int i = 0; i < 3; i++ ) {
+		light.shaderParms[SHADERPARM_RED + i] *= 2.0f;
+	}
+	light.shaderParms[SHADERPARM_ALPHA] = 0.0f;
+	light.shaderParms[SHADERPARM_LIGHT_PROJECTILE] = 1.0f;
+	return true;
+}
+// End of Code Modification - Plasma Bolt Light
+
 /*
 ================
 idProjectile::Create
@@ -272,6 +302,8 @@ void idProjectile::Create( idEntity *owner, const idVec3 &start, const idVec3 &d
 		renderLight.shaderParms[3] = 1.0f;
 		renderLight.shaderParms[SHADERPARM_LIGHT_PROJECTILE] = 1.0f;	// Code Modification - Projectile Light Shadows
 	}
+
+	SetPlasmaLight( this, "mtr_light_shader", renderLight );	// Code Modification - Plasma Bolt Light
 
 	spawnArgs.GetVector( "light_offset", "0 0 0", lightOffset );
 
@@ -994,6 +1026,17 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 		lightEndTime = gameLocal.time + SEC2MS( light_fadetime );
 		BecomeActive( TH_THINK );
 	}
+
+	// Code Modification - Plasma Bolt Light
+	if ( SetPlasmaLight( this, "mtr_explode_light_shader", renderLight ) ) {
+		lightColor.Set( renderLight.shaderParms[SHADERPARM_RED], renderLight.shaderParms[SHADERPARM_GREEN], renderLight.shaderParms[SHADERPARM_BLUE] );
+		// off the surface, or the wall it touches swallows the traced light
+		lightOffset = GetPhysics()->GetAxis().Transpose() * ( collision.c.normal * 8.0f );
+		lightStartTime = gameLocal.time;
+		lightEndTime = gameLocal.time + 250;
+		BecomeActive( TH_THINK );
+	}
+	// End of Code Modification - Plasma Bolt Light
 
 	fl.takedamage = false;
 	physicsObj.SetContents( 0 );

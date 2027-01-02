@@ -704,6 +704,7 @@ Made by tools/api/api.py, see [README](README.md).
 - variable `idCVar g_muzzleFlash` show muzzle flashes
 - variable `idCVar g_muzzleFlashBrightness` brightness of the light of a muzzle flash, 1 = the original game's
 - variable `idCVar g_muzzleFlashReach` how many times as far as in the original game the light of a muzzle flash reaches
+- variable `idCVar g_plasmaLights` plasma bolts and their impacts light the room like the flash of the gun, 0 = no light as in the original game
 - variable `idCVar g_projectileLights` show dynamic lights on projectiles
 - variable `idCVar g_showActiveEntities` draws boxes around thinking entities. dormant entities (outside of pvs) are drawn yellow. non-dormant are green.
 - variable `idCVar g_showBrass` enables ejected shells from weapon

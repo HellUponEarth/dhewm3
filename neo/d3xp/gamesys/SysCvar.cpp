@@ -136,6 +136,8 @@ idCVar g_muzzleFlashReach( "g_muzzleFlashReach", "3", CVAR_GAME | CVAR_ARCHIVE |
 idCVar g_muzzleFlashBrightness( "g_muzzleFlashBrightness", "1.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT, "brightness of the light of a muzzle flash, 1 = the original game's", 0.0f, 4.0f );
 // End of Code Modification - Muzzle Flash Light
 idCVar g_projectileLights(			"g_projectileLights",		"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show dynamic lights on projectiles" );
+// Code Modification - Plasma Bolt Light
+idCVar g_plasmaLights( "g_plasmaLights", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "plasma bolts and their impacts light the room like the flash of the gun, 0 = no light as in the original game" );
 idCVar g_bloodEffects(				"g_bloodEffects",			"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show blood splats, sprays and gibs" );
 idCVar g_doubleVision(				"g_doubleVision",			"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "show double vision when taking damage" );
 idCVar g_hitEffect(					"g_hitEffect",				"1",			CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "mess up player camera when taking damage" );
