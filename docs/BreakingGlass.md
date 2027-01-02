@@ -32,6 +32,8 @@ All of it is in `neo/game_shared`, compiled into both game libraries.
 - `BendLattice` is a coarse grid of tetrahedra with stiffness, yield and toughness, that carries a detailed model.
 - `BendDoor` puts the frame and the door into two lattices and strikes them at the times of id's animation. Another
   door needs a line in `bendModels[]`.
+  The door is read and prepared while the level loads and waits for `Start()`. A remade door has 100000 vertexes or more:
+  test with one of those, id's has 500 and hides anything that is too slow.
 
 A broken pane never blocks anybody, exactly as in the original, so no level can be left too early or not at all.
 

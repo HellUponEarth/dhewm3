@@ -1065,8 +1065,9 @@ void idAnimated::Save( idSaveGame *savefile ) const {
 	savefile->WriteBool( activated );
 
 	// Code Modification - Bending Metal: since savegame version 2
-	savefile->WriteBool( bendDoor != NULL );
-	if ( bendDoor != NULL ) {
+	const bool hasDoor = ( bendDoor != NULL && bendDoor->IsStarted() );
+	savefile->WriteBool( hasDoor );
+	if ( hasDoor ) {
 		bendDoor->Save( savefile );
 	}
 	// End of Code Modification - Bending Metal
@@ -1094,6 +1095,9 @@ void idAnimated::Restore( idRestoreGame *savefile ) {
 			bendDoor = idBendDoor::Restore( savefile, this );
 		}
 	}
+	if ( bendDoor == NULL && anim != 0 ) {
+		bendDoor = idBendDoor::Create( this, anim );
+	}
 	// End of Code Modification - Bending Metal
 }
 
@@ -1104,7 +1108,7 @@ idAnimated::Think
 ================
 */
 void idAnimated::Think( void ) {
-	if ( bendDoor != NULL ) {
+	if ( bendDoor != NULL && bendDoor->IsStarted() ) {
 		bendDoor->Think();
 	}
 	idAFEntity_Gibbable::Think();
@@ -1116,7 +1120,7 @@ idAnimated::Present
 ================
 */
 void idAnimated::Present( void ) {
-	if ( bendDoor == NULL ) {
+	if ( bendDoor == NULL || !bendDoor->IsStarted() ) {
 		idAFEntity_Gibbable::Present();
 		return;
 	}
@@ -1282,6 +1286,12 @@ void idAnimated::Spawn( void ) {
 			blendFrames = 0;
 		}
 	}
+
+	// Code Modification - Bending Metal: reading the model takes too long for the moment the scene begins
+	if ( anim ) {
+		bendDoor = idBendDoor::Create( this, anim );
+	}
+	// End of Code Modification - Bending Metal
 
 	spawnArgs.GetFloat( "wait", "-1", wait );
 
@@ -1487,9 +1497,13 @@ void idAnimated::Event_Start( void ) {
 			PostEventMS( &EV_AnimDone, len, 1 );
 		}
 
-		// Code Modification - Bending Metal: the animation has just started, so this is the undamaged pose
+		// Code Modification - Bending Metal: made while the level loaded, unless g_bendDoors was off then
 		if ( bendDoor == NULL ) {
-			bendDoor = idBendDoor::Create( this );
+			bendDoor = idBendDoor::Create( this, anim );
+		}
+		if ( bendDoor != NULL && !bendDoor->Start() ) {
+			delete bendDoor;
+			bendDoor = NULL;
 		}
 		// End of Code Modification - Bending Metal
 	}

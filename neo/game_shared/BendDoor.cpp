@@ -11,15 +11,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/ModelManager.h"
 
+#include "idlib/containers/VectorSet.h"
+#include "framework/JobSystem.h"
 #include "gamesys/SysCvar.h"
 #include "Game_local.h"
 #include "Misc.h"
 #include "BendDoor.h"
 
 static idCVar g_bendDoors( "g_bendDoors", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"the door a demon beats in is bent by the blows, different every time. 0 = original animation. Costs about 2 ms of processor time per frame while it bends, takes effect when the scene starts, single player only" );
+	"the door a demon beats in is bent by the blows, different every time. 0 = original animation. Costs a few ms of processor time per frame while it bends, shared by all cores, takes effect when the scene starts, single player only" );
 
 static const float	BEND_EDGE_SIZE	= 5.0f;		// the lattice is about 7 wide, finer triangles show nothing more
+static const float	RIGID_SIZE		= 32.0f;	// what is smaller than this in every direction doesn't bend
+static const float	WELD_DIST		= 0.01f;
 static const int	BLOW_RISE_TIME	= 80;
 static const int	BLOW_HOLD_TIME	= 200;
 
@@ -72,6 +76,7 @@ idBendDoor::idBendDoor( void ) {
 	type = NULL;
 	self = NULL;
 	bounds.Zero();
+	started = false;
 	startTime = 0;
 	seed = 0;
 	asleep = false;
@@ -99,11 +104,13 @@ idBendDoor::~idBendDoor( void ) {
 idBendDoor::Create
 ====================
 */
-idBendDoor *idBendDoor::Create( idAnimatedEntity *owner ) {
-	if ( !g_bendDoors.GetBool() || gameLocal.isMultiplayer || owner->GetAnimator()->ModelHandle() == NULL ) {
+idBendDoor *idBendDoor::Create( idAnimatedEntity *owner, const int anim ) {
+	idAnimator *animator = owner->GetAnimator();
+	const idAnim *firstAnim = animator->GetAnim( anim );
+	if ( !g_bendDoors.GetBool() || gameLocal.isMultiplayer || animator->ModelHandle() == NULL || firstAnim == NULL ) {
 		return NULL;
 	}
-	const char *name = owner->GetAnimator()->ModelHandle()->Name();
+	const char *name = animator->ModelHandle()->Name();
 	for ( int i = 0; i < (int)( sizeof( bendModels ) / sizeof( bendModels[0] ) ); i++ ) {
 		if ( idStr::Icmp( name, bendModels[i].model ) != 0 ) {
 			continue;
@@ -111,17 +118,9 @@ idBendDoor *idBendDoor::Create( idAnimatedEntity *owner ) {
 		idBendDoor *door = new idBendDoor;
 		door->self = owner;
 		door->type = &bendModels[i];
-		door->startTime = gameLocal.time;
-		door->seed = gameLocal.time * 31 + owner->entityNumber;
-
-		int numJoints;
-		idJointMat *pose;
-		owner->GetAnimator()->CreateFrame( gameLocal.time, true );
-		owner->GetAnimator()->GetJoints( &numJoints, &pose );
-		door->joints.SetNum( numJoints );
-		for ( int j = 0; j < numJoints; j++ ) {
-			door->joints[j] = pose[j];
-		}
+		door->joints.SetNum( animator->NumJoints() );
+		gameEdit->ANIM_CreateAnimFrame( animator->ModelHandle(), firstAnim->MD5Anim( 0 ), door->joints.Num(), door->joints.Ptr(), 0,
+			animator->ModelDef()->GetVisualOffset(), animator->RemoveOrigin() );
 		if ( !door->Init() ) {
 			delete door;
 			return NULL;
@@ -129,6 +128,24 @@ idBendDoor *idBendDoor::Create( idAnimatedEntity *owner ) {
 		return door;
 	}
 	return NULL;
+}
+
+/*
+====================
+idBendDoor::Start
+====================
+*/
+bool idBendDoor::Start( void ) {
+	if ( started ) {
+		return true;
+	}
+	if ( !g_bendDoors.GetBool() ) {
+		return false;
+	}
+	started = true;
+	startTime = gameLocal.time;
+	seed = gameLocal.time * 31 + self->entityNumber;
+	return true;
 }
 
 /*
@@ -150,7 +167,8 @@ bool idBendDoor::Init( void ) {
 		const idVec3 center = b.GetCenter();
 		const bool onDoor = center.x > type->door[0].x && center.x < type->door[1].x && b[1].z < type->door[1].z + 1.0f;
 		surf.grid = onDoor ? 1 : 0;
-		surf.rigid = surf.indexes.Num() <= 24;
+		const idVec3 size = b[1] - b[0];
+		surf.rigid = Max3( size.x, size.y, size.z ) < RIGID_SIZE;
 		SetTangents( surf );
 		if ( !surf.rigid ) {
 			Subdivide( surf );
@@ -182,6 +200,8 @@ bool idBendDoor::LoadSurfaces( const char *fileName ) {
 		if ( token != "mesh" ) {
 			continue;
 		}
+		// a remade door has 100000 vertexes: lists that grow by 16 would spend their time copying
+		static const int GROW = 16384;
 		typedef struct meshVert_s {
 			idVec2		st;
 			int			firstWeight;
@@ -190,10 +210,15 @@ bool idBendDoor::LoadSurfaces( const char *fileName ) {
 		idList<meshVert_t> meshVerts;
 		idList<int> weightJoints;
 		idList<idVec4> weights;
+		meshVerts.SetGranularity( GROW );
+		weightJoints.SetGranularity( GROW );
+		weights.SetGranularity( GROW );
 
 		parser.ExpectTokenString( "{" );
 		bendSurface_t &surf = surfaces.Alloc();
 		surf.material = NULL;
+		surf.verts.SetGranularity( GROW );
+		surf.indexes.SetGranularity( GROW );
 		while ( parser.ReadToken( &token ) && token != "}" ) {
 			if ( token == "shader" ) {
 				parser.ReadToken( &token );
@@ -254,9 +279,24 @@ idBendDoor::SetTangents
 */
 void idBendDoor::SetTangents( bendSurface_t &surf ) const {
 	const int num = surf.verts.Num();
-	idList<idVec3> normals, bitangents;
+	idList<idVec3> places, normals, bitangents;
+	idList<int> samePlace;		// the first vertex that is where this one is, it gathers the normals
+	idBounds b;
+	places.SetNum( num );
+	samePlace.SetNum( num );
 	normals.AssureSize( num, vec3_origin );
 	bitangents.AssureSize( num, vec3_origin );
+
+	b.Clear();
+	for ( int i = 0; i < num; i++ ) {
+		places[i] = surf.verts[i].xyz;
+		b.AddPoint( places[i] );
+	}
+	b.ExpandSelf( 1.0f );
+	idVectorSubset<idVec3, 3> subset( b[0], b[1], 64, num );
+	for ( int i = 0; i < num; i++ ) {
+		samePlace[i] = subset.FindVector( places.Ptr(), i, WELD_DIST );
+	}
 
 	for ( int i = 0; i < surf.indexes.Num(); i += 3 ) {
 		const bendVert_t &a = surf.verts[surf.indexes[i]];
@@ -273,20 +313,14 @@ void idBendDoor::SetTangents( bendSurface_t &surf ) const {
 		bitangent.Normalize();
 		for ( int j = 0; j < 3; j++ ) {
 			const int v = surf.indexes[i + j];
-			normals[v] += normal;
+			normals[samePlace[v]] += normal;
 			surf.verts[v].tangent += tangent;
 			bitangents[v] += bitangent;
 		}
 	}
 	for ( int i = 0; i < num; i++ ) {
-		idVec3 sum = vec3_origin;
-		for ( int j = 0; j < num; j++ ) {
-			if ( surf.verts[j].xyz.Compare( surf.verts[i].xyz, 0.01f ) ) {
-				sum += normals[j];
-			}
-		}
 		bendVert_t &v = surf.verts[i];
-		v.normal = sum;
+		v.normal = normals[samePlace[i]];
 		v.normal.Normalize();
 		v.tangent -= v.normal * ( v.tangent * v.normal );
 		v.tangent.Normalize();
@@ -306,6 +340,10 @@ void idBendDoor::Subdivide( bendSurface_t &surf ) const {
 	idHashIndex hash;
 	idList<int> edges;		// two vertexes and the one between them
 
+	const int hashSize = idMath::CeilPowerOfTwo( Max( 1024, surf.verts.Num() ) );
+	hash.Clear( hashSize, hashSize );
+	edges.SetGranularity( 16384 );
+
 	for ( int i = 0; i + 2 < surf.indexes.Num(); ) {
 		float longest = 0.0f;
 		int edge = 0;
@@ -323,7 +361,7 @@ void idBendDoor::Subdivide( bendSurface_t &surf ) const {
 		const int a = surf.indexes[i + edge];
 		const int b = surf.indexes[i + ( edge + 1 ) % 3];
 		const int c = surf.indexes[i + ( edge + 2 ) % 3];
-		const int key = hash.GenerateKey( Min( a, b ), Max( a, b ) );
+		const int key = Min( a, b ) * 31 + Max( a, b );
 		int middle = -1;
 		for ( int j = hash.First( key ); j != -1; j = hash.Next( j ) ) {
 			if ( edges[j * 3] == Min( a, b ) && edges[j * 3 + 1] == Max( a, b ) ) {
@@ -517,6 +555,56 @@ bool idBendDoor::ModelCallback( renderEntity_t *renderEntity, const renderView_t
 	return true;
 }
 
+typedef struct bendJob_s {
+	const idBendDoor *				door;
+	int								surface;
+	idDrawVert *					verts;
+	idVec3							center;			// of a rigid surface
+	idVec3							centerNow;
+	idMat3							turn;
+} bendJob_t;
+
+/*
+====================
+idBendDoor::BendVertsJob
+
+	Any part of the vertexes of a surface, so that all cores can share a door with 100000 of them.
+====================
+*/
+void idBendDoor::BendVertsJob( void *data, int begin, int end ) {
+	const bendJob_t &job = *static_cast<const bendJob_t *>( data );
+	const bendSurface_t &surf = job.door->surfaces[job.surface];
+
+	for ( int i = begin; i < end; i++ ) {
+		const bendVert_t &v = surf.verts[i];
+		idDrawVert &dv = job.verts[i];
+		idVec3 normal, tangent;
+		dv.Clear();
+		if ( surf.rigid ) {
+			dv.xyz = job.centerNow + job.turn * ( v.xyz - job.center );
+			normal = job.turn * v.normal;
+			tangent = job.turn * v.tangent;
+		} else {
+			idMat3 gradient;
+			job.door->lattice.Deform( surf.grid, v.xyz, dv.xyz, gradient );
+			tangent.Set( gradient[0] * v.tangent, gradient[1] * v.tangent, gradient[2] * v.tangent );
+			// normals turn with the inverse transpose, which is made of the cross products of the columns
+			const idVec3 x( gradient[0][0], gradient[1][0], gradient[2][0] );
+			const idVec3 y( gradient[0][1], gradient[1][1], gradient[2][1] );
+			const idVec3 z( gradient[0][2], gradient[1][2], gradient[2][2] );
+			normal = y.Cross( z ) * v.normal.x + z.Cross( x ) * v.normal.y + x.Cross( y ) * v.normal.z;
+		}
+		normal.Normalize();
+		tangent -= normal * ( tangent * normal );
+		tangent.Normalize();
+		dv.st = v.st;
+		dv.normal = normal;
+		dv.tangents[0] = tangent;
+		dv.tangents[1] = normal.Cross( tangent ) * v.bitangentSign;
+		dv.SetColor( 0xffffffff );
+	}
+}
+
 /*
 ====================
 idBendDoor::UpdateModel
@@ -524,7 +612,6 @@ idBendDoor::UpdateModel
 */
 void idBendDoor::UpdateModel( void ) {
 	idRenderModel *model = renderEntity.hModel;
-	const dword white = 0xffffffff;
 
 	model->InitEmpty( bendDoor_SnapshotName );
 	for ( int i = 0; i < surfaces.Num(); i++ ) {
@@ -536,44 +623,26 @@ void idBendDoor::UpdateModel( void ) {
 			tris->indexes[j] = surf.indexes[j];
 		}
 
-		idVec3 center = vec3_origin, centerNow = vec3_origin;
-		idMat3 turn = mat3_identity;
+		bendJob_t job;
+		job.door = this;
+		job.surface = i;
+		job.verts = tris->verts;
+		job.center.Zero();
+		job.centerNow.Zero();
+		job.turn.Identity();
 		if ( surf.rigid ) {
 			for ( int j = 0; j < surf.verts.Num(); j++ ) {
-				center += surf.verts[j].xyz;
+				job.center += surf.verts[j].xyz;
 			}
-			center /= surf.verts.Num();
-			lattice.Deform( surf.grid, center, centerNow, turn );
-			turn.OrthoNormalizeSelf();
-			turn.TransposeSelf();		// the lattice writes matrixes the way books do, idMat3 multiplies the other way
+			job.center /= surf.verts.Num();
+			lattice.Deform( surf.grid, job.center, job.centerNow, job.turn );
+			job.turn.OrthoNormalizeSelf();
+			job.turn.TransposeSelf();		// the lattice writes matrixes the way books do, idMat3 multiplies the other way
 		}
-		for ( int j = 0; j < surf.verts.Num(); j++ ) {
-			const bendVert_t &v = surf.verts[j];
-			idDrawVert &dv = tris->verts[j];
-			idVec3 normal, tangent;
-			dv.Clear();
-			if ( surf.rigid ) {
-				dv.xyz = centerNow + turn * ( v.xyz - center );
-				normal = turn * v.normal;
-				tangent = turn * v.tangent;
-			} else {
-				idMat3 gradient;
-				lattice.Deform( surf.grid, v.xyz, dv.xyz, gradient );
-				tangent.Set( gradient[0] * v.tangent, gradient[1] * v.tangent, gradient[2] * v.tangent );
-				// normals turn with the inverse transpose, which is made of the cross products of the columns
-				const idVec3 x( gradient[0][0], gradient[1][0], gradient[2][0] );
-				const idVec3 y( gradient[0][1], gradient[1][1], gradient[2][1] );
-				const idVec3 z( gradient[0][2], gradient[1][2], gradient[2][2] );
-				normal = y.Cross( z ) * v.normal.x + z.Cross( x ) * v.normal.y + x.Cross( y ) * v.normal.z;
-			}
-			normal.Normalize();
-			tangent -= normal * ( tangent * normal );
-			tangent.Normalize();
-			dv.st = v.st;
-			dv.normal = normal;
-			dv.tangents[0] = tangent;
-			dv.tangents[1] = normal.Cross( tangent ) * v.bitangentSign;
-			dv.SetColor( white );
+		if ( jobSystem != NULL ) {
+			jobSystem->ParallelFor( "bendDoor", BendVertsJob, &job, surf.verts.Num(), 2048 );
+		} else {
+			BendVertsJob( &job, 0, surf.verts.Num() );
 		}
 		tris->tangentsCalculated = true;
 		SIMDProcessor->MinMax( tris->bounds[0], tris->bounds[1], tris->verts, tris->numVerts );
@@ -640,6 +709,7 @@ idBendDoor *idBendDoor::Restore( idRestoreGame *savefile, idAnimatedEntity *owne
 
 	const bool loaded = ( door->type != NULL && door->Init() );
 	door->lattice.RestoreState( savefile );
+	door->started = true;		// one that waits isn't saved
 	if ( !loaded ) {
 		delete door;		// the original animation takes over again
 		return NULL;

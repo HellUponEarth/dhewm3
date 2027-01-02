@@ -80,6 +80,7 @@ void idBendLattice::Clear( void ) {
 	nodes.Clear();
 	tets.Clear();
 	grids.Clear();
+	moves.Clear();
 	attachments.Clear();
 	rowStart.Clear();
 	blockColumn.Clear();
@@ -174,7 +175,9 @@ int idBendLattice::AddGrid( const idBounds &bounds, const int cells[3], const by
 		}
 	}
 	matrixValid = false;
-	return grids.Append( g );
+	const int index = grids.Append( g );
+	UpdateMoves();
+	return index;
 }
 
 /*
@@ -555,6 +558,44 @@ void idBendLattice::Step( const float dt ) {
 		}
 	}
 	FillUnused();
+	UpdateMoves();
+}
+
+/*
+====================
+idBendLattice::UpdateMoves
+
+	What Deform reads: how far each node has moved, with one more node around each grid along x and z.
+	Past the edge the metal goes on the way it was going, so that the edge itself is met exactly.
+====================
+*/
+void idBendLattice::UpdateMoves( void ) {
+	moves.SetNum( 0, false );
+	for ( int i = 0; i < grids.Num(); i++ ) {
+		bendGrid_t &g = grids[i];
+		const int layerStep = ( g.cells[0] + 1 ) * ( g.cells[1] + 1 );
+		g.firstMove = moves.Num();
+		for ( int z = -1; z <= g.cells[2] + 1; z++ ) {
+			const int cz = idMath::ClampInt( 0, g.cells[2], z );
+			for ( int y = 0; y <= g.cells[1]; y++ ) {
+				for ( int x = -1; x <= g.cells[0] + 1; x++ ) {
+					const int cx = idMath::ClampInt( 0, g.cells[0], x );
+					const bendNode_t *node = &nodes[g.firstNode + layerStep * cz + ( g.cells[0] + 1 ) * y + cx];
+					const idVec3 edge = node->pos - node->rest;
+					idVec3 move = edge;
+					if ( cx != x ) {
+						const bendNode_t &in = node[( cx > x ) ? 1 : -1];
+						move += edge - ( in.pos - in.rest );
+					}
+					if ( cz != z ) {
+						const bendNode_t &in = node[( cz > z ) ? layerStep : -layerStep];
+						move += edge - ( in.pos - in.rest );
+					}
+					moves.Append( move );
+				}
+			}
+		}
+	}
 }
 
 /*
@@ -610,7 +651,7 @@ void idBendLattice::Deform( const int grid, const idVec3 &rest, idVec3 &pos, idM
 		const float f = idMath::ClampFloat( 0.0f, g.cells[i], ( rest[i] - g.bounds[0][i] ) / g.cellSize[i] );
 		const float inv = 1.0f / g.cellSize[i];
 		if ( i == 1 || g.cells[i] < 2 ) {
-			first[i] = Min( idMath::FtoiFast( idMath::Floor( f ) ), g.cells[i] - 1 );
+			first[i] = Min( (int)f, g.cells[i] - 1 );
 			count[i] = 2;
 			w[i][1] = f - first[i];
 			w[i][0] = 1.0f - w[i][1];
@@ -618,7 +659,7 @@ void idBendLattice::Deform( const int grid, const idVec3 &rest, idVec3 &pos, idM
 			d[i][1] = inv;
 			w[i][2] = d[i][2] = 0.0f;
 		} else {
-			const int nearest = idMath::FtoiFast( idMath::Floor( f + 0.5f ) );
+			const int nearest = (int)( f + 0.5f );
 			const float t = f - nearest;
 			first[i] = nearest - 1;
 			count[i] = 3;
@@ -631,32 +672,30 @@ void idBendLattice::Deform( const int grid, const idVec3 &rest, idVec3 &pos, idM
 		}
 	}
 
-	idVec3 move = vec3_origin;
-	gradient.Identity();
-	for ( int z = 0; z < count[2]; z++ ) {
-		const int nz = first[2] + z;
-		const int cz = idMath::ClampInt( 0, g.cells[2], nz );
-		for ( int y = 0; y < count[1]; y++ ) {
-			for ( int x = 0; x < count[0]; x++ ) {
-				const int nx = first[0] + x;
-				const int cx = idMath::ClampInt( 0, g.cells[0], nx );
-				const int cy = first[1] + y;
-				const int base = g.firstNode + ( g.cells[0] + 1 ) * ( cy + ( g.cells[1] + 1 ) * cz ) + cx;
-				idVec3 u = nodes[base].pos - nodes[base].rest;
-				// past the edge the metal goes on the way it was going, so that the edge itself is met exactly
-				if ( cx != nx ) {
-					const int in = base + ( ( cx > nx ) ? 1 : -1 );
-					u += u - ( nodes[in].pos - nodes[in].rest );
-				}
-				if ( cz != nz ) {
-					const int in = base + ( ( cz > nz ) ? 1 : -1 ) * ( g.cells[0] + 1 ) * ( g.cells[1] + 1 );
-					u += nodes[base].pos - nodes[base].rest - ( nodes[in].pos - nodes[in].rest );
-				}
-				move += u * ( w[0][x] * w[1][y] * w[2][z] );
-				const idVec3 grad( d[0][x] * w[1][y] * w[2][z], w[0][x] * d[1][y] * w[2][z], w[0][x] * w[1][y] * d[2][z] );
-				AddOuter( gradient, u, grad, 1.0f );
-			}
+	// one direction after the other: 100000 vertexes of a remade door come through here each time it bends
+	idVec3 move = vec3_origin, moveX = vec3_origin, moveY = vec3_origin, moveZ = vec3_origin;
+	const int rowStep = g.cells[0] + 3;
+	const int layerStep = rowStep * ( g.cells[1] + 1 );
+	const idVec3 *corner = moves.Ptr() + g.firstMove + layerStep * ( first[2] + 1 ) + rowStep * first[1] + first[0] + 1;
+	for ( int z = 0; z < count[2]; z++, corner += layerStep ) {
+		idVec3 layer = vec3_origin, layerX = vec3_origin, layerY = vec3_origin;
+		for ( int y = 0; y < 2; y++ ) {
+			const idVec3 *u = corner + y * rowStep;
+			// w and d are 0 for a third node that isn't needed
+			const idVec3 row = u[0] * w[0][0] + u[1] * w[0][1] + u[2] * w[0][2];
+			const idVec3 rowX = u[0] * d[0][0] + u[1] * d[0][1] + u[2] * d[0][2];
+			layer += row * w[1][y];
+			layerX += rowX * w[1][y];
+			layerY += row * d[1][y];
 		}
+		move += layer * w[2][z];
+		moveX += layerX * w[2][z];
+		moveY += layerY * w[2][z];
+		moveZ += layer * d[2][z];
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		gradient[i].Set( moveX[i], moveY[i], moveZ[i] );
+		gradient[i][i] += 1.0f;
 	}
 	pos = rest + move;
 }
@@ -738,4 +777,5 @@ void idBendLattice::RestoreState( idRestoreGame *savefile ) {
 		}
 	}
 	matrixValid = false;
+	UpdateMoves();
 }
