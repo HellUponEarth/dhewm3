@@ -51,11 +51,30 @@ bool MovedByItself( ivec2 p ) {
 	return dot( off, off ) > 0.25;
 }
 
+/*
+====================
+NoiseInTheDark
+
+	AMD measures noise against a light of at least 0.5. Below that it takes any pixel for steady and hardly averages it with
+	its neighbors, and our rooms are a hundred times darker. Here it is how far this frame's light is from last frame's result,
+	relative to the two, down to what the picture shows as black.
+====================
+*/
+float NoiseInTheDark( ivec2 p ) {
+	const float BLACK = 0.002;
+	float now = Luminance( FFX_DNSR_Reflections_LoadRadiance( p ) ), before = Luminance( resultRadiance );
+	float apart = ( now - before ) / max( max( now, before ), BLACK * dn.params.x );
+	return apart * apart;
+}
+
 void main() {
 	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
 	thisNormal = FFX_DENOISER_LoadWorldSpaceNormal( p );
 	onlySurface = ( dn.pixel.w & DENOISE_DIFFUSE ) != 0 || MovedByItself( p );
 	FFX_DNSR_Reflections_Reproject( p, ivec2( gl_LocalInvocationID.xy ), RenderSize(), TemporalStabilityFactor(), int( dn.params.w ) );
+	if ( ( dn.pixel.w & DENOISE_DARK ) != 0 && resultCount > 1.0 ) {
+		resultVariance = max( resultVariance, NoiseInTheDark( p ) );
+	}
 	StoreResult( p );
 	if ( all( lessThan( p, dn.size.xy ) ) ) {
 		imageStore( outCount, p, vec4( resultCount ) );

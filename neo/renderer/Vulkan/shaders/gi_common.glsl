@@ -81,6 +81,7 @@ const uint GIF_ONE_RAY			= 128u;	// the gather pixels hold single rays, not blen
 const uint GIF_CONTACT			= 256u;	// r_vkGIContact 2
 const uint GIF_NO_GLOW_LIGHT	= 512u;	// r_vkGlowLight 0
 const uint GIF_GLOW_LIGHTS		= 1024u;	// glowing surfaces are lights (glow_lights.glsl): a diffuse ray that hits one must not add it again
+const uint GIF_STEADY			= 2048u;	// r_vkGISteady
 const uint GIF_RELOCATE			= 16u;	// irradiance volume probes move out of walls
 const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
 const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
