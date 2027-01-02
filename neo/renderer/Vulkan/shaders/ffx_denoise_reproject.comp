@@ -25,7 +25,7 @@ void StoreChange( ivec2 p ) {
 	// single bright rays are noise too: they count as thirty times what was there, at most
 	float before = Luminance( resultRadiance );
 	now = min( now, before * 30.0 + 0.1 );
-	changeParts[gl_LocalInvocationIndex] = known ? vec4( now, before, now * now, 1.0 ) : vec4( 0.0 );
+	changeParts[gl_LocalInvocationIndex] = known ? vec4( now, before, ( now - before ) * ( now - before ), 1.0 ) : vec4( 0.0 );
 	memoryBarrierShared();
 	barrier();
 	if ( gl_LocalInvocationIndex == 0u ) {

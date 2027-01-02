@@ -41,8 +41,9 @@ float ChangeAt( ivec2 p ) {
 			continue;
 		}
 		s.xyz /= s.w;
-		// pixels share their paths with their neighbors, so a few of them are only as good as one
-		float doubt = 2.5 * sqrt( max( s.z - s.x * s.x, 0.0 ) * 4.0 / s.w );
+		// How much the change differs from pixel to pixel is the noise; the picture's own light and dark is not. Pixels
+		// share their paths with their neighbors, so a few of them are only as good as one.
+		float doubt = 2.5 * sqrt( max( s.z - ( s.x - s.y ) * ( s.x - s.y ), 0.0 ) * 4.0 / s.w );
 		float off = max( abs( s.x - s.y ) - doubt, 0.0 ) / max( max( s.x, s.y ), 0.0001 );
 		change = max( change, smoothstep( 0.03, 0.25, off ) );
 	}
