@@ -72,6 +72,8 @@ const uint LIGHT_PARALLEL		= 8u;
 // the light's bit in the masks of a tile, when it has one
 const uint LIGHT_FLASHLIGHT		= 64u;
 const uint LIGHT_HELD			= 128u;	// carried by the player
+const uint LIGHT_AGE_SHIFT		= 16u;	// bits 16 to 23: frames since the light came on or got much brighter, 255 = long ago
+const uint LIGHT_AGE_SETTLED	= 255u;
 const uint LIGHT_FILL_SHADOWS	= 256u;	// LIGHT_NO_SHADOWS for the bounce light, fog and smoke
 const uint LIGHT_SUN			= 512u;	// outdoors, far away
 const uint LIGHT_HAS_SLOT		= 1u << 24u;
