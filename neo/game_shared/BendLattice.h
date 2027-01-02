@@ -104,6 +104,7 @@ private:
 		idBounds			bounds;
 		int					cells[3];
 		int					firstNode;
+		int					firstMove;
 		idVec3				cellSize;
 	} bendGrid_t;
 
@@ -117,6 +118,7 @@ private:
 	idList<bendNode_t>		nodes;
 	idList<bendTet_t>		tets;
 	idList<bendGrid_t>		grids;
+	idList<idVec3>			moves;				// see UpdateMoves
 	idList<bendAttachment_t> attachments;
 	float					maxSpeed;
 
@@ -133,6 +135,7 @@ private:
 	int						FindBlock( const int row, const int column ) const;
 	void					Multiply( const idList<idVec3> &x, idList<idVec3> &result ) const;
 	void					FillUnused( void );
+	void					UpdateMoves( void );
 };
 
 #endif /* !__BENDLATTICE_H__ */

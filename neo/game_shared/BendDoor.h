@@ -33,8 +33,13 @@ public:
 								idBendDoor( void );
 								~idBendDoor( void );
 
-								// NULL if the model isn't in the table. The door must be in its undamaged pose
-	static idBendDoor *			Create( idAnimatedEntity *owner );
+								// NULL if the model isn't in the table. The undamaged pose is the first frame of the animation.
+								// Reads the whole model, so call it while a level loads and not when the scene begins
+	static idBendDoor *			Create( idAnimatedEntity *owner, const int anim );
+								// the animation begins now. False if the door should not bend after all
+	bool						Start( void );
+								// until then the owner is drawn as always
+	bool						IsStarted( void ) const { return started; }
 
 	void						Think( void );
 	void						Present( void );
@@ -65,6 +70,7 @@ private:
 	idList<bendSurface_t>		surfaces;
 	idBendLattice				lattice;
 	idBounds					bounds;
+	bool						started;
 	int							startTime;
 	int							seed;				// of the places that are hit
 	bool						asleep;
@@ -80,6 +86,7 @@ private:
 	void						BuildLattice( void );
 	bool						SetPushers( const int time );
 	void						UpdateModel( void );
+	static void					BendVertsJob( void *data, int begin, int end );
 	static bool					ModelCallback( renderEntity_t *renderEntity, const renderView_t *renderView );
 };
 

@@ -732,16 +732,26 @@ CornerKey
 ====================
 */
 static int CornerKey( idList<idVec3> &corners, idHashIndex &hash, const idVec3 &p ) {
-	const int cell[3] = { idMath::Ftoi( idMath::Floor( p.x * 16.0f ) ), idMath::Ftoi( idMath::Floor( p.y * 16.0f ) ), idMath::Ftoi( idMath::Floor( p.z * 16.0f ) ) };
-	for ( int i = 0; i < 27; i++ ) {
-		const int key = ( cell[0] + i % 3 - 1 ) * 73 + ( cell[1] + ( i / 3 ) % 3 - 1 ) * 1291 + ( cell[2] + i / 9 - 1 ) * 7919;
-		for ( int j = hash.First( key ); j != -1; j = hash.Next( j ) ) {
-			if ( corners[j].Compare( p, 0.02f ) ) {
-				return j;
+	static const float CELLS = 16.0f;		// per unit
+	static const float SAME = 0.02f;
+	int first[3], last[3];
+	for ( int i = 0; i < 3; i++ ) {
+		first[i] = idMath::Ftoi( idMath::Floor( ( p[i] - SAME ) * CELLS ) );
+		last[i] = idMath::Ftoi( idMath::Floor( ( p[i] + SAME ) * CELLS ) );
+	}
+	for ( int x = first[0]; x <= last[0]; x++ ) {
+		for ( int y = first[1]; y <= last[1]; y++ ) {
+			for ( int z = first[2]; z <= last[2]; z++ ) {
+				for ( int j = hash.First( x * 73 + y * 1291 + z * 7919 ); j != -1; j = hash.Next( j ) ) {
+					if ( corners[j].Compare( p, SAME ) ) {
+						return j;
+					}
+				}
 			}
 		}
 	}
 	const int num = corners.Append( p );
+	const int cell[3] = { idMath::Ftoi( idMath::Floor( p.x * CELLS ) ), idMath::Ftoi( idMath::Floor( p.y * CELLS ) ), idMath::Ftoi( idMath::Floor( p.z * CELLS ) ) };
 	hash.Add( cell[0] * 73 + cell[1] * 1291 + cell[2] * 7919, num );
 	return num;
 }
@@ -761,8 +771,12 @@ static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, cons
 	idList<int> edges;				// from, to
 	idList<idHashIndex *> vertHash;	// one for each part
 
-	corners.SetGranularity( 256 );
-	edges.SetGranularity( 512 );
+	// remade props have 10000 triangles and more
+	const int hashSize = idMath::CeilPowerOfTwo( Max( 1024, chunk.Num() ) );
+	cornerHash.Clear( hashSize, hashSize );
+	edgeHash.Clear( hashSize, chunk.Num() * 3 );
+	corners.SetGranularity( 4096 );
+	edges.Resize( chunk.Num() * 6 );
 	for ( int i = 0; i < chunk.Num(); i++ ) {
 		int c[3];
 		for ( int j = 0; j < 3; j++ ) {
@@ -779,7 +793,9 @@ static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, cons
 		const cutTri_t &tri = chunk[i];
 		idPropPiece::piecePart_t *part = piece->PartFor( tri.material );
 		while ( vertHash.Num() < piece->parts.Num() ) {
-			vertHash.Append( new idHashIndex );
+			vertHash.Append( new idHashIndex( hashSize, hashSize ) );
+			piece->parts[vertHash.Num() - 1]->verts.SetGranularity( 4096 );
+			piece->parts[vertHash.Num() - 1]->indexes.SetGranularity( 16384 );
 		}
 		idHashIndex &hash = *vertHash[piece->parts.FindIndex( part )];
 
@@ -847,6 +863,10 @@ static idPropPiece *MakePiece( const chunk_t &chunk, const float thickness, cons
 		}
 	}
 	vertHash.DeleteContents( true );
+	for ( int i = 0; i < piece->parts.Num(); i++ ) {
+		piece->parts[i]->verts.Condense();
+		piece->parts[i]->indexes.Condense();
+	}
 	return piece;
 }
 
