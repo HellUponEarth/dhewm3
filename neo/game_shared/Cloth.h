@@ -72,6 +72,12 @@ private:
 		float				stiffness;
 	};
 
+	struct clothTether_t {
+		int					particle;
+		int					pin;
+		float				length;
+	};
+
 	// parameters
 	int						numX, numY;	// particles along the width / height
 	float					width, height;
@@ -85,14 +91,18 @@ private:
 	float					friction;	// how well it holds on to what it lies on
 	bool					twoSided;
 	const idMaterial *		material;
+	idVec4					textureRect;	// the part of the material that is on the cloth: left, top, right, bottom
+	int						settleTime;	// until then it moves where nobody sees it, 0 = lay still already
 
 	// state
+	idList<byte>			torn;		// which of the two triangles of each square are missing, bits 1 and 2
 	idList<idVec3>			restLocal;	// particle positions in entity space at rest
 	idList<idVec3>			pos;		// current world positions
 	idList<idVec3>			prevPos;	// world positions of the previous step (Verlet velocity)
 	idList<idVec3>			normals;	// world space vertex normals of the last step
 	idList<float>			invMass;	// 0 = pinned to the entity
 	idList<clothConstraint_t>	constraints;
+	idList<clothTether_t>	tethers;
 	idList<idVec3>			lean;		// normal of the surface each particle rests on, zero = none
 	idList<bool>			caught;		// slips through limbs, props and doors, see FindCaught()
 	idList<bool>			scratch;
@@ -107,10 +117,14 @@ private:
 	mutable bool			changed;
 
 	void					InitCloth( void );
+	void					TearEdges( float amount, int seed );
+	bool					HasTriangle( int x, int y, int bit ) const;
+	bool					HasEdge( int x, int y, int down ) const;
 	void					AddConstraint( int a, int b, float stiffness );
 	void					Simulate( void );
 	void					Step( float dt, float time );
 	void					FindCaught( void );
+	void					HoldTethers( void );
 	void					Collide( void );
 	bool					IsAsleep( void ) const;
 	void					UpdateNormals( void );

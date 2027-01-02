@@ -47,7 +47,8 @@ Original maps contain no cloth, so `g_cloth 1` changes nothing there. Place an e
 axis, facing the entity's forward axis. Keys: `material`, `width`, `height`, `segments_x`,
 `segments_y`, `pin` (`top`, `topcorners`, `left`, `corners`, `hook` = a coat, `none` = a loose
 sheet), `gravity`, `damping`, `stiffness`, `wind` (world space velocity), `wind_scale`,
-`turbulence`, `collide`, `friction`, `twosided`. Bind it to a mover and the pinned edge follows.
+`turbulence`, `collide`, `friction`, `twosided`, `torn` (0 to 1, how much of its edges is
+missing), `seed` (other rips), `texture_rect` (part of the material to use). Bind it to a mover and the pinned edge follows.
 
 `testCloth [curtain|sheet|coat] [material]` hangs one up where the player looks (a cheat).
 
@@ -59,7 +60,9 @@ and isn't networked, clients simulate their own.
 - It sleeps once it hangs still for half a second, until something near it moves. Outside
   every player's PVS it isn't simulated.
 - Savegames keep its folds (block `cloth`). Older ones load, their cloth starts at rest.
-- Cloth that is pulled to both sides of a limb slips through it (`idCloth::FindCaught`).
+- Cloth that is pulled to both sides of a limb slips through it (`idCloth::FindCaught`), and one
+  that is pulled further than it is long slides off (`idCloth::HoldTethers`).
+- A new cloth moves unseen for up to ten seconds, so that nobody sees it fall into place.
 
 ## Procedural animation (monsters)
 

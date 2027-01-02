@@ -59,6 +59,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //   "turbulence"      0 - 1 random gusting of the wind (0.4)
 //   "collide"         lie against bodies, props and the world (1)
 //   "friction"        how well it holds on to what it lies on (0.5)
+//   "torn"            how much of its free edges is missing (0, up to 1), "seed" gives every cloth other rips (0)
+//   "texture_rect"    part of the material that is on it: left top right bottom ("0 0 1 1")
 //   "twosided"        draw both sides of the cloth (1)
 
 static idCVar g_cloth( "g_cloth", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
@@ -73,6 +75,7 @@ static const int	CLOTH_MAX_PARTICLES_SIDE	= 33;
 static const float	CLOTH_THICKNESS			= 0.75f;	// keep particles this far from everything
 static const float	CLOTH_STILL				= 0.5f;		// a particle that stays this close to one place stands still
 static const int	CLOTH_SLEEP_STEPS		= 30;
+static const int	CLOTH_SETTLE_MSEC		= 10000;	// a new cloth moves unseen for so long, or until it lies still
 static const float	CLOTH_REACH				= 16.0f;	// look for things this far around the cloth
 static const char *	clothSnapshotName		= "_Cloth_Snapshot_";
 
@@ -97,6 +100,8 @@ idCloth::idCloth( void ) {
 	friction = 0.5f;
 	twoSided = true;
 	material = NULL;
+	textureRect.Set( 0.0f, 0.0f, 1.0f, 1.0f );
+	settleTime = 0;
 	timeAccumulator = 0;
 	stillSteps = 0;
 	lastOrigin.Zero();
@@ -147,6 +152,7 @@ void idCloth::Save( idSaveGame *savefile ) const {
 	}
 	savefile->WriteInt( timeAccumulator );
 	savefile->WriteInt( stillSteps );
+	savefile->WriteInt( settleTime );
 }
 
 /*
@@ -175,9 +181,81 @@ void idCloth::Restore( idRestoreGame *savefile ) {
 	}
 	savefile->ReadInt( timeAccumulator );
 	savefile->ReadInt( stillSteps );
+	savefile->ReadInt( settleTime );
 	stillPos = pos;
 	UpdateNormals();
 	UpdateBounds();
+}
+
+/*
+====================
+idCloth::TearEdges
+
+	Takes triangles away from the lower edge, a few from the sides and some out of the middle. What is left
+	hangs in strips by itself, because only what shares a triangle holds together.
+====================
+*/
+void idCloth::TearEdges( float amount, int seed ) {
+	torn.SetNum( ( numX - 1 ) * ( numY - 1 ) );
+	memset( torn.Ptr(), 0, torn.Num() * sizeof( torn[0] ) );
+	if ( amount <= 0.0f ) {
+		return;
+	}
+
+	idRandom random( seed );
+	float length = random.RandomFloat();
+	for ( int x = 0; x < numX - 1; x++ ) {
+		// the rip wanders up and down, with a deep one now and then
+		length = idMath::ClampFloat( 0.0f, 1.0f, length + random.CRandomFloat() * 0.35f );
+		const bool deep = random.RandomFloat() < 0.15f;
+		const int missing = idMath::FtoiFast( amount * ( deep ? 0.8f : 0.4f * length ) * 2.0f * ( numY - 1 ) );
+		for ( int i = 0; i < missing && i < 2 * ( numY - 2 ); i++ ) {
+			torn[ ( numY - 2 - i / 2 ) * ( numX - 1 ) + x ] |= ( i & 1 ) ? 1 : 2;
+		}
+	}
+	for ( int y = 1; y < numY - 1; y++ ) {
+		if ( random.RandomFloat() < amount * 0.6f ) {
+			torn[ y * ( numX - 1 ) ] |= 1;
+		}
+		if ( random.RandomFloat() < amount * 0.6f ) {
+			torn[ y * ( numX - 1 ) + numX - 2 ] |= 2;
+		}
+	}
+	const int holes = idMath::FtoiFast( amount * 4.0f * random.RandomFloat() );
+	for ( int i = 0; i < holes && numX > 6 && numY > 6; i++ ) {
+		const int at = ( 2 + random.RandomInt( numY - 5 ) ) * ( numX - 1 ) + 1 + random.RandomInt( numX - 4 );
+		torn[at] = 3;
+		torn[at + 1] |= random.RandomInt( 4 );
+		torn[at + numX - 1] |= random.RandomInt( 4 );
+	}
+
+	// no straight cuts
+	const float moveX = 0.3f * width / ( numX - 1 );
+	const float moveY = 0.3f * height / ( numY - 1 );
+	for ( int i = numX; i < restLocal.Num(); i++ ) {
+		restLocal[i].y += random.CRandomFloat() * moveX;
+		restLocal[i].z += random.CRandomFloat() * moveY;
+	}
+}
+
+/*
+====================
+idCloth::HasTriangle
+====================
+*/
+bool idCloth::HasTriangle( int x, int y, int bit ) const {
+	return x >= 0 && y >= 0 && x < numX - 1 && y < numY - 1 && !( torn[ y * ( numX - 1 ) + x ] & bit );
+}
+
+/*
+====================
+idCloth::HasEdge
+
+	From a particle to its right neighbour, or to the one below
+====================
+*/
+bool idCloth::HasEdge( int x, int y, int down ) const {
+	return HasTriangle( x, y, 1 ) || ( down ? HasTriangle( x - 1, y, 2 ) : HasTriangle( x, y - 1, 2 ) );
 }
 
 /*
@@ -203,6 +281,8 @@ void idCloth::InitCloth( void ) {
 	twoSided = spawnArgs.GetBool( "twosided", "1" );
 	material = declManager->FindMaterial( spawnArgs.GetString( "material", "_default" ) );
 
+	textureRect = spawnArgs.GetVec4( "texture_rect", "0 0 1 1" );
+
 	const int numParticles = numX * numY;
 	restLocal.SetNum( numParticles );
 	pos.SetNum( numParticles );
@@ -225,6 +305,13 @@ void idCloth::InitCloth( void ) {
 
 			// x runs from the cloth's left (+y) edge to its right edge, y runs down
 			restLocal[i].Set( 0.0f, ( 0.5f - fx ) * width, -fy * height );
+		}
+	}
+	TearEdges( idMath::ClampFloat( 0.0f, 1.0f, spawnArgs.GetFloat( "torn" ) ), spawnArgs.GetInt( "seed" ) );
+
+	for ( y = 0; y < numY; y++ ) {
+		for ( x = 0; x < numX; x++ ) {
+			const int i = Index( x, y );
 			pos[i] = origin + restLocal[i] * axis;
 			prevPos[i] = pos[i];
 			stillPos[i] = pos[i];
@@ -253,27 +340,51 @@ void idCloth::InitCloth( void ) {
 	constraints.Clear();
 	for ( y = 0; y < numY; y++ ) {
 		for ( x = 0; x < numX; x++ ) {
-			if ( x + 1 < numX ) {
+			const bool right = HasEdge( x, y, 0 );
+			const bool down = HasEdge( x, y, 1 );
+			if ( right ) {
 				AddConstraint( Index( x, y ), Index( x + 1, y ), 1.0f );
 			}
-			if ( y + 1 < numY ) {
+			if ( down ) {
 				AddConstraint( Index( x, y ), Index( x, y + 1 ), 1.0f );
 			}
-			if ( x + 1 < numX && y + 1 < numY ) {
+			if ( HasTriangle( x, y, 1 ) && HasTriangle( x, y, 2 ) ) {
 				AddConstraint( Index( x, y ), Index( x + 1, y + 1 ), 0.5f );
+			}
+			if ( HasTriangle( x, y, 1 ) || HasTriangle( x, y, 2 ) ) {
 				AddConstraint( Index( x + 1, y ), Index( x, y + 1 ), 0.5f );
 			}
-			if ( x + 2 < numX ) {
+			if ( right && HasEdge( x + 1, y, 0 ) ) {
 				AddConstraint( Index( x, y ), Index( x + 2, y ), 0.2f );
 			}
-			if ( y + 2 < numY ) {
+			if ( down && HasEdge( x, y + 1, 1 ) ) {
 				AddConstraint( Index( x, y ), Index( x, y + 2 ), 0.2f );
 			}
+			if ( !right && !down && !HasEdge( x - 1, y, 0 ) && !HasEdge( x, y - 1, 1 ) ) {
+				invMass[ Index( x, y ) ] = -1.0f;		// no triangle left at it
+			}
+		}
+	}
+
+	// how far each particle can get from the nearest one that is pinned
+	tethers.SetNum( 0, false );
+	for ( int i = 0; i < numParticles; i++ ) {
+		clothTether_t tether = { i, -1, idMath::INFINITY };
+		for ( int j = 0; j < numParticles && invMass[i] > 0.0f; j++ ) {
+			const float length = ( restLocal[i] - restLocal[j] ).Length();
+			if ( invMass[j] == 0.0f && length < tether.length ) {
+				tether.pin = j;
+				tether.length = length;
+			}
+		}
+		if ( tether.pin >= 0 ) {
+			tethers.Append( tether );
 		}
 	}
 
 	timeAccumulator = 0;
 	stillSteps = 0;
+	settleTime = gameLocal.time + CLOTH_SETTLE_MSEC;
 	lastOrigin = origin;
 	lastAxis = axis;
 	touching.Clear();
@@ -357,7 +468,35 @@ void idCloth::FindCaught( void ) {
 		}
 	}
 	for ( int i = 0; i < pos.Num(); i++ ) {
-		caught[i] = caught[i] && pulled[i];
+		if ( caught[i] && !pulled[i] ) {
+			// not while it is inside of something, that would push it back to where it was caught
+			idVec3 start = pos[i];
+			idVec3 end = pos[i];
+			caught[i] = touching.PushConvex( start, end, 0.0f, 0.0f );
+		}
+	}
+}
+
+/*
+====================
+idCloth::HoldTethers
+
+	Somebody can walk further than the curtain in front of them is long. The pins are stronger, so it
+	slides off them
+====================
+*/
+void idCloth::HoldTethers( void ) {
+	static const float TETHER_GIVE = 1.1f;
+
+	for ( int i = 0; i < tethers.Num(); i++ ) {
+		const clothTether_t &tether = tethers[i];
+		const idVec3 delta = pos[tether.particle] - pos[tether.pin];
+		const float most = tether.length * TETHER_GIVE;
+		const float lengthSqr = delta.LengthSqr();
+		if ( lengthSqr > Square( most ) ) {
+			pos[tether.particle] = pos[tether.pin] + delta * ( most * idMath::InvSqrt( lengthSqr ) );
+			caught[tether.particle] = true;
+		}
 	}
 }
 
@@ -371,14 +510,20 @@ void idCloth::Collide( void ) {
 	if ( touching.Num() > 0 ) {
 		for ( int y = 0; y < numY - 1; y++ ) {
 			for ( int x = 0; x < numX - 1; x++ ) {
-				const int corners[4] = { Index( x, y ), Index( x + 1, y ), Index( x, y + 1 ), Index( x + 1, y + 1 ) };
+				const int missing = torn[ y * ( numX - 1 ) + x ];
+				if ( missing == 3 ) {
+					continue;
+				}
+				// the first two are the diagonal, which one triangle alone has as well
+				const int corners[4] = { Index( x + 1, y ), Index( x, y + 1 ), Index( x, y ), Index( x + 1, y + 1 ) };
+				const int numCorners = missing ? 2 : 4;
 				idVec3 start = vec3_origin;
 				idVec3 end = vec3_origin;
 				float free = 0.0f;
 				bool slips = false;
-				for ( int c = 0; c < 4; c++ ) {
-					start += prevPos[ corners[c] ] * 0.25f;
-					end += pos[ corners[c] ] * 0.25f;
+				for ( int c = 0; c < numCorners; c++ ) {
+					start += prevPos[ corners[c] ] * ( 1.0f / numCorners );
+					end += pos[ corners[c] ] * ( 1.0f / numCorners );
 					free += invMass[ corners[c] ];
 					slips |= caught[ corners[c] ];
 				}
@@ -388,8 +533,8 @@ void idCloth::Collide( void ) {
 					continue;
 				}
 				// the pinned corners stay, so the others move more
-				const float share = Min( 4.0f / free, 2.0f );
-				for ( int c = 0; c < 4; c++ ) {
+				const float share = Min( numCorners / free, 2.0f );
+				for ( int c = 0; c < numCorners; c++ ) {
 					pos[ corners[c] ] += ( end - oldEnd ) * ( share * invMass[ corners[c] ] );
 					prevPos[ corners[c] ] += ( start - oldStart ) * ( share * invMass[ corners[c] ] );
 				}
@@ -398,7 +543,7 @@ void idCloth::Collide( void ) {
 	}
 
 	for ( int i = 0; i < pos.Num(); i++ ) {
-		if ( invMass[i] != 0.0f ) {
+		if ( invMass[i] > 0.0f ) {
 			touching.Push( prevPos[i], pos[i], lean[i], CLOTH_THICKNESS, friction, !caught[i] );
 		}
 	}
@@ -420,6 +565,10 @@ void idCloth::Step( float dt, float time ) {
 
 	// integrate
 	for ( i = 0; i < numParticles; i++ ) {
+		if ( invMass[i] < 0.0f ) {
+			pos[i] = prevPos[i] = pos[ numX / 2 ];		// torn off, only kept so that the grid stays one
+			continue;
+		}
 		if ( invMass[i] == 0.0f ) {
 			// pinned particles follow the entity, which may be bound to a mover
 			prevPos[i] = pos[i];
@@ -467,6 +616,7 @@ void idCloth::Step( float dt, float time ) {
 
 	if ( collide && g_clothCollision.GetBool() ) {
 		FindCaught();
+		HoldTethers();
 		Collide();
 	}
 }
@@ -527,7 +677,7 @@ void idCloth::Simulate( void ) {
 		stillSteps = 0;
 	} else {
 		// nobody can see it: don't spend time on it, and don't catch up later
-		if ( !gameLocal.InPlayerPVS( this ) ) {
+		if ( gameLocal.time >= settleTime && !gameLocal.InPlayerPVS( this ) ) {
 			timeAccumulator = 0;
 			return;
 		}
@@ -561,6 +711,7 @@ void idCloth::Simulate( void ) {
 			stillSteps = 0;
 		}
 		if ( IsAsleep() ) {
+			settleTime = 0;
 			timeAccumulator -= steps * CLOTH_STEP_MSEC;
 			return;
 		}
@@ -678,8 +829,8 @@ bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView
 				idDrawVert *v = &tris->verts[ tris->numVerts++ ];
 				v->Clear();
 				v->xyz = ( pos[i] - renderEntity->origin ) * axisT;
-				v->st[0] = (float)x / ( numX - 1 );
-				v->st[1] = (float)y / ( numY - 1 );
+				v->st[0] = textureRect[0] + ( textureRect[2] - textureRect[0] ) * ( 0.5f - restLocal[i].y / width );
+				v->st[1] = textureRect[1] + ( textureRect[3] - textureRect[1] ) * ( -restLocal[i].z / height );
 
 				// tangent space: s runs along the width, t down the cloth
 				const idVec3 normal = normals[i] * axisT * sign;
@@ -704,20 +855,18 @@ bool idCloth::UpdateRenderEntity( renderEntity_s *renderEntity, const renderView
 				const int i10 = base + Index( x + 1, y );
 				const int i01 = base + Index( x, y + 1 );
 				const int i11 = base + Index( x + 1, y + 1 );
-				if ( side == 0 ) {
+				// on the other side the same corners the other way round
+				const int second = ( side == 0 ) ? i01 : i10;
+				const int third = ( side == 0 ) ? i10 : i01;
+				if ( HasTriangle( x, y, 1 ) ) {
 					tris->indexes[ tris->numIndexes++ ] = i00;
-					tris->indexes[ tris->numIndexes++ ] = i01;
-					tris->indexes[ tris->numIndexes++ ] = i10;
-					tris->indexes[ tris->numIndexes++ ] = i10;
-					tris->indexes[ tris->numIndexes++ ] = i01;
+					tris->indexes[ tris->numIndexes++ ] = second;
+					tris->indexes[ tris->numIndexes++ ] = third;
+				}
+				if ( HasTriangle( x, y, 2 ) ) {
 					tris->indexes[ tris->numIndexes++ ] = i11;
-				} else {
-					tris->indexes[ tris->numIndexes++ ] = i00;
-					tris->indexes[ tris->numIndexes++ ] = i10;
-					tris->indexes[ tris->numIndexes++ ] = i01;
-					tris->indexes[ tris->numIndexes++ ] = i10;
-					tris->indexes[ tris->numIndexes++ ] = i11;
-					tris->indexes[ tris->numIndexes++ ] = i01;
+					tris->indexes[ tris->numIndexes++ ] = third;
+					tris->indexes[ tris->numIndexes++ ] = second;
 				}
 			}
 		}
