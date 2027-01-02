@@ -546,9 +546,8 @@ void					VK_Graph_Begin( void );
 int						VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data );
 // pass may only start once mustFinish (an earlier pass on the other queue) finished
 void					VK_Graph_DependsOn( int pass, int mustFinish );
-// an async pass whose time the frame has to wait for as far as the graphics passes beside it are
-// shorter; the dynamic resolution counts that part
-void					VK_Graph_CountAsync( int pass );
+// the last pass of that name added so far, -1 = none
+int						VK_Graph_FindPass( const char *name );
 // records all passes and submits them after the commands the frame list recorded so far
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
@@ -1151,6 +1150,8 @@ bool					VK_LinearLight( void );
 
 void					VK_Lighting_Init( void );
 void					VK_Lighting_Shutdown( void );
+// adds the upload of the lights, in front of all that reads them (before VK_Scene_BuildView)
+void					VK_Lighting_AddUploadPass( void );
 // adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
 void					VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass );
 // Ambient occlusion with rays (vk_rtao.cpp, r_vkRTAO), into the image the screen space version fills otherwise.
@@ -1246,7 +1247,7 @@ typedef struct {
 } vkLightBounds_t;
 
 typedef struct {
-	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256), uploaded by the light tile pass
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256), uploaded before readyPass
 	nvrhi::IBuffer *			lights;				// vkGpuLight_t list
 	const vkLightBounds_t *		bounds;
 	int							numLights;
@@ -1257,7 +1258,7 @@ typedef struct {
 	bool						tlasReal;
 	bool						shadows;			// r_vkShadows
 	int							tlasPass;
-	int							lightTilePass;
+	int							readyPass;			// the lights, the HZB and the decals for rays are there when it is done
 	int							renderWidth, renderHeight;
 } vkGIInputs_t;
 

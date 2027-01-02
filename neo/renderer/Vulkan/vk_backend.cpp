@@ -2938,6 +2938,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		const double relief = RenderStep_Ms( RENDERSTEP_RELIEF );
 		VK_Graph_Begin();
 		VK_Sky_BeginView( view );
+		VK_Lighting_AddUploadPass();
 		const int scenePass = VK_Scene_BuildView( view );
 		steps.Step( RENDERSTEP_SCENE );
 		RenderStep_Add( RENDERSTEP_SCENE, relief - RenderStep_Ms( RENDERSTEP_RELIEF ) );	// timed in there

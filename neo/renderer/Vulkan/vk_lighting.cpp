@@ -125,6 +125,11 @@ idCVar r_vkSSAOMaxPixels( "r_vkSSAOMaxPixels", "96", CVAR_RENDERER | CVAR_INTEGE
 // a little more work per tile in the light tile pass, less for each of its pixels
 idCVar r_vkLightVolumes( "r_vkLightVolumes", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: a light tile leaves out the lights whose volume none of its pixels is in; 0 = it only looks at their screen rectangle and distance" );
+// Same picture. The graphics card stood still for about 3 ms in each frame of an RTX 4060 Ti until the world passes were done
+idCVar r_vkGIEarly( "r_vkGIEarly", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"the bounce light's world passes and the fog start as soon as the ray tracing world is built and run beside the materials, the light tiles "
+	"and the ambient occlusion (needs r_vkGIAsync); 0 = after the light tiles, and the graphics queue waits for them" );
+extern idCVar r_vkPathTracing;	// vk_pathtracer.cpp
 extern idCVar r_vkLightAreas;	// tr_light.cpp
 extern idCVar r_vkLampShapes;	// LampShapes.cpp
 extern idCVar r_vkLampProfiles;
@@ -264,6 +269,8 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 	vkLightingConstants_t			frameConstants;
 	nvrhi::BindingSetHandle			frameLightSet;
 	bool							buildEmptyTlas;
+	int								uploadPass;			// "light upload", -1 = the light tile pass does it
+	bool							uploadEarly;		// there is such a pass and this view has lighting
 	int								renderWidth, renderHeight;
 	int								viewportRect[4];
 	bool							haveView;
@@ -1430,10 +1437,10 @@ static void VK_SetReconstruction( vkLightingConstants_t &c ) {
 
 /*
 ====================
-VK_LightTilePass
+VK_LightUpload
 ====================
 */
-static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
+static void VK_LightUpload( nvrhi::ICommandList *cmd ) {
 	if ( vkl.buildEmptyTlas ) {
 		cmd->buildTopLevelAccelStruct( vkl.emptyTlas, NULL, 0 );
 		vkl.buildEmptyTlas = false;
@@ -1442,6 +1449,30 @@ static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
 	VK_SSS_WriteTransmission( cmd );
 	if ( !vkl.lights.empty() ) {
 		cmd->writeBuffer( vkl.lightBuffer, vkl.lights.data(), vkl.lights.size() * sizeof( vkGpuLight_t ) );
+	}
+}
+
+/*
+====================
+VK_LightUploadPass
+
+	Recorded after the whole view is prepared, so the lights are known although the pass was added first
+====================
+*/
+static void VK_LightUploadPass( nvrhi::ICommandList *cmd, void * ) {
+	if ( vkl.uploadEarly ) {
+		VK_LightUpload( cmd );
+	}
+}
+
+/*
+====================
+VK_LightTilePass
+====================
+*/
+static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
+	if ( !vkl.uploadEarly ) {
+		VK_LightUpload( cmd );
 	}
 	nvrhi::ComputeState state;
 	state.pipeline = vkl.cullPipeline;
@@ -1524,6 +1555,43 @@ static void VK_ShadowFilterPass( nvrhi::ICommandList *cmd, void * ) {
 
 ================================================================================================
 */
+
+/*
+====================
+VK_OcclusionPasses
+====================
+*/
+static void VK_OcclusionPasses( const viewDef_t *view, int tlasPass, bool ssdo, bool ssao ) {
+	if ( ssdo ) {
+		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
+	}
+	// with rays instead (r_vkRTAO), into the same image. The passes above only copy the constants when they are recorded,
+	// so the lighting still learns here that there is one
+	vkRTAOInputs_t ao;
+	ao.lightingConstants = vkl.constants;
+	ao.tlas = vkl.frameTlasReal ? vkl.frameTlas : NULL;
+	ao.tlasPass = tlasPass;
+	ao.output = vkl.ssaoBlurred;
+	ao.renderWidth = vkl.renderWidth;
+	ao.renderHeight = vkl.renderHeight;
+	const bool rtao = r_vkSSAOStrength.GetFloat() > 0.0f && VK_RTAO_AddPass( view, ao );
+	if ( ssao && !rtao ) {
+		VK_Graph_AddPass( "SSAO", VKQ_GRAPHICS, VK_SSAOPass, NULL );
+	}
+	if ( ssao || rtao ) {
+		vkl.frameConstants.options[0] |= VK_LIGHTING_SSAO;
+	}
+}
+
+/*
+====================
+VK_Lighting_AddUploadPass
+====================
+*/
+void VK_Lighting_AddUploadPass( void ) {
+	vkl.uploadEarly = false;
+	vkl.uploadPass = vkl.initialized && r_vkGIEarly.GetBool() ? VK_Graph_AddPass( "light upload", VKQ_GRAPHICS, VK_LightUploadPass, NULL ) : -1;
+}
 
 /*
 ====================
@@ -1624,7 +1692,13 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		vkl.shadowMemorySerial = vkr.historySerial;
 	}
 
+	vkl.uploadEarly = vkl.uploadPass >= 0;
 	const int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
+	// the ambient occlusion fills what is left of the time until the GI world passes are done
+	const bool occlusionFirst = vkl.uploadEarly && !r_vkPathTracing.GetBool();
+	if ( occlusionFirst ) {
+		VK_OcclusionPasses( view, tlasPass, ssdo, ssao );
+	}
 	// GI and fog passes (world passes on the async queue)
 	vkGIInputs_t gi;
 	gi.lightingConstants = vkl.constants;
@@ -1638,7 +1712,13 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	gi.tlasReal = vkl.frameTlasReal;
 	gi.shadows = r_vkShadows.GetBool();
 	gi.tlasPass = tlasPass;
-	gi.lightTilePass = tilePass;
+	// The first rays of the world passes need the structures, the last thing they read of the graphics queue is there much
+	// earlier than the light tiles: they run beside the rest of the materials, and nothing stands still until they are done
+	gi.readyPass = tilePass;
+	if ( vkl.uploadEarly ) {
+		const int decals = VK_Graph_FindPass( "decal blocks" ), hzb = VK_Graph_FindPass( "HZB" );
+		gi.readyPass = Max( Max( decals, hzb ), vkl.uploadPass );
+	}
 	gi.renderWidth = vkl.renderWidth;
 	gi.renderHeight = vkl.renderHeight;
 	const int giPass = VK_GI_AddPasses( view, gi );
@@ -1669,24 +1749,8 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		vkl.haveView = true;
 		return;
 	}
-	if ( ssdo ) {
-		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
-	}
-	// with rays instead (r_vkRTAO), into the same image. The passes above only copy the constants when they are recorded,
-	// so the lighting still learns here that there is one
-	vkRTAOInputs_t ao;
-	ao.lightingConstants = vkl.constants;
-	ao.tlas = vkl.frameTlasReal ? vkl.frameTlas : NULL;
-	ao.tlasPass = tlasPass;
-	ao.output = vkl.ssaoBlurred;
-	ao.renderWidth = vkl.renderWidth;
-	ao.renderHeight = vkl.renderHeight;
-	const bool rtao = r_vkSSAOStrength.GetFloat() > 0.0f && VK_RTAO_AddPass( view, ao );
-	if ( ssao && !rtao ) {
-		VK_Graph_AddPass( "SSAO", VKQ_GRAPHICS, VK_SSAOPass, NULL );
-	}
-	if ( ssao || rtao ) {
-		c.options[0] |= VK_LIGHTING_SSAO;
+	if ( !occlusionFirst ) {
+		VK_OcclusionPasses( view, tlasPass, ssdo, ssao );
 	}
 	const int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
 	if ( tlasPass >= 0 ) {

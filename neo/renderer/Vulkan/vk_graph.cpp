@@ -52,6 +52,9 @@ idCVar r_vkDynResMin( "r_vkDynResMin", "0.75", CVAR_RENDERER | CVAR_FLOAT | CVAR
 idCVar r_vkDynResMax( "r_vkDynResMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: largest dynamic resolution scale per axis (below 1 renders below the output size "
 	"all the time)", 0.25f, 1.0f );
+idCVar r_vkDynResWaits( "r_vkDynResWaits", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: the dynamic resolution also counts the time the graphics queue stands still until async compute is "
+	"done; without it a frame can be over its time while the resolution stays up" );
 idCVar r_vkShowGraph( "r_vkShowGraph", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print the passes of the next frame graph and the dynamic resolution state" );
 // per pass GPU times for profiling (the user's 1080p 60 FPS
@@ -74,7 +77,6 @@ typedef struct {
 	int							waitFor[4];		// passes on the other queue, -1 = unused
 	nvrhi::CommandListHandle	lists[VK_MAX_FRAMES];	// per frame slot, reused
 	uint64_t					submitted;		// submission instance once submitted, 0 = not yet
-	bool						countAsync;
 	int							timer;			// its timed span, -1 = none
 } vkGraphPass_t;
 
@@ -98,7 +100,7 @@ static struct {
 	bool						spansLost[VK_MAX_FRAMES];	// ran out of timers: not a sample
 	const char *				spanNames[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];
 	bool						spanDetail[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// not part of the frame's sum
-	byte						spanBeside[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// 1 = async work the frame waits for, 2 = graphics passes that run beside it
+	int							spanBefore[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// of a pass that waits for async work: the graphics pass in front of it, else -1
 } vkg;
 
 /*
@@ -191,20 +193,24 @@ int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void
 		pass.waitFor[i] = -1;
 	}
 	pass.submitted = 0;
-	pass.countAsync = false;
 	pass.timer = -1;
 	return vkg.numPasses++;
 }
 
 /*
 ====================
-VK_Graph_CountAsync
+VK_Graph_FindPass
+
+	The last pass of that name in this graph, -1 when there is none
 ====================
 */
-void VK_Graph_CountAsync( int pass ) {
-	if ( pass >= 0 && pass < vkg.numPasses ) {
-		vkg.passes[pass].countAsync = true;
+int VK_Graph_FindPass( const char *name ) {
+	for ( int i = vkg.numPasses - 1; i >= 0; i-- ) {
+		if ( !idStr::Cmp( vkg.passes[i].name, name ) ) {
+			return i;
+		}
 	}
+	return -1;
 }
 
 /*
@@ -249,6 +255,20 @@ static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
 		return nvrhi::CommandQueue::Compute;
 	}
 	return nvrhi::CommandQueue::Graphics;
+}
+
+/*
+====================
+VK_WaitsForOtherQueue
+====================
+*/
+static bool VK_WaitsForOtherQueue( const vkGraphPass_t &pass ) {
+	for ( int i = 0; i < 4; i++ ) {
+		if ( pass.waitFor[i] >= 0 && VK_NvrhiQueue( vkg.passes[pass.waitFor[i]].queue ) != VK_NvrhiQueue( pass.queue ) ) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -312,29 +332,7 @@ void VK_Graph_Execute( void ) {
 	idStepWatch steps;
 	// command lists are created on the main thread (device calls), recording may be spread over workers
 	nvrhi::ICommandList *lists[VK_MAX_PASSES];
-	// from the pass it waits for up to the first graphics pass that waits for async work
-	int besideFirst = VK_MAX_PASSES, besideLast = -1;
-	for ( int i = 0; i < vkg.numPasses; i++ ) {
-		const vkGraphPass_t &pass = vkg.passes[i];
-		if ( pass.countAsync && VK_NvrhiQueue( pass.queue ) == nvrhi::CommandQueue::Compute ) {
-			besideFirst = 0;
-			for ( int w = 0; w < 4; w++ ) {
-				besideFirst = Max( besideFirst, pass.waitFor[w] + 1 );
-			}
-			besideLast = vkg.numPasses - 1;
-		}
-	}
-	for ( int i = besideFirst; i <= besideLast; i++ ) {
-		if ( VK_NvrhiQueue( vkg.passes[i].queue ) != nvrhi::CommandQueue::Graphics ) {
-			continue;
-		}
-		for ( int w = 0; w < 4; w++ ) {
-			const int dep = vkg.passes[i].waitFor[w];
-			if ( dep >= 0 && VK_NvrhiQueue( vkg.passes[dep].queue ) == nvrhi::CommandQueue::Compute ) {
-				besideLast = i - 1;
-			}
-		}
-	}
+	int before = -1;	// timer of the last graphics pass
 	for ( int i = 0; i < vkg.numPasses; i++ ) {
 		lists[i] = VK_PassList( vkg.passes[i] );
 		// the graphics queue's passes count toward
@@ -342,17 +340,11 @@ void VK_Graph_Execute( void ) {
 		// while passes are being measured, async compute gets a time too, outside the sum
 		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan( vkg.passes[i].name )
 			: VK_Graph_TakeDetailSpan( vkg.passes[i].name );
-		if ( vkg.passes[i].countAsync && vkg.passes[i].timer < 0 ) {
-			vkg.passes[i].timer = VK_Graph_TakeSpan( vkg.passes[i].name );
-		}
-		if ( vkg.passes[i].timer >= 0 && besideLast >= 0 ) {
-			const int span = vkg.passes[i].timer;
-			if ( VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ) {
-				vkg.spanBeside[vkr.frameIndex][span] = i >= besideFirst && i <= besideLast ? 2 : 0;
-			} else if ( vkg.passes[i].countAsync ) {
-				vkg.spanDetail[vkr.frameIndex][span] = true;
-				vkg.spanBeside[vkr.frameIndex][span] = 1;
+		if ( VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ) {
+			if ( vkg.passes[i].timer >= 0 && VK_WaitsForOtherQueue( vkg.passes[i] ) ) {
+				vkg.spanBefore[vkr.frameIndex][vkg.passes[i].timer] = before;
 			}
+			before = vkg.passes[i].timer;
 		}
 	}
 	// a new texture must have its layout before a pass that names it is recorded
@@ -382,22 +374,17 @@ void VK_Graph_Execute( void ) {
 			if ( VK_NvrhiQueue( pass.queue ) != batchQueue ) {
 				flush = true;
 			}
-			// a batch signals when all of it is done. The scene upload alone lets the async
-			// queue start while the graphics queue goes on with the visibility buffer and the materials.
+			// A batch signals when all of it is done, so it ends behind a pass the other queue waits for: that one
+			// starts while this queue goes on (the structures of the rays beside the visibility buffer and the materials)
 			for ( int j = i; j < vkg.numPasses && !flush; j++ ) {
-				if ( vkg.passes[j].countAsync && VK_NvrhiQueue( vkg.passes[j].queue ) != batchQueue ) {
+				if ( VK_NvrhiQueue( vkg.passes[j].queue ) != batchQueue ) {
 					for ( int w = 0; w < 4; w++ ) {
 						flush = flush || vkg.passes[j].waitFor[w] == i - 1;
 					}
 				}
 			}
 			// a pass that waits for the other queue starts a new batch, the wait goes in front of it
-			for ( int w = 0; w < 4 && !flush; w++ ) {
-				const int dep = pass.waitFor[w];
-				if ( dep >= 0 && VK_NvrhiQueue( vkg.passes[dep].queue ) != batchQueue ) {
-					flush = true;
-				}
-			}
+			flush = flush || VK_WaitsForOtherQueue( pass );
 		}
 		if ( flush && batchCount > 0 ) {
 			uint64_t instance = vkr.device->executeCommandLists( batch, batchCount, batchQueue );
@@ -500,7 +487,7 @@ int VK_Graph_TakeSpan( const char *name ) {
 	}
 	vkg.spanNames[slot][vkg.spansUsed[slot]] = name;
 	vkg.spanDetail[slot][vkg.spansUsed[slot]] = false;
-	vkg.spanBeside[slot][vkg.spansUsed[slot]] = 0;
+	vkg.spanBefore[slot][vkg.spansUsed[slot]] = -1;
 	return vkg.spansUsed[slot]++;
 }
 
@@ -924,7 +911,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	float ms = 0.0f;
 	bool complete = !lost;
-	float asyncMs = 0.0f, besideMs = 0.0f;
+	uint32_t begins[VK_MAX_TIMED_SPANS] = {}, ends[VK_MAX_TIMED_SPANS] = {};
 	float spanMs[VK_MAX_TIMED_SPANS];
 	// From the start of the frame's first pass to the end of its last one. What this is longer than the sum, the
 	// graphics queue waited for async compute, or the card worked for another program. Ticks wrap around, hence
@@ -950,8 +937,8 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 				longestTicks = end - begin;	// the most exact one to get the length of a tick from
 				msPerTick = spanMs[i] / (float)longestTicks;
 			}
-			asyncMs += vkg.spanBeside[frameIndex][i] == 1 ? spanMs[i] : 0.0f;
-			besideMs += vkg.spanBeside[frameIndex][i] == 2 ? spanMs[i] : 0.0f;
+			begins[i] = begin;
+			ends[i] = end;
 			// details are part of another span or of another queue
 			if ( !vkg.spanDetail[frameIndex][i] ) {
 				ms += spanMs[i];
@@ -961,12 +948,20 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 		}
 		vkr.device->resetTimerQuery( timer );
 	}
-	ms += Max( asyncMs - besideMs, 0.0f );	// what the graphics queue had to wait
+	const float busyMs = ms;
+	if ( complete && r_vkDynResWaits.GetBool() ) {
+		for ( int i = 0; i < used; i++ ) {
+			const int before = vkg.spanBefore[frameIndex][i];
+			if ( before >= 0 ) {
+				ms += Max( (int32_t)( begins[i] - ends[before] ), 0 ) * msPerTick;
+			}
+		}
+	}
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
 	VK_Graph_LogLongFrame( frameIndex, used, spanMs, ms );
-	VK_Stats_AddFrame( frameIndex, used, spanMs, ms, ( (float)endTick - (float)startTick ) * msPerTick );
+	VK_Stats_AddFrame( frameIndex, used, spanMs, busyMs, ( (float)endTick - (float)startTick ) * msPerTick );
 	vkGasPassMs = 0.0f;
 	for ( int i = 0; i < used; i++ ) {
 		if ( vkg.spanNames[frameIndex][i] && !idStr::Cmpn( vkg.spanNames[frameIndex][i], "gas", 3 ) ) {
