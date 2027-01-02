@@ -10,6 +10,9 @@ layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightG
 
 #include "light_color.glsl"
 
+// the flashlight's part of the last DiffuseLightingAt() or BestLightingAt(): its bounce light has a strength of its own
+vec3 flashlightPart = vec3( 0.0 );
+
 /*
 ====================
 OneLightAt
@@ -51,6 +54,7 @@ DiffuseLightingAt
 ====================
 */
 vec3 DiffuseLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
+	flashlightPart = vec3( 0.0 );
 	int cell = LightGridCell( p );
 	if ( cell < 0 ) {
 		return vec3( 0.0 );
@@ -61,7 +65,9 @@ vec3 DiffuseLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 	uint traced = 0u;
 	for ( uint i = 0u; i < count; i++ ) {
 		Light l = lights[lightGrid[base + 1u + i]];
-		total += OneLightAt( l, p, n, maxShadowed, ShadowMaskOfLight( l.flags ), traced );	// casters by light
+		vec3 light = OneLightAt( l, p, n, maxShadowed, ShadowMaskOfLight( l.flags ), traced );	// casters by light
+		total += light;
+		flashlightPart += ( l.flags & LIGHT_FLASHLIGHT ) != 0u ? light : vec3( 0.0 );
 	}
 	return total;
 }
@@ -106,6 +112,7 @@ BestLightingAt
 ====================
 */
 vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
+	flashlightPart = vec3( 0.0 );
 	int cell = LightGridCell( p );
 	if ( cell < 0 ) {
 		return vec3( 0.0 );
@@ -139,6 +146,7 @@ vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
 		light *= nl;
 		if ( ( l.flags & LIGHT_NO_SHADOWS ) != 0u || ( lc.options.x & LIGHTING_SHADOWS ) == 0u ) {
 			total += light;
+			flashlightPart += ( l.flags & LIGHT_FLASHLIGHT ) != 0u ? light : vec3( 0.0 );
 			continue;
 		}
 		vec4 candidate = vec4( light, max( light.r, max( light.g, light.b ) ) );
@@ -186,7 +194,9 @@ vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
 	for ( uint k = 0u; k < numKept; k++ ) {
 		Light l = lights[keptLight[k]];
 		uint mask = ShadowMaskOfLight( l.flags );
-		total += kept[k].rgb * TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), mask == RT_MASK_SHADOW ? gc.cacheParams3.w : mask );
+		vec3 light = kept[k].rgb * TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), mask == RT_MASK_SHADOW ? gc.cacheParams3.w : mask );
+		total += light;
+		flashlightPart += ( l.flags & LIGHT_FLASHLIGHT ) != 0u ? light : vec3( 0.0 );
 	}
 	return total;
 }

@@ -52,8 +52,8 @@ struct GIConstants {
 	uvec4	spParams;			// this frame's probe pixel within a tile (x, y), SPF_* flags, most frames of probe history
 	vec4	spParams2;			// screen trace: longest distance, steps, thickness; w: ray length
 	uvec4	spParams3;			// directions of a screen probe per ray and frame (1, 2, 4), share of the volume probes that rest
-								// (1 none, 2 half, 4 three quarters), rounds of the volume cascades so far; unused
-	uvec4	refParams;			// reference: samples per frame, frames accumulated, bounces; unused
+								// (1 none, 2 half, 4 three quarters), rounds of the volume cascades so far; r_vkGIFlashlight (float)
+	uvec4	refParams;			// reference: samples per frame, frames accumulated, bounces; w: r_vkGIColorBoost (float)
 	uvec4	changedCount;		// x: boxes below in use; next to them: y: share the volumes keep per update, z: the fog (floats)
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
 	vec4	changedMaxs[GI_MAX_CHANGED];
@@ -89,6 +89,55 @@ const uint FOG_OTHER_HALF		= 8u;	// which half, changes every frame
 const uint FOG_PICK_LIGHT		= 16u;	// r_vkFogPickLight
 
 layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
+
+/*
+====================
+BounceBoost
+
+	r_vkGIColorBoost, 0 = off
+====================
+*/
+float BounceBoost() {
+	return uintBitsToFloat( gc.refParams.w );
+}
+
+/*
+====================
+BounceGain
+
+	id painted the walls with their shade in them, most give back only 2 to 5 percent of the light. That is too little to see
+	a second surface lit by the first. The bounce light takes a surface for brighter than it is, dark ones the most. All
+	channels by the same factor, so the color stays what it is, and no surface gives back more light than it got.
+====================
+*/
+float BounceGain( vec3 albedo ) {
+	float boost = BounceBoost();
+	return boost > 0.0 ? pow( clamp( max( albedo.r, max( albedo.g, albedo.b ) ), 1e-4, 1.0 ), -boost ) : 1.0;
+}
+
+/*
+====================
+FlashlightGain
+
+	r_vkGIFlashlight
+====================
+*/
+float FlashlightGain() {
+	return uintBitsToFloat( gc.spParams3.w );
+}
+
+/*
+====================
+BounceRadiance
+
+	What a cache entry sends into the bounce light: its glow as it is, the light on it with the gains
+====================
+*/
+vec3 BounceRadiance( vec3 radiance, uint albedo, uint emissiveRG, uint emissiveB ) {
+	vec2 rest = unpackHalf2x16( emissiveB );
+	float gain = BounceGain( ToLinear( unpackUnorm4x8( albedo ).rgb ) ) * mix( 1.0, FlashlightGain(), rest.y );
+	return radiance + max( radiance - vec3( unpackHalf2x16( emissiveRG ), rest.x ), vec3( 0.0 ) ) * ( gain - 1.0 );
+}
 
 /*
 ====================
@@ -332,7 +381,7 @@ struct CacheEntry {
 	uint	normal;			// octahedral, 2 x 16 bit snorm
 	uint	albedo;			// rgba8
 	uint	emissiveRG;		// 2 x half
-	uint	emissiveB;		// half
+	uint	emissiveB;		// half; the other half: the share of the flashlight in the light on the surface
 	vec4	radiance;		// rgb: outgoing radiance (Doom 3 light units), a: how much the last shading changed it, 0..1 (Lumen GI)
 	uint	lastUsed;		// frame
 	uint	lastShaded;		// frame, GI_NEVER before the first shading

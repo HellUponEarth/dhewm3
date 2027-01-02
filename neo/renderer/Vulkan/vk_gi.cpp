@@ -78,6 +78,12 @@ idCVar r_vkGICacheReshade( "r_vkGICacheReshade", "8", CVAR_RENDERER | CVAR_INTEG
 idCVar r_vkGICacheLights( "r_vkGICacheLights", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"lights with shadow rays per radiance cache entry (more lights of a cell are left out)" );
 idCVar r_vkGIBounce( "r_vkGIBounce", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the further bounces (0 = one bounce)" );
+// The strength of the bounce light (r_vkGIIntensity) also lifts what glows and the white walls; this lifts what the dark
+// paint of the levels swallows, so that a lamp on a red pipe shows red on the wall across. No cost, no passes of its own.
+idCVar r_vkGIColorBoost( "r_vkGIColorBoost", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much more light dark surfaces throw on their surroundings in their own color: 0 = as dark as they are painted, 0.5 = like their display color, 1 = like the brightest paint", 0.0f, 1.0f );
+idCVar r_vkGIFlashlight( "r_vkGIFlashlight", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"strength of the light that what the flashlight hits throws on its surroundings (1 = like the light of every lamp)", 0.0f, 16.0f );
 idCVar r_vkGIGridCell( "r_vkGIGridCell", "128", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"light grid cell size of the finest cascade (world units, doubles per cascade)" );
 idCVar r_vkGIGridCascades( "r_vkGIGridCascades", "6", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "light grid cascades", 1, 8 );
@@ -2242,6 +2248,10 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.cacheParams2[1] = 256.0f;	// distance where the cells start to grow
 	c.cacheParams2[2] = 0.5f;	// share of an entry's old radiance kept when it is shaded again
 	c.cacheParams2[3] = r_vkGIBounce.GetFloat();
+	const float boost = r_vkGIColorBoost.GetFloat();
+	const float flashlight = r_vkGIFlashlight.GetFloat();
+	memcpy( &c.refParams[3], &boost, sizeof( boost ) );
+	memcpy( &c.spParams3[3], &flashlight, sizeof( flashlight ) );
 	c.cacheParams3[0] = (uint32_t)Max( 0, r_vkGICacheLights.GetInteger() );
 	c.cacheParams3[2] = VK_RT_MASK_SHADOW | VK_RT_MASK_VISIBLE;	// RT_MASK_GI
 	c.cacheParams3[3] = VK_RT_MASK_SHADOW;

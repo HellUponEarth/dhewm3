@@ -74,7 +74,8 @@ void main() {
 		float dist = uintBitsToFloat( r.y );
 		vec3 radiance = vec3( 0.0 );
 		if ( r.x != ~0u ) {
-			radiance = cacheEntries[r.x].lastShaded != GI_NEVER ? cacheEntries[r.x].radiance.rgb
+			radiance = cacheEntries[r.x].lastShaded != GI_NEVER ? BounceRadiance( cacheEntries[r.x].radiance.rgb,
+					cacheEntries[r.x].albedo, cacheEntries[r.x].emissiveRG, cacheEntries[r.x].emissiveB )
 				: vec3( unpackHalf2x16( r.z ), unpackHalf2x16( r.w ).x );
 		}
 		if ( dist < 0.0 ) {

@@ -99,13 +99,13 @@ EntryRadiance
 vec3 EntryRadiance( uint index, vec3 p, vec3 n, vec3 albedo, vec3 emissive, vec3 dir, out float change ) {
 	change = 0.0;
 	bool shaded;
-	vec3 radiance = CacheRadiance( index, shaded );
+	vec3 radiance = CacheBounceRadiance( index, shaded );
 	if ( shaded ) {
 		change = cacheEntries[index].radiance.a;
 	} else {
 		radiance = emissive;
 		if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
-			radiance += albedo * SampleIrradianceVolumes( p, n, -dir );
+			radiance += albedo * BounceGain( albedo ) * SampleIrradianceVolumes( p, n, -dir );
 		}
 	}
 	return radiance;
@@ -143,7 +143,7 @@ bool ScreenRay( vec3 origin, vec3 dir, float reach, out vec4 result, out float c
 	if ( index == ~0u ) {
 		albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );
 		vec2 params = texelFetch( gParams, px, 0 ).rg;
-		if ( ShadingIsPBR( uint( params.g * 255.0 + 0.5 ) ) ) {
+		if ( ShadingIsPBR( uint( params.g * 255.0 + 0.5 ) ) && BounceBoost() <= 0.0 ) {
 			albedo *= 1.0 - params.r;
 		}
 		emissive = ToLinear( texelFetch( gEmissive, px, 0 ).rgb );

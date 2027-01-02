@@ -75,5 +75,7 @@ void main() {
 	}
 	// black for once, and the next shading starts afresh
 	cacheEntries[index].radiance = Broken( vec4( radiance, change ) ) ? vec4( 0.0 ) : vec4( radiance, change );
+	float lit = Luminance( direct + bounce );
+	cacheEntries[index].emissiveB = packHalf2x16( vec2( emissive.b, lit > 0.0 ? clamp( Luminance( flashlightPart ) / lit, 0.0, 1.0 ) : 0.0 ) );
 	cacheEntries[index].lastShaded = gc.cacheParams.z;
 }

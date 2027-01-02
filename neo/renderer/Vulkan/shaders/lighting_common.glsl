@@ -90,31 +90,6 @@ bool CastsShadows( Light l ) {
 	return ( l.flags & ( LIGHT_NO_SHADOWS | LIGHT_FILL_SHADOWS ) ) != LIGHT_NO_SHADOWS;
 }
 
-/*
-====================
-ShadowRayEnd
-
-	Where a shadow ray towards a lamp ends. id put the "noshadows" lamps into their fixtures and grates, as nothing
-	blocked them, so those rays stop short of the lamp.
-	The sun's volume has all that can stand in its way; without an end at its border the ray would cross the whole level.
-====================
-*/
-vec3 ShadowRayEnd( Light l, vec3 from, vec3 lamp ) {
-	if ( ( l.flags & LIGHT_SUN ) != 0u ) {
-		vec3 way = lamp - from;
-		vec4 from4 = vec4( from, 1.0 );
-		vec3 at = vec3( dot( l.volumeS, from4 ), dot( l.volumeT, from4 ), dot( l.falloff, from4 ) );
-		vec3 speed = vec3( dot( l.volumeS.xyz, way ), dot( l.volumeT.xyz, way ), dot( l.falloff.xyz, way ) );
-		vec3 border = ( step( vec3( 0.0 ), speed ) - at ) / mix( vec3( -1e-6 ), speed, notEqual( speed, vec3( 0.0 ) ) );
-		return from + way * clamp( min( border.x, min( border.y, border.z ) ), 0.0, 1.0 );
-	}
-	if ( ( l.flags & LIGHT_FILL_SHADOWS ) == 0u ) {
-		return lamp;
-	}
-	vec3 toLamp = lamp - from;
-	return lamp - toLamp * min( 16.0 / max( length( toLamp ), 1.0 ), 0.25 );
-}
-
 const uint LIGHT_TILE			= 16u;	// pixels per light tile side
 // in an entry of the tile lists: a shadowed light that gets to none of the tile's pixels
 const uint TILE_LIGHT_DARK		= 0x80000000u;
@@ -123,7 +98,7 @@ const uint TILE_LIGHT_DARK		= 0x80000000u;
 struct LightingConstants {
 	mat4	viewProj;			// world to Vulkan clip space (VK_ViewProjection)
 	vec4	invRows[3];			// world position = invRows * ( ndc.x * w - w0.x, ndc.y * w - w0.y, w - w0.z )
-	vec4	w0;					// xyz: translation column of viewProj rows 0, 1, 3
+	vec4	w0;					// xyz: translation column of viewProj rows 0, 1, 3; w: BounceLift, 0 = off
 	vec4	viewOrigin;
 	vec4	renderSize;			// width, height, 1 / width, 1 / height
 	uvec4	counts;				// lights, tiles in x, tiles in y, lights per tile
@@ -161,6 +136,37 @@ layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstan
 
 /*
 ====================
+ShadowRayEnd
+
+	Where a shadow ray towards a lamp ends. id put the "noshadows" lamps into their fixtures and grates, as nothing
+	blocked them, so those rays stop short of the lamp.
+	The player's own lamp isn't blocked by the hand, the gun and the body around it (lc.penumbra.z). Every ray to a lamp
+	has to end here: the bounce light, the fog and the smoke once forgot the body, and got nothing from the flashlight.
+	The sun's volume has all that can stand in its way; without an end at its border the ray would cross the whole level.
+====================
+*/
+vec3 ShadowRayEnd( Light l, vec3 from, vec3 lamp ) {
+	if ( ( l.flags & LIGHT_SUN ) != 0u ) {
+		vec3 way = lamp - from;
+		vec4 from4 = vec4( from, 1.0 );
+		vec3 at = vec3( dot( l.volumeS, from4 ), dot( l.volumeT, from4 ), dot( l.falloff, from4 ) );
+		vec3 speed = vec3( dot( l.volumeS.xyz, way ), dot( l.volumeT.xyz, way ), dot( l.falloff.xyz, way ) );
+		vec3 border = ( step( vec3( 0.0 ), speed ) - at ) / mix( vec3( -1e-6 ), speed, notEqual( speed, vec3( 0.0 ) ) );
+		return from + way * clamp( min( border.x, min( border.y, border.z ) ), 0.0, 1.0 );
+	}
+	if ( ( l.flags & LIGHT_HELD ) != 0u ) {
+		vec3 way = lamp - from;
+		lamp -= way * min( lc.penumbra.z / max( length( way ), 1.0 ), 0.9 );
+	}
+	if ( ( l.flags & LIGHT_FILL_SHADOWS ) == 0u ) {
+		return lamp;
+	}
+	vec3 toLamp = lamp - from;
+	return lamp - toLamp * min( 16.0 / max( length( toLamp ), 1.0 ), 0.25 );
+}
+
+/*
+====================
 ToLinear
 
 	Doom 3 multiplied and added the values of its textures and lights as they are stored,
@@ -183,6 +189,18 @@ ToLinear
 */
 float ToLinear( float c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? c * c : c;
+}
+
+/*
+====================
+BounceLift
+
+	Dark paint takes up more of the bounce light than it would, or the color that the wall across throws on it drowns in
+	the contrast. r_vkGIIntensity would lift the bright walls by as much, and those are the ones that burn out.
+====================
+*/
+float BounceLift( vec3 albedo ) {
+	return lc.w0.w > 0.0 ? pow( clamp( max( albedo.r, max( albedo.g, albedo.b ) ), 1e-4, 1.0 ), -lc.w0.w ) : 1.0;
 }
 
 /*

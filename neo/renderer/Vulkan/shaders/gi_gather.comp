@@ -88,11 +88,11 @@ void main() {
 		if ( !hit.backFace ) {
 			uint index = CacheForHit( source, dir, hit );
 			bool shaded;
-			radiance = CacheRadiance( index, shaded );
+			radiance = CacheBounceRadiance( index, shaded );
 			if ( !shaded ) {
 				radiance = hit.emissive;
 				if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
-					radiance += hit.albedo * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
+					radiance += hit.albedo * BounceGain( hit.albedo ) * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
 				}
 			}
 		}

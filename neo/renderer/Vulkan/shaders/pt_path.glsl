@@ -104,11 +104,15 @@ vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout 
 			cached = CacheRadianceSharp( index, h, shaded );
 			shaded = shaded && !MonitorCell( index );
 		} else {
-			cached = CacheRadiance( index, shaded );
+			cached = CacheBounceRadiance( index, shaded );
 		}
 		if ( shaded ) {
 			return cached;
 		}
+	}
+	// without the cache: the gain of the bounce light here. A reflection shows the surface as it is.
+	if ( !reflection ) {
+		h.albedo *= BounceGain( h.albedo );
 	}
 	vec3 radiance = h.emissive + h.albedo * ( HitDirect( h, state ) + HitGlow( h, state ) );
 	if ( bouncesLeft > 0 ) {
@@ -119,10 +123,11 @@ vec3 HitRadiance( SceneHit h, vec3 dir, bool reflection, int bouncesLeft, inout 
 			bool shaded = false;
 			vec3 cached = vec3( 0.0 );
 			if ( ( pt.params.z & PT_CACHE ) != 0u ) {
-				cached = CacheRadiance( CacheFindOrInsert( h2.position, h2.normal, h2.albedo, h2.emissive ), shaded );
+				cached = CacheBounceRadiance( CacheFindOrInsert( h2.position, h2.normal, h2.albedo, h2.emissive ), shaded );
 			}
 			vec3 l2 = cached;
 			if ( !shaded ) {
+				h2.albedo *= BounceGain( h2.albedo );
 				l2 = h2.emissive + h2.albedo * ( HitDirect( h2, state ) + HitGlow( h2, state ) );
 				if ( ( pt.params.z & PT_VOLUMES ) != 0u ) {
 					l2 += h2.albedo * SampleIrradianceVolumes( h2.position, h2.normal, -next );

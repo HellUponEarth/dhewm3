@@ -142,6 +142,7 @@ idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
 extern idCVar r_vkVRCS;		// vk_material.cpp
 extern idCVar r_vkVRCSSharp;	// vk_material.cpp
 extern idCVar r_vkGIIntensity;	// vk_gi.cpp
+extern idCVar r_vkGIColorBoost;
 
 const int VK_LIGHT_TILE = 16;
 const int VK_LIGHTING_GROUP = 8;
@@ -1645,6 +1646,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		c.options[0] |= VK_LIGHTING_GI | ( VK_GI_BounceOpen() ? VK_LIGHTING_BOUNCE_OPEN : 0 )
 			| ( r_vkShowLighting.GetInteger() == 3 ? VK_LIGHTING_SHOW_BOUNCE : 0 );
 		c.options[2] = (uint32_t)VK_GI_GatherScale();
+		c.w0[3] = VK_LinearLight() ? 0.5f * r_vkGIColorBoost.GetFloat() : 0.0f;	// half as much where the light arrives: that lifts whole rooms
 		c.ssdo[3] = VK_Look_Value( view, r_vkGIIntensity.GetFloat(), Max( r_vkGIIntensity.GetFloat(), 0.4f ) );
 	}
 	// the path tracer writes the lit image instead of the

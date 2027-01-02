@@ -1872,6 +1872,8 @@ Made by tools/api/api.py, see [README](README.md).
 - cvar `r_vkGICacheRequests "32768"` most radiance cache entries shaded per frame
 - cvar `r_vkGICacheReshade "8"` frames a radiance cache entry is reused before it is shaded again
 - cvar `r_vkGICompact "1"` r_vkGIMode 1: collect the rays that the depth buffer couldn't answer and trace only those, instead of probe by probe (same picture, 16 MB at 1080p)
+- cvar `r_vkGIColorBoost "0.5"` how much more light dark surfaces throw on their surroundings in their own color: 0 = as dark as they are painted, 0.5 = like their display color, 1 = like the brightest paint
+- cvar `r_vkGIFlashlight "12"` strength of the light that what the flashlight hits throws on its surroundings (1 = like the light of every lamp)
 - cvar `r_vkGIContact "1"` r_vkGIMode 1 and 2, bounce light in corners and under things: 0 = darkened by the ambient occlusion, 1 = as the rays see it (closer to the reference), 2 = r_vkGIMode 1 also traces short rays to what is close to each pixel (slower)
 - cvar `r_vkGIDenoise "1"` bilateral blur of the gathered GI
 - cvar `r_vkGIGridCascades "6"` light grid cascades

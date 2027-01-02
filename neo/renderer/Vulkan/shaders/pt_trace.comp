@@ -121,7 +121,7 @@ void main() {
 			if ( specLobe ) {
 				specular += radiance * weight;
 			} else {
-				diffuse += radiance * weight;
+				diffuse += radiance * weight * BounceLift( s.albedo );
 			}
 		}
 	}
