@@ -36,6 +36,7 @@ option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COP
 
 class idSoundWorldLocal;
 class idSoundEmitterLocal;
+class idSoundChannel;
 class idRenderModel;
 struct renderEntity_s;
 
@@ -62,6 +63,7 @@ typedef struct {
 	float					waveGain;		// what the baked waves add to the low sounds that the filter lets through
 	float					pitch;			// Doppler effect of the sound
 	float					echoPitch;		// ... and of its echo
+	float					blur;			// share of the amplitude that arrives smeared, 0 = clear, see BlurOverDistance
 } channelAcoustics_t;
 
 const int RT_MAX_PORTALS = 10;				// the most that idSoundWorldLocal::ResolveOrigin follows
@@ -86,6 +88,8 @@ public:
 	static bool				OcclusionEnabled( void );
 	static bool				ReverbEnabled( void );
 	static bool				WavesEnabled( void );
+	static bool				BlurEnabled( void );
+	static float			Reach( const idSoundChannel *chan );		// meters, how far it can be heard at all
 	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
 
 	// main thread
@@ -100,12 +104,13 @@ public:
 
 	// mixer
 	bool					HasRoom( void ) const { return roomValid; }
-	void					ChannelAcoustics( const idSoundEmitterLocal *emitter, float minDistance, float maxDistance, channelAcoustics_t &out ) const;
+	void					ChannelAcoustics( const idSoundEmitterLocal *emitter, const idSoundChannel *chan, float maxDistance, channelAcoustics_t &out ) const;
 	float					ReverbSend( float distance ) const;
 	void					UpdateReverb( ALuint slot, const idMat3 &listenerAxis );
 	void					SetFilter( float gain, float gainHF );
 	ALuint					GetFilter( void ) const { return filter; }
 	bool					SendWaves( ALuint source, float gain );		// gain 0 takes it away
+	bool					SendBlur( ALuint source, float gain, float gainHF );	// gain 0 takes it away
 	void					DetachReverb( void ) { effectSet = false; }
 	void					FreeAL( void );
 
@@ -200,8 +205,12 @@ private:
 	ALuint					waveCenterSlot;		// waveSlot plays into this one, 0 = straight to the speakers
 	ALuint					waveCenterEffect;
 	bool					waveFailed;
+	ALuint					blurSlot;			// far sounds run together in it
+	ALuint					blurEffect;
+	bool					blurFailed;
 
 	void					FreeWaveEffect( void );
+	void					FreeBlurEffect( void );
 	static int				ThreadMain( void *data );
 	void					RunUpdate( void );
 	bool					IsBusy( void );

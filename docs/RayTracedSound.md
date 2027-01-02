@@ -63,6 +63,22 @@ of the sound tells the direction.
 (`s_showWavesSpeed`, meters per second; 343 is real). Red is loud, then yellow, green and blue, 10 dB apart.
 `s_showWaves 2` also draws lines along the way of every sound you hear.
 
+## Blur over distance
+
+The farther a sound travels, the less of it is left. First it loses its crisp highs, then its sharp attacks and its
+words, and in the end it is a low rumble nobody could name. What counts is the way the sound really takes, around
+corners and through doorways, not the straight line.
+
+- Up to 6 m nothing changes, for voices up to 10 m. From there on it blurs more and more, until at 40 m only the
+  rumble is left.
+- Single sounds (shots, screams, explosions, doors) carry twice as far as the original lets them, quietly and blurred.
+  Originally they end at their maximum distance, most of them at 15 to 30 m. Loops and voices end where they always did.
+- Radio, music, menus and everything the player makes stay clear, like all sounds marked `global` or `no_occlusion`.
+- It needs no baking and works in every level. Where a level has baked waves, their low sounds blur along.
+
+`s_distanceBlur` sets how soon: 2 blurs at half the distance, 0 is off and sounds exactly as before. It needs
+`s_rayTracing` and EFX. The blurred part plays through one reverb that all far sounds share (`SendBlur`).
+
 ## Where the work happens
 
 | File | Job |
@@ -101,6 +117,7 @@ level. Nothing runs on the GPU.
 | `s_rtMaxSources` | 24 | sounds traced per update, the others take turns |
 | `s_rtUpdateHz` | 20 | updates per second |
 | `s_waves` | 1 | low sounds by the baked waves, in levels that have them |
+| `s_distanceBlur` | 1 | how soon far sounds blur, 0 = off |
 | `s_doppler` | 1 | strength of the Doppler effect, 0 = off, 1 = real |
 | `s_showWaves` | 0 | debug view |
 | `s_showWavesSpeed` | 8 | debug view: meters per second |
