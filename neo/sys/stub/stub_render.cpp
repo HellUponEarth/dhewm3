@@ -11,6 +11,8 @@
 idCVar r_vkRayTracing( "r_vkRayTracing", "0", CVAR_RENDERER | CVAR_BOOL, "not in the dedicated server" );
 idCVar r_vkGI( "r_vkGI", "0", CVAR_RENDERER | CVAR_BOOL, "not in the dedicated server" );
 idCVar r_vkGIMode( "r_vkGIMode", "0", CVAR_RENDERER | CVAR_INTEGER, "not in the dedicated server" );
+idCVar r_vkPathTracing( "r_vkPathTracing", "0", CVAR_RENDERER | CVAR_BOOL, "not in the dedicated server" );
+idCVar r_vkGlowLights( "r_vkGlowLights", "0", CVAR_RENDERER | CVAR_BOOL, "not in the dedicated server" );
 
 float	VK_LampRadius( const viewLight_t * ) { return 0.0f; }
 float	VK_LampExtent( const viewLight_t * ) { return 0.0f; }
