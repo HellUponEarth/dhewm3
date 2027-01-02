@@ -233,6 +233,12 @@ namespace nvrhi::vulkan
                 vk::PipelineStageFlagBits2::eTransformFeedbackEXT | vk::PipelineStageFlagBits2::eFragmentShadingRateAttachmentKHR;
             if (stages & graphicsOnly)
                 stages = vk::PipelineStageFlagBits2::eAllCommands;
+            // a copy queue has no shaders and builds no acceleration structures either
+            const vk::PipelineStageFlags2 computeOnly =
+                vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
+                vk::PipelineStageFlagBits2::eAccelerationStructureCopyKHR | vk::PipelineStageFlagBits2::eMicromapBuildEXT;
+            if (queue == CommandQueue::Copy && (stages & computeOnly))
+                stages = vk::PipelineStageFlagBits2::eAllCommands;
         }
         if (!stages)
             stages = vk::PipelineStageFlagBits2::eAllCommands;

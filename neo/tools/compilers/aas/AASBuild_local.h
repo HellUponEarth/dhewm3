@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAASBuild, the state of one run.
+
+===============================================================================
+*/
+
 #ifndef __AASBUILD_LOCAL_H__
 #define __AASBUILD_LOCAL_H__
 

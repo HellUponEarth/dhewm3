@@ -1,32 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. SSE4.1 level of idSIMDSoA: 4 items per instruction.
+// SSE4.1 level of idSIMDSoA: 4 items per instruction.
 // CMake compiles this file with -msse4.1 on GCC / Clang (MSVC needs no flag for SSE4.1 intrinsics).
 
 #include "sys/platform.h"
@@ -37,8 +22,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include <smmintrin.h>
 
-typedef __m128			soaF;
-typedef __m128			soaM;
+typedef __m128			soaFloat_t;
+typedef __m128			soaMask_t;
 #define SOA_LINKAGE
 #define SOA_W					4
 #define SOA_FN( name )			name##_SSE41
@@ -54,6 +39,22 @@ typedef __m128			soaM;
 #define SOA_MASK_NONE()			_mm_setzero_ps()
 #define SOA_MASK_OR( a, b )		_mm_or_ps( a, b )
 
+#define SOA_MASK_ALL( m )		( _mm_movemask_ps( m ) == 0xf )
+#define SOA_NOT_MASK_BITS( m )	( ~_mm_movemask_ps( m ) & 0xf )
+#define SOA_SIGN_BITS( a )		_mm_movemask_ps( a )
+
+// lanes whose integer has none of the bits
+static ID_INLINE __m128 SOA_NO_BITS( const int *p, int bits ) {
+	const __m128i v = _mm_and_si128( _mm_loadu_si128( (const __m128i *)p ), _mm_set1_epi32( bits ) );
+	return _mm_castsi128_ps( _mm_cmpeq_epi32( v, _mm_setzero_si128() ) );
+}
+// one bit for each lane that has some, but not all, of its own bits in 'bits'
+static ID_INLINE int SOA_SPLIT_BITS( const unsigned int *p, unsigned int bits ) {
+	const __m128i m = _mm_loadu_si128( (const __m128i *)p );
+	const __m128i v = _mm_and_si128( m, _mm_set1_epi32( (int)bits ) );
+	const __m128i same = _mm_or_si128( _mm_cmpeq_epi32( v, _mm_setzero_si128() ), _mm_cmpeq_epi32( v, m ) );
+	return ~_mm_movemask_ps( _mm_castsi128_ps( same ) ) & 0xf;
+}
 // writes 1 for lanes NOT set in the mask, returns how many
 static ID_INLINE int SOA_STORE_NOT_MASK( unsigned char *out, __m128 m ) {
 	const int bits = ~_mm_movemask_ps( m ) & 0xf;
@@ -69,12 +70,14 @@ bool SoA_HaveSSE41Kernels( void ) { return true; }
 
 // not an x86 build (or the compiler can't target SSE4.1): the dispatcher never selects this level
 bool SoA_HaveSSE41Kernels( void ) { return false; }
-int CullBoxes_SSE41( const float *, int, const idBoundsSoA &, unsigned char *, int, int ) { return 0; }
-int CullSpheres_SSE41( const float *, int, const idSpheresSoA &, unsigned char *, int, int ) { return 0; }
-int OBBOverlapsBoxes_SSE41( const float *, const idBoundsSoA &, unsigned char *, int, int ) { return 0; }
+int CullBoxes_SSE41( const float *, int, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
+int CullSpheres_SSE41( const float *, int, const spheresSoA_t &, unsigned char *, int, int ) { return 0; }
+int OBBOverlapsBoxes_SSE41( const float *, const boundsSoA_t &, unsigned char *, int, int ) { return 0; }
 void TransformPoints_SSE41( const float *, const float *, const float *, const float *, float *, float *, float *, int, int ) {}
 void Lerp_SSE41( const float *, const float *, float, float *, int, int ) {}
+void CullBoxGroups_SSE41( const boxGroupQuery_t &, const boxGroupSoA_t *, int, unsigned char * ) {}
+void LineSides_SSE41( const float *, int, const linesSoA_t &, unsigned int * ) {}
+unsigned int SplitPairs_SSE41( unsigned int, const unsigned int *, int ) { return 0; }
 
 #endif
 
-// End of Code Modification - SIMD SoA Math

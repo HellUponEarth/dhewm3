@@ -1,32 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-
-In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-
-If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 12 ///////////////////////////////////////////////////////
 //
 // Skin subsurface scattering on the Vulkan renderer (r_sss and the other r_sss* cvars of the OpenGL
 // version, same meaning). The material pass writes the scattering mask of skin surfaces (subsurface
@@ -53,6 +37,24 @@ extern idCVar r_sssWidth;
 extern idCVar r_sssQuality;
 extern idCVar r_sssDepthTolerance;
 extern idCVar r_sssDebug;
+extern idCVar r_sssTransmit;
+extern idCVar r_sssTransmitDepth;
+extern idCVar r_sssTransmitDistance;
+
+// The skin diffusion profile as a sum of six gaussians: variances in mm^2 and RGB weights from d'Eon and Luebke,
+// GPU Gems 3 chapter 14. The one copy: the blur's kernel and the light through thin skin are both made from it.
+static const float sssVariance[6] = { 0.0064f, 0.0484f, 0.187f, 0.567f, 1.99f, 7.41f };
+static const float sssWeight[6][3] = {
+	{ 0.233f, 0.455f, 0.649f },
+	{ 0.100f, 0.336f, 0.344f },
+	{ 0.118f, 0.198f, 0.0f },
+	{ 0.113f, 0.007f, 0.007f },
+	{ 0.358f, 0.004f, 0.0f },
+	{ 0.078f, 0.0f, 0.0f }
+};
+// millimeters of skin after which 2 % of the red light is left, and after which nothing is worth a ray
+const float SSS_TRANSMIT_FAINT = 4.5f;
+const float SSS_TRANSMIT_NONE = 6.3f;
 
 // std140, mirrors SSSConstants in shaders/sss.comp
 typedef struct {
@@ -61,6 +63,12 @@ typedef struct {
 	float		parms[4];
 	float		proj[4];
 } vkSSSConstants_t;
+
+// std140, mirrors SkinThroughBlock in shaders/skin_transmit.glsl
+typedef struct {
+	float		parms[4];		// strength (0 = off), profile millimeters per world unit, thickest skin, farthest view distance
+	float		profile[6][4];	// weight (rgb), 1 / ( 2 * variance )
+} vkSkinThroughConstants_t;
 
 typedef struct {
 	uint32_t	horizontal;
@@ -80,12 +88,14 @@ static struct {
 	float							kernel[25][4];
 	vkSSSConstants_t				frameConstants;	// copied for the recording thread
 	int								renderWidth, renderHeight;
+	nvrhi::BufferHandle				through;		// light through thin skin, read by the lighting pass
+	vkSkinThroughConstants_t		frameThrough;
 } vksss;
 
 /*
-==================
+====================
 VK_SSS_SampleCount
-==================
+====================
 */
 static int VK_SSS_SampleCount( void ) {
 	static const int counts[4] = { 7, 11, 17, 25 };
@@ -93,28 +103,18 @@ static int VK_SSS_SampleCount( void ) {
 }
 
 /*
-==================
+====================
 VK_SSS_BuildKernel
 
-1D kernel of the skin diffusion profile as a sum of six gaussians (variances in mm^2 and RGB weights from
-d'Eon and Luebke, GPU Gems 3 chapter 14), the same as the OpenGL version's. The offsets cover three
-standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the
-center where the profile changes fastest. Each sample's weight is the profile times the interval it stands
-for, normalized per channel so the kernel keeps the energy. Stored center first, offsets in -1..1 of
-r_sssWidth.
-==================
+	1D kernel of the skin diffusion profile (sssVariance, sssWeight). The offsets cover three
+	standard deviations of the widest gaussian and are spaced quadratically, so most samples sit near the
+	center where the profile changes fastest. Each sample's weight is the profile times the interval it stands
+	for, normalized per channel so the kernel keeps the energy. Stored center first, offsets in -1..1 of
+	r_sssWidth.
+====================
 */
 static void VK_SSS_BuildKernel( int samples ) {
-	static const float variance[6] = { 0.0064f, 0.0484f, 0.187f, 0.567f, 1.99f, 7.41f };
-	static const float weight[6][3] = {
-		{ 0.233f, 0.455f, 0.649f },
-		{ 0.100f, 0.336f, 0.344f },
-		{ 0.118f, 0.198f, 0.0f },
-		{ 0.113f, 0.007f, 0.007f },
-		{ 0.358f, 0.004f, 0.0f },
-		{ 0.078f, 0.0f, 0.0f }
-	};
-	const float range = 3.0f * idMath::Sqrt( variance[5] );	// mm
+	const float range = 3.0f * idMath::Sqrt( sssVariance[5] );	// mm
 
 	samples = idMath::ClampInt( 3, 25, samples | 1 );
 	float offset[25];
@@ -133,7 +133,7 @@ static void VK_SSS_BuildKernel( int samples ) {
 		for ( int c = 0; c < 3; c++ ) {
 			float p = 0.0f;
 			for ( int g = 0; g < 6; g++ ) {
-				p += weight[g][c] * idMath::Exp( -x * x / ( 2.0f * variance[g] ) ) / idMath::Sqrt( idMath::TWO_PI * variance[g] );
+				p += sssWeight[g][c] * idMath::Exp( -x * x / ( 2.0f * sssVariance[g] ) ) / idMath::Sqrt( idMath::TWO_PI * sssVariance[g] );
 			}
 			kernel[i][c] = p * area;
 			sum[c] += kernel[i][c];
@@ -158,6 +158,59 @@ static void VK_SSS_BuildKernel( int samples ) {
 }
 
 /*
+====================
+VK_SSS_PrepareTransmission
+
+	Light through thin skin (r_sssTransmit, shaders/skin_transmit.glsl), which the lighting pass does: the profile
+	and how thick r_sssTransmitDepth makes a millimeter of it. Main thread, once per view.
+	Doom 3's ears and fingers are a third to a whole unit (inch) thick, several times what real ones are, so the
+	depth is a look to set, not a measure.
+	shadowRays: the lighting pass has a scene to send rays into; nothing measures the skin without
+====================
+*/
+void VK_SSS_PrepareTransmission( bool shadowRays ) {
+	vkSkinThroughConstants_t &c = vksss.frameThrough;
+	memset( &c, 0, sizeof( c ) );
+	const float strength = idMath::ClampFloat( 0.0f, 4.0f, r_sssTransmit.GetFloat() );
+	if ( !shadowRays || !r_sss.GetBool() || strength <= 0.0f ) {
+		return;
+	}
+	const float depth = idMath::ClampFloat( 0.05f, 16.0f, r_sssTransmitDepth.GetFloat() );
+	c.parms[0] = strength;
+	c.parms[1] = SSS_TRANSMIT_FAINT / depth;
+	c.parms[2] = depth * SSS_TRANSMIT_NONE / SSS_TRANSMIT_FAINT;
+	c.parms[3] = Max( r_sssTransmitDistance.GetFloat(), 1.0f );
+	for ( int g = 0; g < 6; g++ ) {
+		c.profile[g][0] = sssWeight[g][0];
+		c.profile[g][1] = sssWeight[g][1];
+		c.profile[g][2] = sssWeight[g][2];
+		c.profile[g][3] = 1.0f / ( 2.0f * sssVariance[g] );
+	}
+}
+
+/*
+====================
+VK_SSS_WriteTransmission
+
+	Recording thread, before the lighting pass
+====================
+*/
+void VK_SSS_WriteTransmission( nvrhi::ICommandList *cmd ) {
+	if ( vksss.through ) {
+		cmd->writeBuffer( vksss.through, &vksss.frameThrough, sizeof( vksss.frameThrough ) );
+	}
+}
+
+/*
+====================
+VK_SSS_TransmissionConstants
+====================
+*/
+nvrhi::IBuffer *VK_SSS_TransmissionConstants( void ) {
+	return vksss.through;
+}
+
+/*
 ================================================================================================
 
 	Init / shutdown
@@ -165,6 +218,11 @@ static void VK_SSS_BuildKernel( int samples ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_SSS_FillSet
+====================
+*/
 static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrhi::ITexture *dst ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksss.constants ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, src ) );
@@ -175,20 +233,24 @@ static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrh
 	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSSSPush_t ) ) );
 }
 
+/*
+====================
+VK_SSS_Init
+====================
+*/
 void VK_SSS_Init( void ) {
 	memset( vksss.setKey, 0, sizeof( vksss.setKey ) );
 	vksss.kernelSamples = 0;
 	vksss.initialized = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "sss.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader sss.comp is missing, subsurface scattering is off" );
+	// the lighting pass binds it whether the blur below exists or not
+	memset( &vksss.frameThrough, 0, sizeof( vksss.frameThrough ) );
+	vksss.through = VK_CreateConstants( "skin transmission constants", sizeof( vkSkinThroughConstants_t ) );
+	vksss.cs = VK_LoadShader( "sss.comp" );
+	if ( !vksss.cs ) {
 		return;
 	}
-	vksss.cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc desc = VK_LayoutDesc();
 	desc.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	for ( int i = 0; i < 4; i++ ) {
 		desc.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
@@ -196,22 +258,25 @@ void VK_SSS_Init( void ) {
 	desc.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	desc.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSSSPush_t ) ) );
 	vksss.layout = vkr.device->createBindingLayout( desc );
-	if ( vksss.cs && vksss.layout ) {
-		vksss.pipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vksss.cs ).addBindingLayout( vksss.layout ) );
-	}
-	vksss.constants = vkr.device->createBuffer( nvrhi::BufferDesc().setByteSize( sizeof( vkSSSConstants_t ) ).setIsConstantBuffer( true )
-		.setDebugName( "subsurface constants" ).setInitialState( nvrhi::ResourceStates::ConstantBuffer ).setKeepInitialState( true ) );
+	vksss.pipeline = VK_CreateComputePipeline( vksss.cs, vksss.layout );
+	vksss.constants = VK_CreateConstants( "subsurface constants", sizeof( vkSSSConstants_t ) );
 	vksss.initialized = vksss.pipeline && vksss.constants;
 	if ( !vksss.initialized ) {
 		common->Warning( "Vulkan: the subsurface scattering pipeline couldn't be created" );
 	}
 }
 
+/*
+====================
+VK_SSS_Shutdown
+====================
+*/
 void VK_SSS_Shutdown( void ) {
 	vksss.initialized = false;
 	vksss.sets[0] = vksss.sets[1] = nullptr;
 	vksss.temp = nullptr;
 	vksss.constants = nullptr;
+	vksss.through = nullptr;
 	vksss.pipeline = nullptr;
 	vksss.layout = nullptr;
 	vksss.cs = nullptr;
@@ -226,6 +291,11 @@ void VK_SSS_Shutdown( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_SSSPass
+====================
+*/
 static void VK_SSSPass( nvrhi::ICommandList *cmd, void *data ) {
 	const bool horizontal = data == NULL;
 	if ( horizontal ) {
@@ -241,12 +311,12 @@ static void VK_SSSPass( nvrhi::ICommandList *cmd, void *data ) {
 }
 
 /*
-==================
+====================
 VK_SSS_AddPasses
 
-After the lit image of the main view is complete (deferred lighting or the path tracer), before the
-reflections are added. Returns the last pass, -1 when scattering is off.
-==================
+	After the lit image of the main view is complete (deferred lighting or the path tracer), before the
+	reflections are added. Returns the last pass, -1 when scattering is off.
+====================
 */
 int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight ) {
 	if ( !vksss.initialized || !r_sss.GetBool() || !VK_Backend_IsHistoryView() || !litImage ) {
@@ -260,15 +330,7 @@ int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int rend
 
 	const nvrhi::TextureDesc &litDesc = litImage->getDesc();
 	if ( !vksss.temp || vksss.temp->getDesc().width != litDesc.width || vksss.temp->getDesc().height != litDesc.height ) {
-		nvrhi::TextureDesc desc;
-		desc.width = litDesc.width;
-		desc.height = litDesc.height;
-		desc.format = nvrhi::Format::RGBA16_FLOAT;
-		desc.isUAV = true;
-		desc.debugName = "subsurface scattering";
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-		desc.keepInitialState = true;
-		vksss.temp = vkr.device->createTexture( desc );
+		vksss.temp = VK_CreateImage( "subsurface scattering", litDesc.width, litDesc.height, nvrhi::Format::RGBA16_FLOAT );
 		if ( !vksss.temp ) {
 			return -1;
 		}
@@ -311,4 +373,3 @@ int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int rend
 	VK_Graph_AddPass( "subsurface x", VKQ_GRAPHICS, VK_SSSPass, NULL );
 	return VK_Graph_AddPass( "subsurface y", VKQ_GRAPHICS, VK_SSSPass, (void *)&vksss );
 }
-// End of Code Modification - Vulkan Renderer Stage 12 /////////////////////////////////////////////////

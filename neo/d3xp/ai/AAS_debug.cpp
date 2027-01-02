@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Draws areas, routes, hiding places and wall edges (aas_ cvars).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "ai/AI.h"

@@ -31,7 +31,27 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Eyes.h"	// Code Modification - Realistic Eyes
 
+
+// Code Modification - Deform Safety
+/*
+====================
+R_BadDeform
+
+	A surface that does not fit its deform is drawn as it is. Tubes and eyeballs
+	ended the level with an error, eyeballs printed a line every frame. Each material is named once.
+====================
+*/
+static void R_BadDeform( const drawSurf_t *surf, const char *why ) {
+	static idStrList warned;
+	const char *name = surf->material->GetName();
+	if ( warned.Find( name ) == NULL && warned.Num() < 256 ) {
+		warned.Append( name );
+		common->Warning( "deform of '%s' skipped: %s (%d vertexes, %d indexes)", name, why, surf->geo->numVerts, surf->geo->numIndexes );
+	}
+}
+// End of Code Modification - Deform Safety
 
 /*
 =================
@@ -86,11 +106,11 @@ static void R_AutospriteDeform( drawSurf_t *surf ) {
 	tri = surf->geo;
 
 	if ( tri->numVerts & 3 ) {
-		common->Warning( "R_AutospriteDeform: shader had odd vertex count" );
+		R_BadDeform( surf, "sprite with odd vertex count" );
 		return;
 	}
 	if ( tri->numIndexes != ( tri->numVerts >> 2 ) * 6 ) {
-		common->Warning( "R_AutospriteDeform: autosprite had odd index count" );
+		R_BadDeform( surf, "sprite with odd index count" );
 		return;
 	}
 
@@ -177,10 +197,12 @@ static int edgeVerts[6][2] = {
 	tri = surf->geo;
 
 	if ( tri->numVerts & 3 ) {
-		common->Error( "R_AutospriteDeform: shader had odd vertex count" );
+		R_BadDeform( surf, "tube with odd vertex count" );
+		return;
 	}
 	if ( tri->numIndexes != ( tri->numVerts >> 2 ) * 6 ) {
-		common->Error( "R_AutospriteDeform: autosprite had odd index count" );
+		R_BadDeform( surf, "tube with odd index count" );
+		return;
 	}
 
 	// we need the view direction to project the minor axis of the tube
@@ -664,7 +686,6 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 
 		float ang = dir * plane.Normal();
 
-//		ac[i].xyz -= dir * spread * 2;
 		float newLen = -( distFromPlane / ang );
 
 		if ( newLen > 0 && newLen < len ) {
@@ -675,18 +696,11 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 		ac[i].st[1] = 0.5;
 	}
 
-#if 1
 	static glIndex_t	triIndexes[18*3] = {
 		0,4,5,  0,5,6, 0,6,7, 0,7,1, 1,7,8, 1,8,9,
 		15,4,0, 15,0,3, 3,0,1, 3,1,2, 2,1,9, 2,9,10,
 		14,15,3, 14,3,13, 13,3,2, 13,2,12, 12,2,11, 11,2,10
 	};
-#else
-	newTri->numIndexes = 12;
-	static glIndex_t triIndexes[4*3] = {
-		0,1,2, 0,2,3, 0,4,5,0,5,6
-	};
-#endif
 
 	memcpy( newTri->indexes, triIndexes, sizeof( triIndexes ) );
 
@@ -694,6 +708,21 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 }
 
 
+/*
+=====================
+R_SameIndexesTri
+
+For the deforms that only move the vertexes. This srfTriangles_t and all its indexes
+and caches are in frame memory, and will be automatically disposed of
+=====================
+*/
+static srfTriangles_t *R_SameIndexesTri( const srfTriangles_t *tri ) {
+	srfTriangles_t *newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
+	newTri->numVerts = tri->numVerts;
+	newTri->numIndexes = tri->numIndexes;
+	newTri->indexes = tri->indexes;
+	return newTri;
+}
 
 /*
 =====================
@@ -703,18 +732,9 @@ Expands the surface along it's normals by a shader amount
 =====================
 */
 static void R_ExpandDeform( drawSurf_t *surf ) {
+	const srfTriangles_t	*tri = surf->geo;
+	srfTriangles_t	*newTri = R_SameIndexesTri( tri );
 	int		i;
-	const srfTriangles_t	*tri;
-	srfTriangles_t	*newTri;
-
-	tri = surf->geo;
-
-	// this srfTriangles_t and all its indexes and caches are in frame
-	// memory, and will be automatically disposed of
-	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
-	newTri->numVerts = tri->numVerts;
-	newTri->numIndexes = tri->numIndexes;
-	newTri->indexes = tri->indexes;
 
 	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 
@@ -735,18 +755,9 @@ Moves the surface along the X axis, mostly just for demoing the deforms
 =====================
 */
 static void  R_MoveDeform( drawSurf_t *surf ) {
+	const srfTriangles_t	*tri = surf->geo;
+	srfTriangles_t	*newTri = R_SameIndexesTri( tri );
 	int		i;
-	const srfTriangles_t	*tri;
-	srfTriangles_t	*newTri;
-
-	tri = surf->geo;
-
-	// this srfTriangles_t and all its indexes and caches are in frame
-	// memory, and will be automatically disposed of
-	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
-	newTri->numVerts = tri->numVerts;
-	newTri->numIndexes = tri->numIndexes;
-	newTri->indexes = tri->indexes;
 
 	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 
@@ -769,18 +780,9 @@ Turbulently deforms the XYZ, S, and T values
 =====================
 */
 static void  R_TurbulentDeform( drawSurf_t *surf ) {
+	const srfTriangles_t	*tri = surf->geo;
+	srfTriangles_t	*newTri = R_SameIndexesTri( tri );
 	int		i;
-	const srfTriangles_t	*tri;
-	srfTriangles_t	*newTri;
-
-	tri = surf->geo;
-
-	// this srfTriangles_t and all its indexes and caches are in frame
-	// memory, and will be automatically disposed of
-	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
-	newTri->numVerts = tri->numVerts;
-	newTri->numIndexes = tri->numIndexes;
-	newTri->indexes = tri->indexes;
 
 	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 
@@ -823,14 +825,14 @@ typedef struct {
 	idVec3		mid;
 } eyeIsland_t;
 
-static void AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, bool *usedList, eyeIsland_t *island ) {
+static bool AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, bool *usedList, eyeIsland_t *island ) {
 	int		a, b, c;
 
 	usedList[triangleNum] = true;
 
 	// add to the current island
 	if ( island->numTris == MAX_EYEBALL_TRIS ) {
-		common->Error( "MAX_EYEBALL_TRIS" );
+		return false;	// Code Modification - Deform Safety
 	}
 	island->tris[island->numTris] = triangleNum;
 	island->numTris++;
@@ -858,9 +860,12 @@ static void AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, b
 			|| tri->indexes[i*3+0] == c
 			|| tri->indexes[i*3+1] == c
 			|| tri->indexes[i*3+2] == c ) {
-			AddTriangleToIsland_r( tri, i, usedList, island );
+			if ( !AddTriangleToIsland_r( tri, i, usedList, island ) ) {
+				return false;
+			}
 		}
 	}
+	return true;
 }
 
 /*
@@ -884,7 +889,7 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 	// separate all the triangles into islands
 	int		numTri = tri->numIndexes / 3;
 	if ( numTri > MAX_EYEBALL_ISLANDS*MAX_EYEBALL_TRIS ) {
-		common->Printf( "R_EyeballDeform: too many triangles in surface" );
+		R_BadDeform( surf, "too many triangles for an eyeball" );
 		return;
 	}
 	memset( triUsed, 0, sizeof( triUsed ) );
@@ -894,7 +899,12 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 		islands[numIslands].bounds.Clear();
 		for ( i = 0 ; i < numTri ; i++ ) {
 			if ( !triUsed[i] ) {
-				AddTriangleToIsland_r( tri, i, triUsed, &islands[numIslands] );
+				// Code Modification - Deform Safety
+				if ( !AddTriangleToIsland_r( tri, i, triUsed, &islands[numIslands] ) ) {
+					R_BadDeform( surf, "too many triangles in one part of an eyeball" );
+					return;
+				}
+				// End of Code Modification - Deform Safety
 				break;
 			}
 		}
@@ -905,7 +915,7 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 
 	// assume we always have two eyes, two origins, and two targets
 	if ( numIslands != 3 ) {
-		common->Printf( "R_EyeballDeform: %i triangle islands\n", numIslands );
+		R_BadDeform( surf, va( "eyeball of %d parts instead of 3", numIslands ) );
 		return;
 	}
 
@@ -989,6 +999,10 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 
 		// emit these triangles, generating the projected texcoords
 
+		// Code Modification - Realistic Eyes
+		int	eyeVerts[MAX_EYEBALL_TRIS*3];
+		int	numEyeVerts = 0;
+		// End of Code Modification - Realistic Eyes
 		for ( j = 0 ; j < islands[i].numTris ; j++ ) {
 			for ( k = 0 ; k < 3 ; k++ ) {
 				int	index = islands[i].tris[j] * 3;
@@ -1002,9 +1016,23 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 
 				ac[index].st[0] = 0.5 + local * texVec[0];
 				ac[index].st[1] = 0.5 + local * texVec[1];
+				eyeVerts[numEyeVerts++] = index;	// Code Modification - Realistic Eyes
 			}
 		}
+		// Code Modification - Realistic Eyes: the lit eye is worked out from where it looks, which is only known here (Eyes.h)
+		if ( surf->material->EyeStage() >= 0 ) {
+			R_Eye_SetVertexes( surf->material, ac, eyeVerts, numEyeVerts, origin, dir, texVec[0], texVec[1] );
+		}
+		// End of Code Modification - Realistic Eyes
 	}
+	// Code Modification - Realistic Eyes: a solid surface is culled by its bounds, which a see-through one never needed
+	if ( surf->material->EyeStage() >= 0 ) {
+		newTri->bounds.Clear();
+		for ( i = 0 ; i < newTri->numIndexes ; i++ ) {
+			newTri->bounds.AddPoint( ac[newTri->indexes[i]].xyz );
+		}
+	}
+	// End of Code Modification - Realistic Eyes
 
 	R_FinishDeform( surf, newTri, ac );
 }
@@ -1028,13 +1056,6 @@ static void R_ParticleDeform( drawSurf_t *surf, bool useArea ) {
 		return;
 	}
 
-#if 0
-	if ( renderEntity->shaderParms[SHADERPARM_PARTICLE_STOPTIME] &&
-		viewDef->renderView.time*0.001 >= renderEntity->shaderParms[SHADERPARM_PARTICLE_STOPTIME] ) {
-		// the entire system has faded out
-		return NULL;
-	}
-#endif
 
 	//
 	// calculate the area of all the triangles

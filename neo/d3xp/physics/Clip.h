@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClipModel: the shape something collides with. idClip: finds the ones near a movement and traces against them.
+
+	Test a movement:		gameLocal.clip.Translation, Rotation, Motion, or Contents for "is something here"
+	Contents flags:			CONTENTS_ in renderer/Material.h, the usual sets are MASK_ in GameBase.h
+
+===============================================================================
+*/
+
 #ifndef __CLIP_H__
 #define __CLIP_H__
 
@@ -108,7 +119,6 @@ public:
 
 	static cmHandle_t		CheckModel( const char *name );
 	static void				ClearTraceModelCache( void );
-	static int				TraceModelCacheSize( void );
 
 	static void				SaveTraceModels( idSaveGame *savefile );
 	static void				RestoreTraceModels( idRestoreGame *savefile );
@@ -285,9 +295,6 @@ public:
 	void					RotationModel( trace_t &results, const idVec3 &start, const idRotation &rotation,
 								const idClipModel *mdl, const idMat3 &trmAxis, int contentMask,
 								cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis );
-	int						ContactsModel( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth,
-								const idClipModel *mdl, const idMat3 &trmAxis, int contentMask,
-								cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis );
 	int						ContentsModel( const idVec3 &start,
 								const idClipModel *mdl, const idMat3 &trmAxis, int contentMask,
 								cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis );
@@ -302,6 +309,9 @@ public:
 	// get entities/clip models within or touching the given bounds
 	int						EntitiesTouchingBounds( const idBounds &bounds, int contentMask, idEntity **entityList, int maxCount ) const;
 	int						ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, idClipModel **clipModelList, int maxCount ) const;
+	// Code Modification - Entity Component System: the same for actors and moveables with a simple collision shape, writes nothing and can run on several threads
+	int						ObstaclesTouchingBounds( const idBounds &bounds, int contentMask, idClipModel **clipModelList, int maxCount ) const;
+	// End of Code Modification - Entity Component System
 
 	const idBounds &		GetWorldBounds( void ) const;
 	idClipModel *			DefaultClipModel( void );
@@ -309,7 +319,6 @@ public:
 							// stats and debug drawing
 	void					PrintStatistics( void );
 	void					DrawClipModels( const idVec3 &eye, const float radius, const idEntity *passEntity );
-	bool					DrawModelContactFeature( const contactInfo_t &contact, const idClipModel *clipModel, int lifetime ) const;
 
 private:
 	int						numClipSectors;
@@ -329,9 +338,12 @@ private:
 private:
 	struct clipSector_s *	CreateClipSectors_r( const int depth, const idBounds &bounds, idVec3 &maxSector );
 	void					ClipModelsTouchingBounds_r( const struct clipSector_s *node, struct listParms_s &parms ) const;
+	void					ObstaclesTouchingBounds_r( const struct clipSector_s *node, struct listParms_s &parms ) const;	// Code Modification - Entity Component System
 	const idTraceModel *	TraceModelForClipModel( const idClipModel *mdl ) const;
+	void					TranslateThroughClipModels( trace_t &results, const idVec3 &start, const idVec3 &end,
+								const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity );
 	int						GetTraceClipModels( const idBounds &bounds, int contentMask, const idEntity *passEntity, idClipModel **clipModelList ) const;
-	void					TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch ) const;
+	void					TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch, float nearest = 1.0f ) const;	// Code Modification - Fast Model Traces: nearest = the fraction to beat
 };
 
 

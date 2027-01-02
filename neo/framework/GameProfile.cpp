@@ -1,28 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Game Profiles: Whole file is new. See framework/GameProfile.h.
+// See framework/GameProfile.h.
 
 #include "sys/platform.h"
 #include "idlib/Str.h"
@@ -52,6 +41,11 @@ static const gameProfileInfo_t gameProfiles[ GAMEPROFILE_COUNT ] = {
 
 static int latchedProfile = -1;
 
+/*
+====================
+Com_GameProfileFromName
+====================
+*/
 gameProfile_t Com_GameProfileFromName( const char *name ) {
 	if ( name == NULL ) {
 		return GAMEPROFILE_NONE;
@@ -64,14 +58,24 @@ gameProfile_t Com_GameProfileFromName( const char *name ) {
 	return GAMEPROFILE_NONE;
 }
 
+/*
+====================
+Com_GameProfile
+====================
+*/
 gameProfile_t Com_GameProfile( void ) {
 	if ( latchedProfile >= 0 ) {
 		return (gameProfile_t)latchedProfile;
 	}
-	gameProfile_t p = Com_GameProfileFromName( com_gameProfile.GetString() );
+	const gameProfile_t p = Com_GameProfileFromName( com_gameProfile.GetString() );
 	return p == GAMEPROFILE_NONE ? GAMEPROFILE_DOOM3 : p;
 }
 
+/*
+====================
+Com_LatchGameProfile
+====================
+*/
 void Com_LatchGameProfile( void ) {
 	if ( latchedProfile >= 0 ) {
 		return;	// reloadEngine / filesystem restarts keep the profile the engine started with
@@ -88,17 +92,32 @@ void Com_LatchGameProfile( void ) {
 	}
 }
 
-const gameProfileInfo_t &Com_GameProfileInfo( gameProfile_t profile ) {
+/*
+====================
+Com_GameProfileInfoFor
+====================
+*/
+const gameProfileInfo_t &Com_GameProfileInfoFor( gameProfile_t profile ) {
 	if ( profile < 0 || profile >= GAMEPROFILE_COUNT ) {
 		profile = GAMEPROFILE_DOOM3;
 	}
 	return gameProfiles[ profile ];
 }
 
+/*
+====================
+Com_GameProfileInfo
+====================
+*/
 const gameProfileInfo_t &Com_GameProfileInfo( void ) {
-	return Com_GameProfileInfo( Com_GameProfile() );
+	return Com_GameProfileInfoFor( Com_GameProfile() );
 }
 
+/*
+====================
+Com_GameBaseDir
+====================
+*/
 const char *Com_GameBaseDir( void ) {
 	return Com_GameProfileInfo().baseGameDir;
 }
@@ -111,7 +130,13 @@ const char *Com_GameBaseDir( void ) {
 ===============================================================================
 */
 
-// Case-insensitive lookup of one entry in a folder, so it works the same on case sensitive systems.
+/*
+====================
+HasEntry
+
+	Case-insensitive lookup of one entry in a folder, so it works the same on case sensitive systems.
+====================
+*/
 static bool HasEntry( const idStr &dir, const char *name, bool wantDir ) {
 	idStrList list;
 	if ( Sys_ListFiles( dir.c_str(), wantDir ? "/" : "", list ) < 0 ) {
@@ -125,21 +150,33 @@ static bool HasEntry( const idStr &dir, const char *name, bool wantDir ) {
 	return false;
 }
 
+/*
+====================
+HasAnyPk4
+====================
+*/
 static bool HasAnyPk4( const idStr &dir ) {
 	idStrList list;
 	return Sys_ListFiles( dir.c_str(), ".pk4", list ) > 0;
 }
 
+/*
+====================
+Join
+====================
+*/
 static idStr Join( const char *a, const char *b ) {
 	idStr s = a;
 	s.BackSlashesToSlashes();
-	if ( s.Length() && s[ s.Length() - 1 ] != '/' ) {
-		s += "/";
-	}
-	s += b;
+	s.AppendPath( b );
 	return s;
 }
 
+/*
+====================
+IsPreyInstall
+====================
+*/
 static bool IsPreyInstall( const idStr &root ) {
 	// Prey's data folder looks like Doom 3's, so the game's own executables tell them apart.
 	static const char *preyFiles[] = { "prey.exe", "preyded.exe", "prey.x86", "preyded.x86", "prey-linux-x86" };
@@ -154,6 +191,11 @@ static bool IsPreyInstall( const idStr &root ) {
 	return false;
 }
 
+/*
+====================
+Com_IsGameInstalledAt
+====================
+*/
 bool Com_IsGameInstalledAt( const char *installRoot, gameProfile_t profile ) {
 	if ( installRoot == NULL || installRoot[0] == '\0' ) {
 		return false;
@@ -172,6 +214,11 @@ bool Com_IsGameInstalledAt( const char *installRoot, gameProfile_t profile ) {
 	}
 }
 
+/*
+====================
+Com_DetectGameProfile
+====================
+*/
 gameProfile_t Com_DetectGameProfile( const char *installRoot ) {
 	static const gameProfile_t order[] = { GAMEPROFILE_QUAKE4, GAMEPROFILE_PREY, GAMEPROFILE_DOOM3 };
 	for ( size_t i = 0; i < sizeof( order ) / sizeof( order[0] ); i++ ) {
@@ -199,6 +246,11 @@ typedef struct {
 // Filled during engine startup from the main thread only, read by the game library afterwards.
 static idList<engineExtension_t> engineExtensions;
 
+/*
+====================
+Com_RegisterEngineExtension
+====================
+*/
 void Com_RegisterEngineExtension( const char *name, int version, void *service ) {
 	for ( int i = 0; i < engineExtensions.Num(); i++ ) {
 		if ( engineExtensions[i].name.Icmp( name ) == 0 ) {
@@ -214,6 +266,11 @@ void Com_RegisterEngineExtension( const char *name, int version, void *service )
 	engineExtensions.Append( ext );
 }
 
+/*
+====================
+Com_GetEngineExtension
+====================
+*/
 void *Com_GetEngineExtension( const char *name, int version ) {
 	if ( name == NULL ) {
 		return NULL;
@@ -227,4 +284,3 @@ void *Com_GetEngineExtension( const char *name, int version ) {
 	return NULL;
 }
 
-// End of Code Modification - Game Profiles

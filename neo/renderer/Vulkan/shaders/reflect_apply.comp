@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 8: adds the resolved reflections to the lit image at full
+// adds the resolved reflections to the lit image at full
 // resolution. The trace resolution result is upsampled with joint bilateral weights (normal, view depth,
 // roughness of the 2x2 nearest trace pixels) and weighted by the split sum environment BRDF of the pixel's
 // specular color (Doom 3 materials) or F0 (PBR), its roughness and N.V. The occlusion map and SSDO's
@@ -9,6 +11,7 @@
 #include "lighting_common.glsl"
 #include "gi_common.glsl"
 #include "reflect_common.glsl"
+#include "shine_gbuffer.glsl"
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
@@ -35,15 +38,23 @@ void main() {
 	}
 	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
 	uint model = uint( params.g * 255.0 + 0.5 );
-	if ( model == SHADING_UNLIT ) {
+	if ( model == SHADING_UNLIT || model == SHADING_HAIR ) {
 		return;
 	}
 	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
 	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
-	float roughness = clamp( specRough.a, 0.0, 1.0 );
-	vec3 f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), albedoOcc.rgb, params.r ) : specRough.rgb;
+	float roughness = SHINE_ReflectionRoughness( model, specRough.rgb, clamp( specRough.a, 0.0, 1.0 ) );
+	vec3 f0 = ShadingIsPBR( model ) ? mix( vec3( 0.04 ), albedoOcc.rgb, params.r ) : model == SHADING_EYE ? vec3( EYE_F0 ) : specRough.rgb;
 	if ( max( f0.r, max( f0.g, f0.b ) ) < 0.02 ) {
 		return;
+	}
+	// the 0.04 of plain dielectrics is a share of light already; the maps are display values
+	bool linear = ( lc.options.x & LIGHTING_LINEAR ) != 0u && model != SHADING_WET;
+	if ( linear ) {
+		f0 = ShadingIsPBR( model ) ? mix( vec3( 0.04 ), ToLinear( albedoOcc.rgb ), params.r ) : ToLinear( specRough.rgb );
+	}
+	if ( model == SHADING_EYE ) {
+		f0 = vec3( EYE_F0 );	// the tear film; the specular color holds a normal
 	}
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
@@ -83,8 +94,19 @@ void main() {
 		ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
 		occlusion *= mix( 1.0, texelFetch( ssdo, min( pixel / 2, halfSize - 1 ), 0 ).w, lc.ssdo.y );
 	}
-	vec3 weight = EnvironmentBRDF( f0, roughness, clamp( dot( n, v ), 0.0, 1.0 ) ) * occlusion * rc.traceParams2.w;
+	vec3 weight = EnvironmentBRDF( f0, roughness, clamp( dot( n, v ), 0.0, 1.0 ) ) * rc.traceParams2.w;
 	vec4 lit = imageLoad( litImage, pixel );
-	imageStore( litImage, pixel, vec4( lit.rgb + reflected * weight, lit.a ) );
+	// the blood's look was tuned in display values, so its reflection is added in them
+	if ( model == SHADING_WET ) {
+		vec3 surface = ToDisplay( lit.rgb );
+		vec3 added = ToDisplay( reflected ) * weight * occlusion;
+		lit.rgb = ToLinear( surface + KeepShine( surface, added, rc.shine ) );
+	} else {
+		if ( linear && !ShadingIsPBR( model ) ) {
+			// the fit gives every surface the grazing shine of a dielectric; a black specular map says there is none
+			weight *= clamp( max( f0.r, max( f0.g, f0.b ) ) * 50.0, 0.0, 1.0 );
+		}
+		lit.rgb += reflected * weight * ToLinear( occlusion );
+	}
+	imageStore( litImage, pixel, lit );
 }
-// End of Code Modification - Vulkan Renderer Stage 8

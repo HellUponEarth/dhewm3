@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 
 #include "Mover.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 // _D3XP : rename all gameLocal.time to gameLocal.slow.time for merge!
 
@@ -541,6 +542,7 @@ void idMover::SetGuiState( const char *key, const char *val ) const {
 	for( int i = 0; i < guiTargets.Num(); i++ ) {
 		idEntity *ent = guiTargets[ i ].GetEntity();
 		if ( ent ) {
+			coop.GuiParm( ent, key, val );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( key, val );
@@ -571,6 +573,7 @@ void idMover::SetGuiStates( const char *state ) {
 	if ( guiTargets.Num() ) {
 		SetGuiState( "movestate", state );
 	}
+	coop.GuiParm( this, "movestate", state );	// Code Modification - Co-op
 	for ( i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
 		if ( renderEntity.gui[ i ] ) {
 			renderEntity.gui[ i ]->SetStateString( "movestate", state );
@@ -813,34 +816,6 @@ void idMover::DoneRotating( void ) {
 
 /*
 ================
-idMover::UpdateRotationSound
-================
-*/
-void idMover::UpdateRotationSound( moveStage_t stage ) {
-	switch( stage ) {
-		case ACCELERATION_STAGE: {
-			StartSound( "snd_accel", SND_CHANNEL_BODY2, 0, false, NULL );
-			StartSound( "snd_move", SND_CHANNEL_BODY, 0, false, NULL );
-			break;
-		}
-		case LINEAR_STAGE: {
-			StartSound( "snd_move", SND_CHANNEL_BODY, 0, false, NULL );
-			break;
-		}
-		case DECELERATION_STAGE: {
-			StopSound( SND_CHANNEL_BODY, false );
-			StartSound( "snd_decel", SND_CHANNEL_BODY2, 0, false, NULL );
-			break;
-		}
-		case FINISHED_STAGE: {
-			StopSound( SND_CHANNEL_BODY, false );
-			break;
-		}
-	}
-}
-
-/*
-================
 idMover::Event_UpdateRotation
 ================
 */
@@ -849,7 +824,7 @@ void idMover::Event_UpdateRotation( void ) {
 
 	physicsObj.GetLocalAngles( ang );
 
-	UpdateRotationSound( rot.stage );
+	UpdateMoveSound( rot.stage );
 
 	switch( rot.stage ) {
 		case ACCELERATION_STAGE: {
@@ -994,13 +969,34 @@ void idMover::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEnti
 	}
 }
 
+// Code Modification - Game Steps
+/*
+===============
+IsCrushTic
+
+	Whoever is in the way is hurt in every 60 Hz tic, but at once by a door that turns back at the first touch.
+===============
+*/
+static bool IsCrushTic( const idEntity *mover ) {
+	static int lastMover = -1, lastTime = 0;
+	static bool crushes = false;
+	if ( mover->entityNumber != lastMover || gameLocal.time != lastTime ) {
+		const bool first = mover->entityNumber != lastMover || lastTime != gameLocal.previousTime;
+		crushes = first || gameLocal.newTic60;
+		lastMover = mover->entityNumber;
+		lastTime = gameLocal.time;
+	}
+	return crushes;
+}
+// End of Code Modification - Game Steps
+
 /*
 ===============
 idMover::Event_PartBlocked
 ===============
 */
 void idMover::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 	if ( g_debugMover.GetBool() ) {
@@ -1347,7 +1343,6 @@ idMover::Event_SetAccelSound
 ================
 */
 void idMover::Event_SetAccelSound( const char *sound ) {
-//	refSound.SetSound( "accel", sound );
 }
 
 /*
@@ -1356,7 +1351,6 @@ idMover::Event_SetDecelSound
 ================
 */
 void idMover::Event_SetDecelSound( const char *sound ) {
-//	refSound.SetSound( "decel", sound );
 }
 
 /*
@@ -1365,7 +1359,6 @@ idMover::Event_SetMoveSound
 ================
 */
 void idMover::Event_SetMoveSound( const char *sound ) {
-//	refSound.SetSound( "move", sound );
 }
 
 /*
@@ -1521,7 +1514,7 @@ void idMover::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			UpdateMoveSound( oldMoveStage );
 		}
 		if ( rot.stage != oldRotStage ) {
-			UpdateRotationSound( oldRotStage );
+			UpdateMoveSound( oldRotStage );
 		}
 		UpdateVisuals();
 	}
@@ -1922,6 +1915,7 @@ void idElevator::BeginMove( idThread *thread ) {
 	while( kv ) {
 		idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
 		if ( ent ) {
+			coop.GuiParm( ent, "floor", "" );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( "floor", "" );
@@ -1998,6 +1992,7 @@ void idElevator::DoneMoving( void ) {
 	while( kv ) {
 		idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
 		if ( ent ) {
+			coop.GuiParm( ent, "floor", idStr( currentFloor ) );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( "floor", va( "%i", currentFloor ) );
@@ -2929,6 +2924,7 @@ void idMover_Binary::SetGuiState( const char *key, const char *val ) const {
 	for( i = 0; i < guiTargets.Num(); i++ ) {
 		idEntity *ent = guiTargets[ i ].GetEntity();
 		if ( ent ) {
+			coop.GuiParm( ent, key, val );	// Code Modification - Co-op
 			for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 				if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ j ] ) {
 					ent->GetRenderEntity()->gui[ j ]->SetStateString( key, val );
@@ -3166,6 +3162,7 @@ idDoor::idDoor( void ) {
 	syncLock.Clear();
 	companionDoor = NULL;
 	normalAxisIndex = 0;
+	pressedTime = 0.0f;	// Code Modification - Doors Push Bodies
 }
 
 /*
@@ -3786,6 +3783,7 @@ idDoor::Event_Reached_BinaryMover
 void idDoor::Event_Reached_BinaryMover( void ) {
 	if ( moverState == MOVER_2TO1 ) {
 		SetBlocked( false );
+		pressedTime = 0.0f;	// Code Modification - Doors Push Bodies
 		const idKeyValue *kv = spawnArgs.MatchPrefix( "triggerClosed" );
 		while( kv ) {
 			idEntity *ent = gameLocal.FindEntity( kv->GetValue() );
@@ -3807,6 +3805,77 @@ void idDoor::Event_Reached_BinaryMover( void ) {
 	idMover_Binary::Event_Reached_BinaryMover();
 }
 
+// Code Modification - Doors Push Bodies
+static idCVar g_doorsPushBodies( "g_doorsPushBodies", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"locked doors push dead bodies out of the doorway as they close, 0 = a body holds them open" );
+
+static const float	BODY_PUSH_SPEED	= 80.0f;
+static const float	BODY_PUSH_TIME	= 1.0f;		// seconds before the door opens again to let go of a pinched limb
+
+/*
+================
+idDoor::PushBodyAside
+
+	Slides a dead body out of the doorway, to the side where most of it lies. The door waits where it is and closes on
+	as soon as it can. Returns false if the door has to open again, as it always did before: it isn't locked, something
+	else is in the way, or it holds the body too tightly. Then the body gets a harder shove, and the next try finds it
+	further out.
+================
+*/
+bool idDoor::PushBodyAside( idEntity *body ) {
+	if ( !g_doorsPushBodies.GetBool() || !IsLocked() || moverState != MOVER_2TO1 ) {
+		return false;
+	}
+	if ( !body || !body->IsType( idAFEntity_Gibbable::Type ) || !static_cast<idAFEntity_Gibbable *>( body )->IsActiveAF() ) {
+		return false;
+	}
+	if ( body->IsType( idActor::Type ) && body->health > 0 ) {
+		return false;
+	}
+
+	// one goes through a door where it is thinnest
+	const idBounds &size = GetPhysics()->GetBounds();
+	int thin = 0;
+	for ( int i = 1; i < 3; i++ ) {
+		if ( size[1][i] - size[0][i] < size[1][thin] - size[0][thin] ) {
+			thin = i;
+		}
+	}
+	idVec3 dir = GetPhysics()->GetAxis()[thin];
+	dir.z = 0.0f;
+	if ( dir.Normalize() < 0.7f ) {
+		return false;		// a hatch in the floor
+	}
+
+	idPhysics *phys = body->GetPhysics();
+	const idVec3 center = GetPhysics()->GetAbsBounds().GetCenter();
+	float side = 0.0f;
+	for ( int i = 0; i < phys->GetNumClipModels(); i++ ) {
+		side += ( phys->GetOrigin( i ) - center ) * dir * phys->GetMass( i );
+	}
+	if ( side < 0.0f ) {
+		dir = -dir;
+	}
+
+	pressedTime += MS2SEC( gameLocal.time - gameLocal.previousTime );
+	const bool stuck = pressedTime > BODY_PUSH_TIME;
+	const float pushSpeed = stuck ? 2.0f * BODY_PUSH_SPEED : BODY_PUSH_SPEED;
+	if ( stuck ) {
+		pressedTime = 0.0f;
+	}
+
+	// the whole figure, or its joints would hold it back
+	for ( int i = 0; i < phys->GetNumClipModels(); i++ ) {
+		const idVec3 velocity = phys->GetLinearVelocity( i );
+		const float speed = velocity * dir;
+		if ( speed < pushSpeed ) {
+			phys->SetLinearVelocity( velocity + dir * ( pushSpeed - speed ), i );
+		}
+	}
+	return !stuck;
+}
+// End of Code Modification - Doors Push Bodies
+
 /*
 ================
 idDoor::Blocked_Door
@@ -3818,6 +3887,13 @@ void idDoor::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntit
 	if ( crusher ) {
 		return;		// crushers don't reverse
 	}
+
+	// Code Modification - Doors Push Bodies: a body must not hold a locked door open. Whoever slips out of the room
+	// meanwhile would be locked out for good, for example at the trap in Alpha Labs 3.
+	if ( PushBodyAside( blockingEntity ) ) {
+		return;
+	}
+	// End of Code Modification - Doors Push Bodies
 
 	// reverse direction
 	Use_BinaryMover( moveMaster->GetActivator() );
@@ -3842,7 +3918,7 @@ idDoor::Event_PartBlocked
 ===============
 */
 void idDoor::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 }
@@ -4285,7 +4361,7 @@ idPlat::Event_PartBlocked
 ===============
 */
 void idPlat::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 }
@@ -4376,7 +4452,7 @@ idMover_Periodic::Event_PartBlocked
 ===============
 */
 void idMover_Periodic::Event_PartBlocked( idEntity *blockingEntity ) {
-	if ( damage > 0.0f ) {
+	if ( damage > 0.0f && IsCrushTic( this ) ) {	// Code Modification - Game Steps: IsCrushTic
 		blockingEntity->Damage( this, this, vec3_origin, "damage_moverCrush", damage, INVALID_JOINT );
 	}
 }

@@ -180,6 +180,7 @@ public:
 
 	// for use with fragment programs, doesn't change any enable2D/3D/cube states
 	void		BindFragment();
+	bool		PrepareToBind( void (idImage::*bind)() );
 
 	// deletes the texture object, but leaves the structure so it can be reloaded
 	void		PurgeImage();
@@ -191,16 +192,12 @@ public:
 	void		GenerateImage( const byte *pic, int width, int height,
 					   textureFilter_t filter, bool allowDownSize,
 					   textureRepeat_t repeat, textureDepth_t depth );
-	void		Generate3DImage( const byte *pic, int width, int height, int depth,
-						textureFilter_t filter, bool allowDownSize,
-						textureRepeat_t repeat, textureDepth_t minDepth );
 	void		GenerateCubeImage( const byte *pic[6], int size,
 						textureFilter_t filter, bool allowDownSize,
 						textureDepth_t depth );
 
 	void		CopyFramebuffer( int x, int y, int width, int height, bool useOversizedBuffer );
 
-	void		CopyDepthbuffer( int x, int y, int width, int height, bool useOversizedBuffer );
 
 
 	void		UploadScratch( const byte *pic, int width, int height );
@@ -237,14 +234,12 @@ public:
 	void		ImageProgramStringToCompressedFileName( const char *imageProg, char *fileName ) const;
 	int			NumLevelsForImageSize( int width, int height ) const;
 	// Code Modification - Image Cache: block compressed copies of loaded images, see Image_load.cpp
-	void		ImageCacheFileName( char *fileName ) const;
-	bool		LoadCachedImage( textureDepth_t requestedDepth );
+	void		ImageCacheFileName( idStr &name ) const;		// without extension
+	bool		LoadCachedImage();
+	bool		OpenCachedImage( struct imageCacheLoad_t &load ) const;	// any thread
+	void		UploadCachedImage( const struct imageCacheLoad_t &load );
 	void		GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder );
 	// End of Code Modification - Image Cache
-	// Code Modification - Texture Streaming: a cache file loaded with its small mip levels only (1 = loaded,
-	// 0 = the cache file is unusable, -1 = not worth streaming, load it whole)
-	int			LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime, ID_TIME_T cacheTime, textureDepth_t requestedDepth );
-	// End of Code Modification - Texture Streaming
 
 	// data commonly accessed is grouped here
 	static const int TEXTURE_NOT_LOADED = -1;
@@ -330,15 +325,14 @@ ID_INLINE idImage::idImage() {
 
 // Code Modification - Texture Streaming: renderer/ImageStreaming.cpp. Main thread, with the back end idle.
 // Images loaded from the image cache start with their small levels (image_streamMinSize) and get more
-// levels when the material pass's MIP feedback asks for them, within image_streamBudgetMB.
+// levels when the material pass's MIP feedback asks for them, within image_streamLimitMB.
 bool	R_ImageStreaming_Wanted( const idImage *image );
+bool	R_ImageStreaming_StartSmall( void );		// load the small levels first; false = load all and shrink only when memory runs out
 // level of a w x h image with levels levels that streaming keeps resident at least
 int		R_ImageStreaming_FloorLevel( int w, int h, int levels );
-// uploads levels firstLevel..levels-1 of a cache file's blocks as the image's whole texture
-void	R_ImageStreaming_UploadLevels( idImage *image, const byte *blocks, int w, int h, int firstLevel, int levels,
-									   int blockBytes, int internalFormat );
-void	R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, int h, int levels, int blockBytes,
-								   int internalFormat, int residentLevel );
+// uploads the levels from first down to 1x1 (largest first in memory) as the image's whole texture
+void	R_ImageStreaming_UploadLevels( idImage *image, const byte *levels, const struct imageCacheFile_s &info, int first );
+void	R_ImageStreaming_Register( idImage *image, const char *cacheFile, const struct imageCacheFile_s &info, int residentLevel );
 void	R_ImageStreaming_Forget( idImage *image );	// PurgeImage
 void	R_ImageStreaming_Update( void );			// once a frame (BeginFrame)
 void	R_ImageStreaming_Init( void );
@@ -347,7 +341,7 @@ void	R_ImageStreaming_Shutdown( void );
 
 
 // data is RGBA
-void	R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical = false );
+void	R_WriteTGA( const char *filename, const byte *data, int width, int height, bool flipVertical = false, bool inBackground = false );	// Code Modification - Safe Files: inBackground
 // data is an 8 bit index into palette, which is RGB (no A)
 void	R_WritePalTGA( const char *filename, const byte *data, const byte *palette, int width, int height, bool flipVertical = false );
 // data is in top-to-bottom raster order unless flipVertical is set
@@ -392,9 +386,6 @@ public:
 	// reloads all apropriate images after a vid_restart
 	void				ReloadAllImages();
 
-	// disable the active texture unit
-	void				BindNull();
-
 	// Mark all file based images as currently unused,
 	// but don't free anything.  Calls to ImageFromFile() will
 	// either mark the image as used, or create a new image without
@@ -418,7 +409,8 @@ public:
 	// cvars
 	static idCVar		image_roundDown;			// round bad sizes down to nearest power of two
 	static idCVar		image_colorMipLevels;		// development aid to see texture mip usage
-	static idCVar		image_cacheCompressed;		// Code Modification - Image Cache: write and load imagecache/*.dds
+	static idCVar		image_cacheCompressed;		// Code Modification - Image Cache: write and load imagecache/
+	static idCVar		image_cacheKtx2;			// Code Modification - Image Cache: write .ktx2, not .dds
 	static idCVar		image_downSize;				// controls texture downsampling
 	static idCVar		image_useCompression;		// 0 = force everything to high quality 1 = compress with S3TC (DXT) 2 = compress with BPTC if possible
 	static idCVar		image_filter;				// changes texture filtering on mipmapped images
@@ -525,6 +517,13 @@ typedef struct {
 	// End of Code Modification - Image Cache
 } imageLoadStats_t;
 extern imageLoadStats_t	imageLoadStats;
+
+// Code Modification - Image Cache: has the job system read the cache files of the images from index from on. Returns the
+// index after the last one it took. Two batches can wait at a time.
+void	R_ImageCache_Prefetch( const idList<idImage *> &images, int from );	// before each of the images is loaded
+void	R_ImageCache_ReadAhead( const idImage *image );		// the level that loads will need it
+void	R_ImageCache_EndPrefetch( void );
+// End of Code Modification - Image Cache
 // End of Code Modification - Image Load Profiling
 
 int MakePowerOfTwo( int num );
@@ -542,7 +541,6 @@ byte *R_Dropsample( const byte *in, int inwidth, int inheight,
 							int outwidth, int outheight );
 byte *R_ResampleTexture( const byte *in, int inwidth, int inheight,
 							int& outwidth, int& outheight );
-byte *R_MipMapWithAlphaSpecularity( const byte *in, int width, int height );
 byte *R_MipMap( const byte *in, int width, int height, bool preserveBorder );
 byte *R_MipMap3D( const byte *in, int width, int height, int depth, bool preserveBorder );
 

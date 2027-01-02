@@ -323,7 +323,11 @@ bool idMsgChannel::ReadyToSend( const int time ) const {
 	if ( deltaTime > 1000 ) {
 		return true;
 	}
-	return ( ( lastDataBytes - ( deltaTime * maxRate ) / 1000 ) <= 0 );
+	// Code Modification - Modern Multiplayer: what one step may send in advance. Without it a packet of 1300 bytes was
+	// the most per step, and a large snapshot took a tenth of a second to go out whatever the rate
+	const int advance = maxRate / 60;
+	return ( ( lastDataBytes - ( deltaTime * maxRate ) / 1000 ) <= advance );
+	// End of Code Modification - Modern Multiplayer
 }
 
 /*

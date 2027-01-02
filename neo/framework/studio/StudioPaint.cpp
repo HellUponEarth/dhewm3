@@ -1,29 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
 
-// Code Modification - Studio Editor (whole file)
 // Studio stage 4: the paint volume of blend materials (Doom Eternal style layered materials).
 // Brush faces have four corners and keep no vertex colors through dmap, so the weights are painted
 // into world space cells instead (see renderer/BlendLayers.h and tr_blendlayers.cpp). Nothing here
@@ -36,32 +24,47 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 static const int STUDIO_PAINT_UNDO_STEPS = 16;	// whole volume copies: at most 16 x 8 MB
 
-studioPaint::studioPaint( void ) {
+/*
+====================
+idStudioPaint::idStudioPaint
+====================
+*/
+idStudioPaint::idStudioPaint( void ) {
 	modified = false;
 	Clear();
 }
 
-float studioPaint::CellSize( void ) const {
+/*
+====================
+idStudioPaint::CellSize
+====================
+*/
+float idStudioPaint::CellSize( void ) const {
 	if ( !HasVolume() ) {
 		return 0.0f;
 	}
 	return ( vol.bounds[1].x - vol.bounds[0].x ) / vol.size[0];
 }
 
-void studioPaint::Clear( void ) {
+/*
+====================
+idStudioPaint::Clear
+====================
+*/
+void idStudioPaint::Clear( void ) {
 	vol.bounds.Zero();
 	vol.size[0] = vol.size[1] = vol.size[2] = 0;
 	vol.texels.Clear();
 }
 
 /*
-================
-studioPaint::Create
+====================
+idStudioPaint::Create
 
-Cubic cells snapped to the cell grid, so a refit with the same cell size lines up with the old one.
-================
+	Cubic cells snapped to the cell grid, so a refit with the same cell size lines up with the old one.
+====================
 */
-void studioPaint::Create( const idBounds &area, float cellSize ) {
+void idStudioPaint::Create( const idBounds &area, float cellSize ) {
 	Clear();
 	if ( area.IsCleared() ) {
 		return;
@@ -86,13 +89,13 @@ void studioPaint::Create( const idBounds &area, float cellSize ) {
 }
 
 /*
-================
-studioPaint::Fit
+====================
+idStudioPaint::Fit
 
-Resamples the old cells (nearest) into a new area; cells outside the old one start unpainted.
-================
+	Resamples the old cells (nearest) into a new area; cells outside the old one start unpainted.
+====================
 */
-void studioPaint::Fit( const idBounds &area, float cellSize ) {
+void idStudioPaint::Fit( const idBounds &area, float cellSize ) {
 	const blendPaintVolume_t old = vol;
 	Create( area, cellSize );
 	if ( !HasVolume() || old.texels.Num() == 0 ) {
@@ -120,7 +123,12 @@ void studioPaint::Fit( const idBounds &area, float cellSize ) {
 	modified = true;
 }
 
-bool studioPaint::Load( const char *mapName ) {
+/*
+====================
+idStudioPaint::Load
+====================
+*/
+bool idStudioPaint::Load( const char *mapName ) {
 	Clear();
 	ClearUndo();
 	modified = false;
@@ -135,7 +143,12 @@ bool studioPaint::Load( const char *mapName ) {
 	return true;
 }
 
-bool studioPaint::Save( const char *mapName ) {
+/*
+====================
+idStudioPaint::Save
+====================
+*/
+bool idStudioPaint::Save( const char *mapName ) {
 	const idStr fileName = R_BlendLayers_FileForMap( idStr( "maps/" ) + mapName );
 	if ( !HasVolume() ) {
 		// a cleared painting must not come back from an older file next to the map
@@ -154,14 +167,14 @@ bool studioPaint::Save( const char *mapName ) {
 }
 
 /*
-================
-studioPaint::ApplyCell
+====================
+idStudioPaint::ApplyCell
 
-Layers stack in order (layer 2 is drawn over layer 1, layer 3 over both), so painting a layer also
-takes the layers above it away where it lands; otherwise they would keep hiding it.
-================
+	Layers stack in order (layer 2 is drawn over layer 1, layer 3 over both), so painting a layer also
+	takes the layers above it away where it lands; otherwise they would keep hiding it.
+====================
 */
-void studioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const {
+void idStudioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const {
 	bool touched[4] = { false, false, false, false };
 	float target[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	if ( channel == PAINT_BASE ) {
@@ -190,7 +203,12 @@ void studioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t chan
 	}
 }
 
-bool studioPaint::Dab( const idVec3 &center, float radius, float strength, float hardness,
+/*
+====================
+idStudioPaint::Dab
+====================
+*/
+bool idStudioPaint::Dab( const idVec3 &center, float radius, float strength, float hardness,
 						studioPaintChannel_t channel, bool erase, int mins[3], int maxs[3] ) {
 	if ( !HasVolume() || radius <= 0.0f || strength <= 0.0f ) {
 		return false;
@@ -239,14 +257,24 @@ bool studioPaint::Dab( const idVec3 &center, float radius, float strength, float
 	return any;
 }
 
-void studioPaint::Fill( studioPaintChannel_t channel, bool erase ) {
+/*
+====================
+idStudioPaint::Fill
+====================
+*/
+void idStudioPaint::Fill( studioPaintChannel_t channel, bool erase ) {
 	for ( int i = 0; i < vol.texels.Num(); i += 4 ) {
 		ApplyCell( vol.texels.Ptr() + i, 1.0f, channel, erase );
 	}
 	modified = true;
 }
 
-void studioPaint::PushUndo( void ) {
+/*
+====================
+idStudioPaint::PushUndo
+====================
+*/
+void idStudioPaint::PushUndo( void ) {
 	redo.Clear();
 	if ( undo.Num() >= STUDIO_PAINT_UNDO_STEPS ) {
 		undo.RemoveIndex( 0 );
@@ -254,7 +282,12 @@ void studioPaint::PushUndo( void ) {
 	undo.Append( vol );
 }
 
-bool studioPaint::Undo( void ) {
+/*
+====================
+idStudioPaint::Undo
+====================
+*/
+bool idStudioPaint::Undo( void ) {
 	if ( !undo.Num() ) {
 		return false;
 	}
@@ -265,7 +298,12 @@ bool studioPaint::Undo( void ) {
 	return true;
 }
 
-bool studioPaint::Redo( void ) {
+/*
+====================
+idStudioPaint::Redo
+====================
+*/
+bool idStudioPaint::Redo( void ) {
 	if ( !redo.Num() ) {
 		return false;
 	}
@@ -276,8 +314,12 @@ bool studioPaint::Redo( void ) {
 	return true;
 }
 
-void studioPaint::ClearUndo( void ) {
+/*
+====================
+idStudioPaint::ClearUndo
+====================
+*/
+void idStudioPaint::ClearUndo( void ) {
 	undo.Clear();
 	redo.Clear();
 }
-// End of Code Modification - Studio Editor

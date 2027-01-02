@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Turns keys, mouse and gamepad into one usercmd_t per game tic. That small struct is all the player code gets to see.
+
+	New game action:		userCmdStrings, then the usercmdButton_t or impulse it sets, then idPlayer::PerformImpulse
+	Mouse feel:				MouseMove. Gamepad feel: JoystickMove
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Vector.h"
 #include "idlib/Lib.h"
@@ -342,6 +353,10 @@ public:
 	int				KeyState( int key );
 
 	usercmd_t		GetDirectUsercmd( void );
+	// Code Modification - Late Look
+	void			CommandLook( mouseLook_t &look );
+	bool			LateLook( mouseLook_t &look );
+	// End of Code Modification - Late Look
 
 private:
 	void			MakeCurrent( void );
@@ -355,6 +370,7 @@ private:
 	void			JoystickMove( void );
 	void			JoystickFakeMouse(float axis_x, float axis_y, float deadzone);
 	void			MouseMove( void );
+	void			MouseTurn( float mx, float my, float &pitch, float &yaw ) const;	// Code Modification - Late Look
 	void			CmdButtons( void );
 
 	void			Mouse( void );
@@ -372,6 +388,7 @@ private:
 	}
 
 	idVec3			viewangles;
+	mouseLook_t		commandLook;	// Code Modification - Late Look
 	int				flags;
 	int				impulse;
 
@@ -393,6 +410,7 @@ private:
 	int				continuousMouseX, continuousMouseY;	// for gui event generatioin, never zerod
 	int				mouseButton;						// for gui event generatioin
 	bool			mouseDown;
+	bool			tearMouse[2];						// Code Modification - Deep Cuts
 
 	int				mouseDx, mouseDy;	// added to by mouse events
 	float			joystickAxis[MAX_JOYSTICK_AXIS];	// set by joystick events
@@ -402,6 +420,7 @@ private:
 	int				lastPollTime;
 	float			lastLookValuePitch;
 	float			lastLookValueYaw;
+	float			joyMouseRest[2];	// Code Modification - Game Steps
 
 	bool			heldJump; // TODO: ???
 
@@ -483,9 +502,11 @@ idUsercmdGenLocal::idUsercmdGenLocal( void ) {
 	toggled_crouch.Clear();
 	toggled_run.Clear();
 	toggled_zoom.Clear();
-	toggled_run.on = in_alwaysRun.GetBool();
+	toggled_run.on = false;	// Code Modification - Gameplay Options: always run is added on top of it
 
+	commandLook.pitch = commandLook.yaw = commandLook.time = 0.0;	// Code Modification - Late Look
 	lastLookValuePitch = lastLookValueYaw = 0.0f;
+	joyMouseRest[0] = joyMouseRest[1] = 0.0f;	// Code Modification - Game Steps
 
 	ClearAngles();
 	Clear();
@@ -580,9 +601,9 @@ void idUsercmdGenLocal::AdjustAngles( void ) {
 	float	speed;
 
 	if ( toggled_run.on ^ ( in_alwaysRun.GetBool() && AlwaysRunAllowed() ) ) { // DG: always run in SP
-		speed = idMath::M_MS2SEC * USERCMD_MSEC * in_angleSpeedKey.GetFloat();
+		speed = idMath::M_MS2SEC * USERCMD_MSEC / Com_GameTics( 1 ) * in_angleSpeedKey.GetFloat();	// Code Modification - Game Steps: per command
 	} else {
-		speed = idMath::M_MS2SEC * USERCMD_MSEC;
+		speed = idMath::M_MS2SEC * USERCMD_MSEC / Com_GameTics( 1 );
 	}
 
 	if ( !ButtonState( UB_STRAFE ) ) {
@@ -634,6 +655,21 @@ void idUsercmdGenLocal::KeyMove( void ) {
 	}
 }
 
+// Code Modification - Late Look
+/*
+=================
+idUsercmdGenLocal::MouseTurn
+
+Degrees the view turns for a mouse movement that sensitivity has been applied to
+=================
+*/
+void idUsercmdGenLocal::MouseTurn( float mx, float my, float &pitch, float &yaw ) const {
+	// m_invertLook 2 and 3 invert looking left/right, 1 and 3 looking up/down
+	yaw = -m_yaw.GetFloat() * mx * ( ( m_invertLook.GetInteger() & 2 ) ? -1.0f : 1.0f );
+	pitch = m_pitch.GetFloat() * my * ( ( m_invertLook.GetInteger() & 1 ) ? -1.0f : 1.0f );
+}
+// End of Code Modification - Late Look
+
 /*
 =================
 idUsercmdGenLocal::MouseMove
@@ -641,12 +677,15 @@ idUsercmdGenLocal::MouseMove
 */
 void idUsercmdGenLocal::MouseMove( void ) {
 	float		mx, my, strafeMx, strafeMy;
-	static int	history[8][2];
+	// Code Modification - Game Steps: m_smooth and m_strafeSmooth count samples of 60 Hz, the same time takes more of the shorter ones
+	const int	HISTORY_SIZE = 32;		// 8 samples at the highest rate, a power of two
+	const int	samples = Com_GameTics( 1 );
+	static int	history[HISTORY_SIZE][2];
 	static int	historyCounter;
 	int			i;
 
-	history[historyCounter&7][0] = mouseDx;
-	history[historyCounter&7][1] = mouseDy;
+	history[historyCounter&(HISTORY_SIZE-1)][0] = mouseDx;
+	history[historyCounter&(HISTORY_SIZE-1)][1] = mouseDy;
 
 	// allow mouse movement to be smoothed together
 	int smooth = m_smooth.GetInteger();
@@ -656,11 +695,12 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	if ( smooth > 8 ) {
 		smooth = 8;
 	}
+	smooth = ( smooth - 1 ) * samples + 1;	// 1 means unsmoothed at every rate, and not half of the movement a step later
 	mx = 0;
 	my = 0;
 	for ( i = 0 ; i < smooth ; i++ ) {
-		mx += history[ ( historyCounter - i + 8 ) & 7 ][0];
-		my += history[ ( historyCounter - i + 8 ) & 7 ][1];
+		mx += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][0];
+		my += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][1];
 	}
 	mx /= smooth;
 	my /= smooth;
@@ -673,14 +713,17 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	if ( smooth > 8 ) {
 		smooth = 8;
 	}
+	smooth *= samples;
 	strafeMx = 0;
 	strafeMy = 0;
 	for ( i = 0 ; i < smooth ; i++ ) {
-		strafeMx += history[ ( historyCounter - i + 8 ) & 7 ][0];
-		strafeMy += history[ ( historyCounter - i + 8 ) & 7 ][1];
+		strafeMx += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][0];
+		strafeMy += history[ ( historyCounter - i + HISTORY_SIZE ) & (HISTORY_SIZE-1) ][1];
 	}
-	strafeMx /= smooth;
-	strafeMy /= smooth;
+	// a speed and not a way, so per 60 Hz sample
+	strafeMx *= (float)samples / smooth;
+	strafeMy *= (float)samples / smooth;
+	// End of Code Modification - Game Steps
 
 	historyCounter++;
 
@@ -695,7 +738,6 @@ void idUsercmdGenLocal::MouseMove( void ) {
 			Sys_DebugPrintf( "idUsercmdGenLocal::MouseMove: Detected ridiculous mouse delta (expected with High DPI mice, though!).\n" );
 		}
 
-		//mx = my = 0;
 	}
 
 	mx *= sensitivity.GetFloat();
@@ -708,9 +750,13 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	mouseDx = 0;
 	mouseDy = 0;
 
-	if ( !strafeMx && !strafeMy ) {
+	// Code Modification - Late Look: the strafe samples can cancel each other out while the view still has to turn
+	if ( !strafeMx && !strafeMy && !mx && !my ) {
 		return;
 	}
+	float turnPitch, turnYaw;
+	MouseTurn( mx, my, turnPitch, turnYaw );
+	// End of Code Modification - Late Look
 
 	if ( ButtonState( UB_STRAFE ) || !( cmd.buttons & BUTTON_MLOOK ) ) {
 		// add mouse X/Y movement to cmd
@@ -725,17 +771,19 @@ void idUsercmdGenLocal::MouseMove( void ) {
 	}
 
 	if ( !ButtonState( UB_STRAFE ) ) {
-		// m_invertLook 2 and 3 invert looking left/right
-		float invYaw = ( m_invertLook.GetInteger() & 2 ) ? -1.0f : 1.0f;
-		viewangles[YAW] -= m_yaw.GetFloat() * mx * invYaw;
+		// Code Modification - Late Look
+		viewangles[YAW] += turnYaw;
+		commandLook.yaw += turnYaw;
+		// End of Code Modification - Late Look
 	} else {
 		cmd.rightmove = idMath::ClampChar( (int)(cmd.rightmove + strafeMx) );
 	}
 
 	if ( !ButtonState( UB_STRAFE ) && ( cmd.buttons & BUTTON_MLOOK ) ) {
-		// m_invertLook 1 and 3 invert looking up/down
-		float invPitch = ( m_invertLook.GetInteger() & 1 ) ? -1.0f : 1.0f;
-		viewangles[PITCH] += m_pitch.GetFloat() * my * invPitch;
+		// Code Modification - Late Look
+		viewangles[PITCH] += turnPitch;
+		commandLook.pitch += turnPitch;
+		// End of Code Modification - Late Look
 	} else {
 		cmd.forwardmove = idMath::ClampChar( (int)(cmd.forwardmove - strafeMy) );
 	}
@@ -838,12 +886,6 @@ void idUsercmdGenLocal::HandleJoystickAxis( int keyNum, float unclampedValue, fl
 		lookValue = idMath::Pow( value, joy_powerScale.GetFloat() );
 	}
 
-#if 0 // TODO: aim assist maybe.
-	idGame * game = common->Game();
-	if ( game != NULL ) {
-		lookValue *= game->GetAimAssistSensitivity();
-	}
-#endif
 	// Code Modification - Gamepad Aim Assist: friction near a target (the game sets the factor)
 	if ( action == UB_LOOKUP || action == UB_LOOKDOWN || action == UB_LEFT || action == UB_RIGHT ) {
 		lookValue *= idMath::ClampFloat( 0.1f, 1.0f, in_aimAssistScale.GetFloat() );
@@ -936,8 +978,16 @@ void idUsercmdGenLocal::JoystickFakeMouse(float axis_x, float axis_y, float dead
 	if ( D3_IN_interactiveIngameGuiActive ) {
 		float x = joyAxisToMouseDelta(axis_x, deadzone);
 		float y = joyAxisToMouseDelta(axis_y, deadzone);
-		continuousMouseX += x;
-		continuousMouseY += y;
+		// Code Modification - Game Steps: keep the fraction, the shorter steps would lose more of it
+		joyMouseRest[0] += x / Com_GameTics( 1 );
+		joyMouseRest[1] += y / Com_GameTics( 1 );
+		const int wholeX = (int)joyMouseRest[0];
+		const int wholeY = (int)joyMouseRest[1];
+		joyMouseRest[0] -= wholeX;
+		joyMouseRest[1] -= wholeY;
+		continuousMouseX += wholeX;
+		continuousMouseY += wholeY;
+		// End of Code Modification - Game Steps
 	}
 }
 
@@ -1000,6 +1050,15 @@ void idUsercmdGenLocal::CmdButtons( void ) {
 		}
 	}
 
+	// Code Modification - Deep Cuts
+	if ( tearMouse[0] ) {
+		cmd.buttons |= BUTTON_5;
+	}
+	if ( tearMouse[1] ) {
+		cmd.buttons |= BUTTON_6;
+	}
+	// End of Code Modification - Deep Cuts
+
 	// check the attack button
 	if ( ButtonState( UB_ATTACK ) ) {
 		cmd.buttons |= BUTTON_ATTACK;
@@ -1008,6 +1067,8 @@ void idUsercmdGenLocal::CmdButtons( void ) {
 	// check the run button
 	if ( toggled_run.on ^ ( in_alwaysRun.GetBool() && AlwaysRunAllowed() ) ) { // DG: always run in SP
 		cmd.buttons |= BUTTON_RUN;
+	} else {
+		cmd.buttons &= ~BUTTON_RUN;	// Code Modification - Gameplay Options: InitCurrent set it, so the key couldn't make you walk
 	}
 
 	// check the zoom button
@@ -1140,7 +1201,7 @@ void idUsercmdGenLocal::InitForNewMap( void ) {
 	toggled_crouch.Clear();
 	toggled_run.Clear();
 	toggled_zoom.Clear();
-	toggled_run.on = in_alwaysRun.GetBool();
+	toggled_run.on = false;	// Code Modification - Gameplay Options: always run is added on top of it
 
 	Clear();
 	ClearAngles();
@@ -1171,6 +1232,7 @@ void idUsercmdGenLocal::Clear( void ) {
 	mouseDx = mouseDy = 0;
 	mouseButton = 0;
 	mouseDown = false;
+	tearMouse[0] = tearMouse[1] = false;	// Code Modification - Deep Cuts
 }
 
 /*
@@ -1224,6 +1286,16 @@ void idUsercmdGenLocal::Key( int keyNum, bool down ) {
 		return;
 	}
 	keyState[ keyNum ] = down;
+
+	// Code Modification - Deep Cuts: with g_tearMouse the two buttons belong to the test mode, whatever they are bound to
+	if ( keyNum == K_MOUSE1 || keyNum == K_MOUSE2 ) {
+		bool &taken = tearMouse[ keyNum - K_MOUSE1 ];
+		if ( down ? cvarSystem->GetCVarBool( "g_tearMouse" ) : taken ) {
+			taken = down;
+			return;
+		}
+	}
+	// End of Code Modification - Deep Cuts
 
 	int action = idKeyInput::GetUsercmdAction( keyNum );
 
@@ -1342,7 +1414,6 @@ void idUsercmdGenLocal::Joystick( void ) {
 			} else if ( ( action >= J_AXIS_MIN ) && ( action <= J_AXIS_MAX ) ) {
 				joystickAxis[ action - J_AXIS_MIN ] = static_cast<float>( value ) / 32767.0f;
 			} else {
-				//assert( !"Unknown joystick event" );
 			}
 		}
 	}
@@ -1415,6 +1486,7 @@ usercmd_t idUsercmdGenLocal::GetDirectUsercmd( void ) {
 
 	// process the system mouse events
 	Mouse();
+	commandLook.time = Sys_MillisecondsPrecise();	// Code Modification - Late Look
 
 	// process the system keyboard events
 	Keyboard();
@@ -1432,3 +1504,37 @@ usercmd_t idUsercmdGenLocal::GetDirectUsercmd( void ) {
 
 	return cmd;
 }
+
+// Code Modification - Late Look
+/*
+================
+idUsercmdGenLocal::CommandLook
+================
+*/
+void idUsercmdGenLocal::CommandLook( mouseLook_t &look ) {
+	look = commandLook;
+}
+
+/*
+================
+idUsercmdGenLocal::LateLook
+================
+*/
+bool idUsercmdGenLocal::LateLook( mouseLook_t &look ) {
+	look = commandLook;
+	// m_smooth asks for a view that comes later
+	if ( Inhibited() || ButtonState( UB_STRAFE ) || m_smooth.GetInteger() > 1 ) {
+		return false;
+	}
+	int dx, dy;
+	Sys_PeekMouseMotion( dx, dy );
+	look.time = Sys_MillisecondsPrecise();
+	float pitch, yaw;
+	MouseTurn( dx * sensitivity.GetFloat(), dy * sensitivity.GetFloat(), pitch, yaw );
+	look.yaw += yaw;
+	if ( ButtonState( UB_MLOOK ) ^ in_freeLook.GetInteger() ) {
+		look.pitch += pitch;
+	}
+	return true;
+}
+// End of Code Modification - Late Look

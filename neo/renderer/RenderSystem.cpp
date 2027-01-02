@@ -25,6 +25,18 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The front door of the renderer: a frame between BeginFrame and EndFrame, 2D drawing, and the command list that is
+	handed to the back end.
+
+	Follow a frame:			EndFrame -> R_IssueRenderCommands -> RB_VK_ExecuteBackEndCommands (Vulkan/vk_backend.cpp)
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
 #include "framework/EventLoop.h"
@@ -35,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/GuiModel.h"
 #include "renderer/VertexCache.h"
 #include "renderer/RenderWorld_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Two Eyes
 
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
@@ -57,26 +70,11 @@ static void R_PerformanceCounters( void ) {
 		float megaBytes = globalImages->SumOfUsedImages() / ( 1024*1024.0 );
 
 		if ( r_showPrimitives.GetInteger() > 1 ) {
-			common->Printf( "v:%i ds:%i t:%i/%i v:%i/%i st:%i sv:%i image:%5.1f MB\n",
-				tr.pc.c_numViews,
-				backEnd.pc.c_drawElements + backEnd.pc.c_shadowElements,
-				backEnd.pc.c_drawIndexes / 3,
-				( backEnd.pc.c_drawIndexes - backEnd.pc.c_drawRefIndexes ) / 3,
-				backEnd.pc.c_drawVertexes,
-				( backEnd.pc.c_drawVertexes - backEnd.pc.c_drawRefVertexes ),
-				backEnd.pc.c_shadowIndexes / 3,
-				backEnd.pc.c_shadowVertexes,
-				megaBytes
-				);
+			common->Printf( "v:%i ds:%i t:%i v:%i image:%5.1f MB\n", tr.pc.c_numViews, backEnd.pc.c_drawElements,
+				backEnd.pc.c_drawIndexes / 3, backEnd.pc.c_drawVertexes, megaBytes );
 		} else {
-			common->Printf( "views:%i draws:%i tris:%i (shdw:%i) (vbo:%i) image:%5.1f MB\n",
-				tr.pc.c_numViews,
-				backEnd.pc.c_drawElements + backEnd.pc.c_shadowElements,
-				( backEnd.pc.c_drawIndexes + backEnd.pc.c_shadowIndexes ) / 3,
-				backEnd.pc.c_shadowIndexes / 3,
-				backEnd.pc.c_vboIndexes / 3,
-				megaBytes
-				);
+			common->Printf( "views:%i draws:%i tris:%i image:%5.1f MB\n", tr.pc.c_numViews,
+				backEnd.pc.c_drawElements, backEnd.pc.c_drawIndexes / 3, megaBytes );
 		}
 	}
 
@@ -117,9 +115,6 @@ static void R_PerformanceCounters( void ) {
 	if ( r_showMemory.GetBool() ) {
 		int	m1 = frameData ? frameData->memoryHighwater : 0;
 		common->Printf( "frameData: %i (%i)\n", R_CountFrameData(), m1 );
-	}
-	if ( r_showLightScale.GetBool() ) {
-		common->Printf( "lightScale: %f\n", backEnd.pc.maxLightValue );
 	}
 
 	memset( &tr.pc, 0, sizeof( tr.pc ) );
@@ -373,132 +368,40 @@ void idRenderSystemLocal::GetGLSettings( int& width, int& height ) {
 
 /*
 =====================
-idRenderSystemLocal::DrawSmallChar
+idRenderSystemLocal::DrawConsoleChar
 
-small chars are drawn at native screen resolution
+One character of the 16 by 16 table that a font material holds
 =====================
 */
-void idRenderSystemLocal::DrawSmallChar( int x, int y, int ch, const idMaterial *material ) {
-	int row, col;
-	float frow, fcol;
-	float size;
+void idRenderSystemLocal::DrawConsoleChar( int x, int y, int width, int height, int ch, const idMaterial *material ) {
+	const float size = 0.0625f;
 
 	ch &= 255;
 
-	if ( ch == ' ' ) {
+	if ( ch == ' ' || y < -height ) {
 		return;
 	}
 
-	if ( y < -SMALLCHAR_HEIGHT ) {
-		return;
-	}
+	const float frow = ( ch >> 4 ) * size;
+	const float fcol = ( ch & 15 ) * size;
 
-	row = ch >> 4;
-	col = ch & 15;
-
-	frow = row * 0.0625f;
-	fcol = col * 0.0625f;
-	size = 0.0625f;
-
-	DrawStretchPic( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT,
-					   fcol, frow,
-					   fcol + size, frow + size,
-					   material );
+	DrawStretchPic( x, y, width, height, fcol, frow, fcol + size, frow + size, material );
 }
 
 /*
 ==================
-idRenderSystemLocal::DrawSmallString[Color]
+idRenderSystemLocal::DrawConsoleString
 
-Draws a multi-colored string with a drop shadow, optionally forcing
-to a fixed color.
+Draws a multi-colored string, optionally forcing to a fixed color.
 
 Coordinates are at 640 by 480 virtual resolution
 ==================
 */
-void idRenderSystemLocal::DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
+void idRenderSystemLocal::DrawConsoleString( int x, int y, int width, int height, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
 	idVec4		color;
-	const unsigned char	*s;
-	int			xx;
 
-	// draw the colored text
-	s = (const unsigned char*)string;
-	xx = x;
 	SetColor( setColor );
-	while ( *s ) {
-		if ( idStr::IsColor( (const char*)s ) ) {
-			if ( !forceColor ) {
-				if ( *(s+1) == C_COLOR_DEFAULT ) {
-					SetColor( setColor );
-				} else {
-					color = idStr::ColorForIndex( *(s+1) );
-					color[3] = setColor[3];
-					SetColor( color );
-				}
-			}
-			s += 2;
-			continue;
-		}
-		DrawSmallChar( xx, y, *s, material );
-		xx += SMALLCHAR_WIDTH;
-		s++;
-	}
-	SetColor( colorWhite );
-}
-
-/*
-=====================
-idRenderSystemLocal::DrawBigChar
-=====================
-*/
-void idRenderSystemLocal::DrawBigChar( int x, int y, int ch, const idMaterial *material ) {
-	int row, col;
-	float frow, fcol;
-	float size;
-
-	ch &= 255;
-
-	if ( ch == ' ' ) {
-		return;
-	}
-
-	if ( y < -BIGCHAR_HEIGHT ) {
-		return;
-	}
-
-	row = ch >> 4;
-	col = ch & 15;
-
-	frow = row * 0.0625f;
-	fcol = col * 0.0625f;
-	size = 0.0625f;
-
-	DrawStretchPic( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT,
-					   fcol, frow,
-					   fcol + size, frow + size,
-					   material );
-}
-
-/*
-==================
-idRenderSystemLocal::DrawBigString[Color]
-
-Draws a multi-colored string with a drop shadow, optionally forcing
-to a fixed color.
-
-Coordinates are at 640 by 480 virtual resolution
-==================
-*/
-void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
-	idVec4		color;
-	const char	*s;
-	int			xx;
-
-	// draw the colored text
-	s = string;
-	xx = x;
-	SetColor( setColor );
-	while ( *s ) {
+	for ( const char *s = string; *s; ) {
 		if ( idStr::IsColor( s ) ) {
 			if ( !forceColor ) {
 				if ( *(s+1) == C_COLOR_DEFAULT ) {
@@ -512,70 +415,31 @@ void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, co
 			s += 2;
 			continue;
 		}
-		DrawBigChar( xx, y, *s, material );
-		xx += BIGCHAR_WIDTH;
+		DrawConsoleChar( x, y, width, height, *s, material );
+		x += width;
 		s++;
 	}
 	SetColor( colorWhite );
 }
 
-//======================================================================================
-
-/*
-==================
-SetBackEndRenderer
-
-Check for changes in the back end renderSystem, possibly invalidating cached data
-==================
-*/
-void idRenderSystemLocal::SetBackEndRenderer() {
-	if ( !r_renderer.IsModified() ) {
-		return;
-	}
-
-	bool oldVPstate = backEndRendererHasVertexPrograms;
-
-	backEndRenderer = BE_BAD;
-
-	if ( idStr::Icmp( r_renderer.GetString(), "arb2" ) == 0 ) {
-		if ( glConfig.allowARB2Path ) {
-			backEndRenderer = BE_ARB2;
-		}
-	}
-
-	// fallback
-	if ( backEndRenderer == BE_BAD ) {
-		// choose the best
-		if ( glConfig.allowARB2Path ) {
-			backEndRenderer = BE_ARB2;
-		}
-	}
-
-	backEndRendererHasVertexPrograms = false;
-	backEndRendererMaxLight = 1.0;
-
-	switch( backEndRenderer ) {
-	case BE_ARB2:
-		common->Printf( "using ARB2 renderSystem\n" );
-		backEndRendererHasVertexPrograms = true;
-		backEndRendererMaxLight = 999;
-		break;
-	default:
-		common->FatalError( "SetbackEndRenderer: bad back end" );
-	}
-
-	// clear the vertex cache if we are changing between
-	// using vertex programs and not, because specular and
-	// shadows will be different data
-	if ( oldVPstate != backEndRendererHasVertexPrograms ) {
-		vertexCache.PurgeAll();
-		if ( primaryWorld ) {
-			primaryWorld->FreeInteractions();
-		}
-	}
-
-	r_renderer.ClearModified();
+// small chars are drawn at native screen resolution
+void idRenderSystemLocal::DrawSmallChar( int x, int y, int ch, const idMaterial *material ) {
+	DrawConsoleChar( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, ch, material );
 }
+
+void idRenderSystemLocal::DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
+	DrawConsoleString( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, string, setColor, forceColor, material );
+}
+
+void idRenderSystemLocal::DrawBigChar( int x, int y, int ch, const idMaterial *material ) {
+	DrawConsoleChar( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, ch, material );
+}
+
+void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
+	DrawConsoleString( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, string, setColor, forceColor, material );
+}
+
+//======================================================================================
 
 /*
 ====================
@@ -596,6 +460,7 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 	// Code Modification - Texture Streaming: uploads finished reads and starts new ones while the back end is idle
 	R_ImageStreaming_Update();
 	// End of Code Modification - Texture Streaming
+	R_CutPendingWallHoles();	// Code Modification - Wall Holes: nothing is drawn now, the geometry of the level may change
 
 	// DG: r_lockSurfaces only works properly if r_useScissor is disabled
 	if ( r_lockSurfaces.IsModified() ) {
@@ -609,9 +474,6 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 		}
 	} // DG end
 
-	// determine which back end we will use
-	SetBackEndRenderer();
-
 	guiModel->Clear();
 
 	// for the larger-than-window tiled rendering screenshots
@@ -619,6 +481,14 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 		windowWidth = tiledViewport[0];
 		windowHeight = tiledViewport[1];
 	}
+
+	// Code Modification - Two Eyes: the picture gets the size of a headset's screens, the window shows it smaller
+	R_Stats_BeginEyes();
+	if ( R_Stats_Eyes() > 0 && !tiledViewport[0] ) {
+		windowWidth = EYE_WIDTH * 2;
+		windowHeight = EYE_HEIGHT;
+	}
+	// End of Code Modification - Two Eyes
 
 	// DG: save the original size, so editors don't mess up the game viewport
 	//     with their tiny (texture-preview etc) viewports.
@@ -681,8 +551,15 @@ void idRenderSystemLocal::DrawDemoPics() {
 	demoGuiModel->EmitFullScreen();
 }
 
-// Code Modification - Render Thread: what EndFrame does after the back end in the original order, run by the
-// main thread once the render thread's back end has finished (R_RenderThread_Sync)
+// Code Modification - Render Thread
+/*
+====================
+R_RenderThread_FrameDone
+
+	What EndFrame does after the back end in the original order, run by the
+	main thread once the render thread's back end has finished (R_RenderThread_Sync)
+====================
+*/
 static void R_RenderThread_FrameDone( void ) {
 	// frees the triangle surfaces deferred in this frame and resets the frame memory and the command chain
 	R_ToggleSmpFrame();
@@ -998,7 +875,7 @@ void idRenderSystemLocal::CaptureRenderToFile( const char *fileName, bool fixAlp
 		data2[ i * 4 + 3 ] = 0xff;
 	}
 
-	R_WriteTGA( fileName, data2, rc->width, rc->height, true );
+	R_WriteTGA( fileName, data2, rc->width, rc->height, true, true );	// Code Modification - Safe Files: in the background
 
 	R_StaticFree( data );
 	R_StaticFree( data2 );

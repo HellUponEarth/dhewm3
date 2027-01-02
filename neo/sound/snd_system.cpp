@@ -26,9 +26,25 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idSoundSystemLocal owns the OpenAL device, the sources and the sample cache.
+
+	Startup and device:		Init, InitHW
+	Once per frame:			AsyncUpdate...
+	New sound cvar:			the s_ list at the top
+
+===============================================================================
+*/
+
+// Code Modification - Windows Build: standard headers come before the engine's macros, which break them in Visual C++
+#include <vector>
+// End of Code Modification - Windows Build
 #include "sys/platform.h"
 
 #include "sound/snd_local.h"
+#include "sound/snd_speech.h"	// Code Modification - Talking Faces
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/FileSystem.h" // Code Modification - Quake 4 Support
 #include <limits.h>
@@ -51,7 +67,6 @@ idCVar idSoundSystemLocal::s_dotbias6( "s_dotbias6", "0.8", CVAR_SOUND | CVAR_FL
 idCVar idSoundSystemLocal::s_minVolume2( "s_minVolume2", "0.25", CVAR_SOUND | CVAR_FLOAT, "" );
 idCVar idSoundSystemLocal::s_dotbias2( "s_dotbias2", "1.1", CVAR_SOUND | CVAR_FLOAT, "" );
 idCVar idSoundSystemLocal::s_spatializationDecay( "s_spatializationDecay", "2", CVAR_SOUND | CVAR_ARCHIVE | CVAR_FLOAT, "" );
-idCVar idSoundSystemLocal::s_reverse( "s_reverse", "0", CVAR_SOUND | CVAR_ARCHIVE | CVAR_BOOL, "" );
 idCVar idSoundSystemLocal::s_meterTopTime( "s_meterTopTime", "2000", CVAR_SOUND | CVAR_ARCHIVE | CVAR_INTEGER, "" );
 idCVar idSoundSystemLocal::s_volume( "s_volume_dB", "0", CVAR_SOUND | CVAR_ARCHIVE | CVAR_FLOAT, "volume in dB" );
 idCVar idSoundSystemLocal::s_playDefaultSound( "s_playDefaultSound", "1", CVAR_SOUND | CVAR_ARCHIVE | CVAR_BOOL, "play a beep for missing sounds" );
@@ -323,6 +338,36 @@ void SoundSystemRestart_f( const idCmdArgs &args ) {
 	soundSystem->SetMute( false );
 }
 
+// Code Modification - Ray Traced Sound
+/*
+===============
+SoundTraceInfo_f
+===============
+*/
+static void SoundTraceInfo_f( const idCmdArgs &args ) {
+	const idSoundWorldLocal *sw = soundSystemLocal.currentSoundWorld;
+	if ( !sw || !sw->tracer || !idSoundTracer::IsEnabled() ) {
+		common->Printf( "ray traced sound is off (s_rayTracing 1 turns it on in a level)\n" );
+		return;
+	}
+	sw->tracer->PrintInfo( sw );
+}
+
+/*
+===============
+BakeSoundWaves_f
+===============
+*/
+static void BakeSoundWaves_f( const idCmdArgs &args ) {
+	const idSoundWorldLocal *sw = soundSystemLocal.currentSoundWorld;
+	if ( !sw || !sw->tracer || !idSoundTracer::IsEnabled() ) {
+		common->Printf( "bakeSoundWaves works in a level, with s_rayTracing 1\n" );
+		return;
+	}
+	sw->tracer->BakeWaves( sw, !idStr::Icmp( args.Argv( 1 ), "stop" ) );
+}
+// End of Code Modification - Ray Traced Sound
+
 // DG: make this function callable from idSessionLocal::Frame() without having to
 // change the public idSoundSystem interface - that would break mod DLL compat,
 // and this is not relevant for gamecode.
@@ -343,6 +388,7 @@ initialize the sound system
 */
 void idSoundSystemLocal::Init() {
 	common->Printf( "----- Initializing OpenAL -----\n" );
+	idSoundTracer::UpdateConfig();	// Code Modification - Ray Traced Sound
 
 	isInitialized = false;
 	muted = false;
@@ -545,6 +591,7 @@ void idSoundSystemLocal::Init() {
 
 		// adjust source count to allow for at least eight stereo sounds to play
 		openalSourceCount -= 8;
+		memset( echoChannels, 0, sizeof( echoChannels ) );	// Code Modification - Doppler and Sound Waves
 
 		useEFXReverb = idSoundSystemLocal::s_useEAXReverb.GetBool();
 		efxloaded = false;
@@ -555,6 +602,8 @@ void idSoundSystemLocal::Init() {
 	cmdSystem->AddCommand( "listSoundDecoders", ListSoundDecoders_f, CMD_FL_SOUND, "list active sound decoders" );
 	cmdSystem->AddCommand( "reloadSounds", SoundReloadSounds_f, CMD_FL_SOUND|CMD_FL_CHEAT, "reloads all sounds" );
 	cmdSystem->AddCommand( "testSound", TestSound_f, CMD_FL_SOUND | CMD_FL_CHEAT, "tests a sound", idCmdSystem::ArgCompletion_SoundName );
+	cmdSystem->AddCommand( "soundTraceInfo", SoundTraceInfo_f, CMD_FL_SOUND, "ray traced sound: shows the traced level, the room and every sound's way to the listener" );	// Code Modification - Ray Traced Sound
+	cmdSystem->AddCommand( "bakeSoundWaves", BakeSoundWaves_f, CMD_FL_SOUND, "simulates how low sounds spread through the current level and saves it as maps/<map>.waves; stop gives up" );	// Code Modification - Doppler and Sound Waves
 	cmdSystem->AddCommand( "s_restart", SoundSystemRestart_f, CMD_FL_SOUND, "restarts the sound system" );
 }
 
@@ -591,6 +640,7 @@ void idSoundSystemLocal::Shutdown() {
 	}
 
 	// destroy all the sounds (hardware buffers as well)
+	Speech_Shutdown();	// Code Modification - Talking Faces
 	delete soundCache;
 	soundCache = NULL;
 
@@ -942,6 +992,24 @@ float idSoundSystemLocal::dB2Scale( const float val ) const {
 
 /*
 ===================
+DrawMeter
+
+Fills rows of one speaker's bar in the 256x128 picture, counted from the bottom.
+===================
+*/
+static void DrawMeter( dword *graph, int speaker, int numSpeakers, int firstRow, int numRows, dword color ) {
+	const int width = ( numSpeakers == 6 ) ? 20 : 63;
+	const int left = speaker * ( ( numSpeakers == 6 ) ? 40 : 128 );
+
+	for ( int y = firstRow; y < 128 && y < firstRow + numRows; y++ ) {
+		for ( int x = 0; x < width; x++ ) {
+			graph[ ( 127 - y ) * 256 + left + x ] = color;
+		}
+	}
+}
+
+/*
+===================
 idSoundSystemLocal::ImageForTime
 ===================
 */
@@ -979,32 +1047,7 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 			if ( meter > 128 ) {
 				meter = 128;
 			}
-			int offset;
-			int xsize;
-			if ( numSpeakers == 6 ) {
-				offset = j * 40;
-				xsize = 20;
-			} else {
-				offset = j * 128;
-				xsize = 63;
-			}
-			int x,y;
-			dword color = 0xff00ff00;
-			for ( y = 0; y < 128; y++ ) {
-				for ( x = 0; x < xsize; x++ ) {
-					graph[(127-y)*256 + offset + x ] = color;
-				}
-#if 0
-				if ( y == 80 ) {
-					color = 0xff00ffff;
-				} else if ( y == 112 ) {
-					color = 0xff0000ff;
-				}
-#endif
-				if ( y > meter ) {
-					break;
-				}
-			}
+			DrawMeter( graph, j, numSpeakers, 0, meter + 2, 0xff00ff00 );
 
 			if ( meter > meterTops[j] ) {
 				meterTops[j] = meter;
@@ -1020,16 +1063,6 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 		for( j = 0; j < numSpeakers; j++ ) {
 			int meter = meterTops[j];
 
-			int offset;
-			int xsize;
-			if ( numSpeakers == 6 ) {
-				offset = j*40;
-				xsize = 20;
-			} else {
-				offset = j*128;
-				xsize = 63;
-			}
-			int x,y;
 			dword color;
 			if ( meter <= 80 ) {
 				color = 0xff007f00;
@@ -1038,11 +1071,7 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 			} else {
 				color = 0xff00007f;
 			}
-			for ( y = meter; y < 128 && y < meter + 4; y++ ) {
-				for ( x = 0; x < xsize; x++ ) {
-					graph[(127-y)*256 + offset + x ] = color;
-				}
-			}
+			DrawMeter( graph, j, numSpeakers, meter, 4, color );
 		}
 	} else {
 		dword colors[] = { 0xff007f00, 0xff007f7f, 0xff00007f, 0xff00ff00, 0xff00ffff, 0xff0000ff };
@@ -1409,6 +1438,46 @@ void idSoundSystemLocal::FreeOpenALSource( ALuint handle ) {
 		}
 	}
 }
+
+// Code Modification - Doppler and Sound Waves
+/*
+===================
+idSoundSystemLocal::AllocEchoSource
+
+0 when all are in use, the echo then keeps the pitch of its sound
+===================
+*/
+ALuint idSoundSystemLocal::AllocEchoSource( idSoundChannel *chan ) {
+	for ( int i = 0; i < 8 && openalSourceCount > 0; i++ ) {
+		if ( !echoChannels[i] ) {
+			echoChannels[i] = chan;
+			return openalSources[openalSourceCount + i].handle;
+		}
+	}
+	return 0;
+}
+
+/*
+===================
+idSoundSystemLocal::FreeEchoSource
+===================
+*/
+void idSoundSystemLocal::FreeEchoSource( idSoundChannel *chan ) {
+	if ( !chan->echoSource ) {
+		return;
+	}
+	alSourceStop( chan->echoSource );
+	alSourcei( chan->echoSource, AL_BUFFER, 0 );
+	alSourcei( chan->echoSource, AL_DIRECT_FILTER, AL_FILTER_NULL );
+	alSource3i( chan->echoSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL );
+	chan->echoSource = 0;
+	for ( int i = 0; i < 8; i++ ) {
+		if ( echoChannels[i] == chan ) {
+			echoChannels[i] = NULL;
+		}
+	}
+}
+// End of Code Modification - Doppler and Sound Waves
 
 /*
 ============================================================

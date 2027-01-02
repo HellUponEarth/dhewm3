@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Parses materials. The result is a list of stages and a list of expression registers that are evaluated each frame.
+
+	New keyword for the whole material:	ParseMaterial
+	New keyword for a stage:			ParseStage
+	Values that change over time:		ParseExpression, EvaluateRegisters
+	What bumpmap, diffusemap... mean:	SortInteractionStages
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "renderer/Cinematic.h"
@@ -35,12 +48,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "renderer/Material.h"
+#include "renderer/SurfaceShine.h" // Code Modification - Surface Shine
+#include "renderer/DetailTextures.h"	// Code Modification - Detail Textures
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
+#include "renderer/Eyes.h"	// Code Modification - Realistic Eyes
 
 // Code Modification - PBR Materials
 idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
-idCVar r_pbrMaxRoughness( "r_pbrMaxRoughness", "0.7", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "PBR materials rougher than this don't reflect (saves the reflection ray)" );
 // Code Modification - Image Cache: the remaster mod's ~500 ORM maps took 1.9 GB of video memory as RGBA8.
 // image_compressORM 1 compresses them like specular maps (BC1: AO 5 bits, roughness 6, metalness 5 per endpoint,
 // four levels between), a quarter of that; 0 keeps them uncompressed
@@ -48,6 +63,26 @@ idCVar image_compressORM( "image_compressORM", "1", CVAR_RENDERER | CVAR_ARCHIVE
 	"block compress the packed PBR (ORM) maps; 0 = keep them uncompressed (more video memory, no banding); "
 	"takes effect for images loaded afterwards" );
 // End of Code Modification - Image Cache
+
+// Code Modification - Decal Transmittance
+/*
+=============
+idMaterial::GetDecalOpticalDepth
+
+Beer-Lambert: light left = transmittance ^ ( 2 * thickness / depth ); 2, as it goes in and comes out again.
+=============
+*/
+idVec3 idMaterial::GetDecalOpticalDepth( void ) const {
+	idVec3 depth( 0.0f, 0.0f, 0.0f );
+	if ( HasDecalTransmittance() ) {
+		const float scale = -2.0f * decalThickness / ( decalTransmittanceDepth * idMath::Log( 2.0f ) );
+		for ( int i = 0; i < 3; i++ ) {
+			depth[i] = scale * idMath::Log( Max( decalTransmittance[i], 1e-4f ) );
+		}
+	}
+	return depth;
+}
+// End of Code Modification - Decal Transmittance
 
 /*
 =================
@@ -72,123 +107,23 @@ idImage *idMaterial::GetPBRImage( void ) const {
 }
 // End of Code Modification - PBR Materials
 
-// Code Modification - Displacement Tessellation ///////////////////////////////////////////////////////
-// Why an automatic lookup: most of Doom 3's lit materials build their normal map from a grey height map
-// ("heightmap( textures/x/y_h, 4 )" or "addnormals( y_local, heightmap( y_h, 3 ) )"). That height map is
-// exactly what displacement needs, so with r_vkTessAuto those materials get depth without new data.
-// Generated height maps (tools/remaster/d3remaster.py) come with an explicit displacementMap instead.
-idCVar r_vkTessAuto( "r_vkTessAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"displace materials without a displacementMap by the height map of their heightmap() bump map" );
-idCVar r_vkTessAutoScale( "r_vkTessAutoScale", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"world units of displacement per unit of heightmap() strength for automatic height maps" );
-
-// the first image argument of heightmap( ... ) in an image program, and its strength
-static bool R_FindHeightmapArgument( const char *program, idStr &image, float &strength ) {
-	const char *p = program;
-	for ( int at = idStr::FindText( p, "heightmap", false ); at >= 0; at = idStr::FindText( p, "heightmap", false ) ) {
-		p += at;
-		const char *s = p + 9;
-		while ( *s == ' ' || *s == '\t' ) {
-			s++;
-		}
-		if ( *s != '(' ) {
-			p = s;
-			continue;
-		}
-		s++;
-		while ( *s == ' ' || *s == '\t' ) {
-			s++;
-		}
-		// the argument may itself be a program: keep its parentheses balanced
-		const char *start = s;
-		int depth = 0;
-		while ( *s && !( depth == 0 && ( *s == ',' || *s == ')' ) ) ) {
-			if ( *s == '(' ) {
-				depth++;
-			} else if ( *s == ')' ) {
-				depth--;
-			}
-			s++;
-		}
-		image.Clear();
-		image.Append( start, (int)( s - start ) );
-		image.StripTrailingWhitespace();
-		strength = 1.0f;
-		if ( *s == ',' ) {
-			strength = (float)atof( s + 1 );
-		}
-		return image.Length() > 0;
+// Code Modification - Detail Textures
+/*
+=================
+idMaterial::GetDetailImage
+=================
+*/
+idImage *idMaterial::GetDetailImage( void ) const {
+	if ( !detailImageName.Length() ) {
+		return NULL;
 	}
-	return false;
+	if ( !detailImage ) {
+		// four channels of numbers, not a picture: block compression would band the tilt and the roughness
+		detailImage = globalImages->ImageFromFile( detailImageName, TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
+	}
+	return detailImage;
 }
-
-void idMaterial::ResolveDisplacement( void ) const {
-	int gen = r_vkTessAuto.GetBool() ? 1 : 0;	// the lookup is redone when the cvar flips
-	if ( displacementResolved && displacementAutoGen == gen ) {
-		return;
-	}
-	displacementResolved = true;
-	displacementAutoGen = gen;
-	displacementImage = NULL;
-	displacementIsAuto = false;
-	if ( noDisplacement ) {
-		return;
-	}
-	if ( displacementImageName.Length() ) {
-		// heights are linear data: no compression, which would band the surface into steps
-		displacementImage = globalImages->ImageFromFile( displacementImageName, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
-		return;
-	}
-	if ( !r_vkTessAuto.GetBool() || Coverage() == MC_TRANSLUCENT || !ReceivesLighting() ) {
-		return;
-	}
-	for ( int i = 0; i < numStages; i++ ) {
-		const shaderStage_t *stage = &stages[i];
-		if ( stage->lighting != SL_BUMP || !stage->texture.image ) {
-			continue;
-		}
-		idStr image;
-		float strength;
-		if ( R_FindHeightmapArgument( stage->texture.image->imgName.c_str(), image, strength ) ) {
-			displacementImage = globalImages->ImageFromFile( image, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
-			if ( displacementImage ) {
-				displacementIsAuto = true;
-				displacementAutoScale = Max( 0.0f, strength ) * r_vkTessAutoScale.GetFloat();
-			}
-		}
-		return;	// the first bump stage only, the one the G-buffer uses
-	}
-}
-
-bool idMaterial::HasDisplacement( void ) const {
-	return GetDisplacementImage() != NULL && GetDisplacementScale() > 0.0f;
-}
-
-idImage *idMaterial::GetDisplacementImage( void ) const {
-	ResolveDisplacement();
-	if ( displacementImage && displacementImage->defaulted ) {
-		return NULL;	// a missing file: the default image would make a checker pattern of bumps
-	}
-	return displacementImage;
-}
-
-float idMaterial::GetDisplacementScale( void ) const {
-	if ( displacementScale >= 0.0f ) {
-		return displacementScale;
-	}
-	ResolveDisplacement();
-	return displacementIsAuto ? displacementAutoScale : 2.0f;
-}
-
-float idMaterial::GetDisplacementBias( void ) const {
-	if ( displacementBias >= 0.0f ) {
-		return displacementBias;
-	}
-	ResolveDisplacement();
-	// Doom 3's _h maps are black with white raised details: black stays on the surface
-	return displacementIsAuto ? 0.0f : 0.5f;
-}
-// End of Code Modification - Displacement Tessellation /////////////////////////////////////////////////
+// End of Code Modification - Detail Textures
 
 // Code Modification - Liquid Overlay
 /*
@@ -369,6 +304,7 @@ void idMaterial::CommonInit() {
 	contentFlags = CONTENTS_SOLID;
 	surfaceFlags = SURFTYPE_NONE;
 	materialFlags = 0;
+	glassStage = GLASS_UNKNOWN;	// Code Modification - Glass Reflections
 	sort = SS_BAD;
 	coverage = MC_BAD;
 	cullType = CT_FRONT_SIDED;
@@ -394,6 +330,19 @@ void idMaterial::CommonInit() {
 	unsmoothedTangents = false;
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
+	wetness = -1.0f;		// Code Modification - Wet Rooms
+	// Code Modification - Skin Wrinkles
+	wrinkleDepth = -1.0f;
+	wrinkleDistance = 1.0f;
+	// End of Code Modification - Skin Wrinkles
+	// Code Modification - Detail Textures
+	detailKind = DETAIL_AUTOMATIC;
+	detailStrength = 1.0f;
+	detailSize = 0.0f;
+	detailImageName.Clear();
+	detailImage = NULL;
+	// End of Code Modification - Detail Textures
+	weathering[0] = weathering[1] = weathering[2] = -1.0f;	// Code Modification - Weathering
 	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
@@ -401,6 +350,11 @@ void idMaterial::CommonInit() {
 	pbrRoughness = -1.0f;
 	pbrMetalness = -1.0f;
 	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	decalTransmittance.Set( 1.0f, 1.0f, 1.0f );
+	decalTransmittanceDepth = 0.0f;
+	decalThickness = 1.0f;
+	// End of Code Modification - Decal Transmittance
 	// Code Modification - Liquid Overlay
 	postOverlayName.Clear();
 	postOverlay = NULL;
@@ -420,22 +374,30 @@ void idMaterial::CommonInit() {
 	gpuDeform = GPUDEFORM_NONE;
 	gpuDeformParms[0] = gpuDeformParms[1] = gpuDeformParms[2] = 0.0f;
 	// End of Code Modification - GPU Deformation
-	// Code Modification - Displacement Tessellation
+	// Code Modification - Texture Relief
 	displacementImageName.Clear();
-	displacementScale = -1.0f;
-	displacementBias = -1.0f;
+	displacementScale = 2.0f;
+	displacementBias = 0.5f;
 	noDisplacement = false;
-	displacementResolved = false;
-	displacementAutoGen = -1;
-	displacementImage = NULL;
-	displacementAutoScale = 0.0f;
-	displacementIsAuto = false;
-	// End of Code Modification - Displacement Tessellation
+	// End of Code Modification - Texture Relief
 	subsurfaceImageName.Clear();
 	subsurfaceImage = NULL;
 	subsurfaceAutoGen = 0;
 	subsurfaceAutoMatch = false;
 	// End of Code Modification - Subsurface Scattering
+	// Code Modification - Real Hair
+	hair = false;
+	hairOn = NULL;
+	hairLooks.Clear();
+	// End of Code Modification - Real Hair
+	// Code Modification - Realistic Eyes
+	eyeStage = -1;
+	eyeIrisRadius = EYE_IRIS_RADIUS;
+	// End of Code Modification - Realistic Eyes
+	// Code Modification - Surface Shine
+	shineKind = SHINE_UNSET;
+	shineFirst = shineSecond = 0.0f;
+	// End of Code Modification - Surface Shine
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -478,6 +440,28 @@ idMaterial::~idMaterial
 idMaterial::~idMaterial() {
 }
 
+// Code Modification - Real Hair
+/*
+===============
+idMaterial::HairFor
+===============
+*/
+const idMaterial *idMaterial::HairFor( const idMaterial *head ) const {
+	if ( head == hairOn ) {
+		return this;
+	}
+	if ( !head || !head->IsDrawn() ) {
+		return head;
+	}
+	for ( int i = 0; i < hairLooks.Num(); i++ ) {
+		if ( hairLooks[i].head == head ) {
+			return hairLooks[i].hair;
+		}
+	}
+	return this;
+}
+// End of Code Modification - Real Hair
+
 /*
 ===============
 idMaterial::FreeData
@@ -485,6 +469,14 @@ idMaterial::FreeData
 */
 void idMaterial::FreeData() {
 	int i;
+
+	// Code Modification - Render Thread: a level load purges every material while the last frame of the old level
+	// can still be waiting to be drawn, and drawing it reads the stages that are freed here
+	// (one that has nothing yet, parsed for the first time during play, can't be in that frame)
+	if ( stages || expressionRegisters || constantRegisters || ops ) {
+		R_RenderThread_Sync();
+	}
+	// End of Code Modification - Render Thread
 
 	// Code Modification - Quake 4 Support: forget the material type, a reparse sets it again
 	Q4_SetMaterialTypeInfo( this, NULL, NULL );
@@ -1300,6 +1292,41 @@ void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage ) {
 
 /*
 ================
+ParseImageKeyword
+
+How an image is filtered, repeated and compressed: the words that map and fragmentMap share.
+Returns false if the token is none of them.
+================
+*/
+static bool ParseImageKeyword( const idToken &token, textureFilter_t &tf, textureRepeat_t &trp, textureDepth_t &td, bool &allowPicmip ) {
+	if ( !token.Icmp( "nearest" ) ) {
+		tf = TF_NEAREST;
+	} else if ( !token.Icmp( "linear" ) ) {
+		tf = TF_LINEAR;
+	} else if ( !token.Icmp( "clamp" ) ) {
+		trp = TR_CLAMP;
+	} else if ( !token.Icmp( "noclamp" ) ) {
+		trp = TR_REPEAT;
+	} else if ( !token.Icmp( "zeroclamp" ) ) {
+		trp = TR_CLAMP_TO_ZERO;
+	} else if ( !token.Icmp( "alphazeroclamp" ) ) {
+		trp = TR_CLAMP_TO_ZERO_ALPHA;
+	} else if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
+		if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
+			td = TD_HIGH_QUALITY;
+		}
+	} else if ( !token.Icmp( "forceHighQuality" ) ) {
+		td = TD_HIGH_QUALITY;
+	} else if ( !token.Icmp( "nopicmip" ) ) {
+		allowPicmip = false;
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/*
+================
 idMaterial::ParseFragmentMap
 ================
 */
@@ -1346,43 +1373,8 @@ void idMaterial::ParseFragmentMap( idLexer &src, newShaderStage_t *newStage ) {
 			cubeMap = CF_CAMERA;
 			continue;
 		}
-		if ( !token.Icmp( "nearest" ) ) {
-			tf = TF_NEAREST;
-			continue;
-		}
-		if ( !token.Icmp( "linear" ) ) {
-			tf = TF_LINEAR;
-			continue;
-		}
-		if ( !token.Icmp( "clamp" ) ) {
-			trp = TR_CLAMP;
-			continue;
-		}
-		if ( !token.Icmp( "noclamp" ) ) {
-			trp = TR_REPEAT;
-			continue;
-		}
-		if ( !token.Icmp( "zeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO;
-			continue;
-		}
-		if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO_ALPHA;
-			continue;
-		}
-		if ( !token.Icmp( "forceHighQuality" ) ) {
-			td = TD_HIGH_QUALITY;
-			continue;
-		}
 
-		if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
-			if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
-				td = TD_HIGH_QUALITY;
-			}
-			continue;
-		}
-		if ( !token.Icmp( "nopicmip" ) ) {
-			allowPicmip = false;
+		if ( ParseImageKeyword( token, tf, trp, td, allowPicmip ) ) {
 			continue;
 		}
 
@@ -1608,42 +1600,7 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 			ss->ignoreAlphaTest = true;
 			continue;
 		}
-		if ( !token.Icmp( "nearest" ) ) {
-			tf = TF_NEAREST;
-			continue;
-		}
-		if ( !token.Icmp( "linear" ) ) {
-			tf = TF_LINEAR;
-			continue;
-		}
-		if ( !token.Icmp( "clamp" ) ) {
-			trp = TR_CLAMP;
-			continue;
-		}
-		if ( !token.Icmp( "noclamp" ) ) {
-			trp = TR_REPEAT;
-			continue;
-		}
-		if ( !token.Icmp( "zeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO;
-			continue;
-		}
-		if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO_ALPHA;
-			continue;
-		}
-		if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
-			if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
-				td = TD_HIGH_QUALITY;
-			}
-			continue;
-		}
-		if ( !token.Icmp( "forceHighQuality" ) ) {
-			td = TD_HIGH_QUALITY;
-			continue;
-		}
-		if ( !token.Icmp( "nopicmip" ) ) {
-			allowPicmip = false;
+		if ( ParseImageKeyword( token, tf, trp, td, allowPicmip ) ) {
 			continue;
 		}
 		if ( !token.Icmp( "vertexColor" ) ) {
@@ -2453,6 +2410,65 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		// Code Modification - Mesh Decals: "meshDecal" forces a lit material into the mesh decal pass of
 		// r_meshDecals, "noMeshDecal" keeps a lit decal material on the original multipass path.
 		// Without either keyword, lit polygonOffset materials with sort decal are mesh decals.
+		// Code Modification - Wet Rooms: how much water lies on or runs down this material (0 = dry), instead of the guess from its name
+		else if ( !token.Icmp( "wetness" ) ) {
+			wetness = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - Wet Rooms
+		// Code Modification - Skin Wrinkles
+		else if ( !token.Icmp( "wrinkles" ) ) {
+			wrinkleDepth = idMath::ClampFloat( 0.0f, 4.0f, src.ParseFloat() );
+			// the distance is optional
+			if ( src.ReadTokenOnLine( &token ) ) {
+				if ( token.type == TT_NUMBER ) {
+					wrinkleDistance = idMath::ClampFloat( 0.1f, 8.0f, token.GetFloatValue() );
+				} else {
+					src.UnreadToken( &token );
+				}
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "noWrinkles" ) ) {
+			wrinkleDepth = 0.0f;
+			continue;
+		}
+		// End of Code Modification - Skin Wrinkles
+		// Code Modification - Detail Textures: detailKind <kind|none> [strength] / detailMap <imageprogram> [size]
+		else if ( !token.Icmp( "detailKind" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				detailKind = R_DetailKindForName( token );
+				if ( detailKind == DETAIL_AUTOMATIC ) {
+					common->Warning( "unknown detail kind '%s' in '%s'", token.c_str(), GetName() );
+				}
+				if ( src.ReadTokenOnLine( &token ) ) {
+					detailStrength = idMath::ClampFloat( 0.0f, 4.0f, token.GetFloatValue() );
+				}
+			} else {
+				common->Warning( "missing kind for 'detailKind' in '%s'", GetName() );
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "detailMap" ) ) {
+			str = R_ParsePastImageProgram( src );
+			detailImageName = str;
+			if ( src.ReadTokenOnLine( &token ) ) {
+				detailSize = token.GetFloatValue();
+			}
+			// loaded now: else it is read from the drive in the frame that first shows it
+			GetDetailImage();
+			continue;
+		}
+		// End of Code Modification - Detail Textures
+		// Code Modification - Weathering: how much dust, grime and rust the engine adds to this material (0 = none), instead
+		// of the guess from its name
+		else if ( !token.Icmp( "weathering" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				weathering[i] = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			}
+			continue;
+		}
+		// End of Code Modification - Weathering
 		else if ( !token.Icmp( "meshDecal" ) ) {
 			meshDecalMode = 1;
 			continue;
@@ -2473,10 +2489,8 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		else if ( !token.Icmp( "pbrMap" ) ) {
 			str = R_ParsePastImageProgram( src );
 			pbrImageName = str;
-			// with r_pbr off nothing is loaded, so the original path uses no extra memory
-			if ( r_pbr.GetBool() ) {
-				GetPBRImage();
-			}
+			// the renderer uses it with r_pbr off as well: without this it is read from the drive in the frame that first shows it
+			GetPBRImage();
 			continue;
 		}
 		else if ( !token.Icmp( "pbrParms" ) ) {
@@ -2485,6 +2499,27 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - PBR Materials
+		// Code Modification - Decal Transmittance: decalTransmittance <r> <g> <b> <depthMM> / decalThickness <maxMM>
+		else if ( !token.Icmp( "decalTransmittance" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				decalTransmittance[i] = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			}
+			decalTransmittanceDepth = src.ParseFloat();
+			if ( decalTransmittanceDepth <= 0.0f ) {
+				common->Warning( "decalTransmittance needs a depth above 0 mm in material '%s'", GetName() );
+				decalTransmittanceDepth = 0.0f;
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "decalThickness" ) ) {
+			decalThickness = src.ParseFloat();
+			if ( decalThickness <= 0.0f ) {
+				common->Warning( "decalThickness needs to be above 0 mm in material '%s'", GetName() );
+				decalThickness = 0.0f;
+			}
+			continue;
+		}
+		// End of Code Modification - Decal Transmittance
 		// Code Modification - Liquid Overlay: postProcessOverlay <material>
 		else if ( !token.Icmp( "postProcessOverlay" ) ) {
 			if ( src.ReadTokenOnLine( &token ) ) {
@@ -2537,8 +2572,8 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		else if ( !token.Icmp( "subsurfaceMap" ) ) {
-			// the image is only loaded when the mask pass first needs it (r_sss 1)
 			subsurfaceImageName = R_ParsePastImageProgram( src );
+			GetSubsurfaceImage();	// as with pbrMap
 			if ( subsurfaceStrength < 0.0f ) {
 				subsurfaceStrength = 1.0f;
 			}
@@ -2549,6 +2584,52 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Subsurface Scattering
+		// Code Modification - Real Hair: strips with strands painted on them, their roots where t is 0 (Hair.h). Light goes
+		// through them, so both sides are drawn and they look the same.
+		else if ( !token.Icmp( "hair" ) ) {
+			hair = true;
+			cullType = CT_TWO_SIDED;
+			subsurfaceStrength = 0.0f;
+			continue;
+		}
+		// hairOn <skin of the head>: what a skin decl does to the head decides about its hair, which id's skins don't know
+		else if ( !token.Icmp( "hairOn" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				hairOn = static_cast<const idMaterial *>( declManager->FindDeclWithoutParsing( DECL_MATERIAL, token ) );
+			}
+			continue;
+		}
+		// hairWith <skin of the head> <hair>: the head is not parsed, that would load the textures of a look nobody wears
+		else if ( !token.Icmp( "hairWith" ) ) {
+			hairLook_t look;
+			if ( src.ReadTokenOnLine( &token ) ) {
+				look.head = static_cast<const idMaterial *>( declManager->FindDeclWithoutParsing( DECL_MATERIAL, token ) );
+				if ( src.ReadTokenOnLine( &token ) ) {
+					look.hair = declManager->FindMaterial( token );
+					hairLooks.Append( look );
+				}
+			}
+			continue;
+		}
+		// End of Code Modification - Real Hair
+		// Code Modification - Realistic Eyes: eyeIris <radius>, for a picture whose iris is not as large as in the game's own
+		else if ( !token.Icmp( "eyeIris" ) ) {
+			eyeIrisRadius = idMath::ClampFloat( 0.01f, 0.5f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - Realistic Eyes
+		// Code Modification - Surface Shine: shine <none | brushed | lacquer | cloth> [first] [second]. How a PBR material
+		// catches the light, instead of the guess from the lists and its name (SurfaceShine.h explains the numbers).
+		else if ( !token.Icmp( "shine" ) ) {
+			shine_t shine;
+			if ( R_Shine_Parse( src, NULL, shine ) ) {
+				shineKind = shine.kind;
+				shineFirst = shine.first;
+				shineSecond = shine.second;
+			}
+			continue;
+		}
+		// End of Code Modification - Surface Shine
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
@@ -2605,10 +2686,10 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - GPU Deformation
-		// Code Modification - Displacement Tessellation: displacementMap <imageprogram> /
+		// Code Modification - Texture Relief: displacementMap <imageprogram> /
 		// displacementParms <scale> <bias> / noDisplacement
 		else if ( !token.Icmp( "displacementMap" ) ) {
-			// loaded when the tessellation pass first needs it, so r_vkTessellation 0 costs no memory
+			// loaded at the end of a map load for the materials of its brushes (vk_relief.cpp)
 			displacementImageName = R_ParsePastImageProgram( src );
 			continue;
 		}
@@ -2621,7 +2702,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			noDisplacement = true;
 			continue;
 		}
-		// End of Code Modification - Displacement Tessellation
+		// End of Code Modification - Texture Relief
 		// decalInfo <staySeconds> <fadeSeconds> ( <start rgb> ) ( <end rgb> )
 		else if ( !token.Icmp( "decalInfo" ) ) {
 			ParseDecalInfo( src );
@@ -2719,7 +2800,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 
 	// we can't just call ReceivesLighting(), because the stages are still
 	// in temporary form
-	if ( cullType == CT_TWO_SIDED ) {
+	if ( cullType == CT_TWO_SIDED && !hair ) {	// Code Modification - Real Hair: one sheet, lit the same from both sides
 		for ( i = 0 ; i < numStages ; i++ ) {
 			if ( pd->parseStages[i].lighting != SL_AMBIENT || pd->parseStages[i].texture.texgen != TG_EXPLICIT ) {
 				cullType = CT_FRONT_SIDED;
@@ -2746,15 +2827,6 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 
 /*
 =========================
-idMaterial::SetGui
-=========================
-*/
-void idMaterial::SetGui( const char *_gui ) const {
-	gui = uiManager->FindGui( _gui, true, false, true );
-}
-
-/*
-=========================
 idMaterial::Parse
 
 Parses the current material definition and finds all necessary images.
@@ -2773,6 +2845,10 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 	CommonInit();
 
 	memset( &parsingData, 0, sizeof( parsingData ) );
+	// Code Modification - Constant Materials: the parser only ever cleared this flag, so no material counted as constant and
+	// every surface worked out its registers in every frame, once more for each light on it. r_useConstantMaterials 0 = as before.
+	parsingData.registersAreConstant = true;
+	// End of Code Modification - Constant Materials
 
 	pd = &parsingData;	// this is only valid during parse
 
@@ -2805,6 +2881,21 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 			}
 		}
 	}
+
+	// Code Modification - Realistic Eyes: the game's eyes are a picture of the iris that darkens the white painted on the
+	// head ( "blend filter" ). Eyes that glow ( "blend add" ) are not made of flesh and stay as they are.
+	if ( deform == DFRM_EYEBALL ) {
+		for ( i = 0 ; i < numStages ; i++ ) {
+			const shaderStage_t &stage = pd->parseStages[i];
+			if ( stage.lighting == SL_AMBIENT && stage.texture.image != NULL && stage.texture.cinematic == NULL && !stage.newStage
+				&& stage.texture.texgen == TG_EXPLICIT
+				&& ( stage.drawStateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) ) == ( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO ) ) {
+				eyeStage = i;
+				break;
+			}
+		}
+	}
+	// End of Code Modification - Realistic Eyes
 
 	// automatically determine coverage if not explicitly set
 	if ( coverage == MC_BAD ) {
@@ -2917,6 +3008,13 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		if ( GetSurfaceFlags() & SURF_NOIMPACT ) {
 			allowOverlays = false;
 		}
+		// Code Modification - Joined Decals: lit decals count as opaque, so new decals were projected onto the
+		// level's decals as well as onto the wall right behind them: two copies of every splat, one slightly
+		// in front of the other. The wall's copy is enough.
+		if ( TestMaterialFlag( MF_POLYGONOFFSET ) && sort == SS_DECAL ) {
+			allowOverlays = false;
+		}
+		// End of Code Modification - Joined Decals
 	}
 
 	// add a tiny offset to the sort orders, so that different materials
@@ -3190,25 +3288,18 @@ idMaterial::UpdateCinematic
 =============
 */
 void idMaterial::UpdateCinematic( int time ) const {
+	// Code Modification - Cinematic Threading: guis call this from the game tics, while the render thread draws the
+	// last frame. Both decoded videos into the same buffers and crashed (Mars City reception). With r_renderThread 0
+	// the back end is idle by then, backEnd.viewDef is NULL and nothing is decoded here either: every video on
+	// screen gets its frame in R_RenderThread_Prepass().
+	if ( R_RenderThread_Pipelined() ) {
+		return;
+	}
+	// End of Code Modification - Cinematic Threading
 	if ( !stages || !stages[0].texture.cinematic || !backEnd.viewDef ) {
 		return;
 	}
 	stages[0].texture.cinematic->ImageForTime( tr.primaryRenderView.time );
-}
-
-/*
-=============
-idMaterial::CloseCinematic
-=============
-*/
-void idMaterial::CloseCinematic( void ) const {
-	for( int i = 0; i < numStages; i++ ) {
-		if ( stages[i].texture.cinematic ) {
-			stages[i].texture.cinematic->Close();
-			delete stages[i].texture.cinematic;
-			stages[i].texture.cinematic = NULL;
-		}
-	}
 }
 
 /*
@@ -3343,20 +3434,6 @@ const char *idMaterial::DefaultDefinition() const {
 		"}";
 }
 
-
-/*
-===================
-idMaterial::GetBumpStage
-===================
-*/
-const shaderStage_t *idMaterial::GetBumpStage( void ) const {
-	for ( int i = 0 ; i < numStages ; i++ ) {
-		if ( stages[i].lighting == SL_BUMP ) {
-			return &stages[i];
-		}
-	}
-	return NULL;
-}
 
 /*
 ===================

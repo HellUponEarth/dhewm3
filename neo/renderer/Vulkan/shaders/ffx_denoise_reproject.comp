@@ -1,0 +1,66 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// First pass of AMD's FidelityFX Denoiser: finds a pixel's light in last frame's result, by the surface or by the mirror
+// image behind it, throws it away where something else was there, and counts for how many frames it has been the same.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#define DENOISE_REPROJECT
+#include "ffx_denoise.glsl"
+#include "denoiser/ffx_denoiser_reflections_reproject.h"
+
+shared vec4 changeParts[64];
+
+/*
+====================
+StoreChange
+
+	The light of 8 x 8 pixels now and in last frame's result, from which the resolve sees where it changed. One ray per
+	pixel is far too noisy to tell, the sum of many isn't.
+====================
+*/
+void StoreChange( ivec2 p ) {
+	float now = Luminance( FFX_DNSR_Reflections_LoadRadiance( p ) );
+	bool known = all( lessThan( p, dn.size.xy ) ) && resultCount > 1.0 && texelFetch( guide, p, 0 ).z > 0.0;
+	// single bright rays are noise too: they count as thirty times what was there, at most
+	float before = Luminance( resultRadiance );
+	now = min( now, before * 30.0 + 0.1 );
+	changeParts[gl_LocalInvocationIndex] = known ? vec4( now, before, ( now - before ) * ( now - before ), 1.0 ) : vec4( 0.0 );
+	memoryBarrierShared();
+	barrier();
+	if ( gl_LocalInvocationIndex == 0u ) {
+		vec4 sum = vec4( 0.0 );
+		for ( int i = 0; i < 64; i++ ) {
+			sum += changeParts[i];
+		}
+		imageStore( outChange, ivec2( gl_WorkGroupID.xy ), vec4( sum.xyz / max( sum.w, 1.0 ), sum.w ) );
+	}
+}
+
+/*
+====================
+MovedByItself
+
+	The mirror image's old place is worked out from the camera alone, which is wrong on a monster or a door
+====================
+*/
+bool MovedByItself( ivec2 p ) {
+	vec2 uv = ( vec2( p ) + 0.5 ) / vec2( dn.size.xy );
+	vec2 byCamera = FFX_DNSR_Reflections_GetHitPositionReprojection( p, uv, 0.0 );
+	vec2 off = ( byCamera - uv - FFX_DNSR_Reflections_LoadMotionVector( p ) ) * vec2( dn.size.xy );
+	return dot( off, off ) > 0.25;
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	thisNormal = FFX_DENOISER_LoadWorldSpaceNormal( p );
+	onlySurface = ( dn.pixel.w & DENOISE_DIFFUSE ) != 0 || MovedByItself( p );
+	FFX_DNSR_Reflections_Reproject( p, ivec2( gl_LocalInvocationID.xy ), RenderSize(), TemporalStabilityFactor(), int( dn.params.w ) );
+	StoreResult( p );
+	if ( all( lessThan( p, dn.size.xy ) ) ) {
+		imageStore( outCount, p, vec4( resultCount ) );
+	}
+	if ( ( dn.pixel.w & DENOISE_REACT ) != 0 ) {
+		StoreChange( p );
+	}
+}

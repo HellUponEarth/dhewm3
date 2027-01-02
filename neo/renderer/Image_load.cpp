@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	From picture data to a texture on the graphics card: size limits, mip levels, compression, and the image cache that
+	saves doing it again.
+
+	Quality and size:		SelectInternalFormat, GetDownsize
+	Loading one:			ActuallyLoadImage
+
+===============================================================================
+*/
+
+#include <atomic>	// Code Modification - Parallel File Reads
+
 #include "sys/platform.h"
 #include "idlib/hashing/MD4.h"
 #include "renderer/tr_local.h"
@@ -33,6 +47,9 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Image.h"
 #include "framework/JobSystem.h"			// Code Modification - Image Cache
+#include "framework/MemorySystem.h"			// Code Modification - Image Cache
+#include "framework/StreamingIO.h"			// Code Modification - Parallel File Reads
+#include "renderer/ImageCacheFile.h"		// Code Modification - Image Cache
 #include "renderer/Vulkan/vk_bcencode.h"	// Code Modification - Image Cache
 
 // Code Modification - Image Cache: the image whose GenerateImage call goes through GenerateCachedImage,
@@ -214,6 +231,33 @@ static byte	mipBlendColors[16][4] = {
 	{0,0,255,128},
 };
 
+// Code Modification - Texture Streaming
+/*
+====================
+UseCompression
+
+	Every PC of today gets the Ultra preset, which turns compression off
+	(image_useCompression 0). Only compressed images can stream, and uncompressed ones need four to eight times the
+	video memory, so on cards where images start small (R_ImageStreaming_StartSmall) they are compressed anyway.
+	Images marked highquality stay uncompressed.
+====================
+*/
+static int UseCompression( void ) {
+	const int use = globalImages->image_useCompression.GetInteger();
+	return use == 0 && R_ImageStreaming_StartSmall() ? 1 : use;
+}
+
+/*
+====================
+UseNormalCompression
+====================
+*/
+static int UseNormalCompression( void ) {
+	const int use = globalImages->image_useNormalCompression.GetInteger();
+	return use == 0 && R_ImageStreaming_StartSmall() ? 2 : use;
+}
+// End of Code Modification - Texture Streaming
+
 /*
 ===============
 SelectInternalFormat
@@ -231,7 +275,7 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	// TODO: or always use BC7 if available? do textures take longer to load then?
 	//       would look better at least...
 	const bool useBC7compression = glConfig.bptcTextureCompressionAvailable
-						&& globalImages->image_useCompression.GetInteger() == 2;
+						&& UseCompression() == 2;
 
 	// determine if the rgb channels are all the same
 	// and if either all rgb or all alpha are 255
@@ -281,10 +325,10 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	// catch normal maps first
 	if ( minimumDepth == TD_BUMP ) {
 		// DG: put the glConfig.sharedTexturePaletteAvailable check first because nowadays it's usually false
-		if ( glConfig.sharedTexturePaletteAvailable && globalImages->image_useCompression.GetBool() && globalImages->image_useNormalCompression.GetInteger() == 1 ) {
+		if ( glConfig.sharedTexturePaletteAvailable && UseCompression() && UseNormalCompression() == 1 ) {
 			// image_useNormalCompression should only be set to 1 on nv_10 and nv_20 paths
 			return GL_COLOR_INDEX8_EXT;
-		} else if ( globalImages->image_useCompression.GetBool() && globalImages->image_useNormalCompression.GetInteger() && glConfig.textureCompressionAvailable ) {
+		} else if ( UseCompression() && UseNormalCompression() && glConfig.textureCompressionAvailable ) {
 			if ( useBC7compression ) {
 				return GL_COMPRESSED_RGBA_BPTC_UNORM;
 			} else {
@@ -298,7 +342,7 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	}
 
 	// allow a complete override of image compression with a cvar
-	if ( !globalImages->image_useCompression.GetBool() ) {
+	if ( !UseCompression() ) {
 		minimumDepth = TD_HIGH_QUALITY;
 	}
 
@@ -358,16 +402,6 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 		}
 		return GL_INTENSITY8;	// single byte for all channels
 	}
-
-#if 0
-	// we don't support alpha textures any more, because there
-	// is a discrepancy in the definition of TEX_ENV_COMBINE that
-	// causes them to be treated as 0 0 0 A, instead of 1 1 1 A as
-	// normal texture modulation treats them
-	if ( rgbAnd == 255 ) {
-		return GL_ALPHA8;		// single byte, only alpha
-	}
-#endif
 
 	if ( minimumDepth == TD_HIGH_QUALITY ) {
 		return GL_RGBA8;	// four bytes
@@ -745,140 +779,6 @@ void idImage::GenerateImage( const byte *pic, int width, int height,
 	}
 
 	SetImageFilterAndRepeat();
-
-	// see if we messed anything up
-	GL_CheckErrors();
-}
-
-
-/*
-==================
-Generate3DImage
-==================
-*/
-void idImage::Generate3DImage( const byte *pic, int width, int height, int picDepth,
-					   textureFilter_t filterParm, bool allowDownSizeParm,
-					   textureRepeat_t repeatParm, textureDepth_t minDepthParm ) {
-	int			scaled_width, scaled_height, scaled_depth;
-
-	PurgeImage();
-
-	filter = filterParm;
-	allowDownSize = allowDownSizeParm;
-	repeat = repeatParm;
-	depth = minDepthParm;
-
-	// if we don't have a rendering context, just return after we
-	// have filled in the parms.  We must have the values set, or
-	// an image match from a shader before OpenGL starts would miss
-	// the generated texture
-	if ( !glConfig.isInitialized ) {
-		return;
-	}
-
-	// make sure it is a power of 2
-	scaled_width = MakePowerOfTwo( width );
-	scaled_height = MakePowerOfTwo( height );
-	scaled_depth = MakePowerOfTwo( picDepth );
-	if ( scaled_width != width || scaled_height != height || scaled_depth != picDepth ) {
-		common->Error( "R_Create3DImage: not a power of 2 image" );
-	}
-
-	// FIXME: allow picmip here
-
-	// generate the texture number
-	qglGenTextures( 1, &texnum );
-
-	// select proper internal format before we resample
-	// this function doesn't need to know it is 3D, so just make it very "tall"
-	internalFormat = SelectInternalFormat( &pic, 1, width, height * picDepth, minDepthParm );
-
-	uploadHeight = scaled_height;
-	uploadWidth = scaled_width;
-	uploadDepth = scaled_depth;
-
-
-	type = TT_3D;
-
-	// upload the main image level
-	Bind();
-
-	qglTexImage3D(GL_TEXTURE_3D, 0, internalFormat, scaled_width, scaled_height, scaled_depth,
-		0, GL_RGBA, GL_UNSIGNED_BYTE, pic );
-
-	// create and upload the mip map levels
-	int		miplevel;
-	byte	*scaledBuffer, *shrunk;
-
-	scaledBuffer = (byte *)R_StaticAlloc( scaled_width * scaled_height * scaled_depth * 4 );
-	memcpy( scaledBuffer, pic, scaled_width * scaled_height * scaled_depth * 4 );
-	miplevel = 0;
-	while ( scaled_width > 1 || scaled_height > 1 || scaled_depth > 1 ) {
-		// preserve the border after mip map unless repeating
-		shrunk = R_MipMap3D( scaledBuffer, scaled_width, scaled_height, scaled_depth,
-			(bool)(repeat != TR_REPEAT) );
-		R_StaticFree( scaledBuffer );
-		scaledBuffer = shrunk;
-
-		scaled_width >>= 1;
-		scaled_height >>= 1;
-		scaled_depth >>= 1;
-		if ( scaled_width < 1 ) {
-			scaled_width = 1;
-		}
-		if ( scaled_height < 1 ) {
-			scaled_height = 1;
-		}
-		if ( scaled_depth < 1 ) {
-			scaled_depth = 1;
-		}
-		miplevel++;
-
-		// upload the mip map
-		qglTexImage3D(GL_TEXTURE_3D, miplevel, internalFormat, scaled_width, scaled_height, scaled_depth,
-			0, GL_RGBA, GL_UNSIGNED_BYTE, scaledBuffer );
-	}
-	R_StaticFree( scaledBuffer );
-
-	// set the minimize / maximize filtering
-	switch( filter ) {
-	case TF_DEFAULT:
-		qglTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, globalImages->textureMinFilter );
-		qglTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, globalImages->textureMaxFilter );
-		break;
-	case TF_LINEAR:
-		qglTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
-		qglTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
-		break;
-	case TF_NEAREST:
-		qglTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
-		qglTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-		break;
-	default:
-		common->FatalError( "R_CreateImage: bad texture filter" );
-	}
-
-	// set the wrap/clamp modes
-	switch( repeat ) {
-	case TR_REPEAT:
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT );
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT );
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT );
-		break;
-	case TR_CLAMP_TO_BORDER:
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER );
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER );
-		break;
-	case TR_CLAMP_TO_ZERO:
-	case TR_CLAMP_TO_ZERO_ALPHA:
-	case TR_CLAMP:
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-		qglTexParameterf( GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE );
-		break;
-	default:
-		common->FatalError( "R_CreateImage: bad texture repeat" );
-	}
 
 	// see if we messed anything up
 	GL_CheckErrors();
@@ -1374,12 +1274,10 @@ bool idImage::CheckPrecompressedImage( bool fullLoad ) {
 		return false;
 	}
 
-#if 1 // ( _D3XP had disabled ) - Allow grabbing of DDS's from original Doom pak files
 	// if we are doing a copyFiles, make sure the original images are referenced
 	if ( fileSystem->PerformingCopyFiles() ) {
 		return false;
 	}
-#endif
 
 	if ( depth == TD_BUMP && globalImages->image_useNormalCompression.GetInteger() != 2 ) {
 		return false;
@@ -1424,16 +1322,6 @@ bool idImage::CheckPrecompressedImage( bool fullLoad ) {
 		fileSystem->CloseFile( f );
 		return false;
 	}
-
-#if 0 // DG: no idea what this was exactly meant to achieve, but it's definitely a bad idea:
-	//     we might try to load the lower mipmap levels of the image, but we'd still have
-	//     to load the whole .dds file first.
-	//     What's even weirder: idImage::ShouldImageBePartiallyCached() returns false
-	//     if the file size is LESS THAN image_cacheMinK * 1024...
-	if ( !fullLoad && len > globalImages->image_cacheMinK.GetInteger() * 1024 ) {
-		len = globalImages->image_cacheMinK.GetInteger() * 1024;
-	}
-#endif
 
 	byte *data = (byte *)R_StaticAlloc( len );
 
@@ -1670,9 +1558,9 @@ void idImage::UploadPrecompressedImage( byte *data, int len ) {
 // 11,000 upscaled .tga textures (20.8 GB) was decoded, mipmapped and compressed again on each level load.
 // The image cache does that work once: the first load encodes each compressed image on the CPU (all cores,
 // a better BC1 / BC3 encoder than the GPU's fast one), uploads the blocks and writes them with their mipmaps
-// to imagecache/<image>.dds under the save path. Later loads read that file and upload it as it is, about a
-// quarter of the size of the decoded image. The files are plain DXT1 / DXT5 .dds files, so a mod can ship
-// them in a .pk4 (stored, not deflated) and leave out its source images.
+// to imagecache/<image>.ktx2 under the save path. Later loads read that file and upload it as it is, about a
+// sixth of the size of the decoded image. A mod can ship such files, or .dds, in a .pk4 (stored, not deflated)
+// and leave out its source images. The files themselves: ImageCacheFile.h.
 //
 // A cache file is used when its settings key (the image's requested depth, clamp mode and the compression and
 // downsize cvars) matches and it is not older than the image's source files. When the source files are gone
@@ -1684,14 +1572,20 @@ void idImage::UploadPrecompressedImage( byte *data, int len ) {
 // workers) and the cache takes disk space (about a quarter of the decoded images, with mipmaps).
 
 idCVar idImageManager::image_cacheCompressed( "image_cacheCompressed", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
-	"keep processed copies of loaded images (block compressed where the engine compresses) in imagecache/*.dds "
+	"keep processed copies of loaded images (block compressed where the engine compresses) in imagecache/*.ktx2 "
 	"and load them instead of the source images; "
 	"0 = off, 1 = read and write, 2 = read only", 0, 2 );
 
-static const unsigned int IMAGE_CACHE_MAGIC = DDS_MAKEFOURCC( 'D', '3', 'I', 'C' );
-static const unsigned int IMAGE_CACHE_VERSION = 1;
+idCVar idImageManager::image_cacheKtx2( "image_cacheKtx2", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"write new image cache files as .ktx2, packed to about two thirds of the .dds files that 0 writes. Both are read" );
 
+static const unsigned int IMAGE_CACHE_VERSION = 1;	// raise it when the encoder's results change
 
+/*
+====================
+ImageCacheWanted
+====================
+*/
 static bool ImageCacheWanted( const idImage *image ) {
 	if ( !globalImages->image_cacheCompressed.GetInteger() || !glConfig.isInitialized ) {
 		return false;
@@ -1702,10 +1596,16 @@ static bool ImageCacheWanted( const idImage *image ) {
 	return true;
 }
 
-// everything besides the source image that changes the cached result
+/*
+====================
+ImageCacheKey
+
+	everything besides the source image that changes the cached result
+====================
+*/
 static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDownSize, textureRepeat_t repeat ) {
 	idStr key = va( "%u %d %d %d %d %d %d %d %d %d %d %d %d %d", IMAGE_CACHE_VERSION, cvarSystem->GetCVarInteger( "r_vkCompressTextures" ), (int)requestedDepth, allowDownSize ? 1 : 0, (int)repeat,
-		globalImages->image_useCompression.GetInteger(), globalImages->image_useNormalCompression.GetInteger(),
+		UseCompression(), UseNormalCompression(),
 		globalImages->image_downSize.GetInteger(), globalImages->image_downSizeLimit.GetInteger(),
 		globalImages->image_downSizeSpecular.GetInteger(), globalImages->image_downSizeSpecularLimit.GetInteger(),
 		globalImages->image_downSizeBump.GetInteger(), globalImages->image_downSizeBumpLimit.GetInteger(),
@@ -1713,245 +1613,301 @@ static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDown
 	return (unsigned int)MD4_BlockChecksum( key.c_str(), key.Length() );
 }
 
-// Code Modification - Image Cache Tool Files: the remaster installer writes the cache offline (no game launch,
-// user request 2026-12-21) and can't reproduce the engine's settings key. Its files carry IMAGE_CACHE_TOOL in
-// dwReserved1[6] and are accepted for any key, as long as a normal map request gets a normal map (stored depth
-// TD_BUMP, RXGB: x in alpha) and the other requests don't. The downsize cvars are applied when they are loaded.
-static const unsigned int IMAGE_CACHE_TOOL = DDS_MAKEFOURCC( 'T', 'O', 'O', 'L' );
-
-static bool ImageCacheKeyAccepted( const ddsFileHeader_t &header, bool sourcePresent, textureDepth_t requestedDepth,
-								   bool allowDownSize, textureRepeat_t repeat ) {
-	if ( (unsigned int)LittleInt( header.dwReserved1[6] ) == IMAGE_CACHE_TOOL ) {
-		const bool storedBump = LittleInt( header.dwReserved1[2] ) == TD_BUMP;
-		return storedBump == ( requestedDepth == TD_BUMP );
-	}
-	// with the source present, the settings must match; without it the cache file is all there is
-	return !sourcePresent || (unsigned int)LittleInt( header.dwReserved1[1] ) == ImageCacheKey( requestedDepth, allowDownSize, repeat );
-}
-// End of Code Modification - Image Cache Tool Files
-
-void idImage::ImageCacheFileName( char *fileName ) const {
+/*
+====================
+idImage::ImageCacheFileName
+====================
+*/
+void idImage::ImageCacheFileName( idStr &name ) const {
 	char ddsName[MAX_IMAGE_NAME];
 	ImageProgramStringToCompressedFileName( imgName, ddsName );
-	idStr::snPrintf( fileName, MAX_IMAGE_NAME, "imagecache/%s", ddsName + 4 );	// past "dds/"
+	name = va( "imagecache/%s", ddsName + 4 );	// past "dds/"
+	name.StripFileExtension();
 }
 
-// one level: 4x4 blocks of blockBytes, or (blockBytes 64) RGBA8 pixels, which aren't padded to whole blocks
-static int ImageCacheLevelSize( int w, int h, int blockBytes ) {
-	if ( blockBytes == 64 ) {
-		return w * h * 4;
-	}
-	return ( ( w + 3 ) / 4 ) * ( ( h + 3 ) / 4 ) * blockBytes;
+// A cache file on its way into an image. The main thread uploads it. Finding, reading and unpacking it before that run on
+// any thread, so EndLevelLoad() has the I/O threads do it for the next images while it uploads.
+struct imageCacheLoad_t {
+	const idImage *		image;
+	int					request;		// of the I/O threads, 0 = the main thread does it
+	unsigned int		key;			// ImageCacheKey() that the file must have
+	bool				streamSmall;	// start with the small levels
+	// what OpenCachedImage() finds
+	idFile *			file;
+	idStr				name;
+	ID_TIME_T			timestamp;
+	imageCacheFile_t	info;
+	int					first;			// largest level to load
+	bool				streamed;		// the levels above come later
+	byte *				buffer;
+	int					bufferBytes;
+	std::atomic<int>	knownBytes;		// bufferBytes for the main thread while the read goes on
+	bool				ok;
+};
+
+/*
+====================
+ImageCacheAlloc
+====================
+*/
+static imageCacheLoad_t *ImageCacheAlloc( const idImage *image ) {
+	imageCacheLoad_t *load = new imageCacheLoad_t;
+	load->image = image;
+	load->request = 0;
+	load->key = ImageCacheKey( image->depth, image->allowDownSize, image->repeat );
+	load->streamSmall = R_ImageStreaming_Wanted( image ) && R_ImageStreaming_StartSmall();
+	load->file = NULL;
+	load->timestamp = FILE_NOT_FOUND_TIMESTAMP;
+	load->first = 0;
+	load->streamed = false;
+	load->buffer = NULL;
+	load->bufferBytes = 0;
+	load->knownBytes = 0;
+	load->ok = false;
+	return load;
 }
 
-// every level, from the largest, for a w x h image down to 1 x 1
-static int ImageCacheDataSize( int w, int h, int blockBytes, int *levels ) {
-	int size = 0, count = 0;
-	while ( 1 ) {
-		size += ImageCacheLevelSize( w, h, blockBytes );
-		count++;
-		if ( w == 1 && h == 1 ) {
-			break;
-		}
-		w = Max( w >> 1, 1 );
-		h = Max( h >> 1, 1 );
+/*
+====================
+ImageCacheRead
+
+	Fails if the image has no usable cache file (then file stays NULL) or if that is damaged
+====================
+*/
+static bool ImageCacheRead( idFile *, void *, void *data ) {
+	imageCacheLoad_t *load = (imageCacheLoad_t *)data;
+	if ( load->image->OpenCachedImage( *load ) ) {
+		load->ok = R_ImageCacheFile_ReadLevels( load->file, load->info, load->first, load->buffer );
 	}
-	if ( levels ) {
-		*levels = count;
-	}
-	return size;
+	return load->ok;
 }
 
-bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
-	char fileName[MAX_IMAGE_NAME];
-	ImageCacheFileName( fileName );
+/*
+====================
+ImageCacheFree
+====================
+*/
+static void ImageCacheFree( imageCacheLoad_t *load ) {
+	if ( load->request ) {
+		StreamIO_Release( load->request );	// waits for a read in progress
+	}
+	if ( load->file ) {
+		fileSystem->CloseFile( load->file );
+	}
+	Mem_FreeTagged( load->buffer );
+	delete load;
+}
 
-	ID_TIME_T cacheTime;
-	fileSystem->ReadFile( fileName, NULL, &cacheTime );
-	if ( cacheTime == FILE_NOT_FOUND_TIMESTAMP ) {
+/*
+====================
+idImage::OpenCachedImage
+
+	false when the image has no usable cache file
+====================
+*/
+bool idImage::OpenCachedImage( imageCacheLoad_t &load ) const {
+	idStr name;
+	ImageCacheFileName( name );
+	idFile *f = R_ImageCacheFile_Open( name );
+	if ( !f ) {
 		return false;
 	}
+	const ID_TIME_T cacheTime = f->Timestamp();
 	ID_TIME_T sourceTime = FILE_NOT_FOUND_TIMESTAMP;
 	R_LoadImageProgram( imgName, NULL, NULL, NULL, &sourceTime, NULL );
-	if ( sourceTime != FILE_NOT_FOUND_TIMESTAMP && sourceTime > cacheTime ) {
-		return false;	// the source changed after the cache file was written: encode it again
-	}
+	const bool sourcePresent = sourceTime != FILE_NOT_FOUND_TIMESTAMP;
 
-	// Code Modification - Texture Streaming: read only the header and the small levels; the rest streams in
-	if ( R_ImageStreaming_Wanted( this ) ) {
-		const int streamed = LoadCachedImageStreamed( fileName, sourceTime, cacheTime, requestedDepth );
-		if ( streamed >= 0 ) {
-			return streamed == 1;
-		}
-	}
-	// End of Code Modification - Texture Streaming
-
-	void *buffer = NULL;
-	int len = fileSystem->ReadFile( fileName, &buffer, NULL );
-	if ( len < (int)( 4 + sizeof( ddsFileHeader_t ) ) || !buffer ) {
-		if ( buffer ) {
-			fileSystem->FreeFile( buffer );
-		}
-		return false;
-	}
-	const byte *data = (const byte *)buffer;
-	ddsFileHeader_t header;
-	memcpy( &header, data + 4, sizeof( header ) );
-	const unsigned int magic = LittleInt( *(const unsigned int *)data );
-	const unsigned int cacheMagic = LittleInt( header.dwReserved1[0] );
-	const unsigned int fourCC = LittleInt( header.ddspf.dwFourCC );
-	const int w = LittleInt( header.dwWidth ), h = LittleInt( header.dwHeight );
-	// uncompressed images are stored as RGBA8 levels (no FourCC) with the engine's internal format alongside
-	const unsigned int pixelFlags = LittleInt( header.ddspf.dwFlags );
-	const GLenum storedFormat = (GLenum)LittleInt( header.dwReserved1[5] );
-	const bool rgba8 = fourCC == 0 && ( pixelFlags & DDSF_RGBA ) == DDSF_RGBA && LittleInt( header.ddspf.dwRGBBitCount ) == 32 && storedFormat != 0;
-	bool valid = magic == DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) && cacheMagic == IMAGE_CACHE_MAGIC
-		&& ( fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '1' ) || fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) || rgba8 )
-		&& w > 0 && h > 0 && w <= 16384 && h <= 16384;
-	// Code Modification - Image Cache Tool Files
-	if ( valid && !ImageCacheKeyAccepted( header, sourceTime != FILE_NOT_FOUND_TIMESTAMP, requestedDepth, allowDownSize, repeat ) ) {
-		valid = false;
-	}
-	const bool toolBuilt = (unsigned int)LittleInt( header.dwReserved1[6] ) == IMAGE_CACHE_TOOL;
-	// End of Code Modification - Image Cache Tool Files
-	const bool bc3 = fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' );
-	const int blockBytes = rgba8 ? 64 : ( bc3 ? 16 : 8 );	// RGBA8: a 4x4 block is 64 bytes, see ImageCacheLevelSize
-	int levels = 0;
-	if ( valid && len < (int)( 4 + sizeof( ddsFileHeader_t ) ) + ImageCacheDataSize( w, h, blockBytes, &levels ) ) {
-		valid = false;
+	imageCacheFile_t &info = load.info;
+	// a source that changed after the cache file was written is encoded again
+	bool valid = !( sourcePresent && sourceTime > cacheTime ) && R_ImageCacheFile_ReadHeader( f, name, info );
+	if ( valid && info.madeByTool ) {
+		// Code Modification - Image Cache Tool Files: tools write the cache without the game (user request 2026-12-21) and
+		// can't know the engine's settings. Their files are good for any, as long as a normal map request gets a normal
+		// map (RXGB: x in alpha) and the other requests don't.
+		valid = ( info.depth == TD_BUMP ) == ( depth == TD_BUMP );
+	} else if ( valid && sourcePresent ) {
+		// without the source the cache file is all there is
+		valid = info.key == load.key;
 	}
 	if ( !valid ) {
-		fileSystem->FreeFile( buffer );
+		fileSystem->CloseFile( f );
 		return false;
 	}
 
-	PurgeImage();
-	qglGenTextures( 1, &texnum );
-	type = TT_2D;
-	depth = (textureDepth_t)LittleInt( header.dwReserved1[2] );
-	imageHash = LittleInt( header.dwReserved1[3] );
-	internalFormat = rgba8 ? storedFormat : ( bc3 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT );
-	uploadWidth = w;
-	uploadHeight = h;
-	precompressedFile = false;
-	timestamp = sourceTime != FILE_NOT_FOUND_TIMESTAMP ? sourceTime : cacheTime;
-
+	load.file = f;
+	load.name = name;
+	load.timestamp = sourcePresent ? sourceTime : cacheTime;
 	// Code Modification - Image Cache Tool Files: tool files are full size; skip the levels above the downsize
 	// limit (the engine's own files were written at the downsized size, which their key covers)
-	int skip = 0;
-	if ( toolBuilt ) {
-		int tw = w, th = h;
-		GetDownsize( tw, th );
-		int sw = w, sh = h;
-		while ( skip + 1 < levels && ( sw > tw || sh > th ) ) {
-			sw = Max( sw >> 1, 1 );
-			sh = Max( sh >> 1, 1 );
-			skip++;
+	if ( info.madeByTool ) {
+		int w = info.width, h = info.height;
+		GetDownsize( w, h );
+		while ( load.first + 1 < info.levels && ( Max( info.width >> load.first, 1 ) > w || Max( info.height >> load.first, 1 ) > h ) ) {
+			load.first++;
 		}
-		uploadWidth = sw;
-		uploadHeight = sh;
 	}
 	// End of Code Modification - Image Cache Tool Files
-
-	Bind();
-	const byte *blocks = data + 4 + sizeof( ddsFileHeader_t );
-	int lw = w, lh = h;
-	for ( int level = 0; level < levels; level++ ) {
-		const int size = ImageCacheLevelSize( lw, lh, blockBytes );
-		if ( level >= skip ) {	// Code Modification - Image Cache Tool Files
-			if ( rgba8 ) {
-				qglTexImage2D( GL_TEXTURE_2D, level - skip, internalFormat, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, blocks );
-			} else {
-				qglCompressedTexImage2DARB( GL_TEXTURE_2D, level - skip, internalFormat, lw, lh, 0, size, blocks );
-			}
-		}
-		blocks += size;
-		lw = Max( lw >> 1, 1 );
-		lh = Max( lh >> 1, 1 );
+	// Code Modification - Texture Streaming: only the small levels now, ImageStreaming.cpp reads the rest when it is needed
+	if ( load.first == 0 && info.blockBytes != 64 && load.streamSmall ) {
+		load.first = R_ImageStreaming_FloorLevel( info.width, info.height, info.levels );
+		load.streamed = load.first > 0;
 	}
-	SetImageFilterAndRepeat();
-	imageLoadStats.cacheMB += len / ( 1024.0 * 1024.0 );
-	fileSystem->FreeFile( buffer );
+	// End of Code Modification - Texture Streaming
+	load.bufferBytes = R_ImageCacheFile_BufferBytes( info, load.first );
+	load.buffer = (byte *)Mem_AllocTagged( load.bufferBytes, MEMTAG_STREAMING, 16 );
+	load.knownBytes = load.bufferBytes;
 	return true;
 }
 
-// Code Modification - Texture Streaming: like LoadCachedImage(), but reads the header and then only the
-// levels from R_ImageStreaming_FloorLevel() down; ImageStreaming.cpp reads the larger levels later from the
-// same file. The levels are stored largest first, so the small ones are one read at the end of the file.
-int idImage::LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime, ID_TIME_T cacheTime, textureDepth_t requestedDepth ) {
-	idFile *f = fileSystem->OpenFileRead( fileName );
-	if ( !f ) {
-		return 0;
-	}
-	const int headerSize = 4 + (int)sizeof( ddsFileHeader_t );
-	byte headerData[4 + sizeof( ddsFileHeader_t )];
-	const int fileLength = f->Length();
-	if ( fileLength < headerSize || f->Read( headerData, headerSize ) != headerSize ) {
-		fileSystem->CloseFile( f );
-		return 0;
-	}
-	ddsFileHeader_t header;
-	memcpy( &header, headerData + 4, sizeof( header ) );
-	const unsigned int magic = LittleInt( *(const unsigned int *)headerData );
-	const unsigned int fourCC = LittleInt( header.ddspf.dwFourCC );
-	const int w = LittleInt( header.dwWidth ), h = LittleInt( header.dwHeight );
-	bool valid = magic == DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) && LittleInt( header.dwReserved1[0] ) == IMAGE_CACHE_MAGIC
-		&& ( fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '1' ) || fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) )
-		&& w > 0 && h > 0 && w <= 16384 && h <= 16384;
-	// Code Modification - Image Cache Tool Files
-	if ( valid && !ImageCacheKeyAccepted( header, sourceTime != FILE_NOT_FOUND_TIMESTAMP, requestedDepth, allowDownSize, repeat ) ) {
-		valid = false;
-	}
-	// End of Code Modification - Image Cache Tool Files
-	const bool bc3 = fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' );
-	const int blockBytes = bc3 ? 16 : 8;
-	int levels = 0;
-	if ( valid && fileLength < headerSize + ImageCacheDataSize( w, h, blockBytes, &levels ) ) {
-		valid = false;
-	}
-	if ( !valid ) {
-		fileSystem->CloseFile( f );
-		return 0;
-	}
-	const int first = R_ImageStreaming_FloorLevel( w, h, levels );
-	if ( first <= 0 ) {
-		fileSystem->CloseFile( f );
-		return -1;	// small enough to load whole
-	}
-	int offset = headerSize;
-	int lw = w, lh = h;
-	for ( int level = 0; level < first; level++ ) {
-		offset += ( ( lw + 3 ) / 4 ) * ( ( lh + 3 ) / 4 ) * blockBytes;
-		lw = Max( lw >> 1, 1 );
-		lh = Max( lh >> 1, 1 );
-	}
-	const int tailBytes = headerSize + ImageCacheDataSize( w, h, blockBytes, NULL ) - offset;
-	byte *tail = (byte *)Mem_Alloc( tailBytes );
-	const bool ok = f->Seek( offset, FS_SEEK_SET ) == 0 && f->Read( tail, tailBytes ) == tailBytes;
-	fileSystem->CloseFile( f );
-	if ( !ok ) {
-		Mem_Free( tail );
-		return 0;
-	}
-
+/*
+====================
+idImage::UploadCachedImage
+====================
+*/
+void idImage::UploadCachedImage( const imageCacheLoad_t &load ) {
+	const imageCacheFile_t &info = load.info;
 	PurgeImage();
 	qglGenTextures( 1, &texnum );
 	type = TT_2D;
-	depth = (textureDepth_t)LittleInt( header.dwReserved1[2] );
-	imageHash = LittleInt( header.dwReserved1[3] );
-	internalFormat = bc3 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
-	uploadWidth = w;	// the full size, see idImage::stream
-	uploadHeight = h;
+	depth = (textureDepth_t)info.depth;
+	imageHash = (int)info.hash;
+	internalFormat = info.internalFormat;
+	// a streamed image keeps its full size here, see idImage::stream
+	uploadWidth = load.streamed ? info.width : Max( info.width >> load.first, 1 );
+	uploadHeight = load.streamed ? info.height : Max( info.height >> load.first, 1 );
 	precompressedFile = false;
-	timestamp = sourceTime != FILE_NOT_FOUND_TIMESTAMP ? sourceTime : cacheTime;
+	timestamp = load.timestamp;
 
-	R_ImageStreaming_UploadLevels( this, tail, w, h, first, levels, blockBytes, internalFormat );
-	R_ImageStreaming_Register( this, fileName, w, h, levels, blockBytes, internalFormat, first );
-	imageLoadStats.cacheMB += ( headerSize + tailBytes ) / ( 1024.0 * 1024.0 );
-	Mem_Free( tail );
-	return 1;
+	// Code Modification - Texture Streaming
+	const int lastUsed = frameUsed;
+	R_ImageStreaming_UploadLevels( this, load.buffer, info, load.first );
+	if ( load.streamed ) {
+		frameUsed = lastUsed;	// Bind() counts as drawing the image, and that would keep its levels
+		R_ImageStreaming_Register( this, load.name, info, load.first );
+	} else if ( info.blockBytes != 64 && load.first == 0 && R_ImageStreaming_Wanted( this )
+				&& R_ImageStreaming_FloorLevel( info.width, info.height, info.levels ) > 0 ) {
+		R_ImageStreaming_Register( this, load.name, info, 0 );	// whole, but it can give levels back when memory runs out
+	}
+	// End of Code Modification - Texture Streaming
+	imageLoadStats.cacheMB += R_ImageCacheFile_BytesFrom( info, load.first ) / ( 1024.0 * 1024.0 );
 }
-// End of Code Modification - Texture Streaming
+
+/*
+================
+R_ImageCache_Prefetch
+
+The I/O threads find, read and unpack the cache files of the next images. LoadCachedImage() then takes them instead of
+doing that itself. Loading a level spent half of its time there, one file after the other.
+================
+*/
+idCVar image_prefetch( "image_prefetch", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"read and unpack the cache files of several images at the same time while a level loads (fs_readThreads). 0 = one after the other" );
+
+static idList<imageCacheLoad_t *>	prefetched;		// in the order in which they are loaded
+static int							prefetchNext;	// index of the first image that hasn't been asked for
+
+/*
+====================
+R_ImageCache_Prefetch
+====================
+*/
+void R_ImageCache_Prefetch( const idList<idImage *> &images, int from ) {
+	const int MAX_IMAGES = 96;
+	const int MAX_BYTES = 384 << 20;
+	if ( from == 0 ) {
+		R_ImageCache_EndPrefetch();
+		StreamIO_StopReadingAhead();	// from here on the images themselves are read
+	}
+	if ( !image_prefetch.GetBool() || !StreamIO_ReadsInParallel() || globalImages->image_usePrecompressedTextures.GetBool() ) {
+		return;
+	}
+	// the size of a file is only known once it is open; the others count as an average one
+	int bytes = 0, known = 0;
+	for ( int i = 0; i < prefetched.Num(); i++ ) {
+		const int size = prefetched[i]->knownBytes;
+		bytes += size;
+		known += size > 0;
+	}
+	const int average = Max( 1 << 20, known ? bytes / known : 4 << 20 );
+	bytes += average * ( prefetched.Num() - known );
+
+	for ( prefetchNext = Max( prefetchNext, from ); prefetchNext < images.Num() && prefetched.Num() < MAX_IMAGES && bytes < MAX_BYTES; prefetchNext++ ) {
+		const idImage *image = images[prefetchNext];
+		if ( image->cubeFiles != CF_2D || image->isPartialImage || image->texnum != idImage::TEXTURE_NOT_LOADED || !ImageCacheWanted( image ) ) {
+			continue;
+		}
+		imageCacheLoad_t *load = ImageCacheAlloc( image );
+		load->request = StreamIO_ReadWith( NULL, 0, NULL, 0, ImageCacheRead, load );
+		if ( !load->request ) {
+			ImageCacheFree( load );
+			return;		// no room for more requests, the next call goes on from here
+		}
+		prefetched.Append( load );
+		bytes += average;
+	}
+}
+
+/*
+====================
+R_ImageCache_EndPrefetch
+====================
+*/
+void R_ImageCache_EndPrefetch( void ) {
+	for ( int i = 0; i < prefetched.Num(); i++ ) {
+		ImageCacheFree( prefetched[i] );
+	}
+	prefetched.Clear();
+	prefetchNext = 0;
+}
+
+/*
+====================
+R_ImageCache_ReadAhead
+
+	Until EndLevelLoad() asks for the images themselves, the drive has little to do
+====================
+*/
+void R_ImageCache_ReadAhead( const idImage *image ) {
+	if ( !StreamIO_ReadsInParallel() || !image_prefetch.GetBool() || image->texnum != idImage::TEXTURE_NOT_LOADED
+		|| image->cubeFiles != CF_2D || !ImageCacheWanted( image ) ) {
+		return;
+	}
+	idStr name;
+	image->ImageCacheFileName( name );
+	StreamIO_ReadAhead( name + ".ktx2", name + ".dds" );
+}
+
+/*
+====================
+idImage::LoadCachedImage
+====================
+*/
+bool idImage::LoadCachedImage() {
+	imageCacheLoad_t *load = NULL;
+	for ( int i = 0; i < prefetched.Num() && !load; i++ ) {
+		if ( prefetched[i]->image == this ) {
+			load = prefetched[i];
+			prefetched.RemoveIndex( i );
+			StreamIO_Wait( load->request );
+		}
+	}
+	if ( !load ) {
+		load = ImageCacheAlloc( this );
+		ImageCacheRead( NULL, NULL, load );
+	}
+	if ( !load->file ) {
+		ImageCacheFree( load );
+		return false;
+	}
+	const bool ok = load->ok;
+	if ( ok ) {
+		UploadCachedImage( *load );
+	} else {
+		common->Warning( "%s is damaged", load->name.c_str() );
+	}
+	ImageCacheFree( load );
+	return ok;
+}
 
 typedef struct {
 	const byte *	rgba;
@@ -1960,6 +1916,11 @@ typedef struct {
 	bool			bc3;
 } imageCacheEncodeJob_t;
 
+/*
+====================
+ImageCacheEncodeRows
+====================
+*/
 static void ImageCacheEncodeRows( void *data, int begin, int end ) {
 	const imageCacheEncodeJob_t *job = (const imageCacheEncodeJob_t *)data;
 	vkbc::EncodeRowsRefined( job->rgba, job->width, job->height, job->bc3, job->blocks, begin, end );
@@ -1987,48 +1948,22 @@ void idImage::GenerateCachedImage( byte *scaledBuffer, int width, int height, bo
 		internalFormat = GL_RGBA8;	// what vk_glemu stores compressed requests as without r_vkCompressTextures
 	}
 
-	int levels = 0;
-	const int dataSize = ImageCacheDataSize( width, height, blockBytes, &levels );
-	const int fileSize = 4 + sizeof( ddsFileHeader_t ) + dataSize;
-	byte *file = (byte *)R_StaticAlloc( fileSize );
-
-	ddsFileHeader_t header;
-	memset( &header, 0, sizeof( header ) );
-	header.dwSize = sizeof( ddsFileHeader_t );
-	header.dwFlags = DDSF_CAPS | DDSF_PIXELFORMAT | DDSF_WIDTH | DDSF_HEIGHT | DDSF_MIPMAPCOUNT
-		| ( compressed ? DDSF_LINEARSIZE : DDSF_PITCH );
-	header.dwWidth = width;
-	header.dwHeight = height;
-	header.dwPitchOrLinearSize = compressed ? ImageCacheLevelSize( width, height, blockBytes ) : width * 4;
-	header.dwMipMapCount = levels;
-	header.dwReserved1[0] = IMAGE_CACHE_MAGIC;
-	header.dwReserved1[1] = ImageCacheKey( imageCacheDepth, allowDownSize, repeat );
-	header.dwReserved1[2] = (unsigned int)depth;
-	header.dwReserved1[3] = (unsigned int)imageHash;
-	header.dwReserved1[4] = IMAGE_CACHE_VERSION;
-	header.dwReserved1[5] = (unsigned int)internalFormat;
-	header.ddspf.dwSize = sizeof( ddsFilePixelFormat_t );
-	if ( compressed ) {
-		header.ddspf.dwFlags = DDSF_FOURCC;
-		header.ddspf.dwFourCC = bc3 ? DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) : DDS_MAKEFOURCC( 'D', 'X', 'T', '1' );
-	} else {
-		// bytes in R, G, B, A order, as the engine uploads them
-		header.ddspf.dwFlags = DDSF_RGBA;
-		header.ddspf.dwRGBBitCount = 32;
-		header.ddspf.dwRBitMask = 0x000000ff;
-		header.ddspf.dwGBitMask = 0x0000ff00;
-		header.ddspf.dwBBitMask = 0x00ff0000;
-		header.ddspf.dwABitMask = 0xff000000;
-	}
-	header.dwCaps1 = DDSF_TEXTURE | DDSF_MIPMAP | DDSF_COMPLEX;
-	// the file is little endian, like the platforms dhewm3 runs the Vulkan renderer on
-	*(unsigned int *)file = LittleInt( DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) );
-	memcpy( file + 4, &header, sizeof( header ) );
+	imageCacheFile_t info;
+	memset( &info, 0, sizeof( info ) );
+	info.width = width;
+	info.height = height;
+	info.levels = R_ImageCacheFile_CountLevels( width, height );
+	info.blockBytes = blockBytes;
+	info.internalFormat = internalFormat;
+	info.key = ImageCacheKey( imageCacheDepth, allowDownSize, repeat );
+	info.depth = depth;
+	info.hash = (unsigned int)imageHash;
+	byte *encoded = (byte *)R_StaticAlloc( R_ImageCacheFile_BytesFrom( info, 0 ) );
 
 	Bind();
-	byte *blocks = file + 4 + sizeof( ddsFileHeader_t );
-	for ( int level = 0; level < levels; level++ ) {
-		const int size = ImageCacheLevelSize( width, height, blockBytes );
+	byte *blocks = encoded;
+	for ( int level = 0; level < info.levels; level++ ) {
+		const int size = R_ImageCacheFile_LevelBytes( info, level );
 		if ( compressed ) {
 			const int rows = ( height + 3 ) / 4;
 			imageCacheEncodeJob_t job = { scaledBuffer, blocks, width, height, bc3 };
@@ -2043,7 +1978,7 @@ void idImage::GenerateCachedImage( byte *scaledBuffer, int width, int height, bo
 			qglTexImage2D( GL_TEXTURE_2D, level, internalFormat, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, blocks );
 		}
 		blocks += size;
-		if ( level + 1 < levels ) {
+		if ( level + 1 < info.levels ) {
 			byte *shrunk = R_MipMap( scaledBuffer, width, height, preserveBorder );
 			R_StaticFree( scaledBuffer );
 			scaledBuffer = shrunk;
@@ -2055,12 +1990,19 @@ void idImage::GenerateCachedImage( byte *scaledBuffer, int width, int height, bo
 	SetImageFilterAndRepeat();
 
 	if ( globalImages->image_cacheCompressed.GetInteger() == 1 ) {
-		char fileName[MAX_IMAGE_NAME];
+		idStr fileName;
 		ImageCacheFileName( fileName );
-		fileSystem->WriteFile( fileName, file, fileSize );
+		const bool written = R_ImageCacheFile_Write( fileName, info, encoded, globalImages->image_cacheKtx2.GetBool() );
 		imageLoadStats.cacheWrites++;
+		// Code Modification - Texture Streaming: the first load of an image makes its cache file and has every level
+		// in video memory; from here on it can give them back like one that came from the cache
+		if ( compressed && written && R_ImageStreaming_Wanted( this )
+			 && R_ImageStreaming_FloorLevel( info.width, info.height, info.levels ) > 0 ) {
+			R_ImageStreaming_Register( this, fileName, info, 0 );
+		}
+		// End of Code Modification - Texture Streaming
 	}
-	R_StaticFree( file );
+	R_StaticFree( encoded );
 }
 // End of Code Modification - Image Cache ///////////////////////////////////////////////////////////////////
 
@@ -2141,7 +2083,7 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 		const bool useCache = ImageCacheWanted( this );
 		if ( useCache ) {
 			double cacheStart = Sys_MillisecondsPrecise();
-			if ( LoadCachedImage( requestedDepth ) ) {
+			if ( LoadCachedImage() ) {
 				imageLoadStats.cacheReadMs += Sys_MillisecondsPrecise() - cacheStart;
 				imageLoadStats.cacheHits++;
 				imageLoadStats.images++;
@@ -2239,12 +2181,13 @@ void idImage::PurgeImage() {
 
 /*
 ==============
-Bind
+idImage::PrepareToBind
 
-Automatically enables 2D mapping, cube mapping, or 3D texturing if needed
+What Bind and BindFragment share: keeps the image cache in order and loads the image if it is missing.
+Returns false if another image was bound in its place, with the bind function that was passed.
 ==============
 */
-void idImage::Bind() {
+bool idImage::PrepareToBind( void (idImage::*bind)() ) {
 	// if this is an image that we are caching, move it to the front of the LRU chain
 	if ( partialImage ) {
 		if ( cacheUsageNext ) {
@@ -2268,28 +2211,41 @@ void idImage::Bind() {
 		if ( R_RenderThread_MustDeferLoads() && !generatorFunction ) {
 			R_RenderThread_QueueImageLoad( this );
 			if ( partialImage ) {
-				partialImage->Bind();
+				( partialImage->*bind )();
 			} else if ( globalImages->whiteImage && globalImages->whiteImage != this ) {
-				globalImages->whiteImage->Bind();
+				( globalImages->whiteImage->*bind )();
 			}
-			return;
+			return false;
 		}
 		// End of Code Modification - Render Thread
 		if ( partialImage ) {
 			// if we have a partial image, go ahead and use that
-			this->partialImage->Bind();
+			( partialImage->*bind )();
 
 			// start a background load of the full thing if it isn't already in the queue
 			if ( !backgroundLoadInProgress ) {
 				StartBackgroundImageLoad();
 			}
-			return;
+			return false;
 		}
 
 		// load the image on demand here, which isn't our normal game operating mode
 		ActuallyLoadImage( true, true );	// check for precompressed, load is from back end
 	}
+	return true;
+}
 
+/*
+==============
+Bind
+
+Automatically enables 2D mapping, cube mapping, or 3D texturing if needed
+==============
+*/
+void idImage::Bind() {
+	if ( !PrepareToBind( &idImage::Bind ) ) {
+		return;
+	}
 
 	// bump our statistic counters
 	frameUsed = backEnd.frameCount;
@@ -2350,51 +2306,9 @@ do any enable / disable changes
 ==============
 */
 void idImage::BindFragment() {
-	// if this is an image that we are caching, move it to the front of the LRU chain
-	if ( partialImage ) {
-		if ( cacheUsageNext ) {
-			// unlink from old position
-			cacheUsageNext->cacheUsagePrev = cacheUsagePrev;
-			cacheUsagePrev->cacheUsageNext = cacheUsageNext;
-		}
-		// link in at the head of the list
-		cacheUsageNext = globalImages->cacheLRU.cacheUsageNext;
-		cacheUsagePrev = &globalImages->cacheLRU;
-
-		cacheUsageNext->cacheUsagePrev = this;
-		cacheUsagePrev->cacheUsageNext = this;
+	if ( !PrepareToBind( &idImage::BindFragment ) ) {
+		return;
 	}
-
-	// load the image if necessary (FIXME: not SMP safe!)
-	if ( texnum == TEXTURE_NOT_LOADED ) {
-		// Code Modification - Render Thread: off the main thread the back end never reads image files (the file
-		// system has no lock and the game may be loading too). The main thread loads the image at its next sync;
-		// this frame draws with white, which is also what the Vulkan back end uses for any texture it doesn't have.
-		if ( R_RenderThread_MustDeferLoads() && !generatorFunction ) {
-			R_RenderThread_QueueImageLoad( this );
-			if ( partialImage ) {
-				partialImage->BindFragment();
-			} else if ( globalImages->whiteImage && globalImages->whiteImage != this ) {
-				globalImages->whiteImage->BindFragment();
-			}
-			return;
-		}
-		// End of Code Modification - Render Thread
-		if ( partialImage ) {
-			// if we have a partial image, go ahead and use that
-			this->partialImage->BindFragment();
-
-			// start a background load of the full thing if it isn't already in the queue
-			if ( !backgroundLoadInProgress ) {
-				StartBackgroundImageLoad();
-			}
-			return;
-		}
-
-		// load the image on demand here, which isn't our normal game operating mode
-		ActuallyLoadImage( true, true );	// check for precompressed, load is from back end
-	}
-
 
 	// bump our statistic counters
 	frameUsed = backEnd.frameCount;
@@ -2452,11 +2366,6 @@ void idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight, bo
 			// this might be a 16+ meg allocation, which could fail on _alloca
 			junk = (byte *)Mem_Alloc( potWidth * potHeight * 4 );
 			memset( junk, 0, potWidth * potHeight * 4 );		//!@#
-#if 0 // Disabling because it's unnecessary and introduces a green strip on edge of _currentRender
-			for ( int i = 0 ; i < potWidth * potHeight * 4 ; i+=4 ) {
-				junk[i+1] = 255;
-			}
-#endif
 			qglTexImage2D( GL_TEXTURE_2D, 0, GL_RGB, potWidth, potHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, junk );
 			Mem_Free( junk );
 
@@ -2481,51 +2390,7 @@ void idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight, bo
 
 	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
 	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-	backEnd.c_copyFrameBuffer++;
 }
-
-/*
-====================
-CopyDepthbuffer
-
-This should just be part of copyFramebuffer once we have a proper image type field
-====================
-*/
-void idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight, bool useOversizedBuffer )
-{
-	this->Bind();
-	// if the size isn't a power of 2, the image must be increased in size
-	int	potWidth, potHeight;
-
-	potWidth = MakePowerOfTwo( imageWidth );
-	potHeight = MakePowerOfTwo( imageHeight );
-	GetDownsize( imageWidth, imageHeight );
-	GetDownsize( potWidth, potHeight );
-	// Ensure we are reading from the back buffer:
-	qglReadBuffer( GL_BACK );
-	// only resize if the current dimensions can't hold it at all,
-	// otherwise subview renderings could thrash this
-	if ( ( useOversizedBuffer && ( uploadWidth < potWidth || uploadHeight < potHeight ) ) || ( !useOversizedBuffer && ( uploadWidth != potWidth || uploadHeight != potHeight ) ) )
-	{
-		uploadWidth = potWidth;
-		uploadHeight = potHeight;
-		// This bit runs once only at map start, because it tests whether the image is too small to hold the screen.
-		// It resizes the texture to a power of two that can hold the screen,
-		// and then subsequent captures to the texture put the depth component into the RGB channels
-		qglTexImage2D( GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24_ARB, potWidth, potHeight, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_BYTE, NULL );
-		qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, x, y, imageWidth, imageHeight );
-
-	} else {
-		// otherwise, just subimage upload it so that drivers can tell we are going to be changing
-		// it and don't try and do a texture compression or some other silliness
-		qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, x, y, imageWidth, imageHeight );
-	}
-
-	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
-	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-
-	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
-	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );}
 
 /*
 =============
@@ -2580,7 +2445,11 @@ void idImage::UploadScratch( const byte *data, int cols, int rows ) {
 		Bind();
 
 		// if the scratchImage isn't in the format we want, specify it as a new texture
-		if ( cols != uploadWidth || rows != uploadHeight ) {
+		// Code Modification - Modern Multiplayer: an image file of the same size is compressed, and the Vulkan renderer
+		// writes no parts of compressed textures. The network graph showed its placeholder, a red cross, all the time
+		if ( cols != uploadWidth || rows != uploadHeight || internalFormat != GL_RGB8 ) {
+			internalFormat = GL_RGB8;
+			// End of Code Modification - Modern Multiplayer
 			uploadWidth = cols;
 			uploadHeight = rows;
 			qglTexImage2D( GL_TEXTURE_2D, 0, GL_RGB8, cols, rows, 0, GL_RGBA, GL_UNSIGNED_BYTE, data );
@@ -2594,13 +2463,8 @@ void idImage::UploadScratch( const byte *data, int cols, int rows ) {
 		// these probably should be clamp, but we have a lot of issues with editor
 		// geometry coming out with texcoords slightly off one side, resulting in
 		// a smear across the entire polygon
-#if 1
 		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT );
 		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT );
-#else
-		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
-		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-#endif
 	}
 }
 

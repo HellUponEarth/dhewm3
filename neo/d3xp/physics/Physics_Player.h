@@ -83,6 +83,7 @@ public:
 
 							// initialisation
 	void					SetSpeed( const float newWalkSpeed, const float newCrouchSpeed );
+	void					SetSpeedGain( const float normalSpeed, const float start, const float sprint );	// Code Modification - Player Movement
 	void					SetMaxStepHeight( const float newMaxStepHeight );
 	float					GetMaxStepHeight( void ) const;
 	void					SetMaxJumpHeight( const float newMaxJumpHeight );
@@ -92,7 +93,6 @@ public:
 	void					SetDebugLevel( bool set );
 							// feed back from last physics frame
 	waterLevel_t			GetWaterLevel( void ) const;
-	int						GetWaterType( void ) const;
 	bool					HasJumped( void ) const;
 	bool					HasSteppedUp( void ) const;
 	float					GetStepUp( void ) const;
@@ -140,6 +140,9 @@ private:
 	// properties
 	float					walkSpeed;
 	float					crouchSpeed;
+	float					sprintFrom;				// Code Modification - Player Movement: speeds above it are sprinting
+	float					startGain;				// share of the original gain in speed below sprintFrom
+	float					sprintGain;				// and above it. None of the three is saved: set before every move
 	float					maxStepHeight;
 	float					maxJumpHeight;
 	int						debugLevel;				// if set, diagnostic output will be printed
@@ -171,6 +174,7 @@ private:
 
 private:
 	float					CmdScale( const usercmd_t &cmd ) const;
+	void					LimitSpeedGain( const idVec3 &before );	// Code Modification - Player Movement
 	void					Accelerate( const idVec3 &wishdir, const float wishspeed, const float accel );
 	bool					SlideMove( bool gravity, bool stepUp, bool stepDown, bool push );
 	void					Friction( void );

@@ -1,0 +1,42 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Path reuse: how many of the cells around a cell hold a copy of its path. Paths that are passed on over the frames gather in
+// places, most of all a bright one that was found by luck, and show as blotches that the denoiser takes for light. Next frame
+// pt_reuse_trace.comp trusts last frame's path the less the more copies of it are about, so that new paths take their place
+// (section 5 of "ReSTIR PT Enhanced", pt_pair_common.glsl: its duplication map). This costs a little light where it acts.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#define PT_NO_LIGHTS
+#include "pt_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 38 ) uniform utexture2D seeds;		// the seed of the path a cell keeps, 0: none
+layout( set = 0, binding = 407, r8 ) uniform writeonly image2D outRepeats;	// share of the cells around with the same path
+
+const int REPEATS_REACH = 8;	// the paper's 17 x 17 cells
+
+void main() {
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = GridSize();
+	if ( any( greaterThanEqual( cell, size ) ) ) {
+		return;
+	}
+	uint seed = texelFetch( seeds, cell, 0 ).r;
+	int same = 0;
+	if ( seed != 0u ) {
+		ivec2 low = max( cell - REPEATS_REACH, ivec2( 0 ) );
+		ivec2 high = min( cell + REPEATS_REACH, size - 1 );
+		for ( int y = low.y; y <= high.y; y++ ) {
+			for ( int x = low.x; x <= high.x; x++ ) {
+				same += texelFetch( seeds, ivec2( x, y ), 0 ).r == seed ? 1 : 0;
+			}
+		}
+		same--;		// itself
+	}
+	float around = float( ( 2 * REPEATS_REACH + 1 ) * ( 2 * REPEATS_REACH + 1 ) - 1 );
+	imageStore( outRepeats, cell, vec4( float( same ) / around ) );
+}

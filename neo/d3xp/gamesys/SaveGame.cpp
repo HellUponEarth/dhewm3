@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Clip.h"
 #include "Entity.h"
+#include "Camera.h"	// Code Modification - Save Blocks
 #include "Game_local.h"
 
 #include "SaveGame.h"
@@ -103,7 +104,7 @@ void idSaveGame::Close( void ) {
 	idClipModel::SaveTraceModels( this );
 
 	for( i = 1; i < objects.Num(); i++ ) {
-		CallSave_r( objects[ i ]->GetType(), objects[ i ] );
+		WriteStaticObject( *objects[ i ] );	// Code Modification - Save Blocks: was CallSave_r
 	}
 
 	objects.Clear();
@@ -127,6 +128,16 @@ void idSaveGame::WriteObjectList( void ) {
 	for( i = 1; i < objects.Num(); i++ ) {
 		WriteString( objects[ i ]->GetClassname() );
 	}
+
+	// Code Modification - Save Blocks: the superclasses, for builds that don't know a class
+	idDict supers;
+	for( i = 1; i < objects.Num(); i++ ) {
+		for ( const idTypeInfo *cls = objects[ i ]->GetType(); cls->super && !supers.FindKey( cls->classname ); cls = cls->super ) {
+			supers.Set( cls->classname, cls->super->classname );
+		}
+	}
+	WriteDict( &supers );
+	// End of Code Modification - Save Blocks
 }
 
 /*
@@ -143,6 +154,7 @@ void idSaveGame::CallSave_r( const idTypeInfo *cls, const idClass *obj ) {
 		}
 	}
 
+	idSaveBlock block( this, cls->classname );	// Code Modification - Save Blocks
 	( obj->*cls->Save )( this );
 }
 
@@ -350,6 +362,7 @@ idSaveGame::WriteStaticObject
 ================
 */
 void idSaveGame::WriteStaticObject( const idClass &obj ) {
+	idSaveBlock block( this );	// Code Modification - Save Blocks
 	CallSave_r( obj.GetType(), &obj );
 }
 
@@ -487,6 +500,7 @@ void idSaveGame::WriteUserInterface( const idUserInterface *ui, bool unique ) {
 		name = ui->Name();
 		WriteString( name );
 		WriteBool( unique );
+		idSaveBlock block( this );	// Code Modification - Save Blocks
 		if ( ui->WriteToSaveGame( file ) == false ) {
 			gameLocal.Error( "idSaveGame::WriteUserInterface: ui failed to write properly\n" );
 		}
@@ -760,6 +774,7 @@ idSaveGame::WriteSoundCommands
 ===================
 */
 void idSaveGame::WriteSoundCommands( void ) {
+	idSaveBlock block( this );	// Code Modification - Save Blocks
 	gameSoundWorld->WriteToSaveGame( file );
 }
 
@@ -785,6 +800,12 @@ idRestoreGame::RestoreGame
 */
 idRestoreGame::idRestoreGame( idFile *savefile ) {
 	file = savefile;
+
+	// Code Modification - Save Blocks
+	internalSavegameVersion = 0;
+	blockEnd = file->Length();
+	firstNamed = -1;
+	// End of Code Modification - Save Blocks
 	internalSavegameVersion = 0;
 }
 
@@ -812,9 +833,31 @@ void idRestoreGame::CreateObjects( void ) {
 	objects.SetNum( num + 1 );
 	memset( objects.Ptr(), 0, sizeof( objects[ 0 ] ) * objects.Num() );
 
+	// Code Modification - Save Blocks: a class that a newer build added becomes the nearest superclass there is here
+	idStrList classnames;
+	idDict supers;
 	for( i = 1; i < objects.Num(); i++ ) {
 		ReadString( classname );
+		classnames.Append( classname );
+	}
+	if ( internalSavegameVersion >= SAVE_BLOCKS_VERSION ) {
+		ReadDict( &supers );
+	}
+
+	for( i = 1; i < objects.Num(); i++ ) {
+		classname = classnames[ i - 1 ];
 		type = idClass::GetClass( classname );
+		if ( !type && supers.FindKey( classname ) ) {
+			for ( idStr super = classname; !type && supers.GetString( super, "", super ); ) {
+				type = idClass::GetClass( super );
+			}
+			if ( !type || type == &idEntity::Type || type == &idCamera::Type || !type->IsType( idEntity::Type ) ) {	// can't be created, objects[ i ] stays NULL
+				gameLocal.Warning( "Class '%s' is from a newer build and left out", classname.c_str() );
+				continue;
+			}
+			gameLocal.Warning( "Class '%s' is from a newer build, '%s' takes its place", classname.c_str(), type->classname );
+		}
+		// End of Code Modification - Save Blocks
 		if ( !type ) {
 			Error( "idRestoreGame::CreateObjects: Unknown class '%s'", classname.c_str() );
 		}
@@ -841,12 +884,18 @@ void idRestoreGame::RestoreObjects( void ) {
 
 	// restore all the objects
 	for( i = 1; i < objects.Num(); i++ ) {
-		CallRestore_r( objects[ i ]->GetType(), objects[ i ] );
+		// Code Modification - Save Blocks: was CallRestore_r
+		if ( objects[ i ] ) {
+			ReadStaticObject( *objects[ i ] );
+		} else {
+			idRestoreBlock skipped( this );
+		}
+		// End of Code Modification - Save Blocks
 	}
 
 	// regenerate render entities and render lights because are not saved
 	for( i = 1; i < objects.Num(); i++ ) {
-		if ( objects[ i ]->IsType( idEntity::Type ) ) {
+		if ( objects[ i ] && objects[ i ]->IsType( idEntity::Type ) ) {	// Code Modification - Save Blocks: may be NULL
 			idEntity *ent = static_cast<idEntity *>( objects[ i ] );
 			ent->UpdateVisuals();
 			ent->Present();
@@ -857,7 +906,6 @@ void idRestoreGame::RestoreObjects( void ) {
 	idStr gameState = file->GetName();
 	gameState.StripFileExtension();
 	WriteGameState_f( idCmdArgs( va( "test %s_restore", gameState.c_str() ), false ) );
-	//CompareGameState_f( idCmdArgs( va( "test %s_save", gameState.c_str() ) ) );
 	gameLocal.Error( "dumped game states" );
 #endif
 }
@@ -906,6 +954,16 @@ void idRestoreGame::CallRestore_r( const idTypeInfo *cls, idClass *obj ) {
 			return;
 		}
 	}
+
+	// Code Modification - Save Blocks: classes in between that only one of the two builds has don't matter
+	if ( internalSavegameVersion >= SAVE_BLOCKS_VERSION ) {
+		idRestoreBlock block( this, cls->classname );
+		if ( block.Found() ) {
+			( obj->*cls->Restore )( this );
+		}
+		return;
+	}
+	// End of Code Modification - Save Blocks
 
 	( obj->*cls->Restore )( this );
 }
@@ -1101,6 +1159,7 @@ idRestoreGame::ReadStaticObject
 ================
 */
 void idRestoreGame::ReadStaticObject( idClass &obj ) {
+	idRestoreBlock block( this );	// Code Modification - Save Blocks
 	CallRestore_r( obj.GetType(), &obj );
 }
 
@@ -1255,6 +1314,7 @@ void idRestoreGame::ReadUserInterface( idUserInterface *&ui ) {
 	} else {
 		bool unique;
 		ReadBool( unique );
+		idRestoreBlock block( this );	// Code Modification - Save Blocks
 		ui = uiManager->FindGui( name, true, unique );
 		if ( ui ) {
 			if ( ui->ReadFromSaveGame( file ) == false ) {
@@ -1540,6 +1600,7 @@ idRestoreGame::ReadSoundCommands
 */
 void idRestoreGame::ReadSoundCommands( void ) {
 	gameSoundWorld->StopAllSounds();
+	idRestoreBlock block( this );	// Code Modification - Save Blocks
 	gameSoundWorld->ReadFromSaveGame( file );
 }
 
@@ -1560,3 +1621,114 @@ idRestoreGame::GetBuildNumber
 int idRestoreGame::GetBuildNumber( void ) {
 	return buildNumber;
 }
+
+// Code Modification - Save Blocks
+/*
+====================
+idSaveBlock::idSaveBlock
+
+	name and length, then the data
+====================
+*/
+idSaveBlock::idSaveBlock( idSaveGame *savefile, const char *name ) {
+	this->savefile = savefile;
+	savefile->WriteInt( idStr::Hash( name ) );
+	savefile->WriteInt( 0 );
+	start = savefile->file->Tell();
+}
+
+/*
+====================
+idSaveBlock::~idSaveBlock
+====================
+*/
+idSaveBlock::~idSaveBlock( void ) {
+	idFile *file = savefile->file;
+	const int end = file->Tell();
+	file->Seek( start - (int)sizeof( int ), FS_SEEK_SET );
+	file->WriteInt( end - start );
+	file->Seek( end, FS_SEEK_SET );
+}
+
+/*
+====================
+idRestoreBlock::Enter
+
+	the block at this place in the file, if it has that name
+====================
+*/
+bool idRestoreBlock::Enter( int name ) {
+	int savedName, length;
+
+	savefile->ReadInt( savedName );
+	savefile->ReadInt( length );
+	const int start = savefile->file->Tell();
+	if ( length < 0 || length > outerEnd - start ) {
+		savefile->Error( "idRestoreBlock: the savegame is damaged" );
+	}
+	savefile->blockEnd = start + length;
+	return savedName == name;
+}
+
+/*
+====================
+idRestoreBlock::idRestoreBlock
+====================
+*/
+idRestoreBlock::idRestoreBlock( idRestoreGame *savefile, const char *name ) {
+	this->savefile = savefile;
+	outerEnd = savefile->blockEnd;
+	outerFirstNamed = savefile->firstNamed;
+	inFile = savefile->GetInternalSavegameVersion() >= SAVE_BLOCKS_VERSION;
+	if ( !inFile ) {
+		found = ( name[0] == '\0' );
+		return;
+	}
+
+	if ( name[0] == '\0' ) {
+		if ( !Enter( 0 ) ) {
+			savefile->Error( "idRestoreBlock: a block is missing in the savegame" );
+		}
+		savefile->firstNamed = -1;
+		found = true;
+		return;
+	}
+
+	idFile *file = savefile->file;
+	if ( outerFirstNamed < 0 ) {
+		outerFirstNamed = file->Tell();
+	}
+	const int here = file->Tell();
+	const int hash = idStr::Hash( name );
+	found = false;
+	for ( int next = outerFirstNamed; next < outerEnd; next = savefile->blockEnd ) {
+		file->Seek( next, FS_SEEK_SET );
+		if ( Enter( hash ) ) {
+			savefile->firstNamed = -1;
+			found = true;
+			return;
+		}
+	}
+	savefile->blockEnd = here;	// an empty block
+	file->Seek( here, FS_SEEK_SET );
+}
+
+/*
+====================
+idRestoreBlock::~idRestoreBlock
+
+	Must not raise an error, since it also runs when one ends the loading.
+====================
+*/
+idRestoreBlock::~idRestoreBlock( void ) {
+	if ( !inFile ) {
+		return;
+	}
+	if ( savefile->file->Tell() > savefile->blockEnd ) {
+		gameLocal.Warning( "idRestoreBlock: more was read from the savegame than belongs there" );
+	}
+	savefile->file->Seek( savefile->blockEnd, FS_SEEK_SET );
+	savefile->blockEnd = outerEnd;
+	savefile->firstNamed = outerFirstNamed;
+}
+// End of Code Modification - Save Blocks

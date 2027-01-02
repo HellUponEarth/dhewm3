@@ -383,7 +383,6 @@ public:
 
 	void				Flash( idVec4 color, int time );
 
-	void				AddBloodSpray( float duration );
 
 	// temp for view testing
 	void				EnableBFGVision( bool b ) { bfgVision = b; };

@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idEntity: everything that can be in a map. Spawn args, the model it shows, sounds, binding to another entity, damage,
+	script object, and the signals and events a script can use on any entity.
+
+	New entity class:		derive from this, CLASS_DECLARATION with its events, Spawn, Save, Restore, and an entityDef
+							whose "spawnclass" names it
+	Every tic:				idEntity::Think. It is only called while BecomeActive( TH_THINK ) holds
+	Show it:				UpdateVisuals, Present. Binding: Bind, BindToJoint
+	New event for scripts:	an idEventDef here and the same name in script/doom_events.script
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/LangDict.h"
@@ -43,7 +58,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
+#include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Gore.h"	// Code Modification - Gore
+#include "BloodFluid.h"	// Code Modification - Liquid Blood Only
+#include "Coop.h"	// Code Modification - Co-op
+#include "ai/AI.h"	// Code Modification - Wound Reactions
 
 #include "Entity.h"
 
@@ -482,7 +501,7 @@ void idEntity::Spawn( void ) {
 	renderEntity.entityNum = entityNumber;
 
 	// go dormant within 5 frames so that when the map starts most monsters are dormant
-	dormantStart = gameLocal.time - DELAY_DORMANT_TIME + gameLocal.msec * 5;
+	dormantStart = gameLocal.time - DELAY_DORMANT_TIME + (int)( gameLocal.msec * 5 / gameLocal.ticScale );	// Code Modification - Game Steps: 5 tics of 60 Hz
 
 	origin = renderEntity.origin;
 	axis = renderEntity.axis;
@@ -518,15 +537,6 @@ void idEntity::Spawn( void ) {
 	if ( networkSync ) {
 		fl.networkSync = ( atoi( networkSync->GetValue() ) != 0 );
 	}
-
-#if 0
-	if ( !gameLocal.isClient ) {
-		// common->DPrintf( "NET: DBG %s - %s is synced: %s\n", spawnArgs.GetString( "classname", "" ), GetType()->classname, fl.networkSync ? "true" : "false" );
-		if ( spawnArgs.GetString( "classname", "" )[ 0 ] == '\0' && !fl.networkSync ) {
-			common->DPrintf( "NET: WRN %s entity, no classname, and no networkSync?\n", GetType()->classname );
-		}
-	}
-#endif
 
 	// every object will have a unique name
 	temp = spawnArgs.GetString( "name", va( "%s_%s_%d", GetClassname(), spawnArgs.GetString( "classname" ), entityNumber ) );
@@ -579,6 +589,7 @@ idEntity::~idEntity
 ================
 */
 idEntity::~idEntity( void ) {
+	coop.EntityRemoved( this );	// Code Modification - Co-op
 
 	if ( gameLocal.GameState() != GAMESTATE_SHUTDOWN && !gameLocal.isClient && fl.networkSync && entityNumber >= MAX_CLIENTS ) {
 		idBitMsg	msg;
@@ -714,6 +725,10 @@ void idEntity::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( snapshotBits );
 
 	savefile->ReadDict( &spawnArgs );
+	// Code Modification - Save Blocks: the number is another one in a build with more or fewer definitions
+	const idDeclEntityDef *def = gameLocal.FindEntityDef( spawnArgs.GetString( "classname" ), false );
+	entityDefNumber = def ? def->Index() : -1;
+	// End of Code Modification - Save Blocks
 	savefile->ReadString( name );
 	SetName( name );
 
@@ -1198,6 +1213,14 @@ void idEntity::UpdateModelTransform( void ) {
 	idVec3 origin;
 	idMat3 axis;
 
+	// Code Modification - Savegame Load: a savegame that fails to load deletes the entities it already
+	// made, and one that was constructed but not restored yet (the player's head) has no physics, so
+	// hiding it in the cleanup crashed instead of showing the load error.
+	if ( GetPhysics() == NULL ) {
+		return;
+	}
+	// End of Code Modification - Savegame Load
+
 	if ( GetPhysicsToVisualTransform( origin, axis ) ) {
 		renderEntity.axis = axis * GetPhysics()->GetAxis();
 		renderEntity.origin = GetPhysics()->GetOrigin() + origin * renderEntity.axis;
@@ -1592,7 +1615,7 @@ bool idEntity::StartSoundShader( const idSoundShader *shader, const s_channelTyp
 		return true;
 	}
 
-	if ( gameLocal.isServer && broadcast ) {
+	if ( gameLocal.isServer && ( broadcast || coop.BroadcastsSound( this ) ) ) {	// Code Modification - Co-op
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
 
@@ -1638,7 +1661,7 @@ void idEntity::StopSound( const s_channelType channel, bool broadcast ) {
 		return;
 	}
 
-	if ( gameLocal.isServer && broadcast ) {
+	if ( gameLocal.isServer && ( broadcast || coop.BroadcastsSound( this ) ) ) {	// Code Modification - Co-op
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
 
@@ -3115,6 +3138,12 @@ idThread *idEntity::ConstructScriptObject( void ) {
 	// init the script object's data
 	scriptObject.ClearObject();
 
+	// Code Modification - Co-op
+	if ( !coop.RunsScript( this ) ) {
+		return NULL;
+	}
+	// End of Code Modification - Co-op
+
 	// call script object's constructor
 	constructor = scriptObject.GetConstructor();
 	if ( constructor ) {
@@ -3147,7 +3176,7 @@ void idEntity::DeconstructScriptObject( void ) {
 	const function_t *destructor;
 
 	// don't bother calling the script object's destructor on map shutdown
-	if ( gameLocal.GameState() == GAMESTATE_SHUTDOWN ) {
+	if ( gameLocal.GameState() == GAMESTATE_SHUTDOWN || coop.IsClient() ) {	// Code Modification - Co-op: IsClient. The type of a player is gone here
 		return;
 	}
 
@@ -3215,24 +3244,6 @@ void idEntity::SetSignal( signalNum_t signalnum, idThread *thread, const functio
 
 /*
 ================
-idEntity::ClearSignal
-================
-*/
-void idEntity::ClearSignal( idThread *thread, signalNum_t signalnum ) {
-	assert( thread );
-	if ( ( signalnum < 0 ) || ( signalnum >= NUM_SIGNALS ) ) {
-		gameLocal.Error( "Signal out of range" );
-	}
-
-	if ( !signals ) {
-		return;
-	}
-
-	signals->signal[ signalnum ].Clear();
-}
-
-/*
-================
 idEntity::ClearSignalThread
 ================
 */
@@ -3275,7 +3286,7 @@ void idEntity::Signal( signalNum_t signalnum ) {
 
 	assert( ( signalnum >= 0 ) && ( signalnum < NUM_SIGNALS ) );
 
-	if ( !signals ) {
+	if ( !signals || coop.IsClient() ) {	// Code Modification - Co-op: IsClient
 		return;
 	}
 
@@ -3300,23 +3311,6 @@ void idEntity::Signal( signalNum_t signalnum ) {
 	}
 }
 
-/*
-================
-idEntity::SignalEvent
-================
-*/
-void idEntity::SignalEvent( idThread *thread, signalNum_t signalnum ) {
-	if ( ( signalnum < 0 ) || ( signalnum >= NUM_SIGNALS ) ) {
-		gameLocal.Error( "Signal out of range" );
-	}
-
-	if ( !signals ) {
-		return;
-	}
-
-	Signal( signalnum );
-}
-
 /***********************************************************************
 
   Guis.
@@ -3336,6 +3330,7 @@ void idEntity::TriggerGuis( void ) {
 			renderEntity.gui[ i ]->Trigger( gameLocal.time );
 		}
 	}
+	coop.GuiTrigger( this );	// Code Modification - Co-op
 }
 
 /*
@@ -3346,6 +3341,11 @@ idEntity::HandleGuiCommands
 bool idEntity::HandleGuiCommands( idEntity *entityGui, const char *cmds ) {
 	idEntity *targetEnt;
 	bool ret = false;
+	// Code Modification - Co-op: the PDA is the only screen a client works by itself
+	if ( coop.IsClient() && !( IsType( idPlayer::Type ) && static_cast<idPlayer *>( this )->objectiveSystemOpen ) ) {
+		return false;
+	}
+	// End of Code Modification - Co-op
 	if ( entityGui && cmds && *cmds ) {
 		idLexer src;
 		idToken token, token2, token3, token4;
@@ -3560,6 +3560,12 @@ void idEntity::ActivateTargets( idEntity *activator ) const {
 	idEntity	*ent;
 	int			i, j;
 
+	// Code Modification - Co-op: triggers work on the server
+	if ( coop.IsClient() ) {
+		return;
+	}
+	// End of Code Modification - Co-op
+
 	for( i = 0; i < targets.Num(); i++ ) {
 		ent = targets[ i ].GetEntity();
 		if ( !ent ) {
@@ -3574,6 +3580,7 @@ void idEntity::ActivateTargets( idEntity *activator ) const {
 				ent->renderEntity.gui[ j ]->Trigger( gameLocal.time );
 			}
 		}
+		coop.GuiTrigger( ent );	// Code Modification - Co-op
 	}
 }
 
@@ -3913,7 +3920,7 @@ void idEntity::Event_SpawnBind( void ) {
 					//FIXME: need a BindToJoint that accepts a joint position
 					parentAnimator->CreateFrame( gameLocal.time, true );
 					idJointMat *frame = parent->renderEntity.joints;
-					gameEdit->ANIM_CreateAnimFrame( parentAnimator->ModelHandle(), anim->MD5Anim( 0 ), parent->renderEntity.numJoints, frame, 0, parentAnimator->ModelDef()->GetVisualOffset(), parentAnimator->RemoveOrigin() );
+					gameEdit->ANIM_CreateAnimFrame( parentAnimator->ModelHandle(), anim->MD5Anim( 0 ), parentAnimator->NumJoints(), frame, 0, parentAnimator->ModelDef()->GetVisualOffset(), parentAnimator->RemoveOrigin() );
 					BindToJoint( parent, joint, bindOrientated );
 					parentAnimator->ForceUpdate();
 				} else {
@@ -3952,6 +3959,7 @@ idEntity::Event_SetModel
 */
 void idEntity::Event_SetModel( const char *modelname ) {
 	SetModel( modelname );
+	coop.ModelChanged( this, modelname );	// Code Modification - Co-op
 }
 
 /*
@@ -4268,6 +4276,11 @@ void idEntity::Event_SetGuiParm( const char *key, const char *val ) {
 			if ( idStr::Icmpn( key, "gui_", 4 ) == 0 ) {
 				spawnArgs.Set( key, val );
 			}
+			// Code Modification - Co-op: scripts write the same again and again
+			if ( coop.IsServer() && idStr::Cmp( renderEntity.gui[ i ]->State().GetString( key ), val ) != 0 ) {
+				coop.GuiParm( this, key, val );
+			}
+			// End of Code Modification - Co-op
 			renderEntity.gui[ i ]->SetStateString( key, val );
 			renderEntity.gui[ i ]->StateChanged( gameLocal.time );
 		}
@@ -4282,6 +4295,12 @@ idEntity::Event_SetGuiParm
 void idEntity::Event_SetGuiFloat( const char *key, float f ) {
 	for ( int i = 0; i < MAX_RENDERENTITY_GUI; i++ ) {
 		if ( renderEntity.gui[ i ] ) {
+			// Code Modification - Co-op
+			if ( coop.IsServer() && renderEntity.gui[ i ]->State().GetFloat( key ) != f ) {
+				const idStr val = va( "%f", f );
+				coop.GuiParm( this, key, val );
+			}
+			// End of Code Modification - Co-op
 			renderEntity.gui[ i ]->SetStateString( key, va( "%f", f ) );
 			renderEntity.gui[ i ]->StateChanged( gameLocal.time );
 		}
@@ -4746,6 +4765,25 @@ void idEntity::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 /*
 ================
+idEntity::WriteEvent
+
+Server and client events look the same on the wire. idGameLocal reads them.
+================
+*/
+void idEntity::WriteEvent( idBitMsg &outMsg, int eventId, const idBitMsg *msg ) const {
+	outMsg.BeginWriting();
+	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
+	outMsg.WriteBits( gameLocal.GetSpawnId( this ), 32 );
+	outMsg.WriteByte( eventId );
+	outMsg.WriteInt( gameLocal.time );
+	outMsg.WriteBits( msg ? msg->GetSize() : 0, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+	if ( msg ) {
+		outMsg.WriteData( msg->GetData(), msg->GetSize() );
+	}
+}
+
+/*
+================
 idEntity::ServerSendEvent
 
    Saved events are also sent to any client that connects late so all clients
@@ -4766,17 +4804,7 @@ void idEntity::ServerSendEvent( int eventId, const idBitMsg *msg, bool saveEvent
 	}
 
 	outMsg.Init( msgBuf, sizeof( msgBuf ) );
-	outMsg.BeginWriting();
-	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
-	outMsg.WriteBits( gameLocal.GetSpawnId( this ), 32 );
-	outMsg.WriteByte( eventId );
-	outMsg.WriteInt( gameLocal.time );
-	if ( msg ) {
-		outMsg.WriteBits( msg->GetSize(), idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-		outMsg.WriteData( msg->GetData(), msg->GetSize() );
-	} else {
-		outMsg.WriteBits( 0, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-	}
+	WriteEvent( outMsg, eventId, msg );
 
 	if ( excludeClient != -1 ) {
 		networkSystem->ServerSendReliableMessageExcluding( excludeClient, outMsg );
@@ -4808,17 +4836,7 @@ void idEntity::ClientSendEvent( int eventId, const idBitMsg *msg ) const {
 	}
 
 	outMsg.Init( msgBuf, sizeof( msgBuf ) );
-	outMsg.BeginWriting();
-	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
-	outMsg.WriteBits( gameLocal.GetSpawnId( this ), 32 );
-	outMsg.WriteByte( eventId );
-	outMsg.WriteInt( gameLocal.time );
-	if ( msg ) {
-		outMsg.WriteBits( msg->GetSize(), idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-		outMsg.WriteData( msg->GetData(), msg->GetSize() );
-	} else {
-		outMsg.WriteBits( 0, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-	}
+	WriteEvent( outMsg, eventId, msg );
 
 	networkSystem->ClientSendReliableMessage( outMsg );
 }
@@ -4913,6 +4931,7 @@ idAnimatedEntity::idAnimatedEntity
 idAnimatedEntity::idAnimatedEntity() {
 	animator.SetEntity( this );
 	damageEffects = NULL;
+	carvedModel = NULL;		// Code Modification - Flesh Tearing
 }
 
 /*
@@ -4927,6 +4946,14 @@ idAnimatedEntity::~idAnimatedEntity() {
 		damageEffects = de->next;
 		delete de;
 	}
+
+	// Code Modification - Flesh Tearing: the renderer lets go of the model first
+	if ( carvedModel ) {
+		FreeModelDef();
+		renderEntity.hModel = NULL;
+		tearManager.FreeModel( this );
+	}
+	// End of Code Modification - Flesh Tearing
 }
 
 /*
@@ -4962,6 +4989,7 @@ void idAnimatedEntity::Restore( idRestoreGame *savefile ) {
 		if ( modelDefHandle != -1 ) {
 			gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 		}
+		tearManager.Restore( this );	// Code Modification - Flesh Tearing: cut the holes again
 	}
 }
 
@@ -5045,6 +5073,7 @@ idAnimatedEntity::SetModel
 */
 void idAnimatedEntity::SetModel( const char *modelname ) {
 	FreeModelDef();
+	tearManager.Forget( this );	// Code Modification - Flesh Tearing
 
 	renderEntity.hModel = animator.SetModel( modelname );
 	if ( !renderEntity.hModel ) {
@@ -5101,7 +5130,7 @@ bool idAnimatedEntity::GetJointTransformForAnim( jointHandle_t jointHandle, int 
 	}
 
 	frame = ( idJointMat * )_alloca16( numJoints * sizeof( idJointMat ) );
-	gameEdit->ANIM_CreateAnimFrame( animator.ModelHandle(), anim->MD5Anim( 0 ), renderEntity.numJoints, frame, frameTime, animator.ModelDef()->GetVisualOffset(), animator.RemoveOrigin() );
+	gameEdit->ANIM_CreateAnimFrame( animator.ModelHandle(), anim->MD5Anim( 0 ), numJoints, frame, frameTime, animator.ModelDef()->GetVisualOffset(), animator.RemoveOrigin() );
 
 	offset = frame[ jointHandle ].ToVec3();
 	axis = frame[ jointHandle ].ToMat3();
@@ -5213,18 +5242,37 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_BODY, 0, false, NULL );
 	}
 
+	// Code Modification - Blood Kinds: a flying head only explodes when it dies, hits leave neither blood nor a wound
+	if ( idGoreManager::BloodOf( this ) == BLOOD_NONE ) {
+		return;
+	}
+	// End of Code Modification - Blood Kinds
+
 	// blood splats are thrown onto nearby surfaces
 	key = va( "mtr_splat_%s", materialType );
 	splat = spawnArgs.RandomPrefix( key, gameLocal.random );
 	if ( *splat == '\0' ) {
 		splat = def->dict.RandomPrefix( key, gameLocal.random );
 	}
-	if ( *splat != '\0' ) {
+	// Code Modification - Liquid Blood Only: a hit that bleeds only pours 3D blood. Flesh without a splat of its
+	// own, but with a wound mark or a blood particle, used to get just those; it bleeds like the rest.
+	const char *fluidSplat = splat;
+	if ( *splat == '\0' && type == SURFTYPE_FLESH ) {
+		const char *wound = va( "mtr_wound_%s", materialType );
+		const bool marked = spawnArgs.MatchPrefix( wound ) || def->dict.MatchPrefix( wound );
+		const char *smoke = va( "smoke_wound_%s", materialType );
+		if ( marked || spawnArgs.GetString( smoke )[0] != '\0' || def->dict.GetString( smoke )[0] != '\0' ) {
+			fluidSplat = "textures/decals/dsplat2";
+		}
+	}
+	const bool fluidOnly = idGoreManager::IsBlood( fluidSplat ) && bloodFluid.Replaces();
+	if ( *splat != '\0' && !fluidOnly ) {
 		gameLocal.BloodSplat( origin, dir, 64.0f, splat );
 	}
+	// End of Code Modification - Liquid Blood Only
 
 	// can't see wounds on the player model in single player mode
-	if ( !( IsType( idPlayer::Type ) && !gameLocal.isMultiplayer ) ) {
+	if ( !fluidOnly && !( IsType( idPlayer::Type ) && !gameLocal.isMultiplayer ) ) {	// Code Modification - Liquid Blood Only: fluidOnly
 		// place a wound overlay on the model
 		key = va( "mtr_wound_%s", materialType );
 		decal = spawnArgs.RandomPrefix( key, gameLocal.random );
@@ -5242,7 +5290,7 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 	if ( *bleed == '\0' ) {
 		bleed = def->dict.GetString( key );
 	}
-	if ( *bleed != '\0' ) {
+	if ( *bleed != '\0' && !fluidOnly ) {	// Code Modification - Liquid Blood Only: fluidOnly
 		de = new damageEffect_t;
 		de->next = this->damageEffects;
 		this->damageEffects = de;
@@ -5254,17 +5302,23 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		de->time = gameLocal.time;
 	}
 
-	// Code Modification - Gore: with g_gore the same blood the data defines for this surface
-	// sprays around, runs down walls and keeps dripping from the wound. Only surfaces that
-	// have a blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
-	if ( idGoreManager::Enabled() && *splat != '\0' ) {
-		const idDeclParticle *bleedParticle = NULL;
-		if ( *bleed != '\0' ) {
-			bleedParticle = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed, false ) );
-		}
-		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, splat, bleedParticle );
+	// Code Modification - Gore: 3D blood pours out of the wound and sprays around. Only surfaces that have a
+	// blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
+	if ( fluidOnly ) {
+		goreManager.WoundHit( this, jointNum, origin, dir, &def->dict );
 	}
 	// End of Code Modification - Gore
+
+	// Code Modification - Flesh Tearing: and enough of them tear the flesh off
+	if ( *fluidSplat != '\0' ) {
+		// Code Modification - Wound Reactions
+		if ( IsType( idAI::Type ) ) {
+			static_cast<idAI *>( this )->WoundReact().WoundAt( jointNum, localOrigin );
+		}
+		// End of Code Modification - Wound Reactions
+		tearManager.Hit( this, jointNum, localOrigin, localDir, def->dict );
+	}
+	// End of Code Modification - Flesh Tearing
 }
 
 /*

@@ -1,8 +1,11 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer: see stage.vert.
+// see stage.vert.
 #extension GL_GOOGLE_include_directive : require
-#extension GL_EXT_samplerless_texture_functions : require	// Code Modification - Vulkan Renderer Particles
+#extension GL_EXT_samplerless_texture_functions : require
 #include "common.glsl"
+#include "alpha_test.glsl"
 
 layout( location = 0 ) in vec4 inTexCoord;
 layout( location = 1 ) in vec4 inColor;
@@ -42,7 +45,16 @@ void main() {
 	}
 
 	int func = int( parms.alphaTest.x );
-	if ( func == ATEST_GREATER && !( color.a > parms.alphaTest.y ) ) {
+	// the depth fill (alphaTest.w 1) covers the same pixels as the visibility buffer
+	if ( func == ATEST_GREATER && parms.alphaTest.w != 0.0 && type != TT_CUBE && type != TT_3D ) {
+		vec2 uv = inTexCoord.xy / inTexCoord.w;
+		float lod = textureQueryLod( sampler2D( textures2D[slot], samplers[samp] ), uv ).y;
+		// the vertex alpha scales the reference, as VK_SetAlphaInfo() does for the visibility buffer
+		float reference = parms.alphaTest.y / max( inColor.a, 1e-4 );
+		if ( !AlphaTestPasses( texel.a, reference, lod, uv, dFdx( uv ), dFdy( uv ) ) ) {
+			discard;
+		}
+	} else if ( func == ATEST_GREATER && !( color.a > parms.alphaTest.y ) ) {
 		discard;
 	} else if ( func == ATEST_EQ_255 && color.a < 1.0 ) {
 		discard;
@@ -51,10 +63,12 @@ void main() {
 	} else if ( func == ATEST_GE_128 && !( color.a >= 0.5 ) ) {
 		discard;
 	}
-	// Code Modification - Vulkan Renderer Particles: see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
-	// The plain stage program leaves extra[] at 0 for everything else.
+	// see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
+	// The plain stage program leaves extra[] at 0 for everything else. A particle surface with one light for all of it
+	// reads it here; with a light per particle or corner stage.vert has put it into the color
 	if ( parms.extra[3].x != 0.0 ) {
-		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( int( parms.extra[3].z ), 0 ), 0 ).rgb;
+		int entry = int( parms.extra[3].z );
+		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( entry & 255, entry >> 8 ), 0 ).rgb;
 		color.rgb *= max( light, vec3( parms.extra[3].w ) );
 	}
 	if ( parms.extra[0].x != 0.0 ) {
@@ -68,7 +82,17 @@ void main() {
 			* clamp( ( fragW - parms.extra[2].z ) * parms.extra[0].w, 0.0, 1.0 );
 		color *= clamp( vec4( fade ) + parms.extra[1], 0.0, 1.0 );
 	}
-	// End of Code Modification - Vulkan Renderer Particles
+	// see VK_SetBehindGas in vk_backend.cpp
+	if ( parms.prog[0].x != 0.0 ) {
+		ivec2 at = ivec2( max( gl_FragCoord.xy * parms.prog[0].w - parms.prog[0].yz, vec2( 0.0 ) ) );
+		vec4 gas = texelFetch( textures2D[int( parms.prog[0].x ) - 1], at, 0 );	// z: mean distance, w: transmittance
+		if ( gas.z > 0.0 ) {
+			// smoke is deep, and smoke pictures hang inside it: the share in front of a picture grows gradually. A hard test
+			// cut the pictures in two along the cloud's middle
+			float spread = 32.0 + gas.z * 0.1;
+			float before = smoothstep( gas.z - spread, gas.z + spread, 1.0 / gl_FragCoord.w );
+			color *= clamp( vec4( pow( max( gas.w, 1e-4 ), before ) ) + parms.prog[1], 0.0, 1.0 );
+		}
+	}
 	outColor = color;
 }
-// End of Code Modification - Vulkan Renderer

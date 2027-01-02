@@ -1,0 +1,141 @@
+/*
+===========================================================================
+
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
+
+===========================================================================
+*/
+
+#ifndef __GPUSKINNING_H__
+#define __GPUSKINNING_H__
+
+//
+// Animated MD5 surfaces posed by a compute shader (r_vkGpuSkinning). The front end no longer transforms the
+// vertexes of a monster's snapshot: it keeps the joints next to the surface (srfTriangles_t::pose), and the
+// GPU scene has skin.comp write the posed vertexes straight into the view's dynamic vertex pool, where the
+// visibility buffer, the materials and the ray tracing BLAS read them.
+//
+// tri->verts of such a surface is NOT up to date. Code that reads it calls R_MD5_PoseOnCpu() first, which runs
+// the original CPU skinning once per pose (bullet traces, new wounds). Overlays need a few vertexes only and
+// ask for them one by one.
+//
+// Needs <atomic>, <memory> and <vector>, which have to come before the idlib headers.
+
+const int MD5_TRACE_GROUP = 32;		// triangles
+const int MD5_BOX_PARTNERS = 6;
+
+// Joint blending (r_jointBlend): what each joint did since the pose the weights were made in. One per pose of a
+// model, shared by its meshes.
+typedef std::vector<idJointDualQuat> md5Skin_t;
+
+// what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
+struct md5GpuMesh_t {
+	int							numVerts;		// output vertexes, mirrored ones included
+	uint32_t					id;				// never used again for another mesh
+	bool						dominant;		// unsmoothed tangents: one triangle per vertex
+	bool						usable;			// false = the weights can't be packed, stays on the CPU
+	std::vector<uint32_t>		vertexWeights;	// first weight << 8 | count, per output vertex; kept for single vertexes
+	std::vector<uint32_t>		words;			// see skin.comp; kept, the pool may drop a mesh nobody sees
+	uint32_t					vertexOffset, weightOffset, triangleOffset, indexOffset;	// in words
+	uint32_t					wrinkleOffset;	// of the rest lengths (deformInfo_t::restMetric), 0 = packed without: r_vkSkinWrinkles was 0
+
+	// box of the weights' offsets in the space of each joint, for bounds without posing
+	struct jointBox_t {
+		int						joint;
+		idBounds				bounds;
+		// joint blending carries a vertex out of the box, see R_BlendReach
+		float					reach;		// how far at most
+		int						numPartners;	// the joints that share a vertex with this one, -1 = more than fit
+		int						partners[MD5_BOX_PARTNERS];
+	};
+	std::vector<jointBox_t>		jointBoxes;
+	float						weightError;	// how far the weights of a vertex are from a sum of 1
+
+	// made at the first trace. The triangles in groups that lie close together, each
+	// with the boxes of its own weights: a trace skips a group without posing any of its vertexes.
+	struct traceGroup_t {
+		uint32_t				firstBox, numBoxes;		// traceBoxes
+		uint32_t				firstVert, numVerts;	// traceVerts
+		uint32_t				firstTri, numTris;		// traceTris, and three traceCorners each
+	};
+	bool						traceReady;
+	std::vector<jointBox_t>		traceBoxes;
+	std::vector<traceGroup_t>	traceGroups;
+	std::vector<traceGroup_t>	traceParents;	// firstTri and numTris count groups here
+	std::vector<int>			traceVerts;
+	std::vector<uint8_t>		traceCorners;	// of the group's vertexes
+	std::vector<int>			traceTris;		// index of the first corner in tri->indexes
+
+	// owned by vk_skin.cpp (back end)
+	uint32_t					poolFirst, poolCount;
+	std::atomic<uint32_t>		generation;		// of the pool that has it, 0 = not uploaded
+
+								md5GpuMesh_t();
+								~md5GpuMesh_t();	// gives the pool range back
+private:
+								md5GpuMesh_t( const md5GpuMesh_t & );
+	void						operator=( const md5GpuMesh_t & );
+};
+
+// what traces worked out for one pose. In a crowd many monsters look past the same one
+// in the same tic, so most traces find everything here.
+struct md5TraceCache_t {
+	std::vector<idBounds>		bounds;			// the parents, then the groups. Cleared = not made yet
+	std::vector<int>			firstVert;		// of each group in verts, -1 = not posed yet
+	std::vector<float>			verts;			// x, y and z of a group each in one row, rows filled up to a multiple of 4
+
+	void						Reset( const md5GpuMesh_t &mesh );
+};
+
+struct md5Pose_t {
+	std::shared_ptr<md5GpuMesh_t>		mesh;
+	std::vector<idJointMat>				joints;
+	float								skinScale;	// 0 = none
+	std::shared_ptr<const md5Skin_t>	skin;		// NULL = the joints blend as matrices only
+	float								jointBlend;	// r_jointBlend of this pose, 0 without skin
+	std::atomic<bool>					onCpu;	// tri->verts has this pose too
+	// the mesh's own arrays, for posing on the CPU. They live as long as tri->indexes, which is the mesh's as well.
+	const idVec4 *						weights;
+	const int *							weightIndex;
+	int									numWeights;
+	int									numSourceVerts;
+	std::unique_ptr<md5TraceCache_t>	trace;	// NULL = traces keep nothing
+};
+
+extern idCVar r_vkSkinWrinkles;
+
+// for Model_md5.cpp. The packed mesh, NULL = pose this one on the CPU
+std::shared_ptr<md5GpuMesh_t>	R_MD5_GpuMesh( const deformInfo_t *deform, const idMaterial *shader, const idVec4 *weights,
+				const int *weightIndex, int numWeights, const idVec2 *texCoords );
+// keeps the pose with a surface that has its counts and indexes, and sets the bounds
+void		R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform,
+				const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights,
+				const std::shared_ptr<const md5Skin_t> &skin, float jointBlend );
+
+// the packed mesh for a trace, whatever its material is
+std::shared_ptr<md5GpuMesh_t>	R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
+				const idVec2 *texCoords );
+// any thread: does the work of the first uses of a new mesh ahead of them. Not for a mesh that is in use already
+void		R_MD5_PrepareMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords );
+// the vertexes of a group in this pose, in rows of ( numVerts + 3 ) & ~3
+const float *	R_MD5_TraceVerts( const srfTriangles_t *tri, md5TraceCache_t &cache, int group );
+// the groups of triangles a line of this radius can touch (tri->pose->mesh->traceGroups)
+// with the fraction of the line at which it reaches them, nearest first. False = has none, look at all triangles
+bool		R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius,
+				md5TraceCache_t &cache, std::vector<std::pair<float, int>> &groups );
+
+// vk_skin.cpp: 0 = the GPU can't pose, otherwise changes when the pool was made anew
+#ifdef D3_VULKAN
+uint32_t	VK_Skin_Generation( void );
+void		VK_Skin_FreeMesh( md5GpuMesh_t *mesh );
+#else	// dedicated server
+inline uint32_t VK_Skin_Generation( void ) { return 0; }
+inline void VK_Skin_FreeMesh( md5GpuMesh_t * ) {}
+#endif
+
+#endif /* !__GPUSKINNING_H__ */

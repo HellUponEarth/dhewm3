@@ -1,27 +1,17 @@
 /*
 ===========================================================================
 
-Dhewm3Enhanced - Quake 4 effect declarations
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: parser for the .fx effect format (see DeclEffect.h). The
+// parser for the .fx effect format (see DeclEffect.h). The
 // grammar was mapped from the shipped effect files: an effect holds named segments, a segment holds
 // timing keys and one particle block, and a particle block holds start / motion / end parameter
 // blocks whose values are picked from domains (point, line, box, sphere, cylinder, spiral).
@@ -43,11 +33,11 @@ static const char *fxParmNames[FXPARM_COUNT] = {
 };
 
 /*
-================
+====================
 FX_ReadNumber
 
-Reads one number; the lexer returns a leading minus sign as punctuation.
-================
+	Reads one number; the lexer returns a leading minus sign as punctuation.
+====================
 */
 static bool FX_ReadNumber( idLexer &src, float &value ) {
 	idToken token;
@@ -70,26 +60,26 @@ static bool FX_ReadNumber( idLexer &src, float &value ) {
 }
 
 /*
-================
+====================
 FX_PeekIsNumber
-================
+====================
 */
 static bool FX_PeekIsNumber( idLexer &src ) {
 	idToken token;
 	if ( !src.ReadToken( &token ) ) {
 		return false;
 	}
-	bool result = ( token.type == TT_NUMBER || token == "-" );
+	const bool result = ( token.type == TT_NUMBER || token == "-" );
 	src.UnreadToken( &token );
 	return result;
 }
 
 /*
-================
+====================
 FX_ReadNumberList
 
-Reads "a, b, c" (commas optional) and returns how many numbers were read.
-================
+	Reads "a, b, c" (commas optional) and returns how many numbers were read.
+====================
 */
 static int FX_ReadNumberList( idLexer &src, float *values, int maxValues ) {
 	int count = 0;
@@ -115,25 +105,25 @@ static int FX_ReadNumberList( idLexer &src, float *values, int maxValues ) {
 }
 
 /*
-================
+====================
 FX_ReadRange
 
-Timing keys hold "min,max"; a single value means min == max.
-================
+	Timing keys hold "min,max"; a single value means min == max.
+====================
 */
 static void FX_ReadRange( idLexer &src, float range[2] ) {
 	float v[2] = { 0.0f, 0.0f };
-	int n = FX_ReadNumberList( src, v, 2 );
+	const int n = FX_ReadNumberList( src, v, 2 );
 	range[0] = v[0];
 	range[1] = ( n > 1 ) ? v[1] : v[0];
 }
 
 /*
-================
+====================
 FX_SkipUnknown
 
-Skips an unknown key and its value: a braced block or the rest of the line.
-================
+	Skips an unknown key and its value: a braced block or the rest of the line.
+====================
 */
 static void FX_SkipUnknown( idLexer &src, const idToken &key, const char *declName, const char *where ) {
 	common->DPrintf( "effect '%s': unknown key '%s' in %s\n", declName, key.c_str(), where );
@@ -154,9 +144,9 @@ static void FX_SkipUnknown( idLexer &src, const idToken &key, const char *declNa
 }
 
 /*
-================
+====================
 idDeclEffect::idDeclEffect
-================
+====================
 */
 idDeclEffect::idDeclEffect() {
 	size = 0.0f;
@@ -164,36 +154,36 @@ idDeclEffect::idDeclEffect() {
 }
 
 /*
-================
+====================
 idDeclEffect::~idDeclEffect
-================
+====================
 */
 idDeclEffect::~idDeclEffect() {
 	FreeData();
 }
 
 /*
-================
+====================
 idDeclEffect::Size
-================
+====================
 */
 size_t idDeclEffect::Size( void ) const {
 	return sizeof( idDeclEffect ) + segments.Num() * sizeof( fxSegment_t );
 }
 
 /*
-================
+====================
 idDeclEffect::DefaultDefinition
-================
+====================
 */
 const char *idDeclEffect::DefaultDefinition( void ) const {
 	return "{\n\tsize 0\n}";
 }
 
 /*
-================
+====================
 idDeclEffect::FreeData
-================
+====================
 */
 void idDeclEffect::FreeData( void ) {
 	segments.DeleteContents( true );
@@ -202,9 +192,9 @@ void idDeclEffect::FreeData( void ) {
 }
 
 /*
-================
+====================
 idDeclEffect::FindSegment
-================
+====================
 */
 int idDeclEffect::FindSegment( const char *segName ) const {
 	for ( int i = 0; i < segments.Num(); i++ ) {
@@ -216,9 +206,9 @@ int idDeclEffect::FindSegment( const char *segName ) const {
 }
 
 /*
-================
+====================
 idDeclEffect::InitParticle
-================
+====================
 */
 void idDeclEffect::InitParticle( fxParticle_t *part, fxParticleType_t type ) {
 	part->type = type;
@@ -253,9 +243,9 @@ void idDeclEffect::InitParticle( fxParticle_t *part, fxParticleType_t type ) {
 }
 
 /*
-================
+====================
 idDeclEffect::InitSegment
-================
+====================
 */
 void idDeclEffect::InitSegment( fxSegment_t *seg, fxSegmentType_t type ) {
 	seg->type = type;
@@ -278,11 +268,11 @@ void idDeclEffect::InitSegment( fxSegment_t *seg, fxSegmentType_t type ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseDomain
 
-<domain> v, v, ... [flags]
-================
+	<domain> v, v, ... [flags]
+====================
 */
 bool idDeclEffect::ParseDomain( idLexer &src, fxDomain_t &dom ) {
 	idToken token;
@@ -335,11 +325,11 @@ bool idDeclEffect::ParseDomain( idLexer &src, fxDomain_t &dom ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseEnvelope
 
-envelope <table> [count c,c,c] [offset o,o,o] [rate r]
-================
+	Envelope <table> [count c,c,c] [offset o,o,o] [rate r]
+====================
 */
 bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {
 	idToken token;
@@ -357,17 +347,17 @@ bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {
 		}
 		float v[3];
 		if ( !token.Icmp( "count" ) ) {
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			for ( int i = 0; i < 3; i++ ) {
 				env.count[i] = ( n > 0 ) ? v[Min( i, n - 1 )] : 1.0f;
 			}
 		} else if ( !token.Icmp( "offset" ) ) {
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			for ( int i = 0; i < 3; i++ ) {
 				env.offset[i] = ( n > 0 ) ? v[Min( i, n - 1 )] : 0.0f;
 			}
 		} else if ( !token.Icmp( "rate" ) ) {
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			env.rate = ( n > 0 ) ? v[0] : 0.0f;
 		} else {
 			common->DPrintf( "effect '%s': unknown envelope key '%s'\n", GetName(), token.c_str() );
@@ -377,11 +367,11 @@ bool idDeclEffect::ParseEnvelope( idLexer &src, fxEnvelope_t &env ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseParmBlock
 
-which: 0 = start, 1 = motion, 2 = end
-================
+	which: 0 = start, 1 = motion, 2 = end
+====================
 */
 bool idDeclEffect::ParseParmBlock( idLexer &src, fxParticle_t *part, int which ) {
 	idToken token;
@@ -432,9 +422,9 @@ bool idDeclEffect::ParseParmBlock( idLexer &src, fxParticle_t *part, int which )
 }
 
 /*
-================
+====================
 idDeclEffect::ParseParticle
-================
+====================
 */
 bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part ) {
 	idToken token;
@@ -504,7 +494,7 @@ bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part ) {
 			FX_ReadNumber( src, part->jitterRate );
 		} else if ( !token.Icmp( "jitterSize" ) ) {
 			float v[3] = { 0.0f, 0.0f, 0.0f };
-			int n = FX_ReadNumberList( src, v, 3 );
+			const int n = FX_ReadNumberList( src, v, 3 );
 			for ( int i = 0; i < 3; i++ ) {
 				part->jitterSize[i] = ( n > 0 ) ? v[Min( i, n - 1 )] : 0.0f;
 			}
@@ -550,9 +540,9 @@ bool idDeclEffect::ParseParticle( idLexer &src, fxParticle_t *part ) {
 }
 
 /*
-================
+====================
 idDeclEffect::ParseSegment
-================
+====================
 */
 bool idDeclEffect::ParseSegment( idLexer &src, fxSegment_t *seg ) {
 	idToken token;
@@ -639,9 +629,9 @@ bool idDeclEffect::ParseSegment( idLexer &src, fxSegment_t *seg ) {
 }
 
 /*
-================
+====================
 idDeclEffect::Parse
-================
+====================
 */
 bool idDeclEffect::Parse( const char *text, const int textLength ) {
 	idLexer src;
@@ -716,9 +706,9 @@ bool idDeclEffect::Parse( const char *text, const int textLength ) {
 }
 
 /*
-================
+====================
 idDeclEffect::Print
-================
+====================
 */
 void idDeclEffect::Print( void ) const {
 	static const char *segNames[] = { "emitter", "spawner", "trail", "sound", "light", "decal", "shake", "delay", "doubleVision", "effect" };
@@ -736,9 +726,9 @@ void idDeclEffect::Print( void ) const {
 }
 
 /*
-================
+====================
 DeclEffect_Register
-================
+====================
 */
 void DeclEffect_Register( idDeclManager *manager ) {
 	manager->RegisterDeclType( "effect", DECL_Q4_EFFECT, idDeclAllocator<idDeclEffect> );
@@ -763,4 +753,3 @@ void DeclEffect_Register( idDeclManager *manager ) {
 	}
 }
 
-// End of Code Modification - Quake 4 Effects

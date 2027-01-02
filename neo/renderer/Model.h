@@ -49,17 +49,9 @@ If you have questions concerning this license or the applicable additional terms
 
 // using shorts for triangle indexes can save a significant amount of traffic, but
 // to support the large models that renderBump loads, they need to be 32 bits
-#if 1
 
 #define GL_INDEX_TYPE		GL_UNSIGNED_INT
 typedef int glIndex_t;
-
-#else
-
-#define GL_INDEX_TYPE		GL_UNSIGNED_SHORT
-typedef short glIndex_t;
-
-#endif
 
 
 typedef struct {
@@ -74,16 +66,9 @@ typedef struct dominantTri_s {
 	float						normalizationScale[3];
 } dominantTri_t;
 
-typedef struct lightingCache_s {
-	idVec3						localLightVector;		// this is the statically computed vector to the light
-														// in texture space for cards without vertex programs
-} lightingCache_t;
-
 typedef struct shadowCache_s {
 	idVec4						xyz;					// we use homogenous coordinate tricks
 } shadowCache_t;
-
-const int SHADOW_CAP_INFINITE	= 64;
 
 // our only drawing geometry type
 typedef struct srfTriangles_s {
@@ -125,21 +110,41 @@ typedef struct srfTriangles_s {
 	int							shadowCapPlaneBits;		// bits 0-5 are set when that plane of the interacting light has triangles
 														// projected on it, which means that if the view is on the outside of that
 														// plane, we need to draw the rear caps of the shadow volume
-														// turboShadows will have SHADOW_CAP_INFINITE
 
-	shadowCache_t *				shadowVertexes;			// these will be copied to shadowCache when it is going to be drawn.
-														// these are NULL when vertex programs are available
+	shadowCache_t *				shadowVertexes;			// the shadow volumes dmap makes
 
 	struct srfTriangles_s *		ambientSurface;			// for light interactions, point back at the original surface that generated
 														// the interaction, which we will get the ambientCache from
 
 	struct srfTriangles_s *		nextDeferredFree;		// chain of tris to free next frame
 
-	// data in vertex object space, not directly readable by the CPU
-	struct vertCache_s *		indexCache;				// int
+	// data in the vertex cache (VertexCache.h)
 	struct vertCache_s *		ambientCache;			// idDrawVert
-	struct vertCache_s *		lightingCache;			// lightingCache_t
-	struct vertCache_s *		shadowCache;			// shadowCache_t
+
+	// Code Modification - Texture Relief: brush or patch geometry of a map (.proc), gets real depth from its texture.
+	// Last member: the game DLLs know this struct.
+	bool						mapGeometry;
+	bool						propGeometry;			// the same for a surface of a static model in the level (vk_relief.cpp sets it)
+	// End of Code Modification - Texture Relief
+	// Code Modification - Double Free Guard: these fill padding, the size and the other offsets stay
+	bool						borrowedVerts;			// verts belong to another surface and are never freed with this one
+	bool						borrowedIndexes;		// the same for indexes
+	bool						freed;					// R_FreeStaticTriSurf() has it already
+	// End of Code Modification - Double Free Guard
+	bool						cutGeometry;			// Code Modification - Wall Holes: made during play, so no time for meshlets. Fills padding too.
+	// Code Modification - GPU Skinning: not NULL = the vertexes are posed on the graphics card. verts is out of date
+	// until R_MD5_PoseOnCpu() was called (renderer/GpuSkinning.h).
+	struct md5Pose_t *			pose;
+	// End of Code Modification - GPU Skinning
+	// Code Modification - Dense Mesh Decals: bounds of every few triangles, made by the first decal on a detailed surface
+	// (renderer/ModelDecal.cpp). NULL on all others.
+	struct decalClusters_s *	decalClusters;
+	// End of Code Modification - Dense Mesh Decals
+	// Code Modification - GPU Blood Fluid: not 0 = the real mesh was made on the graphics card (renderer/Vulkan/vk_fluid.cpp)
+	// and this is its name there. verts and indexes are one empty triangle, so everything that reads them has something to
+	// read; bounds are the real ones.
+	unsigned int				gpuMesh;
+	// End of Code Modification - GPU Blood Fluid
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

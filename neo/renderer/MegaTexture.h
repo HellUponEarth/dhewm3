@@ -57,8 +57,6 @@ public:
 
 	float			parms[4];
 
-	void			UpdateForCenter( float center[2] );
-	void			UpdateTile( int localX, int localY, int globalX, int globalY );
 	void			Invalidate();
 };
 
@@ -72,14 +70,12 @@ typedef struct {
 class idMegaTexture {
 public:
 	bool	InitFromMegaFile( const char *fileBase );
-	void	SetMappingForSurface( const srfTriangles_t *tri );	// analyzes xyz and st to create a mapping
-	// Code Modification - Vulkan Renderer Stage 12: BindForViewOrigin / Unbind bound the levels for the
+	// Code Modification - Vulkan Renderer: BindForViewOrigin / Unbind bound the levels for the
 	// deleted ARB2 megaTexture program; MegaTexture.cpp keeps the level streaming and the build tools
 
 	static	void MakeMegaTexture_f( const idCmdArgs &args );
 private:
 friend class idTextureLevel;
-	void	SetViewOrigin( const idVec3 origin );
 	static void	GenerateMegaMipMaps( megaTextureHeader_t *header, idFile *file );
 	static void	GenerateMegaPreview( const char *fileName );
 
@@ -95,11 +91,6 @@ friend class idTextureLevel;
 	idTextureLevel	levels[MAX_LEVELS];				// 0 is the highest resolution
 	megaTextureHeader_t	header;
 
-	static idCVar	r_megaTextureLevel;
-	static idCVar	r_showMegaTexture;
-	static idCVar	r_showMegaTextureLabels;
-	static idCVar	r_skipMegaTexture;
-	static idCVar	r_terrainScale;
 };
 
 #endif

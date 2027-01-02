@@ -1,11 +1,15 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Particles: the GPU sparks (vk_sparks.cpp). One invocation per live
+// the GPU sparks (vk_sparks.cpp). One invocation per live
 // spark of a burst. The spark leaves its emitter within a narrow cone around the emitter's direction at about
 // the stage's speed, then flies under gravity with ray queries against the solid world (particle_trace.glsl):
 // it bounces off what it hits and comes to rest when it is too slow. Its head is where it is now, its tail
 // where it was a moment ago; the capsule shaped streak between them (glow_quad.glsl) is written as four
 // idDrawVerts in the particle model's quad order (0 1 / 2 3). It cools from white hot to orange and dims to
 // nothing over its life; the draw scales the color above 1 (r_vkSparkBrightness) for the bloom.
+// A fork is a finer spark that left its parent at the parent's age info.w: it is launched like the parent, flown
+// to that point, and goes on from there with a push to the side. Cold sparks are electric and blue-white.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -18,19 +22,20 @@ layout( local_size_x = 64 ) in;
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
-#define RT_SOLID_PROXIES	// Code Modification - Tessellation Ray Tracing Proxy: collision rays keep every proxy hit
 #include "rt_shadow.glsl"
 
 struct SparkRecord {
 	vec4	origin;		// launch position (world), age (seconds)
 	vec4	dir;		// emitter direction (world, unit), launch speed (units per second)
 	vec4	accel;		// gravity (units / s^2), life (seconds)
-	vec4	color;		// the stage's color
-	uvec4	info;		// seed, unused
+	vec4	color;		// the stage's color, cone half angle (radians)
+	uvec4	info;		// seed, flags (SPARK_COLD), which fork of its parent (0 = no fork), age of the parent at the split (float bits)
 };
 
+const uint SPARK_COLD = 1u;
+
 layout( set = 0, binding = 256 ) uniform SparkConstants {
-	vec4	right;		// camera right, cone half angle (radians)
+	vec4	right;		// camera right, unused
 	vec4	up;			// camera up, half width (units)
 	vec4	camera;		// camera position, streak (seconds of flight)
 	vec4	params;		// bounce, friction, rest speed (units per second), lift off a hit surface (units)
@@ -41,10 +46,15 @@ layout( std430, set = 0, binding = 0 ) readonly buffer Records { SparkRecord rec
 layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
 
 #include "particle_trace.glsl"
-#define HAVE_DRAWVERT_FLOATS
 #include "glow_quad.glsl"
 
-// a direction within the cone of half angle cone around dir, uniform over the cone's cap
+/*
+====================
+ConeDirection
+
+	A direction within the cone of half angle cone around dir, uniform over the cone's cap
+====================
+*/
 vec3 ConeDirection( vec3 dir, float cone, inout uint state ) {
 	float cosMax = cos( cone );
 	float z = mix( 1.0, cosMax, Random( state ) );
@@ -56,8 +66,26 @@ vec3 ConeDirection( vec3 dir, float cone, inout uint state ) {
 	return normalize( dir * z + ( x * cos( a ) + y * sin( a ) ) * r );
 }
 
-// where the spark is at an age: the free flight until it hits something, then the bounces (FlyWith counts the
-// first hit as its first bounce)
+/*
+====================
+RandomDirection
+====================
+*/
+vec3 RandomDirection( inout uint state ) {
+	float z = 2.0 * Random( state ) - 1.0;
+	float r = sqrt( max( 0.0, 1.0 - z * z ) );
+	float a = 6.2831853 * Random( state );
+	return vec3( r * cos( a ), r * sin( a ), z );
+}
+
+/*
+====================
+SparkPosition
+
+	Where the spark is at an age: the free flight until it hits something, then the bounces (FlyWith counts the
+	first hit as its first bounce)
+====================
+*/
 vec3 SparkPosition( vec3 origin, vec3 velocity, vec3 accel, float age, uint steps, uint maxBounces ) {
 	if ( age <= 0.0 ) {
 		return origin;
@@ -78,23 +106,47 @@ void main() {
 	float age = r.origin.w;
 	float life = max( r.accel.w, 1e-3 );
 
-	vec3 dir = ConeDirection( r.dir.xyz, sc.right.w, state );
+	vec3 origin = r.origin.xyz;
+	vec3 dir = ConeDirection( r.dir.xyz, r.color.w, state );
 	float speed = r.dir.w * mix( 0.6, 1.15, Random( state ) );
 	vec3 velocity = dir * speed;
 	vec3 accel = r.accel.xyz;
 
 	uint steps = max( sc.counts.y, 2u );
 	uint maxBounces = max( sc.counts.z, 1u );
-	vec3 head = SparkPosition( r.origin.xyz, velocity, accel, age, steps, maxBounces );
-	vec3 tail = SparkPosition( r.origin.xyz, velocity, accel, max( age - sc.camera.w, 0.0 ), steps, maxBounces );
+	float halfWidth = sc.up.w;
 
-	// white hot at launch, yellow, then orange, fading out over the last part of its life
+	uint fork = r.info.z;
+	if ( fork != 0u ) {
+		float splitAge = uintBitsToFloat( r.info.w );
+		vec3 split = SparkPosition( origin, velocity, accel, splitAge, steps, maxBounces );
+		vec3 unhindered = origin + velocity * splitAge + 0.5 * accel * splitAge * splitAge;
+		vec3 parent = velocity + accel * splitAge;
+		uint push = Hash( r.info.x ^ ( fork * 0x9e3779b9u ) );
+		vec3 side = RandomDirection( push );
+		// a parent that has bounced by then goes another way than its launch says: the fork just leaves the place
+		velocity = distance( split, unhindered ) > 1.0 ? side * length( parent ) * 0.4 : parent * 0.75 + side * length( parent ) * 0.45;
+		origin = split;
+		state = push;
+		halfWidth *= 0.6;
+	}
+
+	vec3 head = SparkPosition( origin, velocity, accel, age, steps, maxBounces );
+	vec3 tail = SparkPosition( origin, velocity, accel, max( age - sc.camera.w, 0.0 ), steps, maxBounces );
+
 	float t = clamp( age / life, 0.0, 1.0 );
-	vec3 hot = mix( vec3( 1.0, 0.95, 0.8 ), vec3( 1.0, 0.55, 0.12 ), smoothstep( 0.0, 0.7, t ) );
+	vec3 glow;
+	if ( ( r.info.y & SPARK_COLD ) != 0u ) {
+		// a discharge: blue-white, then its own color
+		glow = mix( vec3( 0.85, 0.93, 1.0 ), r.color.rgb, smoothstep( 0.0, 0.6, t ) );
+	} else {
+		// white hot at launch, yellow, then orange
+		glow = mix( vec3( 1.0, 0.95, 0.8 ), vec3( 1.0, 0.55, 0.12 ), smoothstep( 0.0, 0.7, t ) ) * r.color.rgb;
+	}
+	// fading out over the last part of its life
 	float fade = 1.0 - smoothstep( 0.55, 1.0, t );
 	float flicker = 0.75 + 0.25 * Random( state );
-	vec4 color = vec4( hot * r.color.rgb * fade * flicker, 1.0 );
+	vec4 color = vec4( glow * fade * flicker, 1.0 );
 
-	WriteCapsule( index * 4u, head, tail, sc.up.w, sc.camera.xyz, sc.right.xyz, sc.up.xyz, color );
+	WriteCapsule( index * 4u, head, tail, halfWidth, sc.camera.xyz, sc.right.xyz, sc.up.xyz, color );
 }
-// End of Code Modification - Vulkan Renderer Particles

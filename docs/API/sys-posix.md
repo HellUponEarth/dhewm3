@@ -1,0 +1,104 @@
+# sys-posix
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/sys/posix/posix_main.cpp
+
+- function `bool Sys_IsOnHardDisk( const char *path )` a drive with a moving head; false if unknown
+- function `bool Sys_LockMemory( void *ptr, int bytes )` lock and unlock memory
+- function `bool Sys_UnlockMemory( void *ptr, int bytes )`
+- function `char *Sys_ConsoleInput( void )` Checks for a complete line of text typed in at the console. Return NULL if a complete line is not ready.
+- function `char *Sys_GetClipboardData( void )` note that this isn't journaled...
+- function `double Sys_MillisecondsPrecise( void )` like Sys_Milliseconds(), but with higher precision
+- function `int Sys_GetDriveFreeSpace( const char *path )` returns amount of drive space in path
+- function `int Sys_ListFiles( const char *directory, const char *extension, idList<class idStr> &list )` use fs_debug to verbose Sys_ListFiles returns -1 if directory was not found (the list is cleared)
+- function `static bool createPathRecursive( char *path )`
+- function `static bool dirExists( const char *dirPath )`
+- function `static int bt_pcinfo_callback( void *data, uintptr_t pc, const char *filename, int lineno, const char *function )`
+- function `static int bt_simple_callback( void *data, uintptr_t pc )`
+- function `static void CrashPrintf( const char *msg )` unlike Sys_Printf() this doesn't call tty_Hide(); and tty_Show(); to minimize interaction with broken dhewm3 state (but unlike regular printf() it'll also write to dhewm3log.txt)
+- function `static void Posix_InitTime( void )`
+- function `static void bt_error_callback( void *data, const char *msg, int errnum )`
+- function `static void bt_error_dummy( void *data, const char *msg, int errnum )`
+- function `static void bt_syminfo_callback( void *data, uintptr_t pc, const char *symname, uintptr_t symval, uintptr_t symsize )`
+- function `static void installSigHandler( int sig, int flags, void (*)(int) handler )`
+- function `static void signalhandlerConsoleStuff( int sig )`
+- function `static void signalhandlerCrash( int sig )`
+- function `time_t Sys_FileTimeStamp( FILE *fp )`
+- function `uintptr_t Sys_DLL_Load( const char *dllName )` DLL loading, the path should be a fully qualified OS path to the DLL file to be loaded
+- function `void *Sys_DLL_GetProcAddress( uintptr_t dllHandle, const char *procName )`
+- function `void Posix_Exit( int ret )`
+- function `void Posix_InitConsoleInput( void )`
+- function `void Posix_InitSignalHandlers( bool effectPreview )` also opens/creates dhewm3log.txt. or its own log, it can run beside the game
+- function `void Posix_SetExitSpawn( const char *exeName )` set the process to be spawned when we quit
+- function `void Posix_Shutdown( void )`
+- function `void Sys_DLL_Unload( uintptr_t dllHandle )`
+- function `void Sys_DebugPrintf( const char *fmt )` guaranteed to be thread-safe
+- function `void Sys_DebugVPrintf( const char *fmt, va_list arg )`
+- function `void Sys_Error( const char *error )`
+- function `void Sys_FreeClipboardData( char *data )`
+- function `void Sys_Init( void )`
+- function `void Sys_Mkdir( const char *path )`
+- function `void Sys_Printf( const char *msg )` will go to the various text consoles NOT thread safe - never use in the async paths
+- function `void Sys_Quit( void )`
+- function `void Sys_SetClipboardData( const char *string )`
+- function `void Sys_SetPhysicalWorkMemory( int minBytes, int maxBytes )` set amount of physical work memory
+- function `void Sys_ShowConsole( int visLevel, bool quitOnClose )`
+- function `void Sys_SleepUntilPrecise( double targetTimeMS )` sleep until Sys_MillisecondsPrecise() returns >= targetTimeMS aims for about 0.01ms precision (but might busy wait for the last 1.5ms or so)
+- function `void Sys_VPrintf( const char *msg, va_list arg )` low level output
+- function `void tty_Del( void )` terminal support utilities
+- function `void tty_FlushIn( void )`
+- function `void tty_Hide( void )` clear the display of the line currently edited bring cursor back to beginning of line
+- function `void tty_Left( void )`
+- function `void tty_Right( void )`
+- function `void tty_Show( void )` show the current line
+- variable `idEditField history_backup` the base edit line
+- variable `idEditField input_field`
+- variable `static FILE *consoleLog`
+- variable `static bool disableTTYinput`
+- variable `static bool tty_enabled`
+- variable `static char[1024] exit_spawn`
+- variable `static char[256] input_ret`
+- variable `static const char *[4] crashSigNames`
+- variable `static const int[4] crashSigs`
+- variable `static idStr[64] history` cycle buffer
+- variable `static int history_count` buffer fill up
+- variable `static int history_current` goes back in history
+- variable `static int history_start` current history start
+- variable `static int input_hide`
+- variable `static int set_exit`
+- variable `static size_t pauseLoopsPer5usec` set in initTime()
+- variable `static struct backtrace_state *bt_state`
+- variable `static struct termios tty_tc`
+- variable `static struct timespec first`
+- macro `#define COMMAND_HISTORY`
+- macro `#define D3_CpuPause()`
+- macro `#define D3_GETTIME_CLOCK`
+- cvar `com_pid "0"` process id
+- cvar `in_tty "1"` terminal tab-completion and history
+- method `virtual void idSysLocal::StartProcess( const char *exeName, bool quit )` if !quit, start the process asap otherwise, push it for execution at exit (i.e. let complete shutdown of the game and freeing of resources happen) NOTE: might even want to add a small delay?
+
+## neo/sys/posix/posix_net.cpp
+
+- function `static bool ReadSocket( int netSocket, netadr_t &net_from, void *data, int &size, int maxSize )`
+- function `static int IPSocket( int family, const char *net_interface, int port, netadr_t *bound_to )` family is AF_INET or AF_INET6. An IPv6 socket takes IPv6 only, IPv4 has its own.
+- function `static void got_SIGPIPE( int signum )` idTCP::Write
+- function `void Sys_InitNetworking( void )` IPv6 addresses of the network cards too
+- variable `idPort clientPort`
+- variable `idPort serverPort`
+- cvar `net_ip "localhost"` local IP address
+- cvar `net_ipv6 "1"` use IPv6 as well as IPv4
+- cvar `net_port ""` local IP port number
+- method `bool idPort::GetPacket( netadr_t &from, void *data, int &size, int maxSize )`
+- method `bool idPort::GetPacketBlocking( netadr_t &from, void *data, int &size, int maxSize, int timeout )`
+- method `bool idPort::InitForPort( int portNumber )` if the InitForPort fails, the idPort.port field will remain 0
+- method `idPort::idPort( void )` this just zeros netSocket and port
+- method `idPort::~idPort( void )`
+- method `void idPort::Close( void )`
+- method `void idPort::SendPacket( const netadr_t to, const void *data, int size )`
+- method `bool idTCP::Init( const char *host, short port )` if host is host:port, the value of port is ignored
+- method `idTCP::idTCP( void )`
+- method `idTCP::~idTCP( void )`
+- method `int idTCP::Read( void *data, int size )` returns -1 on failure (and closes socket) those are non blocking, can be used for polling there is no buffering, you are not guaranteed to Read or Write everything in a single call (specially on win32, see recv and send documentation)
+- method `int idTCP::Write( void *data, int size )`
+- method `void idTCP::Close( void )`

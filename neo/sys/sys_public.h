@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Everything the engine asks of the operating system. The code is in sys/win32, sys/posix, sys/linux and, where SDL
+	does it for all of them, in sys itself. A new function here needs a version for each platform.
+
+===============================================================================
+*/
+
 #ifndef __SYS_PUBLIC__
 #define __SYS_PUBLIC__
 
@@ -250,6 +259,7 @@ void			Sys_EndKeyboardInputEvents( void );
 int				Sys_PollMouseInputEvents( void );
 int				Sys_ReturnMouseInputEvent( const int n, int &action, int &value );
 void			Sys_EndMouseInputEvents( void );
+void			Sys_PeekMouseMotion( int &dx, int &dy );	// Code Modification - Late Look: all of it that wasn't polled yet, which stays to be polled
 
 // joystick input polling
 void			Sys_SetRumble( int device, int low, int hi );
@@ -276,6 +286,7 @@ void			Sys_ShowConsole( int visLevel, bool quitOnClose );
 
 void			Sys_Mkdir( const char *path );
 ID_TIME_T			Sys_FileTimeStamp( FILE *fp );
+bool			Sys_IsOnHardDisk( const char *path );	// Code Modification - Parallel File Reads: a drive with a moving head; false if unknown
 // NOTE: do we need to guarantee the same output on all platforms?
 const char *	Sys_TimeStampToStr( ID_TIME_T timeStamp );
 
@@ -297,13 +308,18 @@ typedef enum {
 	NA_BAD,					// an address lookup failed
 	NA_LOOPBACK,
 	NA_BROADCAST,
-	NA_IP
+	NA_IP,
+	NA_IP6				// Code Modification - Modern Multiplayer
 } netadrtype_t;
 
 typedef struct {
 	netadrtype_t	type;
 	unsigned char	ip[4];
 	unsigned short	port;
+	// Code Modification - Modern Multiplayer: IPv6
+	unsigned char	ip6[16];		// NA_IP6 only, network order
+	unsigned int	scopeId;		// network card a link local address (fe80::) belongs to, 0 = any
+	// End of Code Modification - Modern Multiplayer
 } netadr_t;
 
 #define	PORT_ANY			-1
@@ -332,6 +348,13 @@ public:
 private:
 	netadr_t	bound_to;		// interface and port
 	int			netSocket;		// OS specific socket
+	// Code Modification - Modern Multiplayer: one socket for each kind of address, both on the same port if possible
+	int			netSocket6;
+	int			port6;
+
+public:
+	int			GetPort6( void ) const { return port6; }	// 0 without IPv6
+	// End of Code Modification - Modern Multiplayer
 };
 
 class idTCP {
@@ -364,6 +387,20 @@ const char *	Sys_NetAdrToString( const netadr_t a );
 bool			Sys_IsLANAddress( const netadr_t a );
 bool			Sys_CompareNetAdrBase( const netadr_t a, const netadr_t b );
 
+// Code Modification - Modern Multiplayer: sys/net_address.cpp
+				// every address a name stands for, IPv6 first. Slow like Sys_StringToNetAdr
+int				Sys_StringToNetAdrs( const char *s, netadr_t *list, int maxAdrs, bool doDNSResolve );
+bool			Sys_CompareNetAdr( const netadr_t &a, const netadr_t &b );			// with the port
+				// one household: the same IPv4 address, or the same first 64 bits of an IPv6 one.
+				// A single machine picks freely among those 2^64 addresses, so limits have to count per household
+bool			Sys_CompareNetAdrHousehold( const netadr_t &a, const netadr_t &b );
+bool			Sys_IsPublicAddress( const netadr_t &a );	// reachable from the internet, unless something blocks it
+				// this machine's own addresses that other machines can use, without sending anything
+int				Sys_GetLocalAddresses( netadr_t *list, int maxAdrs );
+				// from the system's generator for keys. For ids and secrets an attacker must not guess
+void			Sys_RandomBytes( void *data, int size );
+// End of Code Modification - Modern Multiplayer
+
 void			Sys_InitNetworking( void );
 void			Sys_ShutdownNetworking( void );
 
@@ -392,10 +429,6 @@ typedef struct {
 
 void				Sys_CreateThread( xthread_t function, void *parms, xthreadInfo &info, const char *name );
 void				Sys_DestroyThread( xthreadInfo& info ); // sets threadHandle back to 0
-
-// find the name of the calling thread
-// if index != NULL, set the index in threads array (use -1 for "main" thread)
-const char *		Sys_GetThreadName( int *index = 0 );
 
 extern void Sys_InitThreads();
 extern void Sys_ShutdownThreads();

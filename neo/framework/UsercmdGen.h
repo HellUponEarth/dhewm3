@@ -114,6 +114,13 @@ typedef enum {
 
 const int MAX_BUFFERED_USERCMD = 64;
 
+// Code Modification - Late Look: how far the mouse has turned the view since the program started
+typedef struct mouseLook_s {
+	double				pitch, yaw;				// degrees
+	double				time;					// Sys_MillisecondsPrecise() when the mouse was read
+} mouseLook_t;
+// End of Code Modification - Late Look
+
 class idUsercmdGen {
 public:
 	virtual				~idUsercmdGen( void ) {}
@@ -163,6 +170,15 @@ public:
 
 	// Directly sample a usercmd.
 	virtual usercmd_t	GetDirectUsercmd( void ) = 0;
+
+	// Code Modification - Late Look
+	// What the mouse has added to the view angles in all commands so far.
+	virtual void		CommandLook( mouseLook_t &look ) = 0;
+
+	// The same with everything the mouse did since then; the next command still gets that movement. Returns false if the
+	// mouse doesn't simply turn the view right now.
+	virtual bool		LateLook( mouseLook_t &look ) = 0;
+	// End of Code Modification - Late Look
 };
 
 extern idUsercmdGen	*usercmdGen;

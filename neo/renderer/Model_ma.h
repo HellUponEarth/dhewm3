@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads Maya ASCII files (.ma): MA_Load returns everything the file has, idRenderModelStatic::ConvertMAToModelSurfaces makes a
+	model of it. New Maya node: MA_ParseCreateNode in Model_ma.cpp.
+
+===============================================================================
+*/
+
 #ifndef __MODEL_MA_H__
 #define __MODEL_MA_H__
 

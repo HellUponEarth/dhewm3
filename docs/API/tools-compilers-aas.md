@@ -1,0 +1,754 @@
+# tools-compilers-aas
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/tools/compilers/aas/AASBuild.cpp
+
+- function `bool ExpandedChopAllowed( idBrush *b1, idBrush *b2 )`
+- function `bool ExpandedMergeAllowed( idBrush *b1, idBrush *b2 )`
+- function `bool MergeAllowed( idBrush *b1, idBrush *b2 )`
+- function `int ParseOptions( const idCmdArgs &args, idAASSettings &settings )`
+- function `static int AddPatchBrush( idBrushList &brushList, const idFixedWinding &w, const idPlane &plane, int contents, const idVec3 &origin, const idMat3 &axis, int entityNum, int primitiveNum )` One flat piece of a patch. Returns 0 if it is degenerate, else 1.
+- function `void RunAASDir_f( const idCmdArgs &args )`
+- function `void RunAAS_f( const idCmdArgs &args )` AAS file compiler
+- function `void RunReach_f( const idCmdArgs &args )`
+- macro `#define BFL_PATCH`
+- method `bool idAASBuild::Build( const idStr &fileName, const idAASSettings *settings )`
+- method `bool idAASBuild::BuildReachability( const idStr &fileName, const idAASSettings *settings )`
+- method `bool idAASBuild::CheckForEntities( const idMapFile *mapFile, idStrList &entityClassNames ) const`
+- method `bool idAASBuild::ChoppedAwayByProcBSP( int nodeNum, idFixedWinding *w, const idVec3 &normal, const idVec3 &origin, const float radius )`
+- method `bool idAASBuild::LoadProcBSP( const char *name, time_t minFileTime )`
+- method `idAASBuild::idAASBuild( void )`
+- method `idAASBuild::~idAASBuild( void )`
+- method `idBrushList idAASBuild::AddBrushesForMapBrush( const idMapBrush *mapBrush, const idVec3 &origin, const idMat3 &axis, int entityNum, int primitiveNum, idBrushList brushList )` idAASBuild::AddBrushForMapBrush
+- method `idBrushList idAASBuild::AddBrushesForMapEntity( const idMapEntity *mapEnt, int entityNum, idBrushList brushList )`
+- method `idBrushList idAASBuild::AddBrushesForMapFile( const idMapFile *mapFile, idBrushList brushList )`
+- method `idBrushList idAASBuild::AddBrushesForMapPatch( const idMapPatch *mapPatch, const idVec3 &origin, const idMat3 &axis, int entityNum, int primitiveNum, idBrushList brushList )` idAASBuild::AddBrushesForPatch
+- method `int idAASBuild::ContentsForAAS( int contents )`
+- method `void idAASBuild::ChangeMultipleBoundingBoxContents_r( idBrushBSPNode *node, int mask )` idAASBuild::ChangeMultipleBoundingBoxContents
+- method `void idAASBuild::ClipBrushSidesWithProcBSP( idBrushList &brushList )`
+- method `void idAASBuild::DeleteProcBSP( void )`
+- method `void idAASBuild::ParseProcNodes( idLexer *src )`
+- method `void idAASBuild::Shutdown( void )`
+
+## neo/tools/compilers/aas/AASBuild_file.cpp
+
+- typedef `typedef struct sizeEstimate_s sizeEstimate_t` idAASBuild::GetSizeEstimate_r
+- variable `idBounds aas_vertexBounds`
+- variable `idHashIndex *aas_edgeHash`
+- variable `idHashIndex *aas_vertexHash`
+- variable `int aas_vertexShift`
+- macro `#define AAS_PLANE_DIST_EPSILON`
+- macro `#define AAS_PLANE_NORMAL_EPSILON`
+- macro `#define EDGE_HASH_SIZE`
+- macro `#define INTEGRAL_EPSILON`
+- macro `#define VERTEX_EPSILON`
+- macro `#define VERTEX_HASH_BOXSIZE` must be power of 2
+- macro `#define VERTEX_HASH_SIZE`
+- method `bool idAASBuild::GetAreaForLeafNode( idBrushBSPNode *node, int *areaNum )`
+- method `bool idAASBuild::GetEdge( const idVec3 &v1, const idVec3 &v2, int *edgeNum, int v1num )`
+- method `bool idAASBuild::GetFaceForPortal( idBrushBSPPortal *portal, int side, int *faceNum )`
+- method `bool idAASBuild::GetVertex( const idVec3 &v, int *vertexNum )`
+- method `bool idAASBuild::StoreFile( const idBrushBSP &bsp )`
+- method `int idAASBuild::HashVec( const idVec3 &vec )`
+- method `int idAASBuild::StoreTree_r( idBrushBSPNode *node )`
+- method `void idAASBuild::ClearHash( const idBounds &bounds )`
+- method `void idAASBuild::GetSizeEstimate_r( idBrushBSPNode *parent, idBrushBSPNode *node, struct sizeEstimate_s &size )`
+- method `void idAASBuild::SetSizeEstimate( const idBrushBSP &bsp, idAASFileLocal *file )`
+- method `void idAASBuild::SetupHash( void )`
+- method `void idAASBuild::ShutdownHash( void )`
+- struct `struct sizeEstimate_s` idAASBuild::GetSizeEstimate_r
+- member `int sizeEstimate_s::numAreas`
+- member `int sizeEstimate_s::numEdgeIndexes`
+- member `int sizeEstimate_s::numFaceIndexes`
+- member `int sizeEstimate_s::numNodes`
+
+## neo/tools/compilers/aas/AASBuild_gravity.cpp
+
+- macro `#define FACE_CHECKED` idAASBuild::GravSubdivLeafNode
+- macro `#define GRAVSUBDIV_EPSILON` idAASBuild::GravSubdivLeafNode
+- method `bool idAASBuild::PortalIsGap( idBrushBSPPortal *portal, int side )`
+- method `void idAASBuild::GravSubdivLeafNode( idBrushBSPNode *node )`
+- method `void idAASBuild::GravSubdiv_r( idBrushBSPNode *node )`
+- method `void idAASBuild::GravitationalSubdivision( idBrushBSP &bsp )`
+- method `void idAASBuild::SetPortalFlags_r( idBrushBSPNode *node )`
+
+## neo/tools/compilers/aas/AASBuild_ledge.cpp
+
+- macro `#define LEDGE_EPSILON`
+- method `bool idAASBuild::IsLedgeSide_r( idBrushBSPNode *node, idFixedWinding *w, const idPlane &plane, const idVec3 &normal, const idVec3 &origin, const float radius )`
+- method `void idAASBuild::AddLedge( const idVec3 &v1, const idVec3 &v2, idBrushBSPNode *node )`
+- method `void idAASBuild::FindLeafNodeLedges( idBrushBSPNode *root, idBrushBSPNode *node )`
+- method `void idAASBuild::FindLedges_r( idBrushBSPNode *root, idBrushBSPNode *node )`
+- method `void idAASBuild::LedgeSubdiv( idBrushBSPNode *root )`
+- method `void idAASBuild::LedgeSubdivFlood_r( idBrushBSPNode *node, const idLedge *ledge )`
+- method `void idAASBuild::LedgeSubdivLeafNodes_r( idBrushBSPNode *node, const idLedge *ledge )` The node the ledge was originally part of might be split by other ledges. Here we recurse down the tree from the original node to find all the new leaf nodes the ledge might be part of.
+- method `void idAASBuild::LedgeSubdivision( idBrushBSP &bsp )` NOTE: this assumes the bounding box is higher than the maximum step height only ledges with vertical sides are considered
+- method `void idAASBuild::WriteLedgeMap( const idStr &fileName, const idStr &ext )`
+- method `bool idLedge::PointBetweenBounds( const idVec3 &v ) const`
+- method `idLedge::idLedge( const idVec3 &v1, const idVec3 &v2, const idVec3 &gravityDir, idBrushBSPNode *n )`
+- method `idLedge::idLedge( void )`
+- method `idWinding *idLedge::ChopWinding( const idWinding *winding ) const`
+- method `void idLedge::AddPoint( const idVec3 &v )`
+- method `void idLedge::CreateBevels( const idVec3 &gravityDir )` NOTE: this assumes the gravity is vertical
+- method `void idLedge::Expand( const idBounds &bounds, float maxStepHeight )`
+
+## neo/tools/compilers/aas/AASBuild_local.h
+
+- typedef `typedef struct aasProcNode_s aasProcNode_t`
+- struct `struct aasProcNode_s`
+- member `idPlane aasProcNode_s::plane`
+- member `int[2] aasProcNode_s::children` negative numbers are (-1 - areaNumber), 0 = solid
+- class `class idAASBuild`
+- member `aasProcNode_t *idAASBuild::procNodes`
+- member `const idAASSettings *idAASBuild::aasSettings`
+- member `idAASFileLocal *idAASBuild::file`
+- member `idBrushMap *idAASBuild::ledgeMap`
+- member `idList<idLedge> idAASBuild::ledgeList`
+- member `int idAASBuild::numGravitationalSubdivisions`
+- member `int idAASBuild::numLedgeSubdivisions`
+- member `int idAASBuild::numMergedLeafNodes`
+- member `int idAASBuild::numProcNodes`
+- class `class idLedge`
+- member `idBrushBSPNode *idLedge::node`
+- member `idPlane[8] idLedge::planes`
+- member `idVec3 idLedge::end`
+- member `idVec3 idLedge::start`
+- member `int idLedge::numExpandedPlanes`
+- member `int idLedge::numPlanes`
+- member `int idLedge::numSplitPlanes`
+
+## neo/tools/compilers/aas/AASBuild_merge.cpp
+
+- method `bool idAASBuild::AllGapsLeadToOtherNode( idBrushBSPNode *nodeWithGaps, idBrushBSPNode *otherNode )`
+- method `bool idAASBuild::MergeWithAdjacentLeafNodes( idBrushBSP &bsp, idBrushBSPNode *node )`
+- method `void idAASBuild::MergeLeafNodes( idBrushBSP &bsp )`
+- method `void idAASBuild::MergeLeafNodes_r( idBrushBSP &bsp, idBrushBSPNode *node )`
+
+## neo/tools/compilers/aas/AASCluster.cpp
+
+- method `bool idAASCluster::Build( idAASFileLocal *file )`
+- method `bool idAASCluster::FindClusters( void )`
+- method `bool idAASCluster::FloodClusterAreas_r( int areaNum, int clusterNum )`
+- method `bool idAASCluster::TestPortals( void )`
+- method `bool idAASCluster::UpdatePortal( int areaNum, int clusterNum )`
+- method `void idAASCluster::CreatePortals( void )`
+- method `void idAASCluster::NumberClusterAreas( int clusterNum )`
+- method `void idAASCluster::RemoveAreaClusterNumbers( void )`
+- method `void idAASCluster::RemoveInvalidPortals( void )`
+
+## neo/tools/compilers/aas/AASCluster.h
+
+- class `class idAASCluster` Area Clustering
+- method `void idAASCluster::ReportEfficiency( void )`
+- member `bool idAASCluster::noFaceFlood`
+- member `idAASFileLocal *idAASCluster::file`
+
+## neo/tools/compilers/aas/AASFile.cpp
+
+- function `bool Reachability_Read( idLexer &src, idReachability *reach )`
+- function `bool Reachability_Special_Read( idLexer &src, idReachability_Special *reach )`
+- function `bool Reachability_Special_Write( idFile *fp, idReachability_Special *reach )`
+- function `bool Reachability_Write( idFile *fp, idReachability *reach )`
+- macro `#define AAS_EDGE_GRANULARITY`
+- macro `#define AAS_INDEX_GRANULARITY` idAASFileLocal
+- macro `#define AAS_LIST_GRANULARITY` idAASFileLocal
+- macro `#define AAS_PLANE_GRANULARITY`
+- macro `#define AAS_VERTEX_GRANULARITY`
+- method `bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC )`
+- method `bool idAASFileLocal::ParseAreas( idLexer &src )`
+- method `bool idAASFileLocal::ParseClusters( idLexer &src )`
+- method `bool idAASFileLocal::ParseEdges( idLexer &src )`
+- method `bool idAASFileLocal::ParseFaces( idLexer &src )`
+- method `bool idAASFileLocal::ParseFeatures( idLexer &src )` "features &lt;count> { &lt;index> ( flags height nx ny x y z ) }"
+- method `bool idAASFileLocal::ParseIndex( idLexer &src, idList<aasIndex_t> &indexes )`
+- method `bool idAASFileLocal::ParseNodes( idLexer &src )`
+- method `bool idAASFileLocal::ParsePlanes( idLexer &src )`
+- method `bool idAASFileLocal::ParsePortals( idLexer &src )`
+- method `bool idAASFileLocal::ParseReachabilities( idLexer &src, int areaNum )`
+- method `bool idAASFileLocal::ParseVertices( idLexer &src )`
+- method `bool idAASFileLocal::Write( const idStr &fileName, unsigned int mapFileCRC )`
+- method `idAASFileLocal::idAASFileLocal( void )`
+- method `idAASFileLocal::~idAASFileLocal( void )`
+- method `int idAASFileLocal::MemorySize( void ) const`
+- method `int idAASFileLocal::NumReachabilities( void ) const`
+- method `virtual void idAASFileLocal::PrintInfo( void ) const`
+- method `void idAASFileLocal::Clear( void )`
+- method `void idAASFileLocal::DeleteClusters( void )`
+- method `void idAASFileLocal::DeleteReachabilities( void )`
+- method `void idAASFileLocal::FinishAreas( void )`
+- method `void idAASFileLocal::LinkReversedReachability( void )`
+- method `void idAASFileLocal::ReportRoutingEfficiency( void ) const`
+- method `bool idAASSettings::FromDict( const char *name, const idDict *dict )`
+- method `bool idAASSettings::FromParser( idLexer &src )`
+- method `bool idAASSettings::ParseBBoxes( idLexer &src )`
+- method `bool idAASSettings::ParseBool( idLexer &src, bool &b )`
+- method `bool idAASSettings::ParseFloat( idLexer &src, float &f )`
+- method `bool idAASSettings::ParseInt( idLexer &src, int &i )`
+- method `bool idAASSettings::ParseVector( idLexer &src, idVec3 &vec )`
+- method `bool idAASSettings::ValidEntity( const char *classname ) const`
+- method `bool idAASSettings::ValidForBounds( const idBounds &bounds ) const`
+- method `bool idAASSettings::WriteToFile( idFile *fp ) const`
+- method `idAASSettings::idAASSettings( void )`
+- method `void idReachability::CopyBase( idReachability &reach )`
+
+## neo/tools/compilers/aas/AASFile.h
+
+- typedef `typedef idVec3 aasVertex_t` vertex
+- typedef `typedef int aasIndex_t` index
+- typedef `typedef struct aasAreaExtra_s aasAreaExtra_t` what Quake 4 adds to an area, idAASFile::GetAreaExtra(). Kept out of aasArea_t: the inline functions of idAASFile are compiled into game libraries, and a library that was built for dhewm3 walks through the areas with the original size of that struct.
+- typedef `typedef struct aasArea_s aasArea_t` area with a boundary of faces
+- typedef `typedef struct aasCluster_s aasCluster_t` cluster
+- typedef `typedef struct aasEdge_s aasEdge_t` edge
+- typedef `typedef struct aasFace_s aasFace_t` area boundary face
+- typedef `typedef struct aasFeature_s aasFeature_t` Quake 4 AAS files (version 1.08) carry tactical features, spots an AI can use for cover or to look/shoot over something. Read from the file format: features &lt;count> { &lt;index> ( &lt;flags> &lt;height> &lt;normal x> &lt;normal y> &lt;x> &lt;y> &lt;z> ) } with the normal stored as two bytes (0..254, 127 = 0) in the horizontal plane.
+- typedef `typedef struct aasNode_s aasNode_t` nodes of the bsp tree
+- typedef `typedef struct aasPortal_s aasPortal_t` cluster portal
+- typedef `typedef struct aasTrace_s aasTrace_t` trace through the world
+- macro `#define AAS_FILEID` AAS File
+- macro `#define AAS_FILEVERSION` AAS File
+- macro `#define AREACONTENTS_BBOX_BIT` bits for different bboxes
+- macro `#define AREACONTENTS_CLUSTERPORTAL` area is a cluster portal
+- macro `#define AREACONTENTS_OBSTACLE` area contains (part of) a dynamic obstacle
+- macro `#define AREACONTENTS_SOLID` area contents flags solid, not a valid area
+- macro `#define AREACONTENTS_TELEPORTER` area contains (part of) a teleporter trigger
+- macro `#define AREACONTENTS_WATER` area contains water
+- macro `#define AREA_CROUCH` AI cannot walk but can only crouch in this area
+- macro `#define AREA_FLOOR` area flags AI can stand on the floor in this area
+- macro `#define AREA_GAP` area has a gap
+- macro `#define AREA_LADDER` area contains one or more ladder faces
+- macro `#define AREA_LEDGE` if entered the AI bbox partly floats above a ledge
+- macro `#define AREA_LIQUID` area contains a liquid
+- macro `#define AREA_REACHABLE_FLY` area is reachable by flying
+- macro `#define AREA_REACHABLE_WALK` area is reachable by walking or swimming
+- macro `#define FACE_FLOOR` standing on floor when on this face
+- macro `#define FACE_LADDER` ladder surface
+- macro `#define FACE_LIQUID` face seperating two areas with liquid
+- macro `#define FACE_LIQUIDSURFACE` face seperating liquid and air
+- macro `#define FACE_SOLID` face flags solid at the other side
+- macro `#define MAX_AAS_BOUNDING_BOXES`
+- macro `#define MAX_AAS_TREE_DEPTH`
+- macro `#define MAX_REACH_PER_AREA` FIXME: SteelStorm2 has this increased to 512
+- macro `#define TFL_AIR` travel through air
+- macro `#define TFL_BARRIERJUMP` jumping onto a barrier
+- macro `#define TFL_CROUCH` crouching
+- macro `#define TFL_ELEVATOR` travel by elevator
+- macro `#define TFL_FLY` fly
+- macro `#define TFL_INVALID` travel flags not valid
+- macro `#define TFL_JUMP` jumping
+- macro `#define TFL_LADDER` climbing a ladder
+- macro `#define TFL_SPECIAL` special
+- macro `#define TFL_SWIM` swimming
+- macro `#define TFL_TELEPORT` teleportation
+- macro `#define TFL_WALK` walking
+- macro `#define TFL_WALKOFFLEDGE` walking of a ledge
+- macro `#define TFL_WATER` travel through water
+- macro `#define TFL_WATERJUMP` jump out of the water
+- struct `struct aasAreaExtra_s` what Quake 4 adds to an area, idAASFile::GetAreaExtra(). Kept out of aasArea_t: the inline functions of idAASFile are compiled into game libraries, and a library that was built for dhewm3 walks through the areas with the original size of that struct.
+- member `float aasAreaExtra_s::ceiling` top of the area volume (bounds[1].z), filled at load for every file
+- member `int aasAreaExtra_s::firstFeature` tactical features in this area (version 1.08 files), indexes into the feature index; both 0 for Doom 3 files
+- member `int aasAreaExtra_s::numFeatures`
+- member `struct aasMarker_s *aasAreaExtra_s::firstMarker` head of a list the Quake 4 game keeps per area (obstacle avoidance); the engine never reads it
+- struct `struct aasArea_s` area with a boundary of faces
+- member `idBounds aasArea_s::bounds` bounds of the area
+- member `idReachability *aasArea_s::reach` reachabilities that start from this area
+- member `idReachability *aasArea_s::rev_reach` reachabilities that lead to this area
+- member `idVec3 aasArea_s::center` center of the area an AI can move towards
+- member `int aasArea_s::firstFace` first face in the face index used for the boundary of the area
+- member `int aasArea_s::numFaces` number of faces used for the boundary of the area
+- member `int aasArea_s::travelFlags` travel flags for traveling through this area
+- member `short aasArea_s::cluster` cluster the area belongs to, if negative it's a portal
+- member `short aasArea_s::clusterAreaNum` number of the area in the cluster
+- member `unsigned short aasArea_s::contents` contents of the area
+- member `unsigned short aasArea_s::flags` several area flags
+- struct `struct aasCluster_s` cluster
+- member `int aasCluster_s::firstPortal` first cluster portal in the index
+- member `int aasCluster_s::numAreas` number of areas in the cluster
+- member `int aasCluster_s::numPortals` number of cluster portals
+- member `int aasCluster_s::numReachableAreas` number of areas with reachabilities
+- struct `struct aasEdge_s` edge
+- member `int[2] aasEdge_s::vertexNum` numbers of the vertexes of this edge
+- struct `struct aasFace_s` area boundary face
+- member `int aasFace_s::firstEdge` first edge in the edge index
+- member `int aasFace_s::numEdges` number of edges in the boundary of the face
+- member `short[2] aasFace_s::areas` area at the front and back of this face
+- member `unsigned short aasFace_s::flags` face flags
+- member `unsigned short aasFace_s::planeNum` number of the plane this face is on
+- struct `struct aasFeature_s` Quake 4 AAS files (version 1.08) carry tactical features, spots an AI can use for cover or to look/shoot over something. Read from the file format: features &lt;count> { &lt;index> ( &lt;flags> &lt;height> &lt;normal x> &lt;normal y> &lt;x> &lt;y> &lt;z> ) } with the normal stored as two bytes (0..254, 127 = 0) in the horizontal plane.
+- method `idVec3 aasFeature_s::Normal( void ) const`
+- method `idVec3 aasFeature_s::Origin( void ) const`
+- member `float aasFeature_s::weight` scratch score the Quake 4 game writes while picking cover, not in the file
+- member `short aasFeature_s::x`
+- member `short aasFeature_s::y`
+- member `short aasFeature_s::z`
+- member `unsigned char aasFeature_s::height`
+- member `unsigned char aasFeature_s::normalx`
+- member `unsigned char aasFeature_s::normaly`
+- member `unsigned short aasFeature_s::flags`
+- struct `struct aasNode_s` nodes of the bsp tree
+- member `int[2] aasNode_s::children` child nodes, zero is solid, negative is -(area number)
+- member `unsigned short aasNode_s::planeNum` number of the plane that splits the subspace at this node
+- struct `struct aasPortal_s` cluster portal
+- member `short aasPortal_s::areaNum` number of the area that is the actual portal
+- member `short[2] aasPortal_s::clusterAreaNum` number of this portal area in the front and back cluster
+- member `short[2] aasPortal_s::clusters` number of cluster at the front and back of the portal
+- member `unsigned short aasPortal_s::maxAreaTravelTime` maximum travel time through the portal area
+- struct `struct aasTrace_s` trace through the world
+- method `aasTrace_s::aasTrace_s( void )`
+- member `float aasTrace_s::fraction` output fraction of trace completed
+- member `idVec3 *aasTrace_s::points` points where the trace entered each new area
+- member `idVec3 aasTrace_s::endpos` end position of trace
+- member `int *aasTrace_s::areas` array to store areas the trace went through
+- member `int aasTrace_s::blockingAreaNum` area that could not be entered
+- member `int aasTrace_s::flags` parameters areas with these flags block the trace
+- member `int aasTrace_s::getOutOfSolid` trace out of solid if the trace starts in solid
+- member `int aasTrace_s::lastAreaNum` number of last area the trace went through
+- member `int aasTrace_s::maxAreas` size of the 'areas' array
+- member `int aasTrace_s::numAreas` number of areas the trace went through
+- member `int aasTrace_s::planeNum` plane hit
+- member `int aasTrace_s::travelFlags` areas with these travel flags block the trace
+- class `class idAASFile` - when a node child is a solid leaf the node child number is zero - two adjacent areas (sharing a plane at opposite sides) share a face this face is a portal between the areas - when an area uses a face from the faceindex with a positive index then the face plane normal points into the area - the face edges are stored counter clockwise using the edgeindex - two adjacent convex areas (sharing a ...
+- method `aasAreaExtra_t &idAASFile::GetAreaExtra( int index )` tactical features of Quake 4 AAS files (none in Doom 3 files)
+- method `const aasAreaExtra_t &idAASFile::GetAreaExtra( int index ) const`
+- method `const aasArea_t &idAASFile::GetArea( int index )`
+- method `const aasCluster_t &idAASFile::GetCluster( int index ) const`
+- method `const aasEdge_t &idAASFile::GetEdge( int index ) const`
+- method `const aasFace_t &idAASFile::GetFace( int index ) const`
+- method `const aasFeature_t &idAASFile::GetFeature( int index ) const`
+- method `const aasIndex_t &idAASFile::GetEdgeIndex( int index ) const`
+- method `const aasIndex_t &idAASFile::GetFaceIndex( int index ) const`
+- method `const aasIndex_t &idAASFile::GetFeatureIndex( int index ) const`
+- method `const aasIndex_t &idAASFile::GetPortalIndex( int index ) const`
+- method `const aasNode_t &idAASFile::GetNode( int index ) const`
+- method `const aasPortal_t &idAASFile::GetPortal( int index )`
+- method `const aasVertex_t &idAASFile::GetVertex( int index ) const`
+- method `const char *idAASFile::GetName( void ) const`
+- method `const idAASSettings &idAASFile::GetSettings( void ) const`
+- method `const idPlane &idAASFile::GetPlane( int index ) const`
+- method `idAASFile::~idAASFile( void )`
+- method `int idAASFile::GetNumAreas( void ) const`
+- method `int idAASFile::GetNumClusters( void ) const`
+- method `int idAASFile::GetNumEdgeIndexes( void ) const`
+- method `int idAASFile::GetNumEdges( void ) const`
+- method `int idAASFile::GetNumFaceIndexes( void ) const`
+- method `int idAASFile::GetNumFaces( void ) const`
+- method `int idAASFile::GetNumFeatureIndexes( void ) const`
+- method `int idAASFile::GetNumFeatures( void ) const`
+- method `int idAASFile::GetNumNodes( void ) const`
+- method `int idAASFile::GetNumPlanes( void ) const`
+- method `int idAASFile::GetNumPortalIndexes( void ) const`
+- method `int idAASFile::GetNumPortals( void ) const`
+- method `int idAASFile::GetNumVertices( void ) const`
+- method `unsigned int idAASFile::GetCRC( void ) const`
+- method `virtual bool idAASFile::Trace( aasTrace_t &trace, const idVec3 &start, const idVec3 &end ) const`
+- method `virtual idBounds idAASFile::AreaBounds( int areaNum ) const`
+- method `virtual idBounds idAASFile::EdgeBounds( int edgeNum ) const`
+- method `virtual idBounds idAASFile::FaceBounds( int faceNum ) const`
+- method `virtual idVec3 idAASFile::AreaCenter( int areaNum ) const`
+- method `virtual idVec3 idAASFile::EdgeCenter( int edgeNum ) const`
+- method `virtual idVec3 idAASFile::FaceCenter( int faceNum ) const`
+- method `virtual int idAASFile::BoundsReachableAreaNum( const idBounds &bounds, const int areaFlags, const int excludeTravelFlags ) const`
+- method `virtual int idAASFile::PointAreaNum( const idVec3 &origin ) const`
+- method `virtual int idAASFile::PointReachableAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags, const int excludeTravelFlags ) const`
+- method `virtual void idAASFile::PrintInfo( void ) const`
+- method `virtual void idAASFile::PushPointIntoAreaNum( int areaNum, idVec3 &point ) const`
+- method `void idAASFile::RemoveAreaTravelFlag( int index, int flag )`
+- method `void idAASFile::SetAreaTravelFlag( int index, int flag )`
+- method `void idAASFile::SetPortalMaxTravelTime( int index, int time )`
+- member `idAASSettings idAASFile::settings`
+- member `idList<aasAreaExtra_t> idAASFile::areaExtras` one for each of areas
+- member `idList<aasArea_t> idAASFile::areas`
+- member `idList<aasCluster_t> idAASFile::clusters`
+- member `idList<aasEdge_t> idAASFile::edges`
+- member `idList<aasFace_t> idAASFile::faces`
+- member `idList<aasFeature_t> idAASFile::features` appended so earlier members keep their offsets
+- member `idList<aasIndex_t> idAASFile::edgeIndex`
+- member `idList<aasIndex_t> idAASFile::faceIndex`
+- member `idList<aasIndex_t> idAASFile::featureIndex`
+- member `idList<aasIndex_t> idAASFile::portalIndex`
+- member `idList<aasNode_t> idAASFile::nodes`
+- member `idList<aasPortal_t> idAASFile::portals`
+- member `idList<aasVertex_t> idAASFile::vertices`
+- member `idPlaneSet idAASFile::planeList`
+- member `idStr idAASFile::name`
+- member `unsigned int idAASFile::crc`
+- class `class idAASSettings` settings
+- member `bool idAASSettings::allowFlyReachabilities`
+- member `bool idAASSettings::allowSwimReachabilities`
+- member `bool idAASSettings::generateTacticalFeatures` Quake 4 setting
+- member `bool idAASSettings::noOptimize`
+- member `bool idAASSettings::playerFlood`
+- member `bool idAASSettings::usePatches`
+- member `bool idAASSettings::writeBrushMap`
+- member `float idAASSettings::gravityValue`
+- member `float idAASSettings::maxBarrierHeight`
+- member `float idAASSettings::maxFallHeight`
+- member `float idAASSettings::maxStepHeight`
+- member `float idAASSettings::maxWaterJumpHeight`
+- member `float idAASSettings::minFloorCos`
+- member `idBounds[4] idAASSettings::boundingBoxes`
+- member `idStr idAASSettings::fileExtension`
+- member `idVec3 idAASSettings::gravity` physics settings
+- member `idVec3 idAASSettings::gravityDir`
+- member `idVec3 idAASSettings::invGravityDir`
+- member `int idAASSettings::numBoundingBoxes` collision settings
+- member `int idAASSettings::tt_barrierJump` fixed travel times
+- member `int idAASSettings::tt_startCrouching`
+- member `int idAASSettings::tt_startWalkOffLedge`
+- member `int idAASSettings::tt_waterJump`
+- class `class idReachability` reachability to another area
+- member `byte idReachability::disableCount` number of times this reachability has been disabled
+- member `byte idReachability::number` reachability number within the fromAreaNum (must be &lt; 256)
+- member `idReachability *idReachability::next` next reachability in list
+- member `idReachability *idReachability::rev_next` next reachability in reversed list
+- member `idVec3 idReachability::end` end point of inter area movement
+- member `idVec3 idReachability::start` start point of inter area movement
+- member `int idReachability::edgeNum` edge crossed by this reachability
+- member `int idReachability::travelType` type of travel required to get to the area
+- member `short idReachability::fromAreaNum` number of area the reachability starts
+- member `short idReachability::toAreaNum` number of the reachable area
+- member `unsigned short *idReachability::areaTravelTimes` travel times within the fromAreaNum from reachabilities that lead towards this area
+- member `unsigned short idReachability::travelTime` travel time of the inter area movement
+- class `class idReachability_BarrierJump : idReachability`
+- class `class idReachability_Fly : idReachability`
+- class `class idReachability_Special : idReachability`
+- member `idDict idReachability_Special::dict`
+- class `class idReachability_Swim : idReachability`
+- class `class idReachability_Walk : idReachability`
+- class `class idReachability_WalkOffLedge : idReachability`
+- class `class idReachability_WaterJump : idReachability`
+
+## neo/tools/compilers/aas/AASFileManager.cpp
+
+- variable `idAASFileManagerLocal AASFileManagerLocal`
+- class `class idAASFileManagerLocal : idAASFileManager` AAS File Manager
+- method `idAASFileManagerLocal::~idAASFileManagerLocal( void )`
+- method `virtual idAASFile *idAASFileManagerLocal::LoadAAS( const char *fileName, unsigned int mapFileCRC )`
+- method `virtual void idAASFileManagerLocal::FreeAAS( idAASFile *file )`
+
+## neo/tools/compilers/aas/AASFileManager.h
+
+- variable `idAASFileManager *AASFileManager`
+- class `class idAASFileManager` AAS File Manager
+- method `idAASFileManager::~idAASFileManager( void )`
+- method `virtual idAASFile *idAASFileManager::LoadAAS( const char *fileName, unsigned int mapFileCRC )`
+- method `virtual void idAASFileManager::FreeAAS( idAASFile *file )`
+
+## neo/tools/compilers/aas/AASFile_local.h
+
+- class `class idAASFileLocal : idAASFile` AAS File Local
+- member `bool idAASFileLocal::fileHasFeatures` version 1.08 file
+
+## neo/tools/compilers/aas/AASFile_optimize.cpp
+
+- method `void idAASFileLocal::Optimize( void )`
+
+## neo/tools/compilers/aas/AASFile_sample.cpp
+
+- typedef `typedef struct aasTraceStack_s aasTraceStack_t` idAASFileLocal::Trace
+- macro `#define TRACEPLANE_EPSILON` idAASFileLocal::Trace
+- struct `struct aasTraceStack_s` idAASFileLocal::Trace
+- member `idVec3 aasTraceStack_s::end`
+- member `idVec3 aasTraceStack_s::start`
+- member `int aasTraceStack_s::nodeNum`
+- member `int aasTraceStack_s::planeNum`
+- method `idVec3 idAASFileLocal::AreaReachableGoal( int areaNum ) const`
+- method `int idAASFileLocal::AreaContentsTravelFlags( int areaNum ) const`
+- method `int idAASFileLocal::BoundsReachableAreaNum_r( int nodeNum, const idBounds &bounds, const int areaFlags, const int excludeTravelFlags ) const`
+- method `int idAASFileLocal::MaxTreeDepth( void ) const`
+- method `virtual bool idAASFileLocal::Trace( aasTrace_t &trace, const idVec3 &start, const idVec3 &end ) const`
+- method `virtual idBounds idAASFileLocal::AreaBounds( int areaNum ) const`
+- method `virtual idBounds idAASFileLocal::EdgeBounds( int edgeNum ) const`
+- method `virtual idBounds idAASFileLocal::FaceBounds( int faceNum ) const`
+- method `virtual idVec3 idAASFileLocal::AreaCenter( int areaNum ) const`
+- method `virtual idVec3 idAASFileLocal::EdgeCenter( int edgeNum ) const`
+- method `virtual idVec3 idAASFileLocal::FaceCenter( int faceNum ) const`
+- method `virtual int idAASFileLocal::BoundsReachableAreaNum( const idBounds &bounds, const int areaFlags, const int excludeTravelFlags ) const`
+- method `virtual int idAASFileLocal::PointAreaNum( const idVec3 &origin ) const`
+- method `virtual int idAASFileLocal::PointReachableAreaNum( const idVec3 &origin, const idBounds &searchBounds, const int areaFlags, const int excludeTravelFlags ) const`
+- method `virtual void idAASFileLocal::PushPointIntoAreaNum( int areaNum, idVec3 &point ) const`
+- method `void idAASFileLocal::MaxTreeDepth_r( int nodeNum, int &depth, int &maxDepth ) const`
+
+## neo/tools/compilers/aas/AASReach.cpp
+
+- macro `#define INSIDEUNITS`
+- macro `#define INSIDEUNITS_FLYEND`
+- macro `#define INSIDEUNITS_SWIMEND`
+- macro `#define INSIDEUNITS_WALKEND`
+- macro `#define INSIDEUNITS_WALKSTART`
+- macro `#define INSIDEUNITS_WATERJUMP`
+- method `bool idAASReach::AreaHasFloor( int areaNum )`
+- method `bool idAASReach::AreaIsClusterPortal( int areaNum )`
+- method `bool idAASReach::Build( const idMapFile *mapFile, idAASFileLocal *file )`
+- method `bool idAASReach::CanSwimInArea( int areaNum )`
+- method `bool idAASReach::ReachabilityExists( int fromAreaNum, int toAreaNum )`
+- method `bool idAASReach::Reachability_Step_Barrier_WaterJump_WalkOffLedge( int fromAreaNum, int toAreaNum )`
+- method `void idAASReach::AddReachabilityToArea( idReachability *reach, int areaNum )`
+- method `void idAASReach::FlagReachableAreas( idAASFileLocal *file )`
+- method `void idAASReach::Reachability_EqualFloorHeight( int areaNum )`
+- method `void idAASReach::Reachability_Fly( int areaNum )`
+- method `void idAASReach::Reachability_Swim( int areaNum )`
+
+## neo/tools/compilers/aas/AASReach.h
+
+- class `class idAASReach` Reachabilities
+- member `bool idAASReach::allowFlyReachabilities`
+- member `bool idAASReach::allowSwimReachabilities`
+- member `const idMapFile *idAASReach::mapFile`
+- member `idAASFileLocal *idAASReach::file`
+- member `int idAASReach::numReachabilities`
+
+## neo/tools/compilers/aas/Brush.cpp
+
+- function `void DisplayRealTimeString( const char *string )`
+- macro `#define BRUSH_BEVEL_EPSILON` idBrush::AddBevelsForAxialBox
+- macro `#define BRUSH_EPSILON`
+- macro `#define BRUSH_PLANE_DIST_EPSILON`
+- macro `#define BRUSH_PLANE_NORMAL_EPSILON`
+- macro `#define OUTPUT_UPDATE_TIME` update every 500 msec
+- method `bool idBrush::CreateWindings( void )`
+- method `bool idBrush::FromBounds( const idBounds &bounds )`
+- method `bool idBrush::FromSides( idList<idBrushSide *> &sideList )`
+- method `bool idBrush::FromWinding( const idWinding &w, const idPlane &windingPlane )`
+- method `bool idBrush::Subtract( const idBrush *b, idBrushList &list ) const` returns true if the brushes did intersect
+- method `bool idBrush::TryMerge( const idBrush *brush, const idPlaneSet &planeList )`
+- method `float idBrush::GetVolume( void ) const`
+- method `idBrush *idBrush::Copy( void ) const`
+- method `idBrush::idBrush( void )`
+- method `idBrush::~idBrush( void )`
+- method `int idBrush::Split( const idPlane &plane, int planeNum, idBrush **front, idBrush **back ) const` split the brush into a front and back brush
+- method `void idBrush::AddBevelsForAxialBox( void )`
+- method `void idBrush::BoundBrush( const idBrush *original )`
+- method `void idBrush::ExpandForAxialBox( const idBounds &bounds )` expand the brush for an axial bounding box
+- method `void idBrush::Transform( const idVec3 &origin, const idMat3 &axis )`
+- method `idBounds idBrushList::GetBounds( void ) const`
+- method `idBrushList *idBrushList::Copy( void ) const` returns a copy of the brush list
+- method `idBrushList::idBrushList( void )`
+- method `idBrushList::~idBrushList( void )`
+- method `void idBrushList::AddToFront( idBrush *brush )` add brush to the front of the list
+- method `void idBrushList::AddToFront( idBrushList &list )` add list to the front of the list
+- method `void idBrushList::AddToTail( idBrush *brush )` add brush to the tail of the list
+- method `void idBrushList::AddToTail( idBrushList &list )` add list to the tail of the list
+- method `void idBrushList::Chop( bool (*)(idBrush *, idBrush *) ChopAllowed )` chop away all brush overlap
+- method `void idBrushList::CreatePlaneList( idPlaneSet &planeList ) const` get a list with planes for all brushes in the list
+- method `void idBrushList::Delete( idBrush *brush )` remove the brush from the list and delete the brush
+- method `void idBrushList::Free( void )` delete all brushes in the list
+- method `void idBrushList::Merge( bool (*)(idBrush *, idBrush *) MergeAllowed )` merge brushes
+- method `void idBrushList::Remove( idBrush *brush )` remove the brush from the list
+- method `void idBrushList::SetFlagOnFacingBrushSides( const idPlane &plane, int flag )` set the given flag on all brush sides facing the plane
+- method `void idBrushList::Split( const idPlane &plane, int planeNum, idBrushList &frontList, idBrushList &backList, bool useBrushSavedPlaneSide )` split the brushes in the list into two lists
+- method `void idBrushList::WriteBrushMap( const idStr &fileName, const idStr &ext ) const` write a brush map with the brushes in the list
+- method `idBrushMap::idBrushMap( const idStr &fileName, const idStr &ext )`
+- method `idBrushMap::~idBrushMap( void )`
+- method `void idBrushMap::WriteBrush( const idBrush *brush )`
+- method `void idBrushMap::WriteBrushList( const idBrushList &brushList )`
+- method `idBrushSide *idBrushSide::Copy( void ) const`
+- method `idBrushSide::idBrushSide( const idPlane &plane, int planeNum )`
+- method `idBrushSide::idBrushSide( void )`
+- method `idBrushSide::~idBrushSide( void )`
+- method `int idBrushSide::Split( const idPlane &splitPlane, idBrushSide **front, idBrushSide **back ) const`
+
+## neo/tools/compilers/aas/Brush.h
+
+- macro `#define BFL_NO_VALID_SPLITTERS`
+- macro `#define BRUSH_PLANESIDE_BACK`
+- macro `#define BRUSH_PLANESIDE_BOTH`
+- macro `#define BRUSH_PLANESIDE_FACING`
+- macro `#define BRUSH_PLANESIDE_FRONT` Brushes
+- macro `#define SFL_BEVEL`
+- macro `#define SFL_SPLIT`
+- macro `#define SFL_TESTED_SPLITTER`
+- macro `#define SFL_USED_SPLITTER`
+- class `class idBrush`
+- method `const idBounds &idBrush::GetBounds( void ) const`
+- method `idBrush *idBrush::Next( void ) const` next brush in list
+- method `idBrushSide *idBrush::GetSide( int i ) const`
+- method `int idBrush::GetContents( void ) const`
+- method `int idBrush::GetFlags( void ) const`
+- method `int idBrush::GetNumSides( void ) const`
+- method `int idBrush::GetSavedPlaneSide( void ) const`
+- method `void idBrush::RemoveFlag( int flag )`
+- method `void idBrush::SavePlaneSide( void )`
+- method `void idBrush::SetContents( int contents )`
+- method `void idBrush::SetEntityNum( int num )`
+- method `void idBrush::SetFlag( int flag )`
+- method `void idBrush::SetPlaneSide( int s )`
+- method `void idBrush::SetPrimitiveNum( int num )`
+- member `bool idBrush::windingsValid` set when side windings are valid
+- member `idBounds idBrush::bounds` brush bounds
+- member `idBrush *idBrush::next` next brush in list
+- member `idList<idBrushSide *> idBrush::sides` list with sides
+- member `int idBrush::contents` contents of brush
+- member `int idBrush::entityNum` entity number in editor
+- member `int idBrush::flags` brush flags
+- member `int idBrush::planeSide` side of a plane this brush is on
+- member `int idBrush::primitiveNum` primitive number in editor
+- member `int idBrush::savedPlaneSide` saved plane side
+- class `class idBrushList`
+- method `bool idBrushList::IsEmpty( void ) const`
+- method `idBrush *idBrushList::Head( void ) const`
+- method `idBrush *idBrushList::Tail( void ) const`
+- method `int idBrushList::Num( void ) const`
+- method `int idBrushList::NumSides( void ) const`
+- method `void idBrushList::Clear( void )`
+- member `idBrush *idBrushList::head`
+- member `idBrush *idBrushList::tail`
+- member `int idBrushList::numBrushSides`
+- member `int idBrushList::numBrushes`
+- class `class idBrushMap`
+- method `void idBrushMap::SetTexture( const idStr &textureName )`
+- member `idFile *idBrushMap::fp`
+- member `idStr idBrushMap::texture`
+- member `int idBrushMap::brushCount`
+- class `class idBrushSide`
+- method `const idPlane &idBrushSide::GetPlane( void ) const`
+- method `const idWinding *idBrushSide::GetWinding( void ) const`
+- method `int idBrushSide::GetFlags( void ) const`
+- method `int idBrushSide::GetPlaneNum( void )`
+- method `void idBrushSide::RemoveFlag( int flag )`
+- method `void idBrushSide::SetFlag( int flag )`
+- method `void idBrushSide::SetPlaneNum( int num )`
+- member `idPlane idBrushSide::plane`
+- member `idWinding *idBrushSide::winding`
+- member `int idBrushSide::flags`
+- member `int idBrushSide::planeNum`
+
+## neo/tools/compilers/aas/BrushBSP.cpp
+
+- typedef `typedef struct splitterStats_s splitterStats_t` idBrushBSP::BrushSplitterStats
+- macro `#define BASE_WINDING_EPSILON` idBrushBSP::BaseWindingForNode
+- macro `#define BSP_GRID_SIZE`
+- macro `#define PORTAL_PLANE_DIST_EPSILON`
+- macro `#define PORTAL_PLANE_NORMAL_EPSILON`
+- macro `#define SPLITTER_EPSILON`
+- macro `#define SPLIT_WINDING_EPSILON` idBrushBSP::SplitNodePortals Move or split the portals that bound the node so that the node's children have portals instead of node.
+- macro `#define VERTEX_MELT_EPSILON`
+- macro `#define VERTEX_MELT_HASH_SIZE`
+- method `bool idBrushBSP::FloodFromEntities( const idMapFile *mapFile, int contents, const idStrList &classNames )` Marks all nodes that can be reached by entites.
+- method `bool idBrushBSP::FloodFromOrigin( const idVec3 &origin, int contents )`
+- method `bool idBrushBSP::IsValidSplitter( const idBrushSide *side )`
+- method `bool idBrushBSP::RemoveOutside( const idMapFile *mapFile, int contents, const idStrList &classNames )` remove subspaces outside the map not reachable by entities
+- method `bool idBrushBSP::TryMergeLeafNodes( idBrushBSPPortal *portal, int side )` NOTE: multiple brances of the BSP tree might point to the same leaf node after merging
+- method `idBrushBSP::idBrushBSP( void )`
+- method `idBrushBSP::~idBrushBSP( void )`
+- method `idBrushBSPNode *idBrushBSP::BuildBrushBSP_r( idBrushBSPNode *node, const idPlaneSet &planeList, bool *testedPlanes, int skipContents )`
+- method `idBrushBSPNode *idBrushBSP::ProcessGridCell( idBrushBSPNode *node, int skipContents )`
+- method `idWinding *idBrushBSP::BaseWindingForNode( idBrushBSPNode *node )`
+- method `int idBrushBSP::BrushSplitterStats( const idBrush *brush, int planeNum, const idPlaneSet &planeList, bool *testedPlanes, struct splitterStats_s &stats )`
+- method `int idBrushBSP::FindSplitter( idBrushBSPNode *node, const idPlaneSet &planeList, bool *testedPlanes, struct splitterStats_s &bestStats )`
+- method `void idBrushBSP::Build( idBrushList brushList, int skipContents, bool (*)(idBrush *, idBrush *) ChopAllowed, bool (*)(idBrush *, idBrush *) MergeAllowed )` build a bsp tree from a set of brushes
+- method `void idBrushBSP::BuildGrid_r( idList<idBrushBSPNode *> &gridCells, idBrushBSPNode *node )`
+- method `void idBrushBSP::FloodThroughPortals_r( idBrushBSPNode *node, int contents, int depth )`
+- method `void idBrushBSP::Free_r( idBrushBSPNode *node )`
+- method `void idBrushBSP::LeakFile( const idStr &fileName )` Finds the shortest possible chain of portals that leads from the outside leaf to a specific occupied leaf.
+- method `void idBrushBSP::MakeNodePortal( idBrushBSPNode *node )` create the new portal by taking the full plane winding for the cutting plane and clipping it by all of parents of this node
+- method `void idBrushBSP::MakeOutsidePortals( void )`
+- method `void idBrushBSP::MakeTreePortals_r( idBrushBSPNode *node )`
+- method `void idBrushBSP::MeltFlood_r( idBrushBSPNode *node, int skipContents, idBounds &bounds, idVectorSet<idVec3, 3> &vertexList )` idBrushBSP::MeltFloor_r flood through portals touching the bounds to find all vertices that might be inside the bounds
+- method `void idBrushBSP::MeltLeafNodePortals( idBrushBSPNode *node, int skipContents, idVectorSet<idVec3, 3> &vertexList )`
+- method `void idBrushBSP::MeltPortals( int skipContents )` melt portal windings
+- method `void idBrushBSP::MeltPortals_r( idBrushBSPNode *node, int skipContents, idVectorSet<idVec3, 3> &vertexList )`
+- method `void idBrushBSP::MergeLeafNodePortals( idBrushBSPNode *node, int skipContents )`
+- method `void idBrushBSP::MergePortals( int skipContents )` try to merge portals
+- method `void idBrushBSP::MergePortals_r( idBrushBSPNode *node, int skipContents )`
+- method `void idBrushBSP::Portalize( void )` portalize the bsp tree
+- method `void idBrushBSP::PruneMergedTree_r( idBrushBSPNode *node )`
+- method `void idBrushBSP::PruneTree_r( idBrushBSPNode *node, int contents )`
+- method `void idBrushBSP::RemoveColinearPoints_r( idBrushBSPNode *node, int skipContents )`
+- method `void idBrushBSP::RemoveLeafNodeColinearPoints( idBrushBSPNode *node )`
+- method `void idBrushBSP::RemoveMultipleLeafNodeReferences_r( idBrushBSPNode *node )`
+- method `void idBrushBSP::RemoveOutside_r( idBrushBSPNode *node, int contents )`
+- method `void idBrushBSP::SetPortalPlanes( void )` give all portals a plane number
+- method `void idBrushBSP::SetPortalPlanes_r( idBrushBSPNode *node, idPlaneSet &planeList )`
+- method `void idBrushBSP::SetSplitterUsed( idBrushBSPNode *node, int planeNum )`
+- method `void idBrushBSP::SplitNodePortals( idBrushBSPNode *node )` Move or split the portals that bound the node so that the node's children have portals instead of node.
+- method `void idBrushBSP::UpdateTreeAfterMerge_r( idBrushBSPNode *node, const idBounds &bounds, idBrushBSPNode *oldNode, idBrushBSPNode *newNode )`
+- method `void idBrushBSP::WriteBrushMap( const idStr &fileName, const idStr &ext, int contents )` write a map file with a brush for every leaf node that has the given contents
+- method `bool idBrushBSPNode::Split( const idPlane &splitPlane, int splitPlaneNum )` split the leaf node with a plane
+- method `idBounds idBrushBSPNode::GetPortalBounds( void )`
+- method `idBrushBSPNode::idBrushBSPNode( void )`
+- method `idBrushBSPNode::~idBrushBSPNode( void )`
+- method `int idBrushBSPNode::PlaneSide( const idPlane &plane, float epsilon ) const` returns side of the plane the node is on
+- method `void idBrushBSPNode::RemoveFlagFlood( int flag )` remove the flag from nodes found by flooding through portals to nodes with the flag set
+- method `void idBrushBSPNode::RemoveFlagRecurse( int flag )` recurse down the tree and remove the flag from all visited nodes
+- method `void idBrushBSPNode::RemoveFlagRecurseFlood( int flag )` first recurse down the tree and flood from there
+- method `void idBrushBSPNode::SetContentsFromBrushes( void )`
+- method `idBrushBSPPortal::idBrushBSPPortal( void )`
+- method `idBrushBSPPortal::~idBrushBSPPortal( void )`
+- method `int idBrushBSPPortal::Split( const idPlane &splitPlane, idBrushBSPPortal **front, idBrushBSPPortal **back )`
+- method `void idBrushBSPPortal::AddToNodes( idBrushBSPNode *front, idBrushBSPNode *back )`
+- method `void idBrushBSPPortal::Flip( void )`
+- method `void idBrushBSPPortal::RemoveFromNode( idBrushBSPNode *l )`
+- struct `struct splitterStats_s` idBrushBSP::BrushSplitterStats
+- member `int splitterStats_s::epsilonBrushes` number of tiny brushes this splitter would create
+- member `int splitterStats_s::numBack` number of brushes at the back of the splitter
+- member `int splitterStats_s::numFacing` number of brushes facing this splitter
+- member `int splitterStats_s::numFront` number of brushes at the front of the splitter
+- member `int splitterStats_s::numSplits` number of brush sides split by the splitter
+
+## neo/tools/compilers/aas/BrushBSP.h
+
+- macro `#define NODE_DONE`
+- macro `#define NODE_VISITED`
+- class `class idBrushBSP`
+- method `const idBounds &idBrushBSP::GetTreeBounds( void ) const` bounds for the whole tree
+- method `idBrushBSPNode *idBrushBSP::GetRootNode( void ) const` root node of the tree
+- method `void idBrushBSP::IncreaseNumSplits( void )`
+- member `bool (*)(idBrush *, idBrush *) idBrushBSP::BrushChopAllowed`
+- member `bool (*)(idBrush *, idBrush *) idBrushBSP::BrushMergeAllowed`
+- member `idBounds idBrushBSP::treeBounds`
+- member `idBrushBSPNode *idBrushBSP::outside`
+- member `idBrushBSPNode *idBrushBSP::root`
+- member `idBrushMap *idBrushBSP::brushMap`
+- member `idPlaneSet idBrushBSP::portalPlanes`
+- member `idVec3 idBrushBSP::leakOrigin`
+- member `int idBrushBSP::brushMapContents`
+- member `int idBrushBSP::insideLeafNodes`
+- member `int idBrushBSP::numGridCellSplits`
+- member `int idBrushBSP::numGridCells`
+- member `int idBrushBSP::numInsertedPoints`
+- member `int idBrushBSP::numMergedPortals`
+- member `int idBrushBSP::numPortals`
+- member `int idBrushBSP::numPrunedSplits`
+- member `int idBrushBSP::numSplits`
+- member `int idBrushBSP::outsideLeafNodes`
+- member `int idBrushBSP::solidLeafNodes`
+- class `class idBrushBSPNode`
+- method `const idPlane &idBrushBSPNode::GetPlane( void ) const`
+- method `idBrushBSPNode *idBrushBSPNode::GetChild( int index ) const`
+- method `idBrushBSPNode *idBrushBSPNode::GetParent( void ) const`
+- method `idBrushBSPPortal *idBrushBSPNode::GetPortals( void ) const`
+- method `int idBrushBSPNode::GetAreaNum( void ) const`
+- method `int idBrushBSPNode::GetContents( void ) const`
+- method `int idBrushBSPNode::GetFlags( void ) const`
+- method `void idBrushBSPNode::RemoveFlag( int flag )`
+- method `void idBrushBSPNode::SetAreaNum( int num )`
+- method `void idBrushBSPNode::SetContents( int contents )`
+- method `void idBrushBSPNode::SetFlag( int flag )`
+- member `idBrush *idBrushBSPNode::volume` node volume
+- member `idBrushBSPNode *[2] idBrushBSPNode::children` both are NULL if this is a leaf node
+- member `idBrushBSPNode *idBrushBSPNode::parent` parent of this node
+- member `idBrushBSPPortal *idBrushBSPNode::portals` portals of this node
+- member `idBrushList idBrushBSPNode::brushList` list with brushes for this node
+- member `idPlane idBrushBSPNode::plane` split plane if this is not a leaf node
+- member `int idBrushBSPNode::areaNum` number of the area created for this node
+- member `int idBrushBSPNode::contents` node contents
+- member `int idBrushBSPNode::flags` node flags
+- member `int idBrushBSPNode::occupied` true when portal is occupied
+- class `class idBrushBSPPortal`
+- method `const idPlane &idBrushBSPPortal::GetPlane( void ) const`
+- method `idBrushBSPNode *idBrushBSPPortal::GetNode( int side ) const`
+- method `idBrushBSPPortal *idBrushBSPPortal::Next( int side ) const`
+- method `idWinding *idBrushBSPPortal::GetWinding( void ) const`
+- method `int idBrushBSPPortal::GetFaceNum( void ) const`
+- method `int idBrushBSPPortal::GetFlags( void ) const`
+- method `void idBrushBSPPortal::RemoveFlag( int flag )`
+- method `void idBrushBSPPortal::SetFaceNum( int num )`
+- method `void idBrushBSPPortal::SetFlag( int flag )`
+- member `idBrushBSPNode *[2] idBrushBSPPortal::nodes` nodes this portal seperates
+- member `idBrushBSPPortal *[2] idBrushBSPPortal::next` next portal in list for both nodes
+- member `idPlane idBrushBSPPortal::plane` portal plane
+- member `idWinding *idBrushBSPPortal::winding` portal winding
+- member `int idBrushBSPPortal::faceNum` number of the face created for this portal
+- member `int idBrushBSPPortal::flags` portal flags
+- member `int idBrushBSPPortal::planeNum` number of plane this portal is on

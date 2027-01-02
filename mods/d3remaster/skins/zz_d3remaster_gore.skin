@@ -1,0 +1,6 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: LICENSE.txt in mods/d3remaster
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// the guts of spiders (neo/game/Guts.cpp, g_bloodKinds)
+skin d3remaster/gore/green_guts {
+	d3remaster/gore/intestines		d3remaster/gore/green/intestines
+}

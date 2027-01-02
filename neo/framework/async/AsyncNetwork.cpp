@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Starts the client or server and holds what both share: the net_ cvars, user command packing and the checks of what
+	comes in from outside (SanitizeCommandArg, IsSafeDownloadPath). Use those for any new network code.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/Console.h"
@@ -48,9 +57,9 @@ idCVar				idAsyncNetwork::serverDedicated( "net_serverDedicated", "1", CVAR_SERV
 #else
 idCVar				idAsyncNetwork::serverDedicated( "net_serverDedicated", "0", CVAR_SERVERINFO | CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "1 = text console dedicated server, 2 = graphical dedicated server", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
 #endif
-idCVar				idAsyncNetwork::serverSnapshotDelay( "net_serverSnapshotDelay", "50", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "delay between snapshots in milliseconds" );
-idCVar				idAsyncNetwork::serverMaxClientRate( "net_serverMaxClientRate", "16000", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT, "maximum rate to a client in bytes/sec" );
-idCVar				idAsyncNetwork::clientMaxRate( "net_clientMaxRate", "16000", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT, "maximum rate requested by client from server in bytes/sec" );
+idCVar				idAsyncNetwork::serverSnapshotDelay( "net_serverSnapshotDelay", "32", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "delay between snapshots in milliseconds" );
+idCVar				idAsyncNetwork::serverMaxClientRate( "net_serverMaxClientRate", "128000", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT, "maximum rate to a client in bytes/sec" );
+idCVar				idAsyncNetwork::clientMaxRate( "net_clientMaxRate", "128000", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT, "maximum rate requested by client from server in bytes/sec" );
 idCVar				idAsyncNetwork::serverMaxUsercmdRelay( "net_serverMaxUsercmdRelay", "5", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "maximum number of usercmds from other clients the server relays to a client", 1, MAX_USERCMD_RELAY, idCmdSystem::ArgCompletion_Integer<1,MAX_USERCMD_RELAY> );
 idCVar				idAsyncNetwork::serverZombieTimeout( "net_serverZombieTimeout", "5", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "disconnected client timeout in seconds" );
 idCVar				idAsyncNetwork::serverClientTimeout( "net_serverClientTimeout", "40", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "client time out in seconds" );
@@ -71,6 +80,9 @@ idCVar				idAsyncNetwork::LANServer( "net_LANServer", "0", CVAR_SYSTEM | CVAR_BO
 idCVar				idAsyncNetwork::serverReloadEngine( "net_serverReloadEngine", "0", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "perform a full reload on next map restart (including flushing referenced pak files) - decreased if > 0" );
 idCVar				idAsyncNetwork::idleServer( "si_idleServer", "0", CVAR_SYSTEM | CVAR_BOOL | CVAR_INIT | CVAR_SERVERINFO, "game clients are idle" );
 idCVar				idAsyncNetwork::clientDownload( "net_clientDownload", "1", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE, "client pk4 downloads policy: 0 - never, 1 - ask, 2 - always (will still prompt for binary code)" );
+// Code Modification - Modern Multiplayer
+idCVar				idAsyncNetwork::portMapping( "net_portMapping", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE | CVAR_NOCHEAT, "ask your own router for an open port while you host a game for the internet, so that friends can join (UPnP)" );
+// End of Code Modification - Modern Multiplayer
 
 int					idAsyncNetwork::realTime;
 master_t			idAsyncNetwork::masters[ MAX_MASTER_SERVERS ];
@@ -110,6 +122,10 @@ void idAsyncNetwork::Init( void ) {
 	cmdSystem->AddCommand( "heartbeat", Heartbeat_f, CMD_FL_SYSTEM, "send a heartbeat to the the master servers" );
 	cmdSystem->AddCommand( "kick", Kick_f, CMD_FL_SYSTEM, "kick a client by connection number" );
 	cmdSystem->AddCommand( "checkNewVersion", CheckNewVersion_f, CMD_FL_SYSTEM, "check if a new version of the game is available" );
+	// Code Modification - Modern Multiplayer
+	cmdSystem->AddCommand( "invite", Invite_f, CMD_FL_SYSTEM, "copies the invite to your game, to send to friends" );
+	cmdSystem->AddCommand( "join", Join_f, CMD_FL_SYSTEM, "joins a friend's game: join <invite, code or address>, without anything it takes the copied text" );
+	// End of Code Modification - Modern Multiplayer
 	cmdSystem->AddCommand( "updateUI", UpdateUI_f, CMD_FL_SYSTEM, "internal - cause a sync down of game-modified userinfo" );
 }
 
@@ -348,12 +364,75 @@ void idAsyncNetwork::Connect_f( const idCmdArgs &args ) {
 		common->Printf( "already running a server\n" );
 		return;
 	}
-	if ( args.Argc() != 2 ) {
+	// Code Modification - Modern Multiplayer: the console takes an IPv6 address apart at its colons
+	if ( args.Argc() < 2 ) {
 		common->Printf( "USAGE: connect <serverName>\n" );
 		return;
 	}
-	client.ConnectToServer( args.Argv( 1 ) );
+	idStr address;
+	for ( int i = 1; i < args.Argc(); i++ ) {
+		address += args.Argv( i );
+	}
+	client.ConnectToServer( address.c_str() );
+	// End of Code Modification - Modern Multiplayer
 }
+
+// Code Modification - Modern Multiplayer
+/*
+==================
+idAsyncNetwork::GetMaxRate
+
+16000 was id's default for the telephone lines of 2004, and old config files still hold it although nobody chose it.
+==================
+*/
+int idAsyncNetwork::GetMaxRate( const idCVar &rate ) {
+	return rate.GetInteger() == 16000 ? 128000 : rate.GetInteger();
+}
+
+/*
+==================
+idAsyncNetwork::Invite_f
+==================
+*/
+void idAsyncNetwork::Invite_f( const idCmdArgs &args ) {
+	common->Printf( "%s\n", server.GetReachability().c_str() );
+	const idStr invite = server.GetInvite();
+	if ( invite.Length() ) {
+		Sys_SetClipboardData( invite.c_str() );
+		common->Printf( "%s\nThe invite is copied. It holds your internet address, so send it only to people you want to play with.\n", invite.c_str() );
+	}
+}
+
+/*
+==================
+idAsyncNetwork::Join_f
+==================
+*/
+void idAsyncNetwork::Join_f( const idCmdArgs &args ) {
+	if ( server.IsActive() ) {
+		common->Printf( "already running a server\n" );
+		return;
+	}
+	// the console splits addresses at their colons
+	idStr text;
+	for ( int i = 1; i < args.Argc(); i++ ) {
+		text += args.Argv( i );
+	}
+	if ( !text.Length() ) {
+		char *copied = Sys_GetClipboardData();
+		if ( copied ) {
+			text = copied;
+			Sys_FreeClipboardData( copied );
+		}
+		// whatever was copied last, it may be anything. Only an invite is taken without asking
+		if ( !Invite_IsInvite( text.c_str() ) ) {
+			common->Printf( "There is no invite in what you copied.\n" );
+			return;
+		}
+	}
+	client.Join( text.c_str() );
+}
+// End of Code Modification - Modern Multiplayer
 
 /*
 ==================

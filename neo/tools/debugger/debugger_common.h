@@ -49,7 +49,6 @@
 #include "idlib/geometry/Winding2D.h"
 #include "idlib/geometry/Surface.h"
 #include "idlib/geometry/Surface_Patch.h"
-#include "idlib/geometry/Surface_Polytope.h"
 #include "idlib/geometry/Surface_SweptSpline.h"
 #include "idlib/geometry/TraceModel.h"
 

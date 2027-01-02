@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads and writes .map files: entities with their brushes and patches. New primitive: derive from idMapPrimitive and add
+	it to idMapEntity::Parse.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/File.h"
 #include "framework/FileSystem.h"

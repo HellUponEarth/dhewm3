@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: bloom, dual Kawase upsample. Eight taps of the smaller
+// bloom, dual Kawase upsample. Eight taps of the smaller
 // level (four a source texel away along the axes, four diagonal at half that, weighted 1 and 2), plus this
 // level's downsample.
 #extension GL_GOOGLE_include_directive : require
@@ -21,6 +23,11 @@ layout( push_constant ) uniform BloomParms {
 	vec2	sourceTexel;	// 1 / the smaller level's texture size
 } bp;
 
+/*
+====================
+Fetch
+====================
+*/
 vec3 Fetch( vec2 uv ) {
 	uv = clamp( uv, bp.sourceTexel * 0.5, bp.sourceScale - bp.sourceTexel * 0.5 );
 	return textureLod( sampler2D( lower, linearClamp ), uv, 0.0 ).rgb;
@@ -39,4 +46,3 @@ void main() {
 	c = c / 12.0 + texelFetch( current, p, 0 ).rgb;
 	imageStore( dest, p, vec4( c, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

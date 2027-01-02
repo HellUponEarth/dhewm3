@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 #include "PlayerIcon.h"
 #include "GameEdit.h"
+#include "NetSmooth.h"	// Code Modification - Modern Multiplayer
 
 class idAI;
 class idFuncMountedObject;
@@ -51,6 +52,8 @@ class idFuncMountedObject;
 */
 
 extern const idEventDef EV_Player_GetButtons;
+extern const idEventDef EV_Player_StopAudioLog;	// Code Modification - Co-op
+extern const idEventDef EV_Player_HideTip;	// Code Modification - Co-op
 extern const idEventDef EV_Player_GetMove;
 extern const idEventDef EV_Player_GetViewAngles;
 extern const idEventDef EV_Player_EnableWeapon;
@@ -67,6 +70,7 @@ const int	FOCUS_GUI_TIME = 500;
 
 #ifdef _D3XP
 const int MAX_WEAPONS = 32;
+const int STEPUP_TIME = 200;		// Code Modification - Own Body: was in Player.cpp
 #else
 const int MAX_WEAPONS = 16;
 #endif
@@ -246,6 +250,9 @@ typedef struct {
 } aasLocation_t;
 
 class idPlayer : public idActor {
+	friend class			idCoop;	// Code Modification - Co-op
+	friend class idPlayBot;		// Code Modification - Play Bot: looks at what the player is focused on
+
 public:
 	enum {
 		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,
@@ -504,6 +511,7 @@ public:
 	int						SlotForWeapon( const char *weaponName );
 	void					Reload( void );
 	void					NextWeapon( void );
+	void					CycleWeapon( int step );
 	void					NextBestWeapon( void );
 	void					PrevWeapon( void );
 	void					SelectWeapon( int num, bool force );
@@ -537,7 +545,6 @@ public:
 	void					PerformImpulse( int impulse );
 	void					Spectate( bool spectate );
 	void					TogglePDA( void );
-	void					ToggleScoreboard( void );
 	void					RouteGuiMouse( idUserInterface *gui );
 	void					UpdateHud( void );
 	const idDeclPDA *		GetPDA( void ) const;
@@ -548,7 +555,11 @@ public:
 	int						GetInfluenceLevel( void ) { return influenceActive; };
 	void					SetPrivateCameraView( idCamera *camView );
 	idCamera *				GetPrivateCameraView( void ) const { return privateCameraView; }
-	void					StartFxFov( float duration  );
+	// Code Modification - Horror Director: alive, and not at a screen, in the PDA, talking to someone or in a vision
+	bool					IsUndisturbed( void ) const {
+		return health > 0 && !focusUI && !focusCharacter && !objectiveSystemOpen && !influenceActive && !privateCameraView && !spectating;
+	}
+	// End of Code Modification - Horror Director
 	void					UpdateHudWeapon( bool flashWeapon = true );
 	void					UpdateHudStats( idUserInterface *hud );
 	void					UpdateHudAmmo( idUserInterface *hud );
@@ -599,7 +610,6 @@ public:
 	bool					NeedsIcon( void );
 
 #ifdef _D3XP
-	void					StartHealthRecharge(int speed);
 	void					StopHealthRecharge();
 
 	idStr					GetCurrentWeapon();
@@ -639,6 +649,13 @@ private:
 	float					xyspeed;
 	int						stepUpTime;
 	float					stepUpDelta;
+	// Code Modification - Own Body: not saved, UpdateOwnBody makes it again
+	qhandle_t				ownBodyHandle;		// render entity that only the view from the eyes shows, -1 = none
+	idJointMat *			ownBodyJoints;		// the pose of the model without the head and the arms
+	const idRenderModel *	ownBodyModel;		// what ownBodyShrink was made for
+	idList<int>				ownBodyShrink;		// for every joint the joint it shrinks into, -1 = it is shown
+	bool					ownBodyShown;
+	// End of Code Modification - Own Body
 	float					idealLegsYaw;
 	float					legsYaw;
 	bool					legsForward;
@@ -742,6 +759,13 @@ private:
 
 	idPlayerIcon			playerIcon;
 
+	// Code Modification - Modern Multiplayer: smooth movement and fair shots, see NetSmooth.h. Not saved, there are no savegames in multiplayer
+	friend class			idNetRewind;
+	idNetTrack				netTrack;
+	int						netViewDelay;			// server: msec this player sees the others in the past
+	void					AddNetPlace( bool known );
+	// End of Code Modification - Modern Multiplayer
+
 	bool					selfSmooth;
 
 	void					LookAtKiller( idEntity *inflictor, idEntity *attacker );
@@ -770,6 +794,15 @@ private:
 	void					Move( void );
 	void					UpdatePowerUps( void );
 	void					UpdateDeathSkin( bool state_hitch );
+	void					UpdateHeadAndShadows( void );
+	// Code Modification - Own Body: the body below the player's own eyes, see game_shared/OwnBody.cpp
+	bool					OwnBodyInView( void ) const;
+	void					OwnBodyOffset( idVec3 &origin ) const;
+	void					SetupOwnBody( void );
+	void					PoseOwnBody( void );
+	void					UpdateOwnBody( void );
+	void					FreeOwnBody( void );
+	// End of Code Modification - Own Body
 	void					ClearPowerup( int i );
 	void					SetSpectateOrigin( void );
 
@@ -787,6 +820,10 @@ private:
 #endif
 
 	void					UseVehicle( void );
+	// Code Modification - Drivable Vehicles
+	void					Weapon_Vehicle( void );
+	void					FocusVehicle( idAFEntity_Vehicle *oldVehicle );
+	// End of Code Modification - Drivable Vehicles
 
 	void					Event_GetButtons( void );
 	void					Event_GetMove( void );

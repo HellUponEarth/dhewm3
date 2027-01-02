@@ -1,0 +1,162 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// The path tracer's light of the glowing surfaces (r_vkGlowLights): every cell of the traced grid looks at some triangles of its
+// place in the world, keeps the best one over the frames and asks its neighbors of last frame for theirs (ReSTIR, like the
+// lamps in pt_restir.comp), then one ray looks whether the chosen point of the glow is in sight. Adds to the diffuse light;
+// the shine of a glowing surface on metal comes from the reflection rays, which see the surface itself.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#define PT_NO_LIGHTS
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+#include "glow_lights.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+struct GlowReservoir {
+	uint	triangle;	// its place in the list + 1, 0: none
+	uint	bary;
+	float	W;
+	float	M;			// frames it stands for
+};
+
+layout( set = 0, binding = 18 ) uniform texture2D motion;		// uv now - uv last frame
+layout( set = 0, binding = 23 ) uniform texture2D prevGuide;	// last frame: octahedral normal, view distance
+layout( std430, set = 0, binding = 46 ) readonly buffer PrevGlow { GlowReservoir prevGlow[]; };
+layout( std430, set = 0, binding = 413 ) writeonly buffer OutGlow { GlowReservoir outGlow[]; };
+layout( set = 0, binding = 396, rgba16f ) uniform image2D ioDiffuse;	// illumination / diffuse albedo
+
+/*
+====================
+Similar
+====================
+*/
+bool Similar( ivec2 cell, PTSurface s ) {
+	vec4 g = texelFetch( prevGuide, PrevGridPixel( cell ), 0 );
+	return g.z > 0.0 && abs( g.z - s.w ) < 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) > 0.9;
+}
+
+void main() {
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
+		return;
+	}
+	ivec2 pixel = GridPixel( cell );
+	GlowReservoir r;
+	r.triangle = 0u;
+	r.bary = 0u;
+	r.W = 0.0;
+	r.M = 0.0;
+	PTSurface s;
+	bool lit = HasSurface( pixel );
+	if ( lit ) {
+		s = LoadSurface( pixel );
+		lit = !s.unlit;
+	}
+	if ( !lit ) {
+		outGlow[GridIndex( cell )] = r;
+		return;
+	}
+	vec3 origin = s.p + ( s.n + s.v ) * ( lc.shadow.x + lc.shadow.y * s.w );
+	vec3 albedo = max( DiffuseAlbedo( s ), vec3( 0.01 ) );
+	uint state = RngSeed( pixel, pt.params.x, 11u );
+
+	// this frame's
+	GlowSample chosen;
+	float target = 0.0, sum = 0.0;
+	float youngest = glow.light.w, youngLight = 0.0;
+	uint place = GlowCell( s.p, state );
+	int draws = int( glow.samples.x );
+	for ( int i = 0; i < draws && place != ~0u; i++ ) {
+		uint index;
+		vec2 bary;
+		float weight;
+		GlowSample g;
+		if ( !GlowDraw( place, state, index, bary, weight ) || !GlowLightAt( index, bary, s.p, s.n, g ) ) {
+			continue;
+		}
+		float t = Luminance( g.light * albedo );
+		float w = t * weight * g.area / float( draws );
+		if ( Broken( vec3( w ) ) ) {
+			continue;
+		}
+		if ( g.age < glow.light.w ) {
+			youngLight += w;
+			youngest = min( youngest, g.age );
+		}
+		if ( ReservoirAdd( sum, w, state ) ) {
+			r.triangle = index + 1u;
+			r.bary = packUnorm2x16( bary );
+			chosen = g;
+			target = t;
+		}
+	}
+	float samples = 1.0;
+
+	// last frame's, here and around here. A sign that just came on is in none of them: where it gives much of the light they
+	// count for as many frames as it is old.
+	if ( ( glow.samples.z & GLOW_HISTORY ) != 0u && ( pt.params.z & PT_HISTORY ) != 0u ) {
+		float most = youngLight > 0.25 * sum ? max( youngest, 0.0 ) : glow.light.w;
+		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
+		ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
+		bool inside = all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, ivec2( lc.renderSize.xy ) ) );
+		ivec2 home = PrevGridCell( prev );
+		for ( uint i = 0u; i <= glow.samples.y && inside && most > 0.0; i++ ) {
+			ivec2 q = home;
+			if ( i > 0u ) {
+				float a = Rand( state ) * 6.28318531, d = sqrt( Rand( state ) ) * pt.params2.z;
+				q += ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
+				if ( q == home || any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, GridSize() ) ) ) {
+					continue;
+				}
+			}
+			if ( !Similar( q, s ) ) {
+				continue;
+			}
+			GlowReservoir old = prevGlow[GridIndex( q )];
+			float m = min( old.M, i == 0u ? most : min( most, 0.25 * glow.light.w ) );
+			GlowSample g;
+			float t = 0.0;
+			if ( old.W > 0.0 && old.triangle != 0u ) {
+				if ( old.triangle > glow.counts.x || glowTriangles[old.triangle - 1u].weight <= 0.0 ) {
+					continue;	// it went dark, and what its reservoir passed over for it is unknown
+				}
+				if ( GlowLightAt( old.triangle - 1u, unpackUnorm2x16( old.bary ), s.p, s.n, g ) ) {
+					t = Luminance( g.light * albedo );
+				}
+			}
+			samples += m;
+			float w = t * old.W * m;
+			if ( !Broken( vec3( w ) ) && ReservoirAdd( sum, w, state ) ) {
+				r.triangle = old.triangle;
+				r.bary = old.bary;
+				chosen = g;
+				target = t;
+			}
+		}
+	}
+	r.M = samples;
+	if ( target > 0.0 ) {
+		r.W = sum / ( samples * target );
+		vec3 light = GlowClamp( chosen.light * r.W );
+		// a hidden point leaves the reservoir empty, which says that there was nothing
+		if ( Broken( light ) || GlowVisible( origin, chosen.point ) <= 0.0 ) {
+			r.W = 0.0;
+		} else {
+			vec4 c = imageLoad( ioDiffuse, cell );
+			imageStore( ioDiffuse, cell, vec4( c.rgb + light, c.a ) );
+		}
+	}
+	outGlow[GridIndex( cell )] = r;
+}

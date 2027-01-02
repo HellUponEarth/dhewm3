@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: the final gather. Every gather pixel (a reduced resolution
+// the final gather. Every gather pixel (a reduced resolution
 // grid; the full resolution pixel it stands for moves through its block from frame to frame) traces one ray
 // over the hemisphere of its G-buffer normal. No shading happens here: a hit reads the world radiance cache
 // (and registers its cell for shading when it has none yet), else the hit's albedo times the irradiance
@@ -70,8 +72,8 @@ void main() {
 	float z = u1;
 	float r = sqrt( max( 1.0 - z * z, 0.0 ) );
 	float phi = 6.28318531 * u2;
-	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
-	vec3 b = cross( n, t );
+	vec3 t, b;
+	Basis( n, t, b );
 	vec3 dir = normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * z );
 
 	float bias = lc.shadow.x + lc.shadow.y * w;
@@ -80,19 +82,24 @@ void main() {
 	vec3 radiance = vec3( 0.0 );
 	float hitDistance = rayLength;
 	SceneHit hit;
-	if ( TraceScene( origin, dir, rayLength, hit ) ) {
+	SceneHitSource source;
+	if ( TraceSceneSurface( origin, dir, rayLength, hit, source ) ) {
 		hitDistance = hit.t;
 		if ( !hit.backFace ) {
-			uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+			uint index = CacheForHit( source, dir, hit );
 			bool shaded;
-			radiance = CacheRadiance( index, shaded );
+			radiance = CacheBounceRadiance( index, shaded );
 			if ( !shaded ) {
 				radiance = hit.emissive;
 				if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
-					radiance += hit.albedo * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
+					radiance += hit.albedo * BounceGain( hit.albedo ) * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
 				}
 			}
 		}
+	}
+	// the blur comes before the history
+	if ( Broken( radiance ) ) {
+		radiance = vec3( 0.0 );
 	}
 	// estimator of the SH projection with a uniform hemisphere pdf of 1 / ( 2 pi )
 	vec4 basis = vec4( SH_Y0, SH_Y1 * dir ) * 6.28318531;
@@ -101,4 +108,3 @@ void main() {
 	imageStore( shB, g, basis * radiance.b );
 	imageStore( guide, g, vec4( OctEncode( n ), w, hitDistance ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 7

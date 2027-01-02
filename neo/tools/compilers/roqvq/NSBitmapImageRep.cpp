@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A picture for the video encoder. The name is a class of NeXTSTEP, where this was first written.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/roqvq/roq.h"
@@ -77,10 +85,6 @@ byte * NSBitmapImageRep::bitmapData( void ) {
 }
 
 bool NSBitmapImageRep::hasAlpha( void ) {
-	return false;
-}
-
-bool NSBitmapImageRep::isPlanar( void ) {
 	return false;
 }
 

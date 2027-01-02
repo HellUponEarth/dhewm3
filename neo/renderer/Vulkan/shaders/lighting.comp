@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 5: deferred direct lighting of the G-buffer (compute). Every
+// deferred direct lighting of the G-buffer (compute). Every
 // pixel loops over its light tile's lights: Doom 3's interaction model (diffuse + the specular table, the
 // light's projection and falloff images) or GGX for PBR materials, a ray traced shadow per light (ray
 // queries into the TLAS, alpha tested casters included), and the SSDO contact shadow; then adds its
@@ -10,6 +12,10 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
+#include "wet_surface.glsl"
+#include "hair_surface.glsl"
+#include "eye_surface.glsl"
+#include "shine_surface.glsl"
 
 layout( local_size_x = 64 ) in;
 
@@ -26,24 +32,53 @@ layout( set = 0, binding = 7 ) uniform texture2D gParams;
 layout( set = 0, binding = 8 ) uniform texture2D gEmissive;
 layout( std430, set = 0, binding = 9 ) readonly buffer TileLights { uint tileLights[]; };
 layout( set = 0, binding = 10 ) uniform texture2D tileRates;		// VRCS rate of each 8x8 tile (material pass)
-// Code Modification - Vulkan Renderer Stage 7: the resolved GI irradiance at gather resolution (one 2 band SH
+// the resolved GI irradiance at gather resolution (one 2 band SH
 // per gather pixel and channel) and the gather's guide (octahedral normal, view distance, hit distance)
 layout( set = 0, binding = 18 ) uniform texture2D giR;
 layout( set = 0, binding = 19 ) uniform texture2D giG;
 layout( set = 0, binding = 20 ) uniform texture2D giB;
 layout( set = 0, binding = 21 ) uniform texture2D giGuide;
+// ground truth ambient occlusion, half resolution, blurred (gtao.comp)
+layout( set = 0, binding = 22 ) uniform texture2D ssaoTex;
 
-vec3 GIOctDecode( vec2 e ) {
-	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
-	float t = clamp( -n.z, 0.0, 1.0 );
-	n.x += n.x >= 0.0 ? -t : t;
-	n.y += n.y >= 0.0 ? -t : t;
-	return normalize( n );
+/*
+====================
+AOMultiBounce
+
+	Jimenez et al. 2016: light bouncing inside the occluded crease gives back some of what the visibility
+	takes away, more for bright albedos (their cubic fit), so occlusion doesn't grey out light surfaces
+====================
+*/
+vec3 AOMultiBounce( float visibility, vec3 albedo ) {
+	vec3 a = 2.0404 * albedo - 0.3324;
+	vec3 b = -4.7951 * albedo + 0.6417;
+	vec3 c = 2.7552 * albedo + 0.6903;
+	return max( vec3( visibility ), ( ( visibility * a + b ) * visibility + c ) * visibility );
 }
 
-// cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
-// four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
-// the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
+/*
+====================
+GIPlaneDistance
+
+	How far a point is from the plane of a gather sample. gi_fast.comp traced from another pixel
+	of the block every frame.
+====================
+*/
+float GIPlaneDistance( ivec2 q, vec4 s, vec3 p, int scale ) {
+	int cell = int( lc.options.y % uint( scale * scale ) );
+	ivec2 px = min( q * scale + ivec2( cell % scale, cell / scale ), ivec2( lc.renderSize.xy ) - 1 );
+	return abs( dot( p - ReconstructPosition( PixelToNdc( px ), s.z ), OctDecode( s.xy ) ) );
+}
+
+/*
+====================
+GIIrradiance
+
+	Cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
+	four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
+	the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
+====================
+*/
 vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 	int scale = int( lc.options.z );
 	ivec2 size = ( ivec2( lc.renderSize.xy ) + scale - 1 ) / scale;
@@ -52,7 +87,13 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 	vec2 f = fp - vec2( base );
 	vec4 r = vec4( 0.0 ), g = vec4( 0.0 ), b = vec4( 0.0 );
 	float weightSum = 0.0;
-	float tolerance = max( 0.05 * w, 1e-3 );
+	// with samples 4 pixels apart, the pixels along an edge often have none of their own surface among
+	// the four, and took the light of what is behind it: steps along every edge. Tell surfaces apart by the distance
+	// to the sample's plane then, which is exact on floors seen at a flat angle too, and look further sooner.
+	bool sparse = scale >= 4;
+	float tolerance = max( ( sparse ? 0.01 : 0.05 ) * w, 1e-3 );
+	vec3 position = ReconstructPosition( PixelToNdc( pixel ), w );
+	float enough = sparse ? 0.3 : 0.02;
 	for ( int i = 0; i < 4; i++ ) {
 		ivec2 o = ivec2( i & 1, i >> 1 );
 		ivec2 q = clamp( base + o, ivec2( 0 ), size - 1 );
@@ -61,12 +102,32 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 			continue;
 		}
 		float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y ) + 1e-3;
-		wb *= exp( -abs( s.z - w ) / tolerance );
-		wb *= pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
+		wb *= exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance );
+		wb *= pow( max( dot( OctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
 		r += texelFetch( giR, q, 0 ) * wb;
 		g += texelFetch( giG, q, 0 ) * wb;
 		b += texelFetch( giB, q, 0 ) * wb;
 		weightSum += wb;
+	}
+	// thin wires and bars are often missed by all four gather pixels, and took the light
+	// of whatever is behind them, a different one every frame. Look one gather pixel further then.
+	if ( weightSum < enough ) {
+		for ( int i = 0; i < 16; i++ ) {
+			ivec2 o = ivec2( i & 3, i >> 2 ) - 1;
+			if ( all( greaterThanEqual( o, ivec2( 0 ) ) ) && all( lessThan( o, ivec2( 2 ) ) ) ) {
+				continue;	// had its turn above
+			}
+			ivec2 q = clamp( base + o, ivec2( 0 ), size - 1 );
+			vec4 s = texelFetch( giGuide, q, 0 );
+			if ( s.z <= 0.0 ) {
+				continue;
+			}
+			float wb = exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance ) * ( pow( max( dot( OctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4 );
+			r += texelFetch( giR, q, 0 ) * wb;
+			g += texelFetch( giG, q, 0 ) * wb;
+			b += texelFetch( giB, q, 0 ) * wb;
+			weightSum += wb;
+		}
 	}
 	if ( weightSum <= 0.0 ) {
 		return vec3( 0.0 );
@@ -78,21 +139,339 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 	const float y1 = 0.325735;		// 2 / 3 * Y1
 	return max( vec3( y0 * r.x + y1 * dot( r.yzw, n ), y0 * g.x + y1 * dot( g.yzw, n ), y0 * b.x + y1 * dot( b.yzw, n ) ), vec3( 0.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 7
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D litImage;	// rgb HDR, a 1 where a surface is
+// with LIGHTING_FILTER the lit image leaves out the light of the shadowed lamps. It goes
+// here as if nothing blocked it, and what the shadow rays let through as a share of it: filtering the share smooths
+// the penumbras and leaves the textures alone.
+layout( set = 0, binding = 386, rgba16f ) uniform writeonly image2D unshadowed;
+layout( set = 0, binding = 387, rgba16f ) uniform writeonly image2D shadowShare;	// rgb share, a penumbra width in pixels
+
+struct Lit {
+	vec3	rest;		// everything, or everything but the shadowed lamps
+	vec3	open;		// the shadowed lamps without their shadows
+	vec4	share;		// what gets through, and the width of the penumbra in pixels
+	float	overlap;	// LampOverlap()
+};
 
 shared uint sharedIds[64];
-shared vec3 sharedLit[64];
+shared Lit sharedLit[64];
 
-// Code Modification - Vulkan Renderer Stage 6: the shadow rays and the specular table are shared with the
+// Most of the screen is far from any shadow's edge, yet every pixel there asked every frame whether each light reaches it.
+// Each 8x8 tile remembers what its rays found: which lights some ray reached, for which some ray was blocked. Where last
+// frame's tile and its neighbours all agree about a light, two of its eight rows check it (four with coarse shading) and
+// the others take the known answer. As soon as one check disagrees, or the edge comes within a tile, every pixel traces again,
+// and goes on for three frames after the last disagreement, so that shadows too thin for the checks to hit every time are not lost.
+//
+// r_vkLightChoice 1 (LIGHT_WORDS > 0) remembers up to 128 lights of a view instead of 32, and for each the share of its rays
+// that got through. A pixel with more lights in question than rays then spends the rays where it can be wrong the most, by
+// brightness times that doubt, and takes the remembered share for the others instead of nothing. A ray at random still
+// corrects what was remembered, weighted up by how unlikely the pick was, so the average is the light of all of them whatever
+// the memory says. This is what ReSTIR gets from its neighbours (pt_restir.comp), without giving up the exact sum of the
+// unshadowed light that the shadow filter needs.
+//
+// A tile in the buffer: MASK_WORDS words each of the lights that some ray reached, that some ray missed, and the two bits of a
+// countdown per light since those last disagreed; with r_vkLightChoice also a byte per light, its share, and the nearest and
+// farthest view distance in the tile.
+layout( constant_id = 50 ) const uint LIGHT_WORDS = 0u;		// pipeline constant: 0 = r_vkLightChoice 0, else 4
+const bool CHOICE = LIGHT_WORDS > 0u;
+const uint MASK_WORDS = CHOICE ? LIGHT_WORDS : 1u;
+const uint SHARE_WORDS = LIGHT_WORDS * 8u;
+const uint DISTANCE_WORD = MASK_WORDS * 4u + SHARE_WORDS;
+const uint TILE_WORDS = DISTANCE_WORD + ( CHOICE ? 1u : 0u );
+layout( std430, set = 0, binding = 385 ) buffer ShadowMemory { uint shadowTiles[]; };
+
+shared uint sharedReached[MASK_WORDS];		// what this frame's rays found
+shared uint sharedBlocked[MASK_WORDS];
+shared uint sharedKnownLit[MASK_WORDS];		// what last frame's tiles agree on
+shared uint sharedKnownDark[MASK_WORDS];
+shared uint sharedMixedLow[MASK_WORDS];
+shared uint sharedMixedHigh[MASK_WORDS];
+shared uint sharedHalfShadow;	// lamps with a half shadow in this tile or next to it
+// r_vkLightChoice
+shared uint sharedLastTile;					// this tile's place in last frame's half, NO_TILE = it wasn't on screen
+shared uint sharedSeenLit[MASK_WORDS];		// what last frame's own tile remembered
+shared uint sharedSeenBlocked[MASK_WORDS];
+shared uint sharedShares[SHARE_WORDS + 1u];
+shared uint sharedRays[LIGHT_WORDS * 32u + 1u];	// of each light: rays that got through, and from bit 16 on all rays
+shared uint sharedNear;						// view distance as float bits, which sort like the numbers
+shared uint sharedFar;
+const uint NO_TILE = 0xffffffffu;
+uint reachedBits = 0u;
+uint blockedBits = 0u;
+
+/*
+====================
+LastTile
+
+	Where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
+====================
+*/
+ivec2 LastTile( ivec2 center ) {
+	if ( lc.shadowMemory.w == 0u || lc.prevRenderSize.z == 0.0 ) {
+		return ivec2( -1 );
+	}
+	center = min( center, ivec2( lc.renderSize.xy ) - 1 );
+	float w = texelFetch( viewDepth, center, 0 ).r;
+	if ( w <= 0.0 ) {
+		return ivec2( -1 );
+	}
+	vec4 clip = lc.prevViewProj * vec4( ReconstructPosition( PixelToNdc( center ), w ), 1.0 );
+	if ( clip.w <= 0.0 ) {
+		return ivec2( -1 );
+	}
+	vec2 pixel = vec2( clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5 ) * lc.prevRenderSize.xy;
+	ivec2 tiles = ( ivec2( lc.prevRenderSize.xy ) + 7 ) / 8;
+	ivec2 tile = ivec2( floor( pixel / 8.0 ) );
+	if ( any( lessThan( tile, ivec2( 0 ) ) ) || any( greaterThanEqual( tile, tiles ) ) ) {
+		return ivec2( -1 );
+	}
+	if ( CHOICE ) {
+		// Something else was in front of it last frame, after a camera cut or beside a moving edge. A memory of many frames
+		// would light the new surface wrongly for as long as it takes to learn better.
+		vec2 range = unpackHalf2x16( shadowTiles[( lc.shadowMemory.x + uint( tile.y ) * lc.shadowMemory.z + uint( tile.x ) ) * TILE_WORDS + DISTANCE_WORD] );
+		if ( clip.w < range.x * 0.95 || clip.w > range.y * 1.05 ) {
+			return ivec2( -1 );
+		}
+	}
+	return tile;
+}
+
+/*
+====================
+ReadShadowMemory
+
+	One word of the masks, 32 lights
+====================
+*/
+void ReadShadowMemory( ivec2 tile, uint word ) {
+	sharedKnownLit[word] = 0u;
+	sharedKnownDark[word] = 0u;
+	sharedMixedLow[word] = 0u;
+	sharedMixedHigh[word] = 0u;
+	sharedSeenLit[word] = 0u;
+	sharedSeenBlocked[word] = 0u;
+	if ( tile.x < 0 ) {
+		return;
+	}
+	ivec2 tiles = ( ivec2( lc.prevRenderSize.xy ) + 7 ) / 8;
+	uint lit = 0u, blocked = 0u, mixed = 0u, seen = 0u;
+	for ( int y = -1; y <= 1; y++ ) {
+		for ( int x = -1; x <= 1; x++ ) {
+			ivec2 t = clamp( tile + ivec2( x, y ), ivec2( 0 ), tiles - 1 );
+			uint at = ( lc.shadowMemory.x + uint( t.y ) * lc.shadowMemory.z + uint( t.x ) ) * TILE_WORDS + word;
+			uint tl = shadowTiles[at], tb = shadowTiles[at + MASK_WORDS];
+			uint m0 = shadowTiles[at + 2u * MASK_WORDS], m1 = shadowTiles[at + 3u * MASK_WORDS];
+			lit |= tl;
+			blocked |= tb;
+			mixed |= m0 | m1;
+			if ( x == 0 && y == 0 ) {
+				seen = tl | tb;
+				sharedSeenLit[word] = tl;
+				sharedSeenBlocked[word] = tb;
+				sharedMixedLow[word] = m0;
+				sharedMixedHigh[word] = m1;
+			}
+		}
+	}
+	if ( ( mixed | ( lit & blocked ) ) != 0u ) {
+		atomicOr( sharedHalfShadow, 1u );
+	}
+	sharedKnownLit[word] = seen & lit & ~blocked & ~mixed;
+	sharedKnownDark[word] = seen & blocked & ~lit & ~mixed;
+}
+
+/*
+====================
+WriteShadowMemory
+====================
+*/
+void WriteShadowMemory( uint word ) {
+	uint at = ( lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x ) * TILE_WORDS + word;
+	if ( CHOICE ) {
+		uint reached = 0u, blocked = 0u;
+		// The rays go where they matter, so a light can miss out for a frame: what was known of it stays. One light
+		// in sixteen forgets instead, in turns, and as an unknown one it has a better chance at a ray.
+		uint traced = 0u;
+		for ( uint i = 0u; i < 32u; i++ ) {
+			uint rays = sharedRays[word * 32u + i];
+			traced |= rays != 0u ? 1u << i : 0u;
+			reached |= ( rays & 0xffffu ) != 0u ? 1u << i : 0u;
+			blocked |= ( rays >> 16u ) > ( rays & 0xffffu ) ? 1u << i : 0u;
+		}
+		uint keep = ~traced & ~( 0x00010001u << ( ( lc.options.y + gl_WorkGroupID.x * 5u + gl_WorkGroupID.y * 3u ) & 15u ) );
+		uint disagree = reached & blocked;
+		shadowTiles[at] = reached | ( sharedSeenLit[word] & keep );
+		shadowTiles[at + MASK_WORDS] = blocked | ( sharedSeenBlocked[word] & keep );
+		shadowTiles[at + 2u * MASK_WORDS] = ( sharedMixedHigh[word] & ~sharedMixedLow[word] ) | disagree;
+		shadowTiles[at + 3u * MASK_WORDS] = ( sharedMixedHigh[word] & sharedMixedLow[word] ) | disagree;
+		return;
+	}
+	uint reached = sharedReached[word], blocked = sharedBlocked[word];
+	uint disagree = reached & blocked;
+	// countdown 3, 2, 1, 0
+	shadowTiles[at] = reached;
+	shadowTiles[at + MASK_WORDS] = blocked;
+	shadowTiles[at + 2u * MASK_WORDS] = ( sharedMixedHigh[word] & ~sharedMixedLow[word] ) | disagree;
+	shadowTiles[at + 3u * MASK_WORDS] = ( sharedMixedHigh[word] & sharedMixedLow[word] ) | disagree;
+}
+
+/*
+====================
+RememberedShare
+
+	The share of a light's rays that got through in this tile, half of them where nothing is known
+====================
+*/
+float RememberedShare( uint slot ) {
+	uint bit = 1u << ( slot & 31u );
+	if ( ( ( sharedSeenLit[slot >> 5u] | sharedSeenBlocked[slot >> 5u] ) & bit ) == 0u ) {
+		return 0.5;
+	}
+	return float( ( sharedShares[slot >> 2u] >> ( ( slot & 3u ) * 8u ) ) & 0xffu ) / 255.0;
+}
+
+struct LightMemory {
+	float	share;	// how much of the light gets here
+	float	doubt;	// how wrong that can be for a pixel: 1 for a half shadow, LEAST_DOUBT where all rays agreed
+	bool	sure;	// the tiles around agree as well
+};
+const float LEAST_DOUBT = 0.2;
+
+/*
+====================
+RememberedLight
+====================
+*/
+LightMemory RememberedLight( Light l ) {
+	if ( ( l.flags & LIGHT_HAS_SLOT ) == 0u ) {
+		return LightMemory( 0.5, 1.0, false );
+	}
+	uint slot = l.flags >> LIGHT_SLOT_SHIFT, bit = 1u << ( slot & 31u );
+	if ( ( ( sharedKnownLit[slot >> 5u] | sharedKnownDark[slot >> 5u] ) & bit ) != 0u ) {
+		return LightMemory( ( sharedKnownLit[slot >> 5u] & bit ) != 0u ? 1.0 : 0.0, LEAST_DOUBT, true );
+	}
+	float share = RememberedShare( slot );
+	return LightMemory( share, max( 2.0 * sqrt( share * ( 1.0 - share ) ), LEAST_DOUBT ), false );
+}
+
+/*
+====================
+WriteShares
+
+	Four lights. What was remembered counts as much as SHARE_MEMORY rays of this frame.
+====================
+*/
+const float SHARE_MEMORY = 48.0;
+
+void WriteShares( uint word ) {
+	uint packed4 = 0u;
+	for ( uint i = 0u; i < 4u; i++ ) {
+		uint slot = word * 4u + i, bit = 1u << ( slot & 31u );
+		float through = float( sharedRays[slot] & 0xffffu ), rays = float( sharedRays[slot] >> 16u );
+		bool seen = ( ( sharedSeenLit[slot >> 5u] | sharedSeenBlocked[slot >> 5u] ) & bit ) != 0u;
+		float share = RememberedShare( slot );
+		if ( rays > 0.0 ) {
+			share = seen ? ( through + share * SHARE_MEMORY ) / ( rays + SHARE_MEMORY ) : through / rays;
+		}
+		packed4 |= uint( share * 255.0 + 0.5 ) << ( i * 8u );
+	}
+	shadowTiles[( lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x ) * TILE_WORDS + 4u * MASK_WORDS + word] = packed4;
+}
+
+// the shadow rays and the specular table are shared with the
 // forward interaction pass (rt_shadow.glsl)
 #include "rt_shadow.glsl"
-// End of Code Modification - Vulkan Renderer Stage 6
+#include "lamp_profile.glsl"
+#include "skin_transmit.glsl"
+#include "caustics.glsl"	// light ripples from water and glass
 
-vec3 LightPixel( ivec2 pixel ) {
+/*
+====================
+TraceLight
+
+	A shadow ray towards the light's disc, see LightPixel()
+	every lamp has its own disc (l.origin.w), it was the same one for all
+	+ penumbra: the width of the half shadow here in world units
+====================
+*/
+float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penumbra ) {
+	// soft shadows: one point of the lamp, per pixel and frame
+	float radius = LampRadius( l, p );
+	vec3 target = LampPoint( l, p, noise, fract( noise * 7.0 + 0.5 ), fract( noise * 13.0 + 0.25 ) );
+	// the half shadow of a tube or panel is as wide as the lamp is long
+	radius = max( radius, max( length( l.shapeU.xyz ), length( l.shapeV.xyz ) ) * LampFit( l, p ) );
+	// the player's body is a shadow caster (g_showPlayerShadow). His own lamp is not
+	// blocked by the hand and gun around it (ShadowRayEnd), and the gun in view, which hangs in front of the body, not by the body
+	float bodySize = lc.penumbra.z;
+	if ( bodySize > 0.0 ) {
+		vec3 toLamp = target - rayOrigin;
+		float reach = length( toLamp );
+		if ( distance( p, lc.viewOrigin.xyz ) < bodySize ) {
+			rayOrigin += toLamp * min( 2.5 * bodySize / max( reach, 1.0 ), 0.9 );
+		}
+	}
+	vec3 lamp = target;
+	target = ShadowRayEnd( l, rayOrigin, target );
+	float blocker;
+	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// casters by light
+	if ( ( l.flags & LIGHT_SUN ) != 0u ) {
+		blocker *= distance( rayOrigin, target ) / distance( rayOrigin, lamp );	// of the whole way
+	}
+	if ( visible <= 0.0 ) {
+		// similar triangles: narrow where the caster touches the surface, wide where it stands closer to the lamp
+		penumbra = max( penumbra, 2.0 * radius * blocker / max( 1.0 - blocker, 0.05 ) );
+	}
+	if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
+		uint slot = l.flags >> LIGHT_SLOT_SHIFT;
+		if ( CHOICE ) {
+			atomicAdd( sharedRays[slot], visible > 0.0 ? 0x10001u : 0x10000u );
+		} else {
+			reachedBits |= visible > 0.0 ? 1u << slot : 0u;
+			blockedBits |= visible > 0.0 ? 0u : 1u << slot;
+		}
+	}
+	return visible;
+}
+
+/*
+====================
+ReservoirAdd
+
+	The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray)
+	are traced as always. The last ray goes to one of the others, picked at random by brightness and weighted up by
+	how unlikely the pick was, so the average over the frames TAA blends is the same light as with every ray. A
+	pixel with no more lights than rays is lit exactly as before.
+	weighted pick of one light out of a stream, with a single random number
+====================
+*/
+void ReservoirAdd( vec4 color, uint light, float sum, inout float pick, inout vec4 pickedColor, inout uint pickedLight ) {
+	float chance = color.w / sum;
+	if ( pick < chance ) {
+		pickedColor = color;
+		pickedLight = light;
+		pick /= chance;
+	} else {
+		pick = ( pick - chance ) / max( 1.0 - chance, 1e-6 );
+	}
+}
+
+const uint MAX_SHADOW_RAYS = 8u;
+const float NEGLIGIBLE_LIGHT = 0.001;	// a quarter of an 8 bit step: the faint rim of a light's volume
+const float NEGLIGIBLE_LINEAR = 0.000004;	// half a step
+
+/*
+====================
+LightPixel
+====================
+*/
+Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Lit
+	Lit result;
+	result.open = vec3( 0.0 );
+	result.overlap = 1.0;
+	result.share = vec4( 1.0, 1.0, 1.0, 0.0 );
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
 	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
@@ -101,11 +480,23 @@ vec3 LightPixel( ivec2 pixel ) {
 	vec3 emissive = texelFetch( gEmissive, pixel, 0 ).rgb;
 	uint model = uint( params.g * 255.0 + 0.5 );
 	if ( model == SHADING_UNLIT ) {
-		return emissive;
+		result.rest = ToLinear( emissive );
+		return result;
 	}
+	// the blood is added up in display values as before: its look was tuned in them
+	bool linear = ( lc.options.x & LIGHTING_LINEAR ) != 0u && model != SHADING_WET;
+	if ( linear ) {
+		albedoOcc.rgb = ToLinear( albedoOcc.rgb );
+	}
+	float negligible = linear ? NEGLIGIBLE_LINEAR : NEGLIGIBLE_LIGHT;
+	bool split = ( lc.options.x & LIGHTING_FILTER ) != 0u && model != SHADING_WET;
+	vec3 open = vec3( 0.0 ), passed = vec3( 0.0 );
+	float penumbra = 0.0;
+	float shown = 0.0;		// the sum of what each light shows on its own
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
-	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	bool pbr = ShadingIsPBR( model ) && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	vec3 strand = DecodeNormal( specRough.rg );		// hair only; of an eye, the normal below its clear front
 
 	vec4 contact = vec4( n, 1.0 );
 	bool useSsdo = ( lc.options.x & LIGHTING_SSDO ) != 0u;
@@ -114,84 +505,311 @@ vec3 LightPixel( ivec2 pixel ) {
 		vec4 s = texelFetch( ssdo, min( pixel / 2, halfSize - 1 ), 0 );
 		contact = vec4( normalize( s.xyz * 2.0 - 1.0 ), s.w );
 	}
+	// occlusion of the light that has no direction (ambient light
+	// shaders, the GI bounce); 1 when r_vkSSAO is off
+	vec3 ambientOcclusion = vec3( 1.0 );
+	bool useSsao = ( lc.options.x & LIGHTING_SSAO ) != 0u;
+	if ( useSsao ) {
+		ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
+		float ao = mix( 1.0, texelFetch( ssaoTex, min( pixel / 2, halfSize - 1 ), 0 ).r, lc.ssao.y );
+		ambientOcclusion = lc.ssao.z > 0.0 ? AOMultiBounce( ao, albedoOcc.rgb ) : vec3( ao );
+		if ( linear ) {
+			ambientOcclusion = ToLinear( ambientOcclusion );	// creases stay as dark as they were
+		}
+	}
 	// shadow ray origin: off the surface towards the viewer and along the normal, further away from the
 	// camera where the reconstructed position is less precise
 	float bias = lc.shadow.x + lc.shadow.y * w;
 	vec3 rayOrigin = p + n * bias + v * bias;
+	if ( model == SHADING_HAIR ) {
+		rayOrigin += n * HAIR_THICKNESS;	// the strands right around this one let light through
+	}
 	float noise = InterleavedGradientNoise( vec2( pixel ), lc.options.y );
+	// the lamp behind an ear, a hand or a wing shines through it (skin_transmit.glsl). The brightest one only:
+	// its rays are the cost, and a pixel of skin seldom has two lamps behind it that the eye could tell apart.
+	vec2 skin = vec2( 0.0 );		// strength, width
+	if ( skinThrough.parms.x > 0.0 && model != SHADING_HAIR && model != SHADING_WET && w < skinThrough.parms.w ) {
+		skin = texelFetch( gParams, pixel, 0 ).ba * vec2( skinThrough.parms.x * SKIN_Fade( w ), 4.0 );
+	}
+	vec4 throughColor = vec4( 0.0 );	// a: brightness
+	uint throughLight = 0u;
+	// the water and the panes whose ripples of light can show here, mostly none
+	uint ripples = CausticsNear( p );
+	float footprint = w / max( lc.penumbra.x, 1.0 );
 
 	uint tile = uint( pixel.x ) / LIGHT_TILE + ( uint( pixel.y ) / LIGHT_TILE ) * lc.counts.y;
 	uint base = tile * ( lc.counts.w + 1u );
 	uint count = tileLights[base];
 	vec3 total = vec3( 0.0 );
+	// a pixel that lights its whole VRCS group spends the group's rays. With the
+	// rays of one, the lights that take turns switched 2x2 blocks on and off, too coarse for TAA to blend: walls and
+	// picture frames under more than r_vkShadowRays lights flickered in a dotted pattern. Never more rays than without VRCS.
+	uint rayBudget = min( uint( lc.shadow.w ) * numPixels, MAX_SHADOW_RAYS );	// 0: one ray per light
+	uint keptLight[MAX_SHADOW_RAYS];
+	vec4 keptColor[MAX_SHADOW_RAYS];	// a: brightness
+	uint numKept = 0u;
+	float otherSum = 0.0;
+	float pick = InterleavedGradientNoise( vec2( pixel ) + vec2( 47.0, 17.0 ), lc.options.y );
+	vec4 pickedColor = vec4( 0.0 );
+	uint pickedLight = 0u;
+	// the pixels that check take turns, so each one does within four frames. They are two
+	// neighbouring rows, which the graphics card runs together: spread out, every group of pixels would wait for some ray.
+	uint row = ( uint( pixel.y ) >> 1u ) & 3u;
+	bool checks = numPixels > 1u ? ( ( row + lc.options.y ) & 1u ) == 0u : row == ( ( lc.options.y * 2u + ( ( lc.options.y >> 1u ) & 1u ) ) & 3u );
 	for ( uint i = 0u; i < count; i++ ) {
-		Light l = lights[tileLights[base + 1u + i]];
+		uint entry = tileLights[base + 1u + i];
+		bool dark = ( entry & TILE_LIGHT_DARK ) != 0u;
+		entry &= ~TILE_LIGHT_DARK;
+		Light l = lights[entry];
 		if ( pixel.x < l.rect.x || pixel.x > l.rect.z || pixel.y < l.rect.y || pixel.y > l.rect.w ) {
 			continue;
 		}
 		vec4 p4 = vec4( p, 1.0 );
-		float q = dot( l.projectQ, p4 );
-		if ( q <= 0.0 ) {
+		if ( !LightContains( l, p4 ) ) {
 			continue;
 		}
+		float q = dot( l.projectQ, p4 );
 		vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
-		vec3 light = SampleLod0( l.projectionTexture, st ).rgb * SampleLod0( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ) ).rgb * l.color.rgb;
+		vec3 light = SampleLod( l.projectionTexture, st, 0.0 ).rgb * SampleLod( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ), 0.0 ).rgb * l.color.rgb;
 		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 			continue;
 		}
+		// wet blood adds up its light as it always did, so it takes back the 1.3 of
+		// VK_AddLevelLights(); its glint would bloom
+		if ( model == SHADING_WET && ( l.flags & LIGHT_FLASHLIGHT ) != 0u && ( lc.options.x & LIGHTING_LINEAR ) != 0u ) {
+			light *= 1.0 / 1.3;
+		}
+		light = linear ? ToLinear( light ) : light;
+		light *= LampProfile( l, p );
 		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 			// ambient light shaders: no direction, so no normal and no specular
-			total += albedoOcc.rgb * light;
+			total += albedoOcc.rgb * light * ambientOcclusion;
+			shown += sqrt( Luminance( albedoOcc.rgb * light * ambientOcclusion ) );
 			continue;
+		}
+		if ( ripples != 0u ) {
+			light *= CausticThrough( l, p, ripples, footprint );	// the lamp's light crossed water or glass
 		}
 		vec3 lv = l.origin.xyz - p;
 		vec3 ld = normalize( lv );
 		float nl = dot( n, ld );
-		if ( nl <= 0.0 ) {
+		if ( skin.x > 0.0 && nl < SKIN_WRAP && SKIN_LampCounts( l, p ) ) {
+			vec3 through = albedoOcc.rgb * light * ( SKIN_Facing( nl ) * skin.x );
+			float brightness = max( through.r, max( through.g, through.b ) );
+			if ( brightness > throughColor.a ) {
+				throughColor = vec4( through, brightness );
+				throughLight = entry;
+			}
+		}
+		if ( nl <= ( model == SHADING_HAIR ? HAIR_BEHIND : model == SHADING_EYE ? EYE_BEHIND : 0.0 ) ) {	// light comes through hair, and around an eye
 			continue;
 		}
 		float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
 		vec3 color;
+		if ( model == SHADING_HAIR ) {
+			color = HAIR_DirectLight( strand, n, ld, v, albedoOcc.rgb, specRough.a, specRough.b, specularScale );
+		} else
+		if ( model == SHADING_EYE ) {
+			color = EYE_DirectLight( n, strand, ld, v, albedoOcc.rgb, specRough.b, specRough.a, specularScale );
+		} else
+		if ( model == SHADING_WET ) {
+			color = WET_DirectLight( n, ld, v, albedoOcc.rgb, specRough.rgb, specRough.a, specularScale );
+		} else
 		if ( pbr ) {
-			color = PBR_DirectLight( n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
+			// a streak, a coat or a sheen has a shape of its own, so only the plain highlight takes that of the lamp
+			if ( model == SHADING_PBR && ( lc.options.x & LIGHTING_LAMP_SHAPES ) != 0u ) {
+				float energy;
+				vec3 highlight = LampHighlight( l, p, n, v, specRough.a, energy );
+				color = PBR_DirectLightShaped( n, ld, highlight, v, albedoOcc.rgb, specRough.a, params.r, specularScale, energy );
+			} else {
+				color = SHINE_DirectLight( model, specRough.rgb, n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
+			}
 		} else {
 			vec3 h = normalize( ld + v );
-			// Code Modification - Vulkan Renderer Stage 6: the specular map counts twice, as in the stock
+			// the specular map counts twice, as in the stock
 			// interaction program ("modulate by the specular map * 2") and the old GLSL ports
-			color = ( albedoOcc.rgb + specRough.rgb * ( 2.0 * SpecularTable( dot( n, h ) ) * specularScale ) ) * nl;
-			// End of Code Modification - Vulkan Renderer Stage 6
+			vec3 shine = specRough.rgb * ( 2.0 * SpecularTable( dot( n, h ) ) * specularScale );
+			color = ( albedoOcc.rgb + ( linear ? ToLinear( shine ) : shine ) ) * nl;
 		}
 		color *= light;
 		if ( useSsdo ) {
 			// contact shadow: light from the closed side of the hemisphere is blocked nearby
 			float open = clamp( contact.w + dot( contact.xyz, ld ) * ( 1.0 - contact.w ), 0.0, 1.0 );
-			color *= mix( 1.0, open, lc.ssdo.y );
+			float contactShadow = mix( 1.0, open, lc.ssdo.y );
+			color *= linear ? ToLinear( contactShadow ) : contactShadow;
 		}
-		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
-			vec3 target = l.origin.xyz;
-			if ( lc.shadow.z > 0.0 ) {
-				// soft shadows: one point of a light sized disc facing the surface, per pixel and frame
-				vec3 t = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
-				vec3 b = cross( ld, t );
-				float a = noise * 6.28318531;
-				float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
-				target += ( t * cos( a ) + b * sin( a ) ) * r;
+		shown += sqrt( Luminance( color ) );
+		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && CastsShadows( l ) ) {
+			// counts like a light whose ray was blocked, so the sums are those of the pixels beside it
+			if ( dark ) {
+				open += color;
+				continue;
 			}
-			color *= TraceShadowMask( rayOrigin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+			// known answers cost no ray, which leaves the budget to the lights in question
+			if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
+				uint slot = l.flags >> LIGHT_SLOT_SHIFT, bit = 1u << ( slot & 31u );
+				// into the same sums as the traced ones, or the share would jump where
+				// a tile that knows a light meets one that traces it
+				if ( !checks && ( sharedKnownLit[slot >> 5u] & bit ) != 0u ) {
+					open += color;
+					passed += color;
+					continue;
+				}
+				if ( !checks && ( sharedKnownDark[slot >> 5u] & bit ) != 0u ) {
+					open += color;
+					continue;
+				}
+			}
+			if ( rayBudget > 0u ) {
+				float brightness = max( color.r, max( color.g, color.b ) );
+				if ( brightness < negligible ) {
+					continue;
+				}
+				open += color;	// the exact sum, whichever lights get the rays
+				uint light = entry;
+				if ( CHOICE ) {
+					// what is remembered of it, for now; its ray corrects that below
+					LightMemory known = RememberedLight( l );
+					passed += color * known.share;
+					brightness *= known.doubt;
+				}
+				if ( numKept < rayBudget ) {
+					keptLight[numKept] = light;
+					keptColor[numKept] = vec4( color, brightness );
+					numKept++;
+					continue;
+				}
+				// the weakest of the kept lights makes room for a brighter one
+				uint weakest = 0u;
+				for ( uint k = 1u; k < numKept; k++ ) {
+					weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
+				}
+				vec4 other = vec4( color, brightness );
+				if ( brightness > keptColor[weakest].w ) {
+					uint swapLight = keptLight[weakest];
+					vec4 swapColor = keptColor[weakest];
+					keptLight[weakest] = light;
+					keptColor[weakest] = other;
+					light = swapLight;
+					other = swapColor;
+				}
+				otherSum += other.w;
+				ReservoirAdd( other, light, otherSum, pick, pickedColor, pickedLight );
+				continue;
+			}
+			open += color;
+			passed += color * TraceLight( l, p, rayOrigin, noise, penumbra );
+			continue;
 		}
 		total += color;
 	}
-	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse. The gather's SH holds the irradiance E
+	if ( CHOICE ) {
+		// what no eye would miss needs no ray in every frame: lights whose doubt is next to nothing in the light of this
+		// pixel take turns with those that the budget left over, and that ray is sent as seldom as it matters
+		vec3 all = total + open;
+		float little = lc.prevRenderSize.w * max( all.r, max( all.g, all.b ) );
+		uint weakest = 0u;
+		for ( uint k = 0u; k < numKept; k++ ) {
+			weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
+		}
+		for ( uint k = 0u; k < numKept; k++ ) {
+			if ( keptColor[k].w < little || ( k == weakest && otherSum > 0.0 ) ) {
+				otherSum += keptColor[k].w;
+				ReservoirAdd( keptColor[k], keptLight[k], otherSum, pick, pickedColor, pickedLight );
+				keptColor[k].w = 0.0;
+			}
+		}
+		for ( uint k = 0u; k < numKept; k++ ) {
+			if ( keptColor[k].w > 0.0 ) {
+				Light l = lights[keptLight[k]];
+				passed += keptColor[k].rgb * ( TraceLight( l, p, rayOrigin, noise, penumbra ) - RememberedLight( l ).share );
+			}
+		}
+		if ( otherSum > 0.0 && pick * little < otherSum ) {
+			Light l = lights[pickedLight];
+			LightMemory known = RememberedLight( l );
+			// where every tile around agrees a surprise is a light that just changed. The tiles learn it from this ray;
+			// weighted up it would be a spark
+			float weight = known.sure ? 1.0 : max( otherSum, little ) / pickedColor.w;
+			passed += pickedColor.rgb * ( TraceLight( l, p, rayOrigin, noise, penumbra ) - known.share ) * weight;
+		}
+	} else {
+		if ( otherSum > 0.0 ) {
+			// one more light than rays: the weakest kept one shares the last ray with the others
+			uint weakest = 0u;
+			for ( uint k = 1u; k < numKept; k++ ) {
+				weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
+			}
+			otherSum += keptColor[weakest].w;
+			ReservoirAdd( keptColor[weakest], keptLight[weakest], otherSum, pick, pickedColor, pickedLight );
+			keptLight[weakest] = pickedLight;
+			keptColor[weakest] = pickedColor * ( otherSum / pickedColor.w );
+		}
+		for ( uint k = 0u; k < numKept; k++ ) {
+			passed += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise, penumbra );
+		}
+	}
+	if ( throughColor.a > negligible ) {
+		vec3 through = throughColor.rgb * SKIN_Transmit( lights[throughLight], p, n, 0.2 * bias, skin.y );
+		total += through;
+		shown += sqrt( Luminance( through ) );
+	}
+	// what water and glass mirror onto this pixel from their lamps, with its own shadow rays. Matt light only, and
+	// not on the blood, whose sums aren't linear.
+	if ( ripples != 0u && linear && model != SHADING_HAIR ) {
+		vec3 mirrored = albedoOcc.rgb * CausticMirrored( p, n, rayOrigin, ripples, footprint );
+		total += mirrored;
+		shown += sqrt( Luminance( mirrored ) );
+	}
+	// indirect diffuse. The gather's SH holds the irradiance E
 	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the
 	// albedo the way a direct light of that color would. SSDO's visibility restores the small scale
 	// occlusion that the simplified ray traced world misses.
 	if ( ( lc.options.x & LIGHTING_GI ) != 0u ) {
-		float visibility = useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0;
-		total += albedoOcc.rgb * GIIrradiance( pixel, w, n ) * ( visibility * lc.ssdo.w );
+		// the horizon based occlusion replaces SSDO's 8 sample
+		// visibility for the bounce light when it is on (both would darken the same creases twice)
+		vec3 visibility = useSsao ? ambientOcclusion : vec3( useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0 );
+		// the bounce light has the shade of near things in it: no second one on top
+		if ( ( lc.options.x & LIGHTING_BOUNCE_OPEN ) != 0u ) {
+			visibility = vec3( 1.0 );
+		}
+		// r_vkGIIntensity keeps its meaning, a scale of what the screen shows
+		vec3 bounce = GIIrradiance( pixel, w, n );
+		if ( ( lc.options.x & LIGHTING_SHOW_BOUNCE ) != 0u ) {	// on white surfaces, at full strength
+			result.rest = bounce * ( linear && !useSsao ? ToLinear( visibility ) : visibility );
+			result.open = vec3( 0.0 );
+			return result;
+		}
+		if ( linear ) {
+			visibility = useSsao ? visibility : ToLinear( visibility );
+			bounce *= albedoOcc.rgb * ( BounceLift( albedoOcc.rgb ) * visibility * ToLinear( lc.ssdo.w ) );
+			total += bounce;
+			shown += sqrt( Luminance( bounce ) );
+		} else {
+			total += albedoOcc.rgb * ToDisplay( bounce ) * ( visibility * lc.ssdo.w );	// the blood; without r_vkLinearLight ToDisplay() does nothing
+		}
 	}
-	// End of Code Modification - Vulkan Renderer Stage 7
 	// the material's occlusion map darkens the light it receives (PBR ORM red channel, 1 otherwise)
-	return total * albedoOcc.a + emissive;
+	float occlusion = linear ? ToLinear( albedoOcc.a ) : albedoOcc.a;
+	if ( split ) {
+		result.rest = total * occlusion + ToLinear( emissive );
+		result.open = open * occlusion;
+		result.overlap = LampOverlap( shown + sqrt( Luminance( ToLinear( emissive ) ) ), total + open + ToLinear( emissive ) );
+		// a channel no lamp shines in has no share: whatever, it is multiplied by 0
+		// a corrected share can fall below 0 in a pixel, the filter averages it
+		result.share.rgb = clamp( passed / max( open, vec3( 1e-7 ) ), vec3( CHOICE ? -8.0 : 0.0 ), vec3( 8.0 ) );
+		result.share.a = penumbra * lc.penumbra.x / max( w, 1.0 );
+		return result;
+	}
+	passed = max( passed, vec3( 0.0 ) );
+	result.rest = ( total + passed ) * occlusion;
+	result.rest = linear ? result.rest + ToLinear( emissive ) : ToLinear( result.rest + emissive );
+	if ( linear ) {
+		vec3 glow = ToLinear( emissive );
+		result.rest *= OverlapGain( LampOverlap( shown + sqrt( Luminance( glow ) ), total + open + glow ),
+			Luminance( total + passed + glow ), Luminance( total + open + glow ) );
+	}
+	return result;
 }
 
 void main() {
@@ -208,8 +826,44 @@ void main() {
 	if ( ( lc.options.x & LIGHTING_VRCS ) != 0u ) {
 		rate = uvec2( texelFetch( tileRates, ivec2( gl_WorkGroupID.xy ), 0 ).rg + 0.5 ) + 1u;
 	}
+	if ( CHOICE ) {
+		if ( i == 0u ) {
+			ivec2 last = LastTile( ivec2( gl_WorkGroupID.xy * 8u ) + 4 );
+			sharedLastTile = last.x < 0 ? NO_TILE : uint( last.x ) | ( uint( last.y ) << 16u );
+			sharedHalfShadow = 0u;
+			sharedNear = floatBitsToUint( 60000.0 );	// about the most that a half float holds
+			sharedFar = 0u;
+		}
+		sharedRays[i] = 0u;
+		sharedRays[i + 64u] = 0u;
+		memoryBarrierShared();
+		barrier();
+		ivec2 last = sharedLastTile == NO_TILE ? ivec2( -1 ) : ivec2( sharedLastTile & 0xffffu, sharedLastTile >> 16u );
+		if ( id != VIS_EMPTY ) {
+			uint viewDistance = floatBitsToUint( min( texelFetch( viewDepth, pixel, 0 ).r, 60000.0 ) );
+			atomicMin( sharedNear, viewDistance );
+			atomicMax( sharedFar, viewDistance );
+		}
+		if ( i < MASK_WORDS ) {
+			ReadShadowMemory( last, i );
+		}
+		if ( i < SHARE_WORDS && last.x >= 0 ) {
+			sharedShares[i] = shadowTiles[( lc.shadowMemory.x + uint( last.y ) * lc.shadowMemory.z + uint( last.x ) ) * TILE_WORDS + 4u * MASK_WORDS + i];
+		}
+	} else if ( i == 0u ) {
+		sharedReached[0] = 0u;
+		sharedBlocked[0] = 0u;
+		sharedHalfShadow = 0u;
+		ReadShadowMemory( LastTile( ivec2( gl_WorkGroupID.xy * 8u ) + 4 ), 0u );
+	}
+	memoryBarrierShared();
 	barrier();
 
+	// one ray for 2x2 pixels leaves the filter a quarter of the samples and a hatched pattern, so where last frame saw a half
+	// shadow every pixel sends its own; the material keeps its rate
+	if ( ( lc.options.x & LIGHTING_SHARP ) != 0u && sharedHalfShadow != 0u ) {
+		rate = uvec2( 1u );
+	}
 	uvec2 leaderLocal = local & ~( rate - 1u );
 	uint leaderQuad = ( leaderLocal.x >> 1u ) + ( leaderLocal.y >> 1u ) * 4u;
 	uint leader = leaderQuad * 4u + ( leaderLocal.x & 1u ) + ( leaderLocal.y & 1u ) * 2u;
@@ -218,22 +872,47 @@ void main() {
 	if ( shade && leader != i && leaderId != VIS_EMPTY ) {
 		shade = ( leaderId >> VIS_TRI_BITS ) != ( id >> VIS_TRI_BITS );	// another cluster: an edge
 	}
-	vec3 lit = vec3( 0.0 );
+	Lit lit = Lit( vec3( 0.0 ), vec3( 0.0 ), vec4( 1.0, 1.0, 1.0, 0.0 ), 1.0 );
 	if ( shade ) {
-		lit = LightPixel( pixel );
+		lit = LightPixel( pixel, leader == i ? rate.x * rate.y : 1u );
 		sharedLit[i] = lit;
+		if ( reachedBits != 0u ) {
+			atomicOr( sharedReached[0], reachedBits );
+		}
+		if ( blockedBits != 0u ) {
+			atomicOr( sharedBlocked[0], blockedBits );
+		}
 	}
+	memoryBarrierShared();
 	barrier();
+	if ( i < MASK_WORDS && lc.shadowMemory.w != 0u ) {
+		WriteShadowMemory( i );
+	}
+	if ( i < SHARE_WORDS && lc.shadowMemory.w != 0u ) {
+		WriteShares( i );
+	}
+	if ( CHOICE && i == 0u && lc.shadowMemory.w != 0u ) {
+		shadowTiles[( lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x ) * TILE_WORDS + DISTANCE_WORD] =
+			packHalf2x16( vec2( uintBitsToFloat( sharedNear ), uintBitsToFloat( sharedFar ) ) );
+	}
 	if ( !inside ) {
 		return;
 	}
+	bool filtered = ( lc.options.x & LIGHTING_FILTER ) != 0u;
 	if ( id == VIS_EMPTY ) {
 		imageStore( litImage, pixel, vec4( 0.0 ) );
+		if ( filtered ) {
+			imageStore( unshadowed, pixel, vec4( 0.0 ) );
+			imageStore( shadowShare, pixel, vec4( 1.0, 1.0, 1.0, 0.0 ) );
+		}
 		return;
 	}
 	if ( !shade ) {
 		lit = sharedLit[leader];
 	}
-	imageStore( litImage, pixel, vec4( lit, 1.0 ) );
+	imageStore( litImage, pixel, vec4( lit.rest, 1.0 ) );
+	if ( filtered ) {
+		imageStore( unshadowed, pixel, vec4( lit.open, lit.overlap ) );
+		imageStore( shadowShare, pixel, lit.share );
+	}
 }
-// End of Code Modification - Vulkan Renderer Stage 5

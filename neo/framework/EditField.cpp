@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	One line of editable text with history and tab completion, used by the console and the chat line.
+	What tab completes for a command comes from the argCompletion_t it was added with.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 #include "framework/KeyInput.h"
@@ -587,7 +596,7 @@ void idEditField::Draw( int x, int y, int width, bool showCursor, const idMateri
 		return;
 	}
 
-	if ( (int)( com_ticNumber >> 4 ) & 1 ) {
+	if ( (int)( com_frameTime >> 8 )	/* Code Modification - Game Steps: was com_ticNumber >> 4 */ & 1 ) {
 		return;		// off blink
 	}
 

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Startup of idlib, colours, byte order and assertions.
+
+===============================================================================
+*/
+
 #if defined( MACOS_X ) || defined(__unix__)
 #include <signal.h>
 #include <sys/types.h>

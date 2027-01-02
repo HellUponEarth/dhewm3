@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	Small math macros of the video encoder.
+
+===============================================================================
+*/
+
 #ifndef __gdefs_h__
 #define __gdefs_h__
 

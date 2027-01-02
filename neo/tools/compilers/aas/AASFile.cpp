@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads and writes .aas files. Raise AAS_FILEVERSION when the format changes, every map must then be compiled again.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclEntityDef.h"
@@ -264,15 +272,7 @@ bool idAASSettings::FromParser( idLexer &src ) {
 	}
 
 	// parse the file
-	while ( 1 ) {
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( token == "bboxes" ) {
 			if ( !ParseBBoxes( src ) ) { return false; }
 		}
@@ -341,37 +341,6 @@ bool idAASSettings::FromParser( idLexer &src ) {
 
 	if ( numBoundingBoxes <= 0 ) {
 		src.Error( "no valid bounding box" );
-	}
-
-	return true;
-}
-
-/*
-============
-idAASSettings::FromFile
-============
-*/
-bool idAASSettings::FromFile( const idStr &fileName ) {
-	idLexer src( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS | LEXFL_NOSTRINGCONCAT );
-	idStr name;
-
-	name = fileName;
-
-	common->Printf( "loading %s\n", name.c_str() );
-
-	if ( !src.LoadFile( name ) ) {
-		common->Error( "WARNING: couldn't load %s\n", name.c_str() );
-		return false;
-	}
-
-	if ( !src.ExpectTokenString( "settings" ) ) {
-		common->Error( "%s is not a settings file", name.c_str() );
-		return false;
-	}
-
-	if ( !FromParser( src ) ) {
-		common->Error( "failed to parse %s", name.c_str() );
-		return false;
 	}
 
 	return true;
@@ -626,6 +595,7 @@ void idAASFileLocal::Clear( void ) {
 	clusters.Clear();
 	features.Clear();		// Code Modification - Quake 4 Support
 	featureIndex.Clear();	// Code Modification - Quake 4 Support
+	areaExtras.Clear();		// Code Modification - Quake 4 Support
 }
 
 /*
@@ -984,14 +954,13 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 		area.cluster = src.ParseInt();
 		area.clusterAreaNum = src.ParseInt();
 		// Code Modification - Quake 4 Support: version 1.08 areas list their tactical features
-		area.firstFeature = 0;
-		area.numFeatures = 0;
-		area.ceiling = 0.0f;
-		area.firstMarker = NULL;
+		aasAreaExtra_t extra;
+		memset( &extra, 0, sizeof( extra ) );
 		if ( fileHasFeatures ) {
-			area.firstFeature = src.ParseInt();
-			area.numFeatures = src.ParseInt();
+			extra.firstFeature = src.ParseInt();
+			extra.numFeatures = src.ParseInt();
 		}
+		areaExtras.Append( extra );
 		// End of Code Modification - Quake 4 Support
 		area.reach = NULL;
 		area.rev_reach = NULL;
@@ -1109,12 +1078,19 @@ idAASFileLocal::FinishAreas
 void idAASFileLocal::FinishAreas( void ) {
 	int i;
 
+	// Code Modification - Quake 4 Support: areas the AAS compiler made have no entry yet
+	const int numExtras = areaExtras.Num();
+	areaExtras.SetNum( areas.Num() );
+	for ( i = numExtras; i < areas.Num(); i++ ) {
+		memset( &areaExtras[i], 0, sizeof( areaExtras[i] ) );
+	}
+	// End of Code Modification - Quake 4 Support
+
 	for ( i = 0; i < areas.Num(); i++ ) {
 		areas[i].center = AreaReachableGoal( i );
 		areas[i].bounds = AreaBounds( i );
 		// Code Modification - Quake 4 Support: areas are closed volumes, so their top is the ceiling
-		areas[i].ceiling = areas[i].bounds[1].z;
-		areas[i].firstMarker = NULL;
+		areaExtras[i].ceiling = areas[i].bounds[1].z;
 		// End of Code Modification - Quake 4 Support
 	}
 }

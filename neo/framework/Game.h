@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The border between the engine and the game library. idGame is what the engine calls, idGameEdit what the editors
+	call, gameImport_t is what the game gets from the engine.
+
+	Changing anything here means a new GAME_API_VERSION, and every game library has to be built again.
+
+===============================================================================
+*/
+
 #ifndef __GAME_H__
 #define __GAME_H__
 
@@ -407,6 +418,16 @@ typedef struct gameImportEx_s {
 	// if it has a different interface version.
 	void *						(*GetEngineExtension)( const char *name, int version );
 } gameImportEx_t;
+
+// Code Modification - Game Steps: an engine extension. The library calls it while it loads a level, the engine goes
+// back to 60 when the level ends. An engine without it always runs 60 steps, so the library then has to do so too.
+#define GAME_RATE_EXTENSION			"engine.gameRate"
+const int GAME_RATE_VERSION			= 1;
+
+typedef struct {
+	void						(*SetGameHz)( int hz );	// calls of idGame::RunFrame a second: 60, 120, 180 or 240
+} gameRateService_t;
+// End of Code Modification - Game Steps
 
 // Exported by game libraries built for a non-Doom 3 game ("GetGameProfile", returns a gameProfile_t).
 // A library without it is a Doom 3 one. The engine refuses to run a library under another game's profile,

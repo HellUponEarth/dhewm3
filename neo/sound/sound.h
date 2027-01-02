@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The sound system as the game and the engine see it: idSoundEmitter to play from, idSoundWorld to place it in,
+	soundShaderParms_t to change how it sounds.
+
+===============================================================================
+*/
+
 #ifndef __SOUND__
 #define __SOUND__
 
@@ -161,6 +170,17 @@ static const int SCHANNEL_ANY = 0;	// used in queries and commands to effect eve
 static const int SCHANNEL_ONE = 1;	// any following integer can be used as a channel number
 typedef int s_channelType;	// the game uses its own series of enums, and we don't want to require casts
 
+// Code Modification - Talking Faces: 0 to 1, see snd_speech.h
+typedef struct {
+	float					jaw;		// 1 = wide open
+	float					lips;		// -1 = rounded as in "oo", 1 = drawn wide as in "ee"
+	float					closed;		// 1 = the lips touch, as in m, b and p
+	float					teeth;		// 1 = the teeth meet and show, as in s
+	float					talking;	// 0 in pauses
+	float					stress;		// 1 = this word stands out
+} speechShape_t;
+// End of Code Modification - Talking Faces
+
 
 class idSoundEmitter {
 public:
@@ -196,6 +216,17 @@ public:
 
 	// for save games.  Index will always be > 0
 	virtual	int				Index( void ) const = 0;
+
+	// Code Modification - Horror Director: turns down everything this emitter plays on a channel (SCHANNEL_ANY: on all),
+	// also what starts later, and keeps its other channels as they are. Overrides idSoundWorld::Hush. Voices are left
+	// alone. to is in dB, over in seconds; asking again for the same is free. Not saved.
+	virtual void			Hush( const s_channelType channel, float to, float over ) = 0;
+	// End of Code Modification - Horror Director
+
+	// Code Modification - Talking Faces: what the mouth does in the voice playing on this channel, "ahead" seconds from
+	// now. False if there is none. The first call for a voice starts its analysis, which takes a few frames.
+	virtual bool			SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape ) = 0;
+	// End of Code Modification - Talking Faces
 };
 
 /*
@@ -270,6 +301,12 @@ public:
 	virtual void			SetSlowmo( bool active ) = 0;
 	virtual void			SetSlowmoSpeed( float speed ) = 0;
 	virtual void			SetEnviroSuit( bool active ) = 0;
+
+	// Code Modification - Horror Director: the same for every emitter that has no setting of its own
+	virtual void			Hush( float to, float over ) = 0;
+	// every emitter follows the world again
+	virtual void			EndHush( float over ) = 0;
+	// End of Code Modification - Horror Director
 };
 
 

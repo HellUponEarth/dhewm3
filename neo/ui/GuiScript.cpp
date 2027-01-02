@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The script commands of the GUIs: set, transition, resetTime, showCursor, localSound...
+
+	New command:			a Script_ function and a line in commandList
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/Session.h"

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	markerDef: the marks on a time line, for the old demo player.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/KeyInput.h"
 // included for image uploading for player stat graph

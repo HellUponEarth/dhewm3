@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Screens in the world: R_RenderGuiSurf draws a GUI flat onto the surface that shows it, R_SurfaceToTextureAxis finds out
+	how the picture lies on the surface.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/GuiModel.h"
 #include "ui/UserInterface.h"
@@ -177,6 +186,7 @@ void R_RenderGuiSurf( idUserInterface *gui, drawSurf_t *drawSurf ) {
 	// call the gui, which will call the 2D drawing functions
 	tr.guiModel->Clear();
 	gui->Redraw( tr.viewDef->renderView.time );
+	R_NoteScreenGlow( gui );	// Code Modification - Glowing Screens: while its rectangles are here
 	tr.guiModel->EmitToCurrentView( modelMatrix, drawSurf->space->weaponDepthHack );
 	tr.guiModel->Clear();
 

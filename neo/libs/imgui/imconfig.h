@@ -54,6 +54,12 @@
 
 //---- Enable Test Engine / Automation features.
 //#define IMGUI_ENABLE_TEST_ENGINE                          // Enable imgui_test_engine hooks. Generally set automatically by include "imgui_te_config.h", see Test Engine for details.
+// Code Modification - Voice Controls: tells the voice control what the widgets are called (framework/VoiceControl.cpp).
+// The hooks do nothing unless it listens.
+#ifndef IMGUI_DISABLE
+	#define IMGUI_ENABLE_TEST_ENGINE
+#endif
+// End of Code Modification - Voice Controls
 
 //---- Include imgui_user.h at the end of imgui.h as a convenience
 // May be convenient for some users to only explicitly include vanilla imgui.h and have extra stuff included.

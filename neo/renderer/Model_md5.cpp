@@ -26,6 +26,26 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelMD5: animated models. The file holds joints and, for every vertex, weights to joints; the game hands in the
+	joints of the frame and the vertexes follow from them.
+
+	Reading a file:			LoadModel, idMD5Mesh::ParseMesh
+	Posing a model:			InstantiateDynamicModel, idMD5Mesh::PrepareSkinJob. Usually only the pose is noted here and the
+							graphics card does the work, see GpuSkinning.h
+	On the processor:		SkinSurfacesJob, for all monsters of a view at once
+	Elbows, wrists:			r_jointBlend, R_MD5_SkinJoints; the same in R_MD5_PosedVertex and Vulkan/shaders/skin.comp
+	Hits on a posed model:	ModelTrace
+
+===============================================================================
+*/
+
+#include <atomic>	// Code Modification - GPU Skinning: for GpuSkinning.h
+#include <memory>
+#include <vector>
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/tr_local.h"
@@ -33,6 +53,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Render Options
 #include "renderer/Model_local.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "renderer/GpuSkinning.h" // Code Modification - GPU Skinning
+#include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
+#include "renderer/Hair.h"	// Code Modification - Real Hair
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -65,6 +88,7 @@ idMD5Mesh::idMD5Mesh() {
 	numTris			= 0;
 	deformInfo		= NULL;
 	surfaceNum		= 0;
+	shared			= NULL;		// Code Modification - Carving
 }
 
 /*
@@ -73,6 +97,12 @@ idMD5Mesh::~idMD5Mesh
 ====================
 */
 idMD5Mesh::~idMD5Mesh() {
+	// Code Modification - Carving: the last mesh that uses the data frees it
+	if ( shared && --( *shared ) > 0 ) {
+		return;
+	}
+	delete shared;
+	// End of Code Modification - Carving
 	Mem_Free16( scaledWeights );
 	Mem_Free16( weightIndex );
 	if ( deformInfo ) {
@@ -233,6 +263,17 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 		c_numWeightJoints += weightIndex[i*2+1];
 	}
 
+	BuildDeformInfo( tris, joints );	// Code Modification - IQM Models: a function of its own, for LoadIQM()
+}
+
+/*
+====================
+idMD5Mesh::BuildDeformInfo
+====================
+*/
+void idMD5Mesh::BuildDeformInfo( const idList<int> &tris, const idJointMat *joints ) {
+	int i;
+
 	//
 	// build the information that will be common to all animations of this mesh:
 	// silhouette edge connectivity and normal / tangent generation information
@@ -248,6 +289,56 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 	deformInfo = R_BuildDeformInfo( texCoords.Num(), verts, tris.Num(), tris.Ptr(), shader->UseUnsmoothedTangents() );
 	Mem_FreeA( verts, onStack );
 }
+
+// Code Modification - Joint Blending
+idCVar r_jointBlend( "r_jointBlend", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much the skin between two bones follows the average of their motions instead of the average of their matrices: a bent elbow or knee keeps its volume, a twisted wrist or shoulder no longer pinches. 0 = the original blend, 1 = all the way",
+	0.0f, 1.0f );
+
+/*
+====================
+R_MD5_BlendJoints
+
+	For the vertexes that hang on more than one joint
+====================
+*/
+void R_MD5_BlendJoints( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idJointDualQuat *skin, const float blend,
+		const idVec4 *weights, const int *index ) {
+	for ( int i = 0, j = 0; i < numVerts; i++ ) {
+		const int first = j;
+		while ( index[j * 2 + 1] == 0 ) {
+			j++;
+		}
+		j++;
+		if ( j - first > 1 ) {
+			verts[i].xyz += blend * idJointDualQuat::BlendOffset( skin, joints, weights + first, index + first * 2, j - first );
+		}
+	}
+}
+
+/*
+====================
+R_MD5_SkinJoints
+
+	Once per pose of a model, for all its meshes. NULL = the joints blend as they always did. A body that is made fat or
+	thin has no pose its weights agree in, so it is left alone.
+====================
+*/
+static std::shared_ptr<const md5Skin_t> R_MD5_SkinJoints( const idList<idJointMat> &skinBind, const struct renderEntity_s *ent, float &blend ) {
+	blend = idMath::ClampFloat( 0.0f, 1.0f, r_jointBlend.GetFloat() );
+	if ( blend <= 0.0f || skinBind.Num() == 0 || skinBind.Num() != ent->numJoints || ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
+		blend = 0.0f;
+		return std::shared_ptr<const md5Skin_t>();
+	}
+	const std::shared_ptr<md5Skin_t> skin = std::make_shared<md5Skin_t>( ent->numJoints );
+	for ( int i = 0; i < ent->numJoints; i++ ) {
+		idJointMat moved = skinBind[i];
+		moved *= ent->joints[i];
+		( *skin )[i].Set( moved );
+	}
+	return skin;
+}
+// End of Code Modification - Joint Blending
 
 /*
 ====================
@@ -267,7 +358,6 @@ Special transform to make the mesh seem fat or skinny.  May be used for zombie d
 */
 void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJoints, float scale ) {
 	idVec4 *tmpScaledWeights = (idVec4 *) _alloca16( numWeights * sizeof( scaledWeights[0] ) );
-	//SIMDProcessor->Mul( tmpScaledWeights[0].ToFloatPtr(), scale, this->scaledWeights[0].ToFloatPtr(), numWeights * 4 );
 	// DG: for this effect to work, we must scale x, y, z but not w (when also scaling w it just shrinks)
 	//     (still doesn't look right with all monsters, e.g. the fat zombies face looks real weird,
 	//      but I don't think that can be fixed here)
@@ -281,22 +371,76 @@ void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJo
 	SIMDProcessor->TransformVerts( verts, texCoords.Num(), entJoints, tmpScaledWeights, weightIndex, numWeights );
 }
 
+// Code Modification - Job System: Multithreaded MD5 mesh skinning
+
+// Only used when com_jobs is 1. Waking worker threads costs a few microseconds, so tiny models are
+// still skinned inline; the threshold lets players tune that for their CPU.
+idCVar r_jobsSkinningMinVerts( "r_jobsSkinningMinVerts", "1500", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"with com_jobs 1: minimum number of deformed vertexes of an MD5 model with several meshes before its meshes are skinned in parallel on job threads. 0 = never use jobs for skinning" );
+
+typedef struct md5SkinJob_s {
+	idMD5Mesh *				mesh;
+	srfTriangles_t *		tri;
+	const idJointMat *		joints;
+	float					skinScale;
+	bool					deriveTangents;
+	// Code Modification - Joint Blending
+	const idJointDualQuat *	skin;			// NULL = none
+	float					jointBlend;
+	// End of Code Modification - Joint Blending
+} md5SkinJob_t;
+
+// Code Modification - Parallel Monsters: while the batch is open, InstantiateDynamicModel() only allocates and queues its
+// meshes. One job list then skins the meshes of every monster in view, so the cores share a crowd evenly instead
+// of taking turns monster by monster. The snapshots have no vertexes and no bounds before the batch ends.
+typedef struct {
+	bool							open;
+	idList<md5SkinJob_t>			jobs;
+	idList<idRenderModelStatic *>	models;		// the snapshot each job belongs to
+	std::vector<std::shared_ptr<const md5Skin_t>>	skins;	// Code Modification - Joint Blending: kept until the jobs ran
+} md5SkinBatch_t;
+static md5SkinBatch_t md5Batch;
+
 /*
 ====================
-idMD5Mesh::UpdateSurface
+R_MD5_BeginSkinBatch
 ====================
 */
-void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf ) {
-	int i, base;
-	srfTriangles_t *tri;
+void R_MD5_BeginSkinBatch( void ) {
+	md5Batch.jobs.SetNum( 0, false );
+	md5Batch.models.SetNum( 0, false );
+	md5Batch.skins.clear();		// Code Modification - Joint Blending
+	md5Batch.open = false;		// an error may have left the last one half way
+}
 
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
+/*
+====================
+R_MD5_QueueSkinning
 
+	The batch is only open around the calls whose snapshots wait for R_MD5_EndSkinBatch(). An entity callback can
+	instantiate a model for the game, which needs its vertexes at once and may free the model before the batch runs.
+====================
+*/
+void R_MD5_QueueSkinning( bool queue ) {
+	md5Batch.open = queue;
+}
+// End of Code Modification - Parallel Monsters
+
+/*
+====================
+idMD5Mesh::PrepareSkinJob
+
+The serial half of posing a mesh: everything that allocates memory or updates shared counters.
+That includes the face planes R_DeriveTangents() would otherwise allocate on the job thread.
+====================
+*/
+void idMD5Mesh::PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents,
+		const idJointDualQuat *skin, float jointBlend, md5SkinJob_t &job ) {
 	surf->shader = shader;
 
 	if ( surf->geometry ) {
+		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
+
 		// if the number of verts and indexes are the same we can re-use the triangle surface
 		// the number of indexes must be the same to assure the correct amount of memory is allocated for the facePlanes
 		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
@@ -309,124 +453,14 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 		surf->geometry = R_AllocStaticTriSurf();
 	}
 
-	tri = surf->geometry;
-
-	// note that some of the data is references, and should not be freed
-	tri->deformedSurface = true;
+	srfTriangles_t *tri = surf->geometry;
+	R_ReferenceDeformInfo( tri, deformInfo );
 	tri->tangentsCalculated = false;
 	tri->facePlanesCalculated = false;
 
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = deformInfo->numOutputVerts;
-
 	if ( tri->verts == NULL ) {
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
-			tri->verts[i].Clear();
-			tri->verts[i].st = texCoords[i];
-		}
-	}
-
-	if ( ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
-		TransformScaledVerts( tri->verts, entJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] );
-	} else {
-		TransformVerts( tri->verts, entJoints );
-	}
-
-	// replicate the mirror seam vertexes
-	base = deformInfo->numOutputVerts - deformInfo->numMirroredVerts;
-	for ( i = 0; i < deformInfo->numMirroredVerts; i++ ) {
-		tri->verts[base + i] = tri->verts[deformInfo->mirroredVerts[i]];
-	}
-
-	R_BoundTriSurf( tri );
-
-	// If a surface is going to be have a lighting interaction generated, it will also have to call
-	// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
-	// needs shadows generated, it will only have to generate face planes.  If it only
-	// has ambient drawing, or is culled, no additional work will be necessary
-	if ( !r_useDeferredTangents.GetBool() ) {
-		// set face planes, vertex normals, tangents
-		R_DeriveTangents( tri );
-	}
-}
-
-// Code Modification - Job System: Multithreaded MD5 mesh skinning
-
-// Only used when com_jobs is 1. Waking worker threads costs a few microseconds, so tiny models are
-// still skinned inline; the threshold lets players tune that for their CPU.
-idCVar r_jobsSkinningMinVerts( "r_jobsSkinningMinVerts", "1500", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"with com_jobs 1: minimum number of deformed vertexes of an MD5 model with several meshes before its meshes are skinned in parallel on job threads. 0 = never use jobs for skinning" );
-
-typedef struct {
-	idMD5Mesh *				mesh;
-	srfTriangles_t *		tri;
-	const idJointMat *		joints;
-	float					skinScale;
-	bool					deriveTangents;
-} md5SkinJob_t;
-
-/*
-====================
-idMD5Mesh::PrepareSurfaceForJob
-
-The serial half of UpdateSurface(): everything that allocates memory or updates
-shared counters. It mirrors the original code line by line so both paths build
-the same srfTriangles_t; the face planes R_DeriveTangents() would otherwise
-allocate on the job thread are allocated here instead.
-====================
-*/
-srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents ) {
-	int i;
-	srfTriangles_t *tri;
-
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
-	surf->shader = shader;
-
-	if ( surf->geometry ) {
-		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
-			R_FreeStaticTriSurfVertexCaches( surf->geometry );
-		} else {
-			R_FreeStaticTriSurf( surf->geometry );
-			surf->geometry = R_AllocStaticTriSurf();
-		}
-	} else {
-		surf->geometry = R_AllocStaticTriSurf();
-	}
-
-	tri = surf->geometry;
-
-	tri->deformedSurface = true;
-	tri->tangentsCalculated = false;
-	tri->facePlanesCalculated = false;
-
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = deformInfo->numOutputVerts;
-
-	if ( tri->verts == NULL ) {
-		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
+		for ( int i = 0; i < deformInfo->numSourceVerts; i++ ) {
 			tri->verts[i].Clear();
 			tri->verts[i].st = texCoords[i];
 		}
@@ -440,14 +474,22 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 		}
 	}
 
-	return tri;
+	job.mesh = this;
+	job.tri = tri;
+	job.joints = ent->joints;
+	job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+	job.deriveTangents = deriveTangents;
+	// Code Modification - Joint Blending
+	job.skin = skin;
+	job.jointBlend = jointBlend;
+	// End of Code Modification - Joint Blending
 }
 
 /*
 ====================
 idMD5Mesh::SkinSurfacesJob
 
-The compute half of UpdateSurface(). Every job owns its srfTriangles_t; the mesh,
+The compute half. Every job owns its srfTriangles_t; the mesh,
 deformInfo and joints are only read, so jobs never write shared memory.
 ====================
 */
@@ -463,18 +505,22 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 			mesh->TransformScaledVerts( tri->verts, job.joints, job.skinScale );
 		} else {
 			mesh->TransformVerts( tri->verts, job.joints );
+			// Code Modification - Joint Blending
+			if ( job.skin ) {
+				R_MD5_BlendJoints( tri->verts, mesh->texCoords.Num(), job.joints, job.skin, job.jointBlend, mesh->scaledWeights, mesh->weightIndex );
+			}
+			// End of Code Modification - Joint Blending
 		}
 
-		// replicate the mirror seam vertexes
-		const int base = mesh->deformInfo->numOutputVerts - mesh->deformInfo->numMirroredVerts;
-		for ( int i = 0; i < mesh->deformInfo->numMirroredVerts; i++ ) {
-			tri->verts[base + i] = tri->verts[mesh->deformInfo->mirroredVerts[i]];
-		}
-
+		R_ReplicateMirroredVerts( tri );
 		R_BoundTriSurf( tri );
 
 		if ( job.deriveTangents ) {
-			// face planes were allocated by PrepareSurfaceForJob(), stats counted there too
+			// If a surface is going to be have a lighting interaction generated, it will also have to call
+			// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
+			// needs shadows generated, it will only have to generate face planes.  If it only
+			// has ambient drawing, or is culled, no additional work will be necessary
+			// The face planes were allocated by PrepareSkinJob(), the stats counted there too
 			R_DeriveTangents( tri, false, false );
 		}
 	}
@@ -482,6 +528,28 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 
 // End of Code Modification - Job System
 
+
+// Code Modification - Parallel Monsters
+/*
+====================
+R_MD5_EndSkinBatch
+====================
+*/
+void R_MD5_EndSkinBatch( void ) {
+	md5Batch.open = false;
+	const int numJobs = md5Batch.jobs.Num();
+	if ( numJobs == 0 ) {
+		return;
+	}
+	jobSystem->ParallelFor( "md5SkinBatch", idMD5Mesh::SkinSurfacesJob, md5Batch.jobs.Ptr(), numJobs, 1 );
+	// in the queued order, so the bounds are what the serial path gets
+	for ( int i = 0; i < numJobs; i++ ) {
+		md5Batch.models[i]->bounds.AddPoint( md5Batch.jobs[i].tri->bounds[0] );
+		md5Batch.models[i]->bounds.AddPoint( md5Batch.jobs[i].tri->bounds[1] );
+	}
+	md5Batch.skins.clear();		// Code Modification - Joint Blending
+}
+// End of Code Modification - Parallel Monsters
 
 /*
 ====================
@@ -620,34 +688,22 @@ void idRenderModelMD5::InitFromFile( const char *fileName ) {
 	LoadModel();
 }
 
+// Code Modification - IQM Models: the head and the joints of the file were part of LoadModel(). An .iqm needs them too.
 /*
 ====================
-idRenderModelMD5::LoadModel
+idRenderModelMD5::ParseSkeleton
 
-used for initial loads, reloadModel, and reloading the data of purged models
-Upon exit, the model will absolutely be valid, but possibly as a default model
+Returns the number of meshes that follow. poseMat3 gets a matrix per joint, to be freed with Mem_Free16().
 ====================
 */
-void idRenderModelMD5::LoadModel() {
+int idRenderModelMD5::ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 ) {
 	int			version;
 	int			i;
-	int			num;
+	int			num, numMeshes;
 	int			parentNum;
 	idToken		token;
-	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
 	idJointQuat	*pose;
 	idMD5Joint	*joint;
-	idJointMat *poseMat3;
-
-	if ( !purged ) {
-		PurgeModel();
-	}
-	purged = false;
-
-	if ( !parser.LoadFile( name ) ) {
-		MakeDefaultModel();
-		return;
-	}
 
 	parser.ExpectTokenString( MD5_VERSION_STRING );
 	version = parser.ParseInt();
@@ -669,16 +725,14 @@ void idRenderModelMD5::LoadModel() {
 	joints.SetNum( num );
 	defaultPose.SetGranularity( 1 );
 	defaultPose.SetNum( num );
-	poseMat3 = ( idJointMat * )_alloca16( num * sizeof( *poseMat3 ) );
+	poseMat3 = ( idJointMat * )Mem_Alloc16( num * sizeof( *poseMat3 ) );
 
 	// parse num meshes
 	parser.ExpectTokenString( "numMeshes" );
-	num = parser.ParseInt();
-	if ( num < 0 ) {
-		parser.Error( "Invalid size: %d", num );
+	numMeshes = parser.ParseInt();
+	if ( numMeshes < 0 ) {
+		parser.Error( "Invalid size: %d", numMeshes );
 	}
-	meshes.SetGranularity( 1 );
-	meshes.SetNum( num );
 
 	//
 	// parse joints
@@ -698,6 +752,46 @@ void idRenderModelMD5::LoadModel() {
 		}
 	}
 	parser.ExpectTokenString( "}" );
+	return numMeshes;
+}
+// End of Code Modification - IQM Models
+
+/*
+====================
+idRenderModelMD5::LoadModel
+
+used for initial loads, reloadModel, and reloading the data of purged models
+Upon exit, the model will absolutely be valid, but possibly as a default model
+====================
+*/
+void idRenderModelMD5::LoadModel() {
+	int			i;
+	idLexer		parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
+	idJointMat *poseMat3;
+
+	if ( !purged ) {
+		PurgeModel();
+	}
+	purged = false;
+
+	// Code Modification - IQM Models: an .iqm of the same name replaces the file
+	if ( LoadIQM() ) {
+		LoadHair();		// Code Modification - Real Hair
+		BuildSkinBind();	// Code Modification - Joint Blending
+		return;
+	}
+	// End of Code Modification - IQM Models
+
+	if ( !parser.LoadFile( name ) ) {
+		MakeDefaultModel();
+		return;
+	}
+
+	// Code Modification - IQM Models
+	const int numMeshes = ParseSkeleton( parser, poseMat3 );
+	meshes.SetGranularity( 1 );
+	meshes.SetNum( numMeshes );
+	// End of Code Modification - IQM Models
 
 	for( i = 0; i < meshes.Num(); i++ ) {
 		parser.ExpectTokenString( "mesh" );
@@ -708,10 +802,53 @@ void idRenderModelMD5::LoadModel() {
 	// calculate the bounds of the model
 	//
 	CalculateBounds( poseMat3 );
+	Mem_Free16( poseMat3 );		// Code Modification - IQM Models
 
 	// set the timestamp for reloadmodels
 	fileSystem->ReadFile( name, NULL, &timeStamp );
+	LoadHair();		// Code Modification - Real Hair
+	BuildSkinBind();	// Code Modification - Joint Blending
 }
+
+// Code Modification - Joint Blending
+/*
+====================
+idRenderModelMD5::BuildSkinBind
+
+	Once the joints, the default pose and the meshes are there
+====================
+*/
+void idRenderModelMD5::BuildSkinBind( void ) {
+	skinBind.Clear();
+	bool blends = false;
+	for ( int m = 0; m < meshes.Num() && !blends; m++ ) {
+		for ( int w = 0; w < meshes[m].numWeights && !blends; w++ ) {
+			blends = meshes[m].weightIndex[w * 2 + 1] == 0;		// a vertex with another weight
+		}
+	}
+	if ( !blends ) {
+		return;
+	}
+	idList<idJointMat> bind;
+	bind.SetNum( joints.Num() );
+	skinBind.SetGranularity( 1 );
+	skinBind.SetNum( joints.Num() );
+	for ( int i = 0; i < joints.Num(); i++ ) {
+		// LoadModel made the default pose relative to the parent
+		idMat3 axis = defaultPose[i].q.ToMat3();
+		idVec3 origin = defaultPose[i].t;
+		if ( joints[i].parent ) {
+			const idJointMat &parent = bind[ joints[i].parent - joints.Ptr() ];
+			origin = parent.ToVec3() + origin * parent.ToMat3();
+			axis = axis * parent.ToMat3();
+		}
+		bind[i].SetRotation( axis );
+		bind[i].SetTranslation( origin );
+		skinBind[i].SetRotation( axis.Transpose() );
+		skinBind[i].SetTranslation( -( skinBind[i] * origin ) );
+	}
+}
+// End of Code Modification - Joint Blending
 
 /*
 ==============
@@ -791,14 +928,6 @@ transforming all the points
 ====================
 */
 idBounds idRenderModelMD5::Bounds( const renderEntity_t *ent ) const {
-#if 0
-	// we can't calculate a rational bounds without an entity,
-	// because joints could be positioned to deform it into an
-	// arbitrarily large shape
-	if ( !ent ) {
-		common->Error( "idRenderModelMD5::Bounds: called without entity" );
-	}
-#endif
 
 	if ( !ent ) {
 		// this is the bounds for the reference pose
@@ -937,6 +1066,9 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 	md5SkinJob_t *skinJobs = NULL;
 	int numSkinJobs = 0;
 	const bool deriveTangents = !r_useDeferredTangents.GetBool();
+	if ( md5Batch.open ) {
+		// every mesh goes into the batch, see R_MD5_BeginSkinBatch()
+	} else	// Code Modification - Parallel Monsters
 	if ( jobSystem->IsMultithreaded() && r_jobsSkinningMinVerts.GetInteger() > 0 && meshes.Num() > 1 ) {
 		int totalVerts = 0;
 		for ( i = 0; i < meshes.Num(); i++ ) {
@@ -947,6 +1079,15 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		}
 	}
 	// End of Code Modification - Job System
+
+	// Code Modification - Joint Blending
+	float jointBlend;
+	const std::shared_ptr<const md5Skin_t> skin = R_MD5_SkinJoints( skinBind, ent, jointBlend );
+	const idJointDualQuat *skinJoints = skin ? skin->data() : NULL;
+	if ( skin && md5Batch.open ) {
+		md5Batch.skins.push_back( skin );
+	}
+	// End of Code Modification - Joint Blending
 
 	// create all the surfaces
 	for( mesh = meshes.Ptr(), i = 0; i < meshes.Num(); i++, mesh++ ) {
@@ -960,7 +1101,8 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		// treated like a skin nodraw, so it is neither skinned nor drawn nor shadowed
 		const bool q4Hidden = Com_IsQuake4() && i < 32 && ( ent->q4.suppressSurfaceMask & ( 1 << i ) );
 		// End of Code Modification - Quake 4 Render Options
-		if ( !shader || q4Hidden || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+		const bool noHair = mesh->shader->IsHair() && !R_Hair_IsShown();	// Code Modification - Real Hair
+		if ( !shader || q4Hidden || noHair || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
 			staticModel->DeleteSurfaceWithId( i );
 			mesh->surfaceNum = -1;
 			continue;
@@ -984,19 +1126,42 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		}
 
 
+		// Code Modification - GPU Skinning: allocate only, the graphics card poses the vertexes
+		std::shared_ptr<md5GpuMesh_t> gpuMesh = R_MD5_GpuMesh( mesh->deformInfo, shader, mesh->scaledWeights, mesh->weightIndex,
+			mesh->numWeights, mesh->texCoords.Ptr() );
+		if ( gpuMesh ) {
+			md5SkinJob_t job;
+			mesh->PrepareSkinJob( ent, surf, false, skinJoints, jointBlend, job );
+			R_MD5_PoseOnGpu( job.tri, gpuMesh, mesh->deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
+				mesh->scaledWeights, mesh->weightIndex, mesh->numWeights, skin, jointBlend );
+			staticModel->bounds.AddPoint( job.tri->bounds[0] );
+			staticModel->bounds.AddPoint( job.tri->bounds[1] );
+			continue;
+		}
+		// End of Code Modification - GPU Skinning
+
+		// Code Modification - Parallel Monsters: allocate now, skinned with all other monsters by R_MD5_EndSkinBatch().
+		// The tangents were left for the main thread, one surface at a time, when the surface was drawn first: the
+		// largest part of its work with a crowd on screen. A surface drawn lit needs them anyway.
+		if ( md5Batch.open ) {
+			md5SkinJob_t job;
+			mesh->PrepareSkinJob( ent, surf, deriveTangents || shader->ReceivesLighting(), skinJoints, jointBlend, job );
+			md5Batch.jobs.Append( job );
+			md5Batch.models.Append( staticModel );
+			continue;
+		}
+		// End of Code Modification - Parallel Monsters
+
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {
-			md5SkinJob_t &job = skinJobs[numSkinJobs++];
-			job.mesh = mesh;
-			job.tri = mesh->PrepareSurfaceForJob( ent, surf, deriveTangents );
-			job.joints = ent->joints;
-			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
-			job.deriveTangents = deriveTangents;
+			mesh->PrepareSkinJob( ent, surf, deriveTangents, skinJoints, jointBlend, skinJobs[numSkinJobs++] );
 			continue;
 		}
 		// End of Code Modification - Job System
 
-		mesh->UpdateSurface( ent, ent->joints, surf );
+		md5SkinJob_t job;
+		mesh->PrepareSkinJob( ent, surf, deriveTangents, skinJoints, jointBlend, job );
+		idMD5Mesh::SkinSurfacesJob( &job, 0, 1 );
 
 		staticModel->bounds.AddPoint( surf->geometry->bounds[0] );
 		staticModel->bounds.AddPoint( surf->geometry->bounds[1] );
@@ -1015,6 +1180,221 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 
 	return staticModel;
 }
+
+// Code Modification - Fast Model Traces
+/*
+====================
+idRenderModelMD5::TracePose
+
+The game's traces went against the snapshot that is drawn. A monster that moved since needs a new one, and the snapshot is
+rebuilt in place, so the first sight check of a tic waited until the render thread, and with it the graphics card and vsync,
+had finished the frame before. That undid the frame pipelining in every fight. The surfaces are the ones that
+InstantiateDynamicModel() makes and idRenderWorldLocal::ModelTrace() looks at.
+====================
+*/
+bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius,
+		struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const {
+	hit.fraction = 1.0f;
+	if ( purged || !ent->joints || ent->numJoints != joints.Num() || Com_IsQuake4() ) {
+		return false;
+	}
+	bool collisionSurface = false;
+	for ( int i = 0; i < meshes.Num() && !collisionSurface; i++ ) {
+		const idMaterial *shader = R_RemapShaderBySkin( meshes[i].shader, ent->customSkin, ent->customShader );
+		collisionSurface = shader && ( shader->IsDrawn() || shader->SurfaceCastsShadow() ) && ( shader->GetSurfaceFlags() & SURF_COLLISION );
+	}
+
+	// The poses of the monsters traced last. One that didn't move since needs no work but the triangles around the line.
+	// Costs memory only for the groups that were hit, 12 bytes per vertex.
+	struct tracedMesh_t {
+		srfTriangles_t				tri;		// just the counts, indexes and pose
+		std::weak_ptr<md5GpuMesh_t>	mesh;
+	};
+	struct tracedModel_t {
+		const idJointMat *			joints;
+		int							used;
+		std::vector<tracedMesh_t>	meshes;
+	};
+	const size_t maxTraced = 96;
+	static thread_local std::vector<tracedModel_t> tracedModels;
+	static thread_local int traceCount;
+	traceCount++;
+	size_t slot = 0;
+	while ( slot < tracedModels.size() && tracedModels[slot].joints != ent->joints ) {
+		slot++;
+	}
+	if ( slot == tracedModels.size() ) {
+		if ( slot < maxTraced ) {
+			tracedModels.push_back( tracedModel_t() );
+		} else {
+			slot = 0;
+			for ( size_t i = 1; i < maxTraced; i++ ) {
+				if ( tracedModels[i].used - tracedModels[slot].used < 0 ) {
+					slot = i;
+				}
+			}
+		}
+		tracedModels[slot].joints = ent->joints;
+	}
+	tracedModel_t &cached = tracedModels[slot];
+	cached.used = traceCount;
+	while ( cached.meshes.size() < (size_t)meshes.Num() ) {
+		cached.meshes.push_back( tracedMesh_t() );
+		memset( (void *)&cached.meshes.back().tri, 0, sizeof( srfTriangles_t ) );
+	}
+	// Code Modification - Joint Blending: a shot has to hit the skin where it is drawn
+	float jointBlend = idMath::ClampFloat( 0.0f, 1.0f, r_jointBlend.GetFloat() );
+	if ( skinBind.Num() == 0 || ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
+		jointBlend = 0.0f;
+	}
+	std::shared_ptr<const md5Skin_t> skin;	// made for the first mesh that has a new pose
+	// End of Code Modification - Joint Blending
+	bool traced = true;
+	for ( int i = 0; i < meshes.Num() && traced; i++ ) {
+		const idMD5Mesh &mesh = meshes[i];
+		const idMaterial *shader = R_RemapShaderBySkin( mesh.shader, ent->customSkin, ent->customShader );
+		if ( !shader || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+			continue;
+		}
+		if ( collisionSurface ) {
+			if ( !( shader->GetSurfaceFlags() & SURF_COLLISION ) ) {
+				continue;
+			}
+		} else if ( !shader->IsDrawn() || ( shader->Coverage() != MC_OPAQUE && shader->Coverage() != MC_PERFORATED ) ) {
+			continue;
+		}
+		// Code Modification - Real Hair: a shot goes through the hair and hits the head
+		if ( mesh.shader->IsHair() ) {
+			continue;
+		}
+		// End of Code Modification - Real Hair
+		const std::shared_ptr<md5GpuMesh_t> traceMesh = R_MD5_TraceMesh( mesh.deformInfo, mesh.scaledWeights, mesh.weightIndex,
+			mesh.numWeights, mesh.texCoords.Ptr() );
+		if ( !traceMesh ) {
+			traced = false;		// used too seldom to be packed, or it can't be
+			break;
+		}
+		srfTriangles_t &tri = cached.meshes[i].tri;
+		const float skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+		tri.numIndexes = mesh.deformInfo->numIndexes;
+		tri.indexes = mesh.deformInfo->indexes;
+		tri.numVerts = mesh.deformInfo->numOutputVerts;
+		if ( tri.pose && cached.meshes[i].mesh.lock() == traceMesh && tri.pose->skinScale == skinScale
+				&& tri.pose->jointBlend == jointBlend	// Code Modification - Joint Blending
+				&& tri.pose->joints.size() == (size_t)ent->numJoints
+				&& memcmp( (const void *)tri.pose->joints.data(), (const void *)ent->joints, ent->numJoints * sizeof( idJointMat ) ) == 0 ) {
+			tri.pose->mesh = traceMesh;
+			tri.pose->weights = mesh.scaledWeights;		// another model may share the mesh
+			tri.pose->weightIndex = mesh.weightIndex;
+		} else {
+			// Code Modification - Joint Blending
+			if ( !skin && jointBlend > 0.0f ) {
+				skin = R_MD5_SkinJoints( skinBind, ent, jointBlend );
+			}
+			// End of Code Modification - Joint Blending
+			R_MD5_PoseOnGpu( &tri, traceMesh, mesh.deformInfo, ent->joints, ent->numJoints, skinScale,
+				mesh.scaledWeights, mesh.weightIndex, mesh.numWeights, skin, jointBlend );
+			cached.meshes[i].mesh = traceMesh;
+			if ( !tri.pose->trace ) {
+				tri.pose->trace.reset( new md5TraceCache_t );
+			}
+		}
+		localTrace_t local;
+		local.fraction = 1.0f;
+		R_LocalTracePosed( local, start, end, radius, &tri );
+		tri.pose->mesh.reset();		// a mesh goes with the last pose that uses it
+		if ( local.fraction < hit.fraction ) {
+			hit = local;
+			hitShader = shader;
+			// NearestJoint() counts through the weights of all vertexes before this one, tens of thousands
+			hitJoint = 0;
+			for ( int k = 0; k < 3; k++ ) {
+				const int v = local.indexes[k];
+				if ( v < 0 || v >= mesh.texCoords.Num() ) {
+					continue;	// duplicated vertexes might not have weights
+				}
+				const uint32_t range = traceMesh->vertexWeights[v];
+				int best = (int)( range >> 8 );
+				// it never looks at the last weight, and damage zones have always gone by that
+				for ( int j = best + 1; j < (int)( range >> 8 ) + (int)( range & 255 ) - 1; j++ ) {
+					if ( mesh.scaledWeights[j].w > mesh.scaledWeights[best].w ) {
+						best = j;
+					}
+				}
+				hitJoint = mesh.weightIndex[best * 2] / (int)sizeof( idJointMat );
+				break;
+			}
+		}
+	}
+	return traced;
+}
+// End of Code Modification - Fast Model Traces
+
+// Code Modification - Decal Volumes
+/*
+====================
+idRenderModelMD5::RestJoint
+====================
+*/
+void idRenderModelMD5::RestJoint( int joint, float rows[12] ) const {
+	// the default pose is relative to the parents
+	idMat3 axis = mat3_identity;
+	idVec3 origin = vec3_origin;
+	for ( int i = joint; i >= 0; i = joints[i].parent ? (int)( joints[i].parent - joints.Ptr() ) : -1 ) {
+		const idMat3 parent = RestPose( i ).q.ToMat3();
+		origin = origin * parent + RestPose( i ).t;
+		axis *= parent;
+	}
+	for ( int r = 0; r < 3; r++ ) {
+		for ( int c = 0; c < 3; c++ ) {
+			rows[r * 4 + c] = axis[c][r];
+		}
+		rows[r * 4 + 3] = origin[r];
+	}
+}
+
+/*
+====================
+idRenderModelMD5::RestMeshes
+
+The vertexes are worked out once per mesh, for the first body of its kind that is hit, and go with the deform info.
+====================
+*/
+void idRenderModelMD5::RestMeshes( idList<decalRestMesh_s> &list ) const {
+	static uint32_t lastId;
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		deformInfo_t *deform = meshes[m].deformInfo;
+		if ( !deform ) {
+			continue;
+		}
+		if ( !deform->restXyz ) {
+			idJointMat *rest = (idJointMat *)Mem_Alloc16( joints.Num() * sizeof( idJointMat ) );
+			for ( int i = 0; i < joints.Num(); i++ ) {
+				RestJoint( i, rest[i].ToFloatPtr() );
+			}
+			idDrawVert *verts = (idDrawVert *)Mem_ClearedAlloc( deform->numOutputVerts * sizeof( idDrawVert ) );
+			SIMDProcessor->TransformVerts( verts, meshes[m].texCoords.Num(), rest, meshes[m].scaledWeights, meshes[m].weightIndex, meshes[m].numWeights );
+			const int base = deform->numOutputVerts - deform->numMirroredVerts;
+			for ( int i = 0; i < deform->numMirroredVerts; i++ ) {
+				verts[base + i].xyz = verts[deform->mirroredVerts[i]].xyz;
+			}
+			deform->restXyz = (idVec3 *)R_StaticAlloc( deform->numOutputVerts * sizeof( idVec3 ) );
+			for ( int i = 0; i < deform->numOutputVerts; i++ ) {
+				deform->restXyz[i] = verts[i].xyz;
+			}
+			deform->restId = ++lastId;
+			Mem_Free( verts );
+			Mem_Free16( rest );
+		}
+		decalRestMesh_t mesh;
+		mesh.indexes = deform->indexes;
+		mesh.id = deform->restId;
+		mesh.numVerts = deform->numOutputVerts;
+		mesh.xyz = deform->restXyz;
+		list.Append( mesh );
+	}
+}
+// End of Code Modification - Decal Volumes
 
 /*
 ====================
@@ -1094,7 +1474,10 @@ int idRenderModelMD5::NearestJoint( int surfaceNum, int a, int b, int c ) const 
 	const idMD5Mesh *mesh;
 
 	if ( surfaceNum > meshes.Num() ) {
-		common->Error( "idRenderModelMD5::NearestJoint: surfaceNum > meshes.Num()" );
+		// Code Modification - Carving: blood overlays come after the meshes, and a cut body has few meshes. No
+		// reason to end the level: such a surface belongs to the root like any other unknown one
+		return 0;
+		// End of Code Modification - Carving
 	}
 
 	for ( mesh = meshes.Ptr(), i = 0; i < meshes.Num(); i++, mesh++ ) {
@@ -1136,6 +1519,7 @@ void idRenderModelMD5::PurgeModel() {
 	joints.Clear();
 	defaultPose.Clear();
 	meshes.Clear();
+	skinBind.Clear();	// Code Modification - Joint Blending
 }
 
 /*
@@ -1148,6 +1532,7 @@ int	idRenderModelMD5::Memory() const {
 
 	total = sizeof( *this );
 	total += joints.MemoryUsed() + defaultPose.MemoryUsed() + meshes.MemoryUsed();
+	total += skinBind.MemoryUsed();		// Code Modification - Joint Blending
 
 	// count up strings
 	for ( i = 0; i < joints.Num(); i++ ) {

@@ -270,29 +270,6 @@ const char *idSIMD_AltiVec::GetName( void ) const {
 /*
 	Helper Functions
 */
-#if 0
-// Prints the values of a vector, useful for debugging but
-// should never be called in real code
-inline void debugPrintVector( vector float v, char *msg ) {
-	printf("%s -- %vf\n", msg, v );
-}
-
-inline void debugPrintVector( vector unsigned int v, char *msg ) {
-	printf("%s -- %vd\n", msg, v );
-}
-
-inline void debugPrintVector( vector bool int v, char *msg ) {
-	printf("%s -- %vi\n", msg, v );
-}
-
-inline void debugPrintVector( vector unsigned char v, char *msg ) {
-	printf("%s -- %vuc\n", msg, v );
-}
-
-inline void debugPrintVector( vector unsigned short v, char *msg ) {
-	printf("%s -- %vs\n", msg, v );
-}
-#endif
 /*
 ===============
   Reciprocal
@@ -413,20 +390,10 @@ inline vector float VectorATan16( vector float x, vector float y ) {
 inline vector float VectorSin16( vector float v ) {
 	vector float zero = (vector float)(0);
 
-#if 0
-	// load up half PI and use it to calculate the rest of the values. This is
-	// sometimes cheaper than loading them from memory
-
-	vector float halfPI = (vector float) ( 0.5f * 3.14159265358979323846f );
-	vector float PI = vec_add( halfPI, halfPI );
-	vector float oneandhalfPI = vec_add( PI, halfPI );
-	vector float twoPI = vec_add( oneandhalfPI, halfPI );
-#else
 	vector float halfPI = (vector float) ( 0.5f * 3.14159265358979323846f );
 	vector float PI = (vector float)(3.14159265358979323846f);
 	vector float oneandhalfPI = (vector float)(3.14159265358979323846f + (  0.5f * 3.14159265358979323846f ) );
 	vector float twoPI = (vector float)( 2.0f * 3.14159265358979323846f);
-#endif
 
 	vector bool int vecCmp1, vecCmp2, vecCmp3, vecCmp4;
 
@@ -5233,12 +5200,6 @@ idSIMD_AltiVec::TransformJoints
 */
 void VPCALL idSIMD_AltiVec::TransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint ) {
 	int i;
-#if 0
-	for( i = firstJoint; i <= lastJoint; i++ ) {
-		assert( parents[i] < i );
-		jointMats[i] *= jointMats[parents[i]];
-	}
-#else
 
 	// I don't think you can unroll this since the next iteration of the loop might depending on the previous iteration, depending
 	// on what the parents array looks like. This is true in the test code.
@@ -5297,7 +5258,6 @@ void VPCALL idSIMD_AltiVec::TransformJoints( idJointMat *jointMats, const int *p
 		// store results
 		UNALIGNED_STORE3( (float*) jointPtr, C1, C2, C3 );
 	}
-#endif
 }
 
 /*
@@ -5307,12 +5267,6 @@ idSIMD_AltiVec::UntransformJoints
 */
 void VPCALL idSIMD_AltiVec::UntransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint ) {
 	int i;
-#if 0
-	for( i = lastJoint; i >= firstJoint; i-- ) {
-		assert( parents[i] < i );
-		jointMats[i] /= jointMats[parents[i]];
-	}
-#else
 	// I don't think you can unroll this since the next iteration of the loop might depending on the previous iteration, depending
 	// on what the parents array looks like. This is true in the test code.
 	for ( i = lastJoint; i >= firstJoint; i-- ) {
@@ -5391,7 +5345,6 @@ void VPCALL idSIMD_AltiVec::UntransformJoints( idJointMat *jointMats, const int 
 		vec_ste( C3, 44, (float*) jointPtr );
 	}
 
-#endif
 }
 
 /*
@@ -8318,7 +8271,6 @@ void VPCALL idSIMD_AltiVec::CreateTextureSpaceLightVectors( idVec3 *lightVectors
 	}
 }
 
-#if 1
 /*
 ============
 idSIMD_AltiVec::CreateSpecularTextureCoords
@@ -8567,9 +8519,6 @@ void VPCALL idSIMD_AltiVec::CreateSpecularTextureCoords( idVec4 *texCoords, cons
 
 	}
 }
-#endif  /* 0 for disable spec coord */
-
-#if 1
 
 #ifdef VERTEXCACHE_ALIGNED
 /*
@@ -8859,10 +8808,6 @@ int VPCALL idSIMD_AltiVec::CreateShadowCache( idVec4 *vertexCache, int *vertRema
 }
 #endif /* VERTEXCACHE_ALIGNED */
 
-#endif /* 0 to disable shadow cache */
-
-#if 1
-
 #ifdef VERTEXCACHE_ALIGNED
 /*
 ============
@@ -9067,8 +9012,6 @@ int VPCALL idSIMD_AltiVec::CreateVertexProgramShadowCache( idVec4 *vertexCache, 
 }
 
 #endif /* VERTEXCACHE_ALIGNED */
-
-#endif /* 0 to kill VP shader cache */
 
 #endif /* ENABLE_CREATE */
 

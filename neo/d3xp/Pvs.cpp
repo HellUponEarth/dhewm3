@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Which areas can see which (potentially visible set), worked out from the portals when a map loads. The game uses it to
+	skip thinking and network messages of what nobody can see. The renderer has its own (RenderWorld_portals.cpp).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Timer.h"
 
@@ -860,6 +869,7 @@ idPVS::Shutdown
 ================
 */
 void idPVS::Shutdown( void ) {
+	joined.Clear();	// Code Modification - Wall Holes
 	if ( connectedAreas ) {
 		delete[] connectedAreas;
 		connectedAreas = NULL;
@@ -1066,8 +1076,41 @@ pvsHandle_t idPVS::SetupCurrentPVS( const int *sourceAreas, const int numSourceA
 		}
 	}
 
+	// Code Modification - Wall Holes: what is behind a hole, even if every door to it is closed. Only that one area, more
+	// can hardly be seen through a hole.
+	for ( i = 0; i < joined.Num(); i += 2 ) {
+		const int a = joined[i], b = joined[i + 1];
+		byte *bits = currentPVS[handle.i].pvs;
+		if ( bits[a>>3] & ( 1 << (a&7) ) ) {
+			bits[b>>3] |= 1 << (b&7);
+		} else if ( bits[b>>3] & ( 1 << (b&7) ) ) {
+			bits[a>>3] |= 1 << (a&7);
+		}
+	}
+	// End of Code Modification - Wall Holes
+
 	return handle;
 }
+
+// Code Modification - Wall Holes
+/*
+================
+idPVS::JoinAreas
+================
+*/
+void idPVS::JoinAreas( int area1, int area2 ) {
+	if ( area1 < 0 || area2 < 0 || area1 >= numAreas || area2 >= numAreas ) {
+		return;
+	}
+	for ( int i = 0; i < joined.Num(); i += 2 ) {
+		if ( ( joined[i] == area1 && joined[i + 1] == area2 ) || ( joined[i] == area2 && joined[i + 1] == area1 ) ) {
+			return;
+		}
+	}
+	joined.Append( area1 );
+	joined.Append( area2 );
+}
+// End of Code Modification - Wall Holes
 
 /*
 ================
@@ -1223,54 +1266,51 @@ bool idPVS::InCurrentPVS( const pvsHandle_t handle, const int *targetAreas, int 
 
 /*
 ================
-idPVS::DrawPVS
+idPVS::DrawAreas
+
+Draws the portals of all areas in the PVS, those of the source areas in red.
 ================
 */
-void idPVS::DrawPVS( const idVec3 &source, const pvsType_t type ) const {
-	int i, j, k, numPoints, n, sourceArea;
-	exitPortal_t portal;
-	idPlane plane;
-	idVec3 offset;
-	idVec4 *color;
-	pvsHandle_t handle;
-
-	sourceArea = gameRenderWorld->PointInArea( source );
-
-	if ( sourceArea == -1 ) {
-		return;
-	}
-
-	handle = SetupCurrentPVS( source, type );
-
-	for ( j = 0; j < numAreas; j++ ) {
-
+void idPVS::DrawAreas( const pvsHandle_t handle, const int *sourceAreas, int numSourceAreas ) const {
+	for ( int j = 0; j < numAreas; j++ ) {
 		if ( !( currentPVS[handle.i].pvs[j>>3] & (1 << (j&7)) ) ) {
 			continue;
 		}
 
-		if ( j == sourceArea ) {
-			color = &colorRed;
+		const idVec4 *color = &colorCyan;
+		for ( int i = 0; i < numSourceAreas; i++ ) {
+			if ( j == sourceAreas[i] ) {
+				color = &colorRed;
+				break;
+			}
 		}
-		else {
-			color = &colorCyan;
-		}
 
-		n = gameRenderWorld->NumPortalsInArea( j );
-
-		// draw all the portals of the area
-		for ( i = 0; i < n; i++ ) {
-			portal = gameRenderWorld->GetPortal( j, i );
-
-			numPoints = portal.w->GetNumPoints();
-
-			portal.w->GetPlane( plane );
-			offset = plane.Normal() * 4.0f;
-			for ( k = 0; k < numPoints; k++ ) {
-				gameRenderWorld->DebugLine( *color, (*portal.w)[k].ToVec3() + offset, (*portal.w)[(k+1)%numPoints].ToVec3() + offset );
+		const int numPortals = gameRenderWorld->NumPortalsInArea( j );
+		for ( int i = 0; i < numPortals; i++ ) {
+			const idWinding &w = *gameRenderWorld->GetPortal( j, i ).w;
+			idPlane plane;
+			w.GetPlane( plane );
+			const idVec3 offset = plane.Normal() * 4.0f;
+			for ( int k = 0; k < w.GetNumPoints(); k++ ) {
+				gameRenderWorld->DebugLine( *color, w[k].ToVec3() + offset, w[(k+1)%w.GetNumPoints()].ToVec3() + offset );
 			}
 		}
 	}
+}
 
+/*
+================
+idPVS::DrawPVS
+================
+*/
+void idPVS::DrawPVS( const idVec3 &source, const pvsType_t type ) const {
+	const int sourceArea = gameRenderWorld->PointInArea( source );
+	if ( sourceArea == -1 ) {
+		return;
+	}
+
+	pvsHandle_t handle = SetupCurrentPVS( source, type );
+	DrawAreas( handle, &sourceArea, 1 );
 	FreeCurrentPVS( handle );
 }
 
@@ -1280,108 +1320,31 @@ idPVS::DrawPVS
 ================
 */
 void idPVS::DrawPVS( const idBounds &source, const pvsType_t type ) const {
-	int i, j, k, numPoints, n, num, areas[MAX_BOUNDS_AREAS];
-	exitPortal_t portal;
-	idPlane plane;
-	idVec3 offset;
-	idVec4 *color;
-	pvsHandle_t handle;
-
-	num = gameRenderWorld->BoundsInAreas( source, areas, MAX_BOUNDS_AREAS );
-
+	int areas[MAX_BOUNDS_AREAS];
+	const int num = gameRenderWorld->BoundsInAreas( source, areas, MAX_BOUNDS_AREAS );
 	if ( !num ) {
 		return;
 	}
 
-	handle = SetupCurrentPVS( source, type );
-
-	for ( j = 0; j < numAreas; j++ ) {
-
-		if ( !( currentPVS[handle.i].pvs[j>>3] & (1 << (j&7)) ) ) {
-			continue;
-		}
-
-		for ( i = 0; i < num; i++ ) {
-			if ( j == areas[i] ) {
-				break;
-			}
-		}
-		if ( i < num ) {
-			color = &colorRed;
-		}
-		else {
-			color = &colorCyan;
-		}
-
-		n = gameRenderWorld->NumPortalsInArea( j );
-
-		// draw all the portals of the area
-		for ( i = 0; i < n; i++ ) {
-			portal = gameRenderWorld->GetPortal( j, i );
-
-			numPoints = portal.w->GetNumPoints();
-
-			portal.w->GetPlane( plane );
-			offset = plane.Normal() * 4.0f;
-			for ( k = 0; k < numPoints; k++ ) {
-				gameRenderWorld->DebugLine( *color, (*portal.w)[k].ToVec3() + offset, (*portal.w)[(k+1)%numPoints].ToVec3() + offset );
-			}
-		}
-	}
-
+	pvsHandle_t handle = SetupCurrentPVS( source, type );
+	DrawAreas( handle, areas, num );
 	FreeCurrentPVS( handle );
 }
 
 /*
 ================
-idPVS::DrawPVS
+idPVS::DrawCurrentPVS
 ================
 */
 void idPVS::DrawCurrentPVS( const pvsHandle_t handle, const idVec3 &source ) const {
-	int i, j, k, numPoints, n, sourceArea;
-	exitPortal_t portal;
-	idPlane plane;
-	idVec3 offset;
-	idVec4 *color;
-
 	if ( handle.i < 0 || handle.i >= MAX_CURRENT_PVS ||
 		handle.h != currentPVS[handle.i].handle.h ) {
 		gameLocal.Error( "idPVS::DrawCurrentPVS: invalid handle" );
 	}
 
-	sourceArea = gameRenderWorld->PointInArea( source );
-
-	if ( sourceArea == -1 ) {
-		return;
-	}
-
-	for ( j = 0; j < numAreas; j++ ) {
-
-		if ( !( currentPVS[handle.i].pvs[j>>3] & (1 << (j&7)) ) ) {
-			continue;
-		}
-
-		if ( j == sourceArea ) {
-			color = &colorRed;
-		}
-		else {
-			color = &colorCyan;
-		}
-
-		n = gameRenderWorld->NumPortalsInArea( j );
-
-		// draw all the portals of the area
-		for ( i = 0; i < n; i++ ) {
-			portal = gameRenderWorld->GetPortal( j, i );
-
-			numPoints = portal.w->GetNumPoints();
-
-			portal.w->GetPlane( plane );
-			offset = plane.Normal() * 4.0f;
-			for ( k = 0; k < numPoints; k++ ) {
-				gameRenderWorld->DebugLine( *color, (*portal.w)[k].ToVec3() + offset, (*portal.w)[(k+1)%numPoints].ToVec3() + offset );
-			}
-		}
+	const int sourceArea = gameRenderWorld->PointInArea( source );
+	if ( sourceArea != -1 ) {
+		DrawAreas( handle, &sourceArea, 1 );
 	}
 }
 

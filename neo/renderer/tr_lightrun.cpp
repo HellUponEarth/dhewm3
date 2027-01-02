@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What has to be worked out when a light or entity is added or moved: which areas it touches, the light's projection and
+	frustum. The opposite functions, R_FreeLightDefDerivedData and R_FreeEntityDefDerivedData, throw it away again.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"
@@ -247,7 +256,6 @@ void R_SetLightProject( idPlane lightProject[4], const idVec3 origin, const idVe
 	up = upVector;
 	uLen = up.Normalize();
 	normal = up.Cross( right );
-//normal = right.Cross( up );
 	normal.Normalize();
 
 	dist = target * normal; //  - ( origin * normal );
@@ -344,6 +352,24 @@ void R_FreeLightDefFrustum( idRenderLightLocal *ldef ) {
 	}
 }
 
+// Code Modification - Turning Fans
+/*
+=================
+R_HasTurningPicture
+
+"rotate", "scroll" and the like in one of the stages
+=================
+*/
+static bool R_HasTurningPicture( const idMaterial *shader ) {
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		if ( shader->GetStage( i )->texture.hasMatrix ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Turning Fans
+
 /*
 =================
 R_DeriveLightData
@@ -365,6 +391,21 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 			light->lightShader = declManager->FindMaterial( "lights/defaultProjectedLight" );
 		}
 	}
+
+	// Code Modification - Turning Fans: the light above a fan shines through its blades. The one of the level has a picture of
+	// turning blades instead, which would be there twice. That picture also tells which light is the fan's: a relit level has
+	// other lamps behind the blades, wide ones, and with shafts of their own they filled the room with white air.
+	light->shafts = 0.0f;
+	if ( light->world && !light->parms.parallel && R_HasTurningPicture( light->lightShader ) ) {
+		const wallPanel_t *fan = R_WallPanels_OfLight( light->world->wallPanels, light->parms.origin + light->parms.axis * light->parms.lightCenter );
+		if ( fan ) {
+			light->shafts = fan->shafts;
+			if ( fan->light ) {
+				light->lightShader = fan->light;
+			}
+		}
+	}
+	// End of Code Modification - Turning Fans
 
 	// get the falloff image
 	light->falloffImage = light->lightShader->LightFalloffImage();
@@ -416,6 +457,9 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 		temp = light->lightProject[i];
 		R_LocalPlaneToGlobal( light->modelMatrix, temp, light->lightProject[i] );
 	}
+
+	light->reachRadius = -1.0f;	// Code Modification - Light Reach: the flags below are for another place
+	light->lampKnown = false;	// Code Modification - Lamp Shapes: other walls around it, or another material
 
 	// adjust global light origin for off center projections and parallel projections
 	// we are just faking parallel by making it a very far off center for now
@@ -493,28 +537,6 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 		light->world->PushVolumeIntoTree( NULL, light, tri->numVerts, points );
 	}
 }
-
-/*
-===============
-R_RenderLightFrustum
-
-Called by the editor and dmap to operate on light volumes
-===============
-*/
-void R_RenderLightFrustum( const renderLight_t &renderLight, idPlane lightFrustum[6] ) {
-	idRenderLightLocal	fakeLight;
-
-	fakeLight.parms = renderLight;
-
-	R_DeriveLightData( &fakeLight );
-
-	R_FreeStaticTriSurf( fakeLight.frustumTris );
-
-	for ( int i = 0 ; i < 6 ; i++ ) {
-		lightFrustum[i] = fakeLight.frustum[i];
-	}
-}
-
 
 //=================================================================================
 
@@ -716,6 +738,7 @@ R_FreeEntityDefDecals
 ===================
 */
 void R_FreeEntityDefDecals( idRenderEntityLocal *def ) {
+	def->world->decalVolumes.RemoveFromEntity( def->index, false );	// Code Modification - Decal Volumes
 	while( def->decals ) {
 		idRenderModelDecal *next = def->decals->Next();
 		idRenderModelDecal::Free( def->decals );
@@ -738,6 +761,7 @@ R_FreeEntityDefOverlay
 ===================
 */
 void R_FreeEntityDefOverlay( idRenderEntityLocal *def ) {
+	def->world->decalVolumes.RemoveFromEntity( def->index, true );	// Code Modification - Decal Volumes
 	if ( def->overlay ) {
 		idRenderModelOverlay::Free( def->overlay );
 		def->overlay = NULL;
@@ -798,7 +822,6 @@ void R_CheckForEntityDefsUsingModel( idRenderModel *model ) {
 				continue;
 			}
 			if ( def->parms.hModel == model ) {
-				//assert( 0 );
 				// this should never happen but Radiant messes it up all the time so just free the derived data
 				R_FreeEntityDefDerivedData( def, false, false );
 			}
@@ -836,6 +859,8 @@ void R_ReCreateWorldReferences( void ) {
 			// area, instead of just pushing their bounds into the tree
 			if ( i < rw->numPortalAreas ) {
 				rw->AddEntityRefToArea( def, &rw->portalAreas[i] );
+			} else if ( def->wallPanelArea >= 0 ) {	// Code Modification - Wall Panels: they lie inside the walls
+				rw->AddEntityRefToArea( def, &rw->portalAreas[def->wallPanelArea] );
 			} else {
 				R_CreateEntityRefs( def );
 			}

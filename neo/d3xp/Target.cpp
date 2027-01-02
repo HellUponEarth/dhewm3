@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	target_ entities do one thing when triggered: end the level, set a light, give an item, fade, change a gui...
+	New one: derive from idTarget and do the work in Event_Activate.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "renderer/ModelManager.h"
@@ -40,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Sound.h"
 
 #include "Target.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ===============================================================================
@@ -488,6 +498,27 @@ void idTarget_FadeEntity::Think( void ) {
 }
 
 /*
+================
+FadeTargetLights
+================
+*/
+static void FadeTargetLights( idEntity *self, void ( idLight::*fade )( float time ) ) {
+	const float time = self->spawnArgs.GetFloat( "fadetime" );
+
+	for ( int i = 0; i < self->targets.Num(); i++ ) {
+		idEntity *ent = self->targets[ i ].GetEntity();
+		if ( !ent ) {
+			continue;
+		}
+		if ( ent->IsType( idLight::Type ) ) {
+			( static_cast<idLight *>( ent )->*fade )( time );
+		} else {
+			gameLocal.Printf( "'%s' targets non-light '%s'", self->name.c_str(), ent->GetName() );
+		}
+	}
+}
+
+/*
 ===============================================================================
 
 idTarget_LightFadeIn
@@ -505,29 +536,7 @@ idTarget_LightFadeIn::Event_Activate
 ================
 */
 void idTarget_LightFadeIn::Event_Activate( idEntity *activator ) {
-	idEntity *ent;
-	idLight *light;
-	int i;
-	float time;
-
-	if ( !targets.Num() ) {
-		return;
-	}
-
-	time = spawnArgs.GetFloat( "fadetime" );
-	ent = this;
-	for( i = 0; i < targets.Num(); i++ ) {
-		ent = targets[ i ].GetEntity();
-		if ( !ent ) {
-			continue;
-		}
-		if ( ent->IsType( idLight::Type ) ) {
-			light = static_cast<idLight *>( ent );
-			light->FadeIn( time );
-		} else {
-			gameLocal.Printf( "'%s' targets non-light '%s'", name.c_str(), ent->GetName() );
-		}
-	}
+	FadeTargetLights( this, &idLight::FadeIn );
 }
 
 /*
@@ -548,29 +557,7 @@ idTarget_LightFadeOut::Event_Activate
 ================
 */
 void idTarget_LightFadeOut::Event_Activate( idEntity *activator ) {
-	idEntity *ent;
-	idLight *light;
-	int i;
-	float time;
-
-	if ( !targets.Num() ) {
-		return;
-	}
-
-	time = spawnArgs.GetFloat( "fadetime" );
-	ent = this;
-	for( i = 0; i < targets.Num(); i++ ) {
-		ent = targets[ i ].GetEntity();
-		if ( !ent ) {
-			continue;
-		}
-		if ( ent->IsType( idLight::Type ) ) {
-			light = static_cast<idLight *>( ent );
-			light->FadeOut( time );
-		} else {
-			gameLocal.Printf( "'%s' targets non-light '%s'", name.c_str(), ent->GetName() );
-		}
-	}
+	FadeTargetLights( this, &idLight::FadeOut );
 }
 
 /*
@@ -894,6 +881,7 @@ idTarget_SetInfluence::Event_Flash
 void idTarget_SetInfluence::Event_Flash( float flash, int out ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	player->playerView.Fade( idVec4( 1, 1, 1, 1 ), flash );
+	coop.Fade( idVec4( 1, 1, 1, 1 ), flash );	// Code Modification - Co-op
 	const idSoundShader *shader = NULL;
 	if ( !out && flashInSound.Length() ){
 		shader = declManager->FindSound( flashInSound );
@@ -914,6 +902,7 @@ idTarget_SetInfluence::Event_ClearFlash
 void idTarget_SetInfluence::Event_ClearFlash( float flash ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	player->playerView.Fade( vec4_zero , flash );
+	coop.Fade( vec4_zero, flash );	// Code Modification - Co-op
 }
 /*
 ================
@@ -1292,6 +1281,11 @@ void idTarget_SetKeyVal::Event_Activate( idEntity *activator ) {
 					key = kv->GetValue().Left( n );
 					val = kv->GetValue().Right( kv->GetValue().Length() - n - 1 );
 					ent->spawnArgs.Set( key, val );
+					// Code Modification - Co-op
+					if ( idStr::Icmpn( key, "gui_", 4 ) == 0 ) {
+						coop.GuiParm( ent, key, val );
+					}
+					// End of Code Modification - Co-op
 					for ( int j = 0; j < MAX_RENDERENTITY_GUI; j++ ) {
 						if ( ent->GetRenderEntity()->gui[ j ] ) {
 							if ( idStr::Icmpn( key, "gui_", 4 ) == 0 ) {
@@ -1630,7 +1624,9 @@ void idTarget_Tip::Event_TipOff( void ) {
 	if ( player ) {
 		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
 		if ( v.Length() > 96.0f ) {
+			if ( !coop.Share( player, COOP_CALL_HIDE_TIP ) ) {	// Code Modification - Co-op
 			player->HideTip();
+		}
 		} else {
 			PostEventMS( &EV_TipOff, 100 );
 		}

@@ -52,10 +52,6 @@ public:
 	void				SetPhysics( idPhysics *physics, int id, const idVec3 &p );
 						// set position to drag towards
 	void				SetDragPosition( const idVec3 &pos );
-						// get the position dragged towards
-	const idVec3 &		GetDragPosition( void ) const;
-						// get the position on the dragged physics object
-	const idVec3		GetDraggedPosition( void ) const;
 
 public: // common force interface
 	virtual void		Evaluate( int time );

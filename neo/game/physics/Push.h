@@ -113,7 +113,8 @@ private:
 												const idVec3 &newOrigin, const idVec3 &move );
 	int				TryRotatePushEntity( trace_t &results, idEntity *check, idClipModel *clipModel, const int flags,
 												const idMat3 &newAxis, const idRotation &rotation );
-	int				DiscardEntities( idEntity *entityList[], int numEntities, int flags, idEntity *pusher );
+	int				DiscardEntities( idEntity *entityList[], int numEntities, int flags, idEntity *pusher,
+									const idVec3 &newOrigin, const idMat3 &newAxis );	// Code Modification - Jolt Ragdolls: where the pusher goes
 #endif
 };
 

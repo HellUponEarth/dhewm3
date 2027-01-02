@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_RigidBody: one solid object that falls, bounces, slides and comes to rest.
+
+	A frame:				Evaluate: Integrate, then CheckForCollisions, CollisionImpulse, ContactFriction
+	Coming to rest:			TestIfAtRest
+	With g_physicsJolt 1:	Jolt Physics moves it instead, see JoltWorld.h and JoltEnsureBody
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -141,8 +153,9 @@ bool idPhysics_RigidBody::CollisionImpulse( const trace_t &collision, idVec3 &im
 	// velocity in normal direction
 	vel = velocity * collision.c.normal;
 
-	if ( vel > -STOP_SPEED ) {
-		impulseNumerator = STOP_SPEED;
+	// Code Modification - Game Steps: ticScale, because gravity adds less speed in a shorter step
+	if ( vel > -STOP_SPEED * gameLocal.ticScale ) {
+		impulseNumerator = STOP_SPEED * gameLocal.ticScale;
 	}
 	else {
 		impulseNumerator = -( 1.0f + bouncyness ) * vel;
@@ -159,8 +172,8 @@ bool idPhysics_RigidBody::CollisionImpulse( const trace_t &collision, idVec3 &im
 
 	// if no movement at all don't blow up
 	if ( collision.fraction < 0.0001f ) {
-		current.i.linearMomentum *= 0.5f;
-		current.i.angularMomentum *= 0.5f;
+		current.i.linearMomentum *= gameLocal.StepFactor( 0.5f );	// Code Modification - Game Steps: was 0.5f
+		current.i.angularMomentum *= gameLocal.StepFactor( 0.5f );
 	}
 
 	// callback to self to let the entity know about the collision
@@ -231,6 +244,9 @@ void idPhysics_RigidBody::ContactFriction( float deltaTime ) {
 
 	massCenter = current.i.position + centerOfMass * current.i.orientation;
 
+	// Code Modification - Game Steps: contactFriction is the part of the speed a contact takes in a 60 Hz tic
+	const float stepFriction = 1.0f - gameLocal.StepFactor( Max( 1.0f - contactFriction, 0.0f ) );
+
 	for ( i = 0; i < contacts.Num(); i++ ) {
 
 		r = contacts[i].point - massCenter;
@@ -246,7 +262,7 @@ void idPhysics_RigidBody::ContactFriction( float deltaTime ) {
 		// calculate friction impulse
 		normal = -( velocity - normalVelocity );
 		magnitude = normal.Normalize();
-		impulseNumerator = contactFriction * magnitude;
+		impulseNumerator = stepFriction * magnitude;	// Code Modification - Game Steps
 		impulseDenominator = inverseMass + ( ( inverseWorldInertiaTensor * r.Cross( normal ) ).Cross( r ) * normal );
 		impulse = (impulseNumerator / impulseDenominator) * normal;
 
@@ -476,6 +492,7 @@ idPhysics_RigidBody::idPhysics_RigidBody( void ) {
 	isOrientated = false;
 
 	joltBody = 0;	// Code Modification - Jolt Physics
+	joltStillTime = 0.0f;	// Code Modification - Jolt Physics
 
 #ifdef RB_TIMINGS
 	lastTimerReset = 0;
@@ -895,6 +912,10 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	}
 
 	// Code Modification - Jolt Physics: Jolt moved the body this frame
+	if ( joltBody && gameJolt.IsHeld() ) {
+		// a cinematic holds the world, but this one is part of it
+		JoltDestroyBody();
+	}
 	if ( joltBody ) {
 		return JoltEvaluate( timeStep );
 	}
@@ -917,10 +938,6 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 #ifdef RB_TIMINGS
 	timer_total.Start();
 #endif
-
-	// move the rigid body velocity into the frame of a pusher
-//	current.i.linearMomentum -= current.pushVelocity.SubVec3( 0 ) * mass;
-//	current.i.angularMomentum -= current.pushVelocity.SubVec3( 1 ) * inertiaTensor;
 
 	clipModel->Unlink();
 
@@ -991,9 +1008,6 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		}
 	}
 
-	// move the rigid body velocity back into the world frame
-//	current.i.linearMomentum += current.pushVelocity.SubVec3( 0 ) * mass;
-//	current.i.angularMomentum += current.pushVelocity.SubVec3( 1 ) * inertiaTensor;
 	current.pushVelocity.Zero();
 
 	current.lastTimeStep = timeStep;
@@ -1208,7 +1222,13 @@ void idPhysics_RigidBody::SetAxis( const idMat3 &newAxis, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), clipModel->GetOrigin(), current.i.orientation );
 
 	Activate();
-	JoltPushTransform();	// Code Modification - Jolt Physics
+	// Code Modification - Jolt Physics: Jolt has already moved the body for this frame when its entity thinks. With
+	// the position from before that, a projectile that turns itself every frame (BFG, guided missiles) stood still.
+	physBodyState_t st;
+	if ( joltBody && gameJolt.Service()->GetBodyState( joltBody, st ) ) {
+		gameJolt.Service()->SetBodyTransform( joltBody, st.origin, current.i.orientation.ToFloatPtr(), current.atRest < 0 );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1224,7 +1244,20 @@ void idPhysics_RigidBody::Translate( const idVec3 &translation, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, clipModel->GetAxis() );
 
 	Activate();
-	JoltPushTransform();	// Code Modification - Jolt Physics
+	// Code Modification - Jolt Physics: the player pushes before the pushed entity thinks, and Jolt has already moved
+	// it for this frame. Put back to where it was before that, a barrel never got away from the player while every
+	// push made it faster, until it slipped off and shot across the room. Only what is missing is added.
+	physBodyState_t st;
+	if ( joltBody && gameJolt.Service()->GetBodyState( joltBody, st ) ) {
+		idVec3 origin( st.origin[0], st.origin[1], st.origin[2] );
+		const float length = translation.LengthSqr();
+		if ( length > 0.0f ) {
+			const idVec3 moved = origin - ( current.i.position - translation );
+			origin += translation * idMath::ClampFloat( 0.0f, 1.0f, 1.0f - ( moved * translation ) / length );
+		}
+		gameJolt.Service()->SetBodyTransform( joltBody, origin.ToFloatPtr(), st.axis, current.atRest < 0 );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1381,7 +1414,6 @@ idPhysics_RigidBody::DisableClip
 */
 void idPhysics_RigidBody::DisableClip( void ) {
 	clipModel->Disable();
-	JoltDestroyBody();	// Code Modification - Jolt Physics: not solid: the world recreates it when it is again
 }
 
 /*
@@ -1614,7 +1646,19 @@ idPhysics_RigidBody::JoltEnsureBody
 ================
 */
 bool idPhysics_RigidBody::JoltEnsureBody( void ) {
+	// Nothing may push these, like a floor grate that waits for its trigger to fall: solid ground until then
+	if ( noImpact && current.atRest >= 0 && !dropToFloor ) {
+		JoltDestroyBody();
+		return false;
+	}
 	if ( joltBody ) {
+		// Not in DisableClip: idEntity::RunPhysics turns the clip model off and on around every Evaluate, and a
+		// body that is gone by then would leave the game's own solver at work.
+		if ( !clipModel->IsEnabled() ) {
+			JoltDestroyBody();
+			return false;
+		}
+		JoltPushRules();
 		return true;
 	}
 	if ( !gameJolt.IsActive() || hasMaster || clipModel == NULL || !clipModel->IsTraceModel() || self == NULL ) {
@@ -1638,8 +1682,6 @@ bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	// the game's linear and angular friction damp momentum per second, as Jolt's damping does
 	desc.linearDamping = linearFriction;
 	desc.angularDamping = angularFriction;
-	float worldGravity = gameLocal.GetGravity().Length();
-	desc.gravityFactor = worldGravity > 0.0f ? gravityVector.Length() / worldGravity : 1.0f;
 	desc.userData = idJoltWorld::EntityUserData( self );
 	desc.startAwake = current.atRest < 0;
 	// small or debris bodies sweep, so they don't tunnel through thin walls
@@ -1658,9 +1700,34 @@ bool idPhysics_RigidBody::JoltEnsureBody( void ) {
 	gameJolt.Service()->SetBodyReportsContacts( joltBody, true );
 	gameJolt.Register( this, joltBody );
 	joltContacts.Clear();
+	joltGravity = gameLocal.GetGravity();
+	joltStillTime = 0.0f;
+	JoltPushRules();
 	return true;
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushRules
+
+	what it collides with and what pulls it, both may change at any time
+====================
+*/
+void idPhysics_RigidBody::JoltPushRules( void ) {
+	idPhysicsService *ps = gameJolt.Service();
+	const idEntity *master = self->GetTeamMaster();
+	ps->SetBodyFilter( joltBody, ( master ? master->entityNumber : self->entityNumber ) + 1, clipModel->GetContents(), clipMask, false );
+	if ( joltGravity != gravityVector ) {
+		joltGravity = gravityVector;
+		ps->SetBodyGravity( joltBody, gravityVector.ToFloatPtr() );
+	}
+}
+
+/*
+====================
+idPhysics_RigidBody::JoltDestroyBody
+====================
+*/
 void idPhysics_RigidBody::JoltDestroyBody( void ) {
 	if ( joltBody == 0 ) {
 		return;
@@ -1673,17 +1740,32 @@ void idPhysics_RigidBody::JoltDestroyBody( void ) {
 	joltContacts.Clear();
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltForgetBody
+====================
+*/
 void idPhysics_RigidBody::JoltForgetBody( void ) {
 	joltBody = 0;
 	joltContacts.Clear();
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushTransform
+====================
+*/
 void idPhysics_RigidBody::JoltPushTransform( void ) {
 	if ( joltBody ) {
 		gameJolt.Service()->SetBodyTransform( joltBody, current.i.position.ToFloatPtr(), current.i.orientation.ToFloatPtr(), current.atRest < 0 );
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltPushVelocity
+====================
+*/
 void idPhysics_RigidBody::JoltPushVelocity( void ) {
 	if ( joltBody ) {
 		idVec3 linear = current.i.linearMomentum * inverseMass;
@@ -1692,6 +1774,11 @@ void idPhysics_RigidBody::JoltPushVelocity( void ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltAddContact
+====================
+*/
 void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
 	// a body that keeps bouncing doesn't need more than a few impacts reported per frame
 	if ( joltContacts.Num() < 8 ) {
@@ -1699,6 +1786,11 @@ void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
 	}
 }
 
+/*
+====================
+idPhysics_RigidBody::JoltAfterStep
+====================
+*/
 void idPhysics_RigidBody::JoltAfterStep( void ) {
 	if ( joltBody == 0 || current.atRest < 0 ) {
 		return;
@@ -1742,26 +1834,65 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	}
 	idVec3 oldOrigin = current.i.position;
 	idMat3 oldAxis = current.i.orientation;
+	const idVec3 oldLinearMomentum = current.i.linearMomentum;
+	const idVec3 oldAngularMomentum = current.i.angularMomentum;
+	const idVec3 oldAngularVelocity = GetAngularVelocity();
 	current.i.position.Set( st.origin[0], st.origin[1], st.origin[2] );
 	current.i.orientation = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
-	current.localOrigin = current.i.position;
-	current.localAxis = current.i.orientation;
 	idVec3 linear( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] );
 	idVec3 angular( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] );
+	if ( idJoltWorld::GoesThroughWall( self, clipModel, oldOrigin, oldAxis, current.i.position, current.i.orientation ) ) {
+		current.i.position = oldOrigin;
+		current.i.orientation = oldAxis;
+		linear.Zero();
+		angular.Zero();
+		JoltPushTransform();
+		ps->SetBodyVelocity( joltBody, vec3_origin.ToFloatPtr(), vec3_origin.ToFloatPtr() );
+	}
+	current.localOrigin = current.i.position;
+	current.localAxis = current.i.orientation;
 	current.i.linearMomentum = linear * mass;
 	// the inverse of GetAngularVelocity, so it returns Jolt's angular velocity
-	current.i.angularMomentum = ( current.i.orientation.Transpose() * inverseInertiaTensor.Inverse() * current.i.orientation ) * angular;
+	current.i.angularMomentum = ( current.i.orientation.Transpose() * inertiaTensor * current.i.orientation ) * angular;
 	current.lastTimeStep = timeStep;
 	current.externalForce.Zero();
 	current.externalTorque.Zero();
 	current.pushVelocity.Zero();
 
+	// Render models are not in the Jolt world (idJoltWorld::DescribeClipModel), and they are all a shot hits of
+	// a monster or character: its combat model. Without this sweep every projectile flew through the living.
+	// What it hit first on the way Jolt moved it counts, as with the game's own solver (CheckForCollisions).
+	bool cameToRest = false;
+	if ( ( clipMask & CONTENTS_RENDERMODEL ) != 0 && current.i.position != oldOrigin ) {
+		trace_t collision;
+		if ( gameLocal.clip.Translation( collision, oldOrigin, current.i.position, clipModel, oldAxis, CONTENTS_RENDERMODEL, self ) ) {
+			current.i.position = collision.endpos;
+			current.i.orientation = oldAxis;
+			// with the momentum it arrived with, not the one of an impact further on
+			current.i.linearMomentum = oldLinearMomentum;
+			current.i.angularMomentum = oldAngularMomentum;
+			current.localOrigin = current.i.position;
+			current.localAxis = current.i.orientation;
+			// what Jolt hit lies behind it
+			joltContacts.Clear();
+			idVec3 impulse;
+			cameToRest = CollisionImpulse( collision, impulse );
+			// a projectile that explodes in Collide destroys its body
+			if ( joltBody ) {
+				JoltPushTransform();
+				JoltPushVelocity();
+			}
+			linear = current.i.linearMomentum * inverseMass;
+			angular = GetAngularVelocity();
+		}
+	}
+
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );
 
 	// impacts
-	bool cameToRest = false;
 	for ( int i = 0; i < joltContacts.Num() && !cameToRest; i++ ) {
-		const physContact_t &c = joltContacts[i];
+		// a copy, because a projectile that explodes in Collide destroys its body and frees this list
+		const physContact_t c = joltContacts[i];
 		idEntity *other = idJoltWorld::EntityFromUserData( c.otherUserData );
 		trace_t collision;
 		memset( &collision, 0, sizeof( collision ) );
@@ -1777,17 +1908,10 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 		collision.c.entityNum = other ? other->entityNumber : ENTITYNUM_WORLD;
 		collision.c.id = 0;
 		// the velocity into the surface at the impact
-		idVec3 velocity = -collision.c.normal * c.speed;
-		if ( self->Collide( collision, velocity ) ) {
+		const float speed = idJoltWorld::HitOther( self, clipModel->GetId(), other, collision, oldLinearMomentum * inverseMass, oldAngularVelocity,
+														c.speed, bouncyness );
+		if ( self->Collide( collision, -collision.c.normal * speed ) ) {
 			cameToRest = true;
-		}
-		// entities Jolt doesn't simulate (actors, movers) feel the hit like with the game's solver
-		if ( other && other != self && other->entityNumber != ENTITYNUM_WORLD ) {
-			idPhysics *op = other->GetPhysics();
-			bool simulatedHere = op && op->IsType( idPhysics_RigidBody::Type ) && static_cast<idPhysics_RigidBody *>( op )->JoltBody() != 0;
-			if ( !simulatedHere && !other->IsAtRest() ) {
-				other->ApplyImpulse( self, 0, collision.c.point, collision.c.normal * ( -c.speed * mass * ( 1.0f + bouncyness ) ) );
-			}
 		}
 	}
 	joltContacts.Clear();
@@ -1795,9 +1919,14 @@ bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
 	if ( !noContact ) {
 		EvaluateContacts();
 	}
-	if ( cameToRest || !st.awake ) {
+	// Jolt lets it sleep only together with everything it touches, and a resting ragdoll that is held in place
+	// (idPhysics_AF::JoltAfterStep) never counts as asleep there
+	const float speed = linear.Length() + angular.Length() * clipModel->GetBounds().GetRadius();
+	joltStillTime = speed < 1.0f ? joltStillTime + timeStep : 0.0f;
+	if ( cameToRest || !st.awake || joltStillTime > 0.5f ) {
+		joltStillTime = 0.0f;
 		Rest();
-	} else {
+	} else if ( speed > JOLT_WAKE_SPEED ) {
 		ActivateContactEntities();
 	}
 

@@ -1,28 +1,17 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: Whole file is new. See framework/DeclGuide.h.
+// See framework/DeclGuide.h.
 
 #include "sys/platform.h"
 #include "idlib/Lexer.h"
@@ -45,11 +34,21 @@ typedef struct {
 static idList<declGuide_t>	guides;
 static idHashIndex			guideHash;
 
+/*
+====================
+DeclGuide_Clear
+====================
+*/
 void DeclGuide_Clear( void ) {
 	guides.Clear();
 	guideHash.Clear();
 }
 
+/*
+====================
+FindGuide
+====================
+*/
 static const declGuide_t *FindGuide( const char *name ) {
 	const int key = guideHash.GenerateKey( name, false );
 	for ( int i = guideHash.First( key ); i != -1; i = guideHash.Next( i ) ) {
@@ -60,7 +59,13 @@ static const declGuide_t *FindGuide( const char *name ) {
 	return NULL;
 }
 
-// Parses "<name>( p1, p2 ) { body }" after the guide / inlineGuide keyword.
+/*
+====================
+ParseGuideDefinition
+
+	Parses "<name>( p1, p2 ) { body }" after the guide / inlineGuide keyword.
+====================
+*/
 static bool ParseGuideDefinition( idLexer &src, bool isInline ) {
 	idToken token;
 	declGuide_t guide;
@@ -103,6 +108,11 @@ static bool ParseGuideDefinition( idLexer &src, bool isInline ) {
 	return true;
 }
 
+/*
+====================
+DeclGuide_LoadAll
+====================
+*/
 void DeclGuide_LoadAll( void ) {
 	DeclGuide_Clear();
 
@@ -129,7 +139,13 @@ void DeclGuide_LoadAll( void ) {
 	common->Printf( "%d decl guides loaded\n", guides.Num() );
 }
 
-// Reads "<guideName>( a, b )" from src and builds the guide's text with the arguments filled in.
+/*
+====================
+EvaluateGuide
+
+	Reads "<guideName>( a, b )" from src and builds the guide's text with the arguments filled in.
+====================
+*/
 static bool EvaluateGuide( idLexer &src, idStr &out ) {
 	idToken guideName, token;
 	if ( !src.ReadToken( &guideName ) ) {
@@ -174,10 +190,20 @@ static bool EvaluateGuide( idLexer &src, idStr &out ) {
 	return true;
 }
 
+/*
+====================
+DeclGuide_ExpandCall
+====================
+*/
 bool DeclGuide_ExpandCall( idLexer &src, idStr &body ) {
 	return EvaluateGuide( src, body );
 }
 
+/*
+====================
+DeclGuide_ExpandInline
+====================
+*/
 bool DeclGuide_ExpandInline( idStr &text, const char *sourceName ) {
 	if ( text.Find( "inlineGuide", false ) < 0 ) {
 		return true;
@@ -216,4 +242,3 @@ bool DeclGuide_ExpandInline( idStr &text, const char *sourceName ) {
 	return true;
 }
 
-// End of Code Modification - Quake 4 Support

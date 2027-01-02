@@ -1,0 +1,1429 @@
+# sound
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/sound/efxlib.h
+
+- macro `#define EFX_VERBOSE`
+- macro `#define EFXprintf(...)`
+- class `class idEFXFile`
+- member `idList<idSoundEffect *> idEFXFile::effects`
+- struct `struct idSoundEffect`
+- member `ALuint idSoundEffect::effect`
+- member `idStr idSoundEffect::name`
+
+## neo/sound/snd_acoustics.cpp (ours)
+
+- typedef `typedef struct acousticMaterialInfo_t acousticMaterialInfo_t`
+- typedef `typedef struct buildBin_t buildBin_t`
+- typedef `typedef struct buildItem_t buildItem_t` Bounding volume hierarchies
+- function `float AcousticAbsorption( int material, int band )` share of the energy that a reflection loses
+- function `static bool HitBox( const acousticNode_t &n, const idVec3 &start, const idVec3 &inv, float minDist, float maxDist, float &enter )`
+- function `static bool SanePosition( const idVec3 &v )`
+- function `static float BinArea( const buildBin_t &b )`
+- function `static idVec3 InverseDir( const idVec3 &dir )`
+- function `static int BinForCenter( float center, float mins, float scale )`
+- function `static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *items, int first, int count, int depth )` Binned surface area heuristic. Reorders the items so that a leaf's are next to each other.
+- function `static void ClearBin( buildBin_t &b )`
+- function `static void GrowBin( buildBin_t &b, const float[3] mins, const float[3] maxs, int count )`
+- variable `static const acousticMaterialInfo_t[10] acousticMaterials` Rounded from common tables of absorption coefficients and sound reduction indexes for building materials. The bare numbers for steel and concrete give the long tails of an empty hall; Doom 3's rooms are full of pipes, panels and machines that are only painted on, so the hard materials absorb a bit more here.
+- variable `static const float[3] airAbsorption` energy the air takes per meter
+- variable `static const float[3] bandFrequency`
+- constant `static const float MAX_COORD` A position the level can't have. Not a number and infinity would send the builder's bins out of their array.
+- constant `static const float SPEED_OF_SOUND` meters per second
+- constant `static const float SURFACE_EPSILON` Doom units a ray keeps away from the surface it starts on
+- constant `static const int BVH_BINS`
+- constant `static const int BVH_LEAF`
+- constant `static const int BVH_MAX_DEPTH` deeper parts become one big leaf, so the traversal stacks never overflow
+- struct `struct acousticMaterialInfo_t`
+- member `float[3] acousticMaterialInfo_t::absorption` energy a reflection loses, 0 .. 1
+- member `float[3] acousticMaterialInfo_t::wallLoss` dB a wall of it takes from what goes through
+- struct `struct buildBin_t`
+- member `float[3] buildBin_t::maxs`
+- member `float[3] buildBin_t::mins`
+- member `int buildBin_t::count`
+- struct `struct buildItem_t` Bounding volume hierarchies
+- member `float[3] buildItem_t::center`
+- member `float[3] buildItem_t::maxs`
+- member `float[3] buildItem_t::mins`
+- member `int buildItem_t::index`
+- method `void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &origin, int numRays, int numBounces, float absorptionScale, int seed )` Sound paths work the same in both directions, so the rays start at the listener: one set of them finds the places that reflect sound to the listener, for every source. The room's reverb comes from the same rays. A ray's energy falls with every wall by what the wall absorbs, so the average loss per meter travelled is how fast an echo dies away in these rooms.
+- method `void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &source, bool quick, bool echoInSight, int seed, acousticPath_t &path ) const` direct: rays from around the source to the listener. Where they are blocked the walls let a little through, mostly low frequencies, and sound bends around the edge of whatever is in the way: the shortest detour over one point is searched and costs what Maekawa's formula says for a detour of that length, again least for low frequencies. indirect: every place where one of the listener's rays met ...
+- method `void idAcousticMesh::AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3 &c, const idVec3 &outside, int material )` outside: any vector that points to the side the surface is seen from
+- method `void idAcousticMesh::Build( void )`
+- class `class idAcousticRandom` idRandom only has 15 good bits and lives on the main thread
+- method `float idAcousticRandom::Float( void )` 0 &lt;= x &lt; 1
+- method `idAcousticRandom::idAcousticRandom( int seed )`
+- method `idVec3 idAcousticRandom::Direction( void )`
+- member `unsigned int idAcousticRandom::state`
+- method `bool idAcousticScene::GlassBetween( const idVec3 &start, const idVec3 &end ) const` A window in an opening. The level's openings often lie exactly in the pane, so both ends reach a bit farther.
+- method `bool idAcousticScene::NothingBetween( const idVec3 &start, const idVec3 &end ) const` nothing at all between the points, not even right at them
+- method `bool idAcousticScene::Open( const idVec3 &start, const idVec3 &end ) const` true when nothing solid begins between the points. Leaving a solid is free: speakers, doors and the like have their origin inside the thing that makes the sound
+- method `bool idAcousticScene::OpenVia( const idVec3 &start, const idVec3 &middle, const idVec3 &end ) const` the same over a point in the middle of the air. Open() forgives surfaces that touch its end points, which would let a point right on a wall connect both sides of it
+- method `bool idAcousticScene::Trace( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, acousticHit_t &hit ) const` nearest surface along dir (unit length) in minDist .. maxDist
+- method `bool idAcousticScene::TraceInstance( const acousticInstance_t &inst, const idVec3 &start, const idVec3 &dir, float minDist, bool frontOnly, bool any, acousticHit_t &hit ) const` hit.dist is the longest distance that still counts, and shrinks to the hit
+- method `bool idAcousticScene::TraceScene( const idVec3 &start, const idVec3 &dir, float minDist, float maxDist, bool frontOnly, bool any, acousticHit_t &hit ) const`
+- method `void idAcousticScene::AddInstance( const idAcousticMesh *mesh, const idVec3 &origin, const idMat3 &axis )`
+- method `void idAcousticScene::Build( void )`
+- method `void idAcousticScene::Transmission( const idVec3 &start, const idVec3 &end, float[3] energy ) const` Counts the solids that begin on the way. Each costs what its material takes, the panels of one wall that are less than a hand apart only once.
+
+## neo/sound/snd_acoustics.h (ours)
+
+- enum `enum acousticMaterial_t`
+- typedef `typedef enum acousticMaterial_t acousticMaterial_t`
+- typedef `typedef struct acousticBounce_t acousticBounce_t` a place where one of the listener's rays met a wall
+- typedef `typedef struct acousticHit_t acousticHit_t`
+- typedef `typedef struct acousticInstance_t acousticInstance_t`
+- typedef `typedef struct acousticNode_t acousticNode_t`
+- typedef `typedef struct acousticPath_t acousticPath_t` how a source reaches the listener
+- typedef `typedef struct acousticRoom_t acousticRoom_t` the room around the listener
+- typedef `typedef struct acousticTri_t acousticTri_t`
+- constant `ACOUSTIC_BANDS = 3`
+- constant `ACOUSTIC_HIGH = 2` around 5 kHz, the reference frequency of OpenAL's low pass filter
+- constant `ACOUSTIC_LOW = 0` around 250 Hz
+- constant `ACOUSTIC_MAT_CARDBOARD = 5`
+- constant `ACOUSTIC_MAT_DEFAULT = 0`
+- constant `ACOUSTIC_MAT_FLESH = 3`
+- constant `ACOUSTIC_MAT_GLASS = 7`
+- constant `ACOUSTIC_MAT_LIQUID = 6`
+- constant `ACOUSTIC_MAT_METAL = 1`
+- constant `ACOUSTIC_MAT_PLASTIC = 8`
+- constant `ACOUSTIC_MAT_SKY = 9` sound that gets there never comes back
+- constant `ACOUSTIC_MAT_STONE = 2`
+- constant `ACOUSTIC_MAT_WOOD = 4`
+- constant `ACOUSTIC_MID = 1` around 1 kHz
+- constant `ACOUSTIC_NUM_MATS = 10`
+- constant `const int ACOUSTIC_MAX_BOUNCES`
+- constant `const int ACOUSTIC_MAX_RAYS`
+- constant `const int ACOUSTIC_TWOSIDED` or'ed to a triangle's material: a sheet that blocks sound from both sides
+- struct `struct acousticBounce_t` a place where one of the listener's rays met a wall
+- member `float[3] acousticBounce_t::energy` what a reflection here still brings to the listener
+- member `idVec3 acousticBounce_t::firstDir` direction the ray left the listener in
+- member `idVec3 acousticBounce_t::normal`
+- member `idVec3 acousticBounce_t::point`
+- struct `struct acousticHit_t`
+- member `bool acousticHit_t::front` the ray came from the room side of the surface
+- member `float acousticHit_t::dist` Doom units
+- member `idVec3 acousticHit_t::normal` world space, points out of the solid
+- member `int acousticHit_t::material`
+- struct `struct acousticInstance_t`
+- member `const idAcousticMesh *acousticInstance_t::mesh`
+- member `idBounds acousticInstance_t::bounds` world space
+- member `idMat3 acousticInstance_t::axis`
+- member `idVec3 acousticInstance_t::origin`
+- struct `struct acousticNode_t`
+- member `float[3] acousticNode_t::maxs`
+- member `float[3] acousticNode_t::mins`
+- member `int acousticNode_t::count` leaf: number of items, 0 = node
+- member `int acousticNode_t::first` leaf: first item, node: the second child (the first one follows the node)
+- struct `struct acousticPath_t` how a source reaches the listener
+- member `float[3] acousticPath_t::direct` straight, through walls or bent around one edge; 1 = nothing in between
+- member `float[3] acousticPath_t::indirect` reflected by the rooms, 1 = as much as the straight sound in free air
+- member `idVec3 acousticPath_t::directDir` unit, from the listener to where it seems to come from
+- member `idVec3 acousticPath_t::directLeave` unit, from the source to where the sound of directDir goes
+- member `idVec3 acousticPath_t::indirectDir` not normalized: short = from all around
+- member `idVec3 acousticPath_t::indirectLeave` the same for indirectDir, not normalized
+- struct `struct acousticRoom_t` the room around the listener
+- member `float acousticRoom_t::criticalDistance` meters: farther from a source its echo is louder than itself
+- member `float acousticRoom_t::firstEcho` seconds
+- member `float acousticRoom_t::meanFreePath` meters between two walls
+- member `float acousticRoom_t::openness` 0 = closed room, 1 = nothing around
+- member `float[3] acousticRoom_t::decayTime` seconds until an echo has dropped by 60 dB
+- member `idVec3 acousticRoom_t::nearWalls` world space, length 0 .. 1: where the first reflections come from
+- struct `struct acousticTri_t`
+- member `idVec3 acousticTri_t::e1`
+- member `idVec3 acousticTri_t::e2`
+- member `idVec3 acousticTri_t::normal` unit, points out of the solid (into the room)
+- member `idVec3 acousticTri_t::v0`
+- member `int acousticTri_t::material` acousticMaterial_t, maybe | ACOUSTIC_TWOSIDED
+- class `class idAcousticArray` Growing array of plain data. idList would do, but it constructs and copies elements one at a time
+- method `const type &idAcousticArray::operator[]( int i ) const`
+- method `const type *idAcousticArray::Ptr( void ) const`
+- method `idAcousticArray::idAcousticArray<type>( const idAcousticArray<type> & )`
+- method `idAcousticArray::idAcousticArray<type>( void )`
+- method `idAcousticArray::~idAcousticArray<type>( void )`
+- method `int idAcousticArray::Num( void ) const`
+- method `size_t idAcousticArray::Memory( void ) const`
+- method `type &idAcousticArray::Alloc( void )`
+- method `type &idAcousticArray::operator[]( int i )`
+- method `type *idAcousticArray::Ptr( void )`
+- method `void idAcousticArray::Clear( void )`
+- method `void idAcousticArray::Free( void )`
+- method `void idAcousticArray::Reserve( int n )`
+- method `void idAcousticArray::SetNum( int n )`
+- method `void idAcousticArray::operator=( const idAcousticArray<type> & )`
+- member `int idAcousticArray::num`
+- member `int idAcousticArray::size`
+- member `type *idAcousticArray::list`
+- class `class idAcousticListener` The listener's rays; one set serves every source of an update
+- member `acousticRoom_t idAcousticListener::room`
+- member `idAcousticArray<acousticBounce_t> idAcousticListener::bounces`
+- member `idVec3 idAcousticListener::origin`
+- member `int idAcousticListener::numRays`
+- class `class idAcousticMesh` The triangles of one render model, in model space
+- member `idAcousticArray<acousticNode_t> idAcousticMesh::nodes`
+- member `idAcousticArray<acousticTri_t> idAcousticMesh::tris`
+- member `idBounds idAcousticMesh::bounds`
+- class `class idAcousticScene` Where the models are: rebuilt for every update, never changed while it is traced
+- method `void idAcousticScene::Clear( void )`
+- member `idAcousticArray<acousticInstance_t> idAcousticScene::instances`
+- member `idAcousticArray<acousticNode_t> idAcousticScene::nodes`
+
+## neo/sound/snd_cache.cpp
+
+- variable `static idDynamicBlockAlloc<byte, 1 << 20, 1 << 10> soundCacheAllocator`
+- method `const idSoundSample *idSoundCache::GetObject( const int index ) const` idSoundCache::::GetObject returns a single cached object pointer
+- method `idSoundCache::idSoundCache( void )`
+- method `idSoundCache::~idSoundCache( void )`
+- method `idSoundSample *idSoundCache::FindSound( const idStr &fname, bool loadOnDemandOnly )` Adds a sound object to the cache and returns a handle for it.
+- method `void idSoundCache::BeginLevelLoad( void )` Mark all file based images as currently unused, but don't free anything. Calls to ImageFromFile() will either mark the image as used, or create a new image without loading the actual data.
+- method `void idSoundCache::EndLevelLoad( void )` Free all samples marked as unused
+- method `void idSoundCache::PrintMemInfo( MemInfo_t *mi )`
+- method `void idSoundCache::ReloadSounds( bool force )` Completely nukes the current cache
+- method `bool idSoundSample::FetchFromCache( int offset, const byte **output, int *position, int *size, const bool allowIO )` Returns true on success.
+- method `idSoundSample::idSoundSample( void )`
+- method `idSoundSample::~idSoundSample( void )`
+- method `int idSoundSample::LengthIn44kHzSamples( void ) const`
+- method `time_t idSoundSample::GetNewTimeStamp( void ) const`
+- method `void idSoundSample::CheckForDownSample( void )` down sample if required
+- method `void idSoundSample::Load( void )` Loads based on name, possibly doing a MakeDefault if necessary
+- method `void idSoundSample::MakeDefault( void )` turns it into a beep
+- method `void idSoundSample::PurgeSoundSample( void )` frees all data
+- method `void idSoundSample::Reload( bool force )` reloads if timestamp has changed, or always if force
+
+## neo/sound/snd_decoder.cpp
+
+- function `static const char *my_stbv_strerror( int stbVorbisError )`
+- variable `idBlockAlloc<idSampleDecoderLocal, 64> sampleDecoderAllocator`
+- variable `idDynamicBlockAlloc<byte, 1 << 20, 128> decoderMemoryAllocator` Thread safe decoder memory allocator. Each OggVorbis decoder consumes about 150kB of memory.
+- constant `const int MIN_OGGVORBIS_MEMORY`
+- macro `#define ERRCASE(X)`
+- macro `#define STB_VORBIS_NO_PUSHDATA_API` we're using the pulldata API
+- method `static idSampleDecoder *idSampleDecoder::Alloc( void )`
+- method `static int idSampleDecoder::GetNumUsedBlocks( void )`
+- method `static int idSampleDecoder::GetUsedBlockMemory( void )`
+- method `static void idSampleDecoder::Free( idSampleDecoder *decoder )`
+- method `static void idSampleDecoder::Init( void )`
+- method `static void idSampleDecoder::Shutdown( void )`
+- class `class idSampleDecoderLocal : idSampleDecoder`
+- method `int idSampleDecoderLocal::DecodeOGG( idSoundSample *sample, int sampleOffset44k, int sampleCount44k, float *dest )`
+- method `int idSampleDecoderLocal::DecodePCM( idSoundSample *sample, int sampleOffset44k, int sampleCount44k, float *dest )`
+- method `virtual idSoundSample *idSampleDecoderLocal::GetSample( void ) const`
+- method `virtual int idSampleDecoderLocal::GetLastDecodeTime( void ) const`
+- method `virtual void idSampleDecoderLocal::ClearDecoder( void )`
+- method `virtual void idSampleDecoderLocal::Decode( idSoundSample *sample, int sampleOffset44k, int sampleCount44k, float *dest )`
+- method `void idSampleDecoderLocal::Clear( void )`
+- member `bool idSampleDecoderLocal::failed` set if decoding failed
+- member `idSoundSample *idSampleDecoderLocal::lastSample` last sample being decoded
+- member `int idSampleDecoderLocal::lastDecodeTime` last time decoding sound
+- member `int idSampleDecoderLocal::lastFormat` last format being decoded
+- member `int idSampleDecoderLocal::lastSampleOffset` last offset into the decoded sample
+- member `stb_vorbis *idSampleDecoderLocal::stbv` stb_vorbis (Ogg) handle, using lastSample->nonCacheData
+- method `int idWaveFile::CloseOGG( void )`
+- method `int idWaveFile::OpenOGG( const char *strFileName, waveformatex_t *pwfx )`
+- method `int idWaveFile::ReadOGG( byte *pBuffer, int dwSizeToRead, int *pdwSizeRead )`
+
+## neo/sound/snd_doppler.cpp (ours)
+
+- function `bool Doppler_Enabled( void )`
+- function `float Doppler_Pitch( const soundMotion_t &listener, const idVec3 &arrive, const soundMotion_t &source, const idVec3 &leave )` arrive: unit vector from the listener to where the sound comes from. leave: unit vector from the source to where the sound that is heard goes. Shorter ones stand for sound that is spread out over many directions.
+- function `void Doppler_UpdateMotion( soundMotion_t &motion, const idVec3 &origin, int gameTime )` once per frame; calls without a step in game time change nothing
+- constant `static const float DOPPLER_MAX_SPEED` meters per second; nothing flies that fast, so it was teleported
+- constant `static const float DOPPLER_SMOOTH` seconds; monsters and head bobbing move in small jerks
+- constant `static const float DOPPLER_SPEED_OF_SOUND` meters per second
+- cvar `s_doppler "1"` Doppler effect: moving things sound higher when they come closer and lower when they move away; 1 = as strong as in reality, 0 = off, original sound
+
+## neo/sound/snd_doppler.h (ours)
+
+- typedef `typedef struct soundMotion_t soundMotion_t` how something moves, all zero at the start
+- constant `const float DOPPLER_ECHO_SPEED` meters per second; slower things don't get an echo of their own pitch
+- struct `struct soundMotion_t` how something moves, all zero at the start
+- member `bool soundMotion_t::hasOrigin`
+- member `bool soundMotion_t::hasVelocity`
+- member `idVec3 soundMotion_t::lastOrigin` Doom units
+- member `idVec3 soundMotion_t::velocity` meters per second
+- member `int soundMotion_t::lastTime` game time
+
+## neo/sound/snd_efxfile.cpp
+
+- function `static ALfloat _mB_to_gain( ALfloat millibels, ALfloat min, ALfloat max )`
+- macro `#define efxf(param, value)`
+- macro `#define efxfv(param, value0, value1, value2)`
+- macro `#define efxi(param, value)` idEFXFile::ReadEffect
+- macro `#define mB_to_gain(millibels, property)`
+- method `bool idEFXFile::FindEffect( idStr &name, ALuint *effect )`
+- method `bool idEFXFile::LoadFile( const char *filename, bool OSPath )`
+- method `bool idEFXFile::ReadEffect( idLexer &lexer, idSoundEffect *effect )`
+- method `idEFXFile::idEFXFile( void )`
+- method `idEFXFile::~idEFXFile( void )`
+- method `void idEFXFile::Clear( void )`
+- method `bool idSoundEffect::alloc( void )`
+- method `idSoundEffect::idSoundEffect( void )`
+- method `idSoundEffect::~idSoundEffect( void )`
+
+## neo/sound/snd_emitter.cpp
+
+- function `int Factorial( int val )`
+- function `void PermuteList_r( int *list, int listLength, int permute, int maxPermute )` GeneratePermutedList Fills in elements[0] .. elements[numElements-1] with a permutation of 0 .. numElements-1 based on the permute parameter numElements == 3 maxPermute = 6 permute 0 = 012 permute 1 = 021 permute 2 = 102 permute 3 = 120 permute 4 = 201 permute 5 = 210
+- variable `static idRandom q4PitchRandom` picks Quake 4 shader pitch shifts
+- method `void idSlowChannel::AttachSoundChannel( const idSoundChannel *chan )`
+- method `void idSlowChannel::GatherChannelSamples( int sampleOffset44k, int sampleCount44k, float *dest )`
+- method `void idSlowChannel::GenerateSlowChannel( FracTime &playPos, int sampleCount44k, float *finalBuffer )` functions
+- method `void idSlowChannel::Reset( void )`
+- method `idSoundChannel::idSoundChannel( void )`
+- method `idSoundChannel::~idSoundChannel( void )`
+- method `void idSoundChannel::ALStop( void )` free OpenAL resources if any
+- method `void idSoundChannel::Clear( void )`
+- method `void idSoundChannel::GatherChannelSamples( int sampleOffset44k, int sampleCount44k, float *dest ) const` Will always return 44kHz samples for the given range, even if it deeply looped or out of the range of the unlooped samples. Handles looping between multiple different samples and leadins
+- method `void idSoundChannel::Start( void )`
+- method `void idSoundChannel::Stop( void )`
+- method `idSlowChannel idSoundEmitterLocal::GetSlowChannel( const idSoundChannel *chan )`
+- method `idSoundEmitterLocal::idSoundEmitterLocal( void )`
+- method `idSoundEmitterLocal::~idSoundEmitterLocal( void )`
+- method `virtual bool idSoundEmitterLocal::CurrentlyPlaying( void ) const`
+- method `virtual bool idSoundEmitterLocal::SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape )` this is called from the main thread
+- method `virtual float idSoundEmitterLocal::CurrentAmplitude( void )` this is called from the main thread by the material shader system to allow lights and surface flares to vary with the sound amplitude
+- method `virtual int idSoundEmitterLocal::Index( void ) const` used for save games
+- method `virtual int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channelType channel, float diversity, int shaderFlags, bool allowSlow )` returns the length of the started sound in msec
+- method `virtual void idSoundEmitterLocal::FadeSound( const s_channelType channel, float to, float over )` to is in Db (sigh), over is in seconds
+- method `virtual void idSoundEmitterLocal::Free( bool immediate )` They are never truly freed, just marked so they can be reused by the soundWorld
+- method `virtual void idSoundEmitterLocal::Hush( const s_channelType channel, float to, float over )` Horror Director
+- method `virtual void idSoundEmitterLocal::ModifySound( const s_channelType channel, const soundShaderParms_t *parms )` can pass SCHANNEL_ANY
+- method `virtual void idSoundEmitterLocal::StopSound( const s_channelType channel )` can pass SCHANNEL_ANY
+- method `virtual void idSoundEmitterLocal::UpdateEmitter( const idVec3 &origin, int listenerId, const soundShaderParms_t *parms )` the parms specified will be the default overrides for all sounds started on this emitter. NULL is acceptable for parms
+- method `void idSoundEmitterLocal::CheckForCompletion( int current44kHzTime )` Checks to see if all the channels have completed, clearing the playing flag if necessary. Sets the playing and shakes bools.
+- method `void idSoundEmitterLocal::Clear( void )`
+- method `void idSoundEmitterLocal::OverrideParms( const soundShaderParms_t *base, const soundShaderParms_t *over, soundShaderParms_t *out )`
+- method `void idSoundEmitterLocal::PauseAll( void )` DG: to pause active OpenAL sources when entering menu etc
+- method `void idSoundEmitterLocal::ResetSlowChannel( const idSoundChannel *chan )`
+- method `void idSoundEmitterLocal::SetSlowChannel( const idSoundChannel *chan, idSlowChannel slow )`
+- method `void idSoundEmitterLocal::Spatialize( idVec3 listenerPos, int listenerArea, idRenderWorld *rw )` Called once each sound frame by the main thread from idSoundWorldLocal::PlaceOrigin
+- method `void idSoundEmitterLocal::UnPauseAll( void )` DG: to resume active OpenAL sources when leaving menu etc
+- method `float idSoundFade::FadeDbAt44kHz( int current44kHz )`
+- method `void idSoundFade::Clear( void )`
+- method `void idSoundFade::FadeTo( float to, int start44kHz, int length44kHz )` Horror Director
+- method `float idSoundWorldLocal::HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz )` What people say, radio messages and the sound of videos tell the story, they are never turned down.
+- method `int idSoundWorldLocal::HushStart( void ) const`
+- method `virtual void idSoundWorldLocal::EndHush( float over )` An emitter keeps its setting at 0 dB until the emitter itself ends, so that each one comes back from where it is.
+- method `virtual void idSoundWorldLocal::Hush( float to, float over )` Horror Director
+
+## neo/sound/snd_local.h
+
+- enum `enum removeStatus_t` idSoundEmitterLocal
+- enum `enum soundDemoCommand_t` demo sound commands
+- typedef `typedef dword fourcc`
+- typedef `typedef enum removeStatus_t removeStatus_t` idSoundEmitterLocal
+- typedef `typedef enum soundDemoCommand_t soundDemoCommand_t` demo sound commands
+- typedef `typedef mminfo_s mminfo_t`
+- typedef `typedef pcmwaveformat_s pcmwaveformat_t`
+- typedef `typedef struct openalSource_t openalSource_t` idSoundSystemLocal
+- typedef `typedef struct soundPortalTrace_s soundPortalTrace_t`
+- typedef `typedef waveformat_s waveformat_t`
+- typedef `typedef waveformatex_s waveformatex_t`
+- typedef `typedef waveformatextensible_s waveformatextensible_t`
+- variable `idSoundSystemLocal soundSystemLocal`
+- constant `PLAYBACK_ADVANCING = 1`
+- constant `PLAYBACK_RESET = 0`
+- constant `REMOVE_STATUS_ALIVE = 0`
+- constant `REMOVE_STATUS_INVALID = -1`
+- constant `REMOVE_STATUS_SAMPLEFINISHED = 2`
+- constant `REMOVE_STATUS_WAITSAMPLEFINISHED = 1`
+- constant `SCMD_ALLOC_EMITTER = 2`
+- constant `SCMD_FADE = 8`
+- constant `SCMD_FREE = 3`
+- constant `SCMD_MODIFY = 6`
+- constant `SCMD_PLACE_LISTENER = 1`
+- constant `SCMD_START = 5`
+- constant `SCMD_STATE = 0` followed by a load game state
+- constant `SCMD_STOP = 7`
+- constant `SCMD_UPDATE = 4`
+- constant `WAVE_FORMAT_TAG_OGG = 2`
+- constant `WAVE_FORMAT_TAG_PCM = 1`
+- constant `const float SND_EPSILON` if volume is below this, it will always multiply to zero
+- constant `const int PRIMARYFREQ` samples per second
+- constant `const int ROOM_SLICES_IN_BUFFER`
+- constant `const int SCACHE_SIZE` This class holds the actual wavefile bitmap, size, and info. 1/2 of a second (aroundabout)
+- constant `const int SOUND_DECODER_FREE_DELAY` four seconds
+- constant `const int SOUND_MAX_CHANNELS`
+- macro `#define ALC_ANY_SOFT`
+- macro `#define ALC_MONO_SOFT`
+- macro `#define ALC_OUTPUT_LIMITER_SOFT`
+- macro `#define ALC_OUTPUT_MODE_SOFT`
+- macro `#define ALC_QUAD_SOFT`
+- macro `#define ALC_STEREO_BASIC_SOFT`
+- macro `#define ALC_STEREO_HRTF_SOFT`
+- macro `#define ALC_STEREO_SOFT`
+- macro `#define ALC_STEREO_UHJ_SOFT`
+- macro `#define ALC_SURROUND_5_1_SOFT`
+- macro `#define ALC_SURROUND_6_1_SOFT`
+- macro `#define ALC_SURROUND_7_1_SOFT`
+- macro `#define AL_EFFECTSLOT_TARGET_SOFT`
+- macro `#define fourcc_riff`
+- macro `#define mmioFOURCC( ch0, ch1, ch2, ch3 )`
+- class `class FracTime`
+- method `void FracTime::Increment( float val )`
+- method `void FracTime::Set( int val )`
+- member `float FracTime::frac`
+- member `int FracTime::time`
+- class `class SoundFX`
+- method `SoundFX::SoundFX( void )`
+- method `SoundFX::~SoundFX( void )`
+- method `int SoundFX::GetChannel( void )`
+- method `virtual void SoundFX::Initialize( void )`
+- method `virtual void SoundFX::ProcessSample( float *in, float *out )`
+- method `void SoundFX::GetContinuitySamples( float &in1, float &in2, float &out1, float &out2 )`
+- method `void SoundFX::SetChannel( int chan )`
+- method `void SoundFX::SetContinuitySamples( float in1, float in2, float out1, float out2 )` FIXME?
+- method `void SoundFX::SetParameter( float val )`
+- member `bool SoundFX::initialized`
+- member `float *SoundFX::buffer`
+- member `float SoundFX::param`
+- member `float[4] SoundFX::continuitySamples`
+- member `int SoundFX::channel`
+- member `int SoundFX::maxlen`
+- class `class SoundFX_Comb : SoundFX`
+- member `int SoundFX_Comb::currentTime`
+- class `class SoundFX_Lowpass : SoundFX`
+- class `class SoundFX_LowpassFast : SoundFX`
+- method `void SoundFX_LowpassFast::Clear( void )`
+- member `float SoundFX_LowpassFast::a1`
+- member `float SoundFX_LowpassFast::a2`
+- member `float SoundFX_LowpassFast::a3`
+- member `float SoundFX_LowpassFast::b1`
+- member `float SoundFX_LowpassFast::b2`
+- member `float SoundFX_LowpassFast::freq`
+- member `float SoundFX_LowpassFast::res`
+- class `class idAudioBuffer` Encapsulates functionality of a DirectSound buffer.
+- method `virtual bool idAudioBuffer::IsSoundPlaying( void )`
+- method `virtual int idAudioBuffer::Play( dword dwPriority, dword dwFlags )`
+- method `virtual int idAudioBuffer::Reset( void )`
+- method `virtual int idAudioBuffer::Stop( void )`
+- method `virtual void idAudioBuffer::SetVolume( float x )`
+- class `class idSampleDecoder` Sound sample decoder.
+- method `idSampleDecoder::~idSampleDecoder( void )`
+- method `virtual idSoundSample *idSampleDecoder::GetSample( void ) const`
+- method `virtual int idSampleDecoder::GetLastDecodeTime( void ) const`
+- method `virtual void idSampleDecoder::ClearDecoder( void )`
+- method `virtual void idSampleDecoder::Decode( idSoundSample *sample, int sampleOffset44k, int sampleCount44k, float *dest )`
+- class `class idSlowChannel`
+- method `FracTime idSlowChannel::GetCurrentPosition( void )`
+- method `bool idSlowChannel::IsActive( void )`
+- member `FracTime idSlowChannel::curPosition`
+- member `FracTime idSlowChannel::newPosition`
+- member `SoundFX_LowpassFast idSlowChannel::lowpass`
+- member `bool idSlowChannel::active`
+- member `const idSoundChannel *idSlowChannel::chan`
+- member `int idSlowChannel::curSampleOffset`
+- member `int idSlowChannel::newSampleOffset`
+- member `int idSlowChannel::playbackState`
+- member `int idSlowChannel::triggerOffset`
+- class `class idSoundCache` The actual sound cache.
+- method `const int idSoundCache::GetNumObjects( void )`
+- member `bool idSoundCache::insideLevelLoad`
+- member `idList<idSoundSample *> idSoundCache::listCache`
+- class `class idSoundChannel`
+- member `ALuint idSoundChannel::echoSource` Doppler and Sound Waves plays only the echo, with a pitch of its own; 0 = openalSource does it
+- member `ALuint idSoundChannel::openalSource`
+- member `ALuint idSoundChannel::openalStreamingOffset`
+- member `ALuint[3] idSoundChannel::lastopenalStreamingBuffer`
+- member `ALuint[3] idSoundChannel::openalStreamingBuffer`
+- member `bool idSoundChannel::disallowSlow`
+- member `bool idSoundChannel::paused` DG: currently paused, but generally still playing - for when menu is open etc
+- member `bool idSoundChannel::stopped`
+- member `bool idSoundChannel::triggerState`
+- member `bool idSoundChannel::triggered`
+- member `bool idSoundChannel::waveSend` the source goes through the equalizer of the baked waves
+- member `const idSoundShader *idSoundChannel::soundShader`
+- member `float idSoundChannel::diversity`
+- member `float idSoundChannel::lastVolume` last calculated volume based on distance
+- member `float idSoundChannel::q4Pitch` Quake 4 pitch shift, 1 = none
+- member `float[6] idSoundChannel::lastV` last calculated volume for each speaker, so we can smoothly fade
+- member `idSampleDecoder *idSoundChannel::decoder`
+- member `idSoundFade idSoundChannel::channelFade`
+- member `idSoundSample *idSoundChannel::leadinSample` if not looped, this is the only sample
+- member `int idSoundChannel::trigger44kHzTime` hardware time sample the channel started
+- member `int idSoundChannel::triggerGame44kHzTime` game time sample time the channel started
+- member `s_channelType idSoundChannel::triggerChannel`
+- member `soundShaderParms_t idSoundChannel::parms` combines the shader parms and the per-channel overrides
+- class `class idSoundEmitterLocal : idSoundEmitter`
+- member `bool idSoundEmitterLocal::hasShakes`
+- member `bool idSoundEmitterLocal::hushed` Horror Director has a setting of its own, otherwise the world's counts
+- member `bool idSoundEmitterLocal::playing` if false, no channel is active
+- member `bool idSoundEmitterLocal::portalBlocked` it may go through a chain of portals. If there is not an open-portal path, distance will be > maxDistance what the rays found out about the way from this emitter to the listener the portal chain goes through a closed door or a window
+- member `emitterAcoustics_t idSoundEmitterLocal::acoustics`
+- member `float idSoundEmitterLocal::amplitude`
+- member `float idSoundEmitterLocal::distance` in meters, this may be the straight-line distance, or
+- member `float idSoundEmitterLocal::maxDistance` the following are calculated in UpdateEmitter, and don't need to be archived greatest of all playing channel distances
+- member `float idSoundEmitterLocal::realDistance` or a point through a portal chain in meters
+- member `idList<idVec3> idSoundEmitterLocal::portalPoints` where it leaves each area, the emitter's own first
+- member `idSlowChannel[8] idSoundEmitterLocal::slowChannels`
+- member `idSoundChannel[8] idSoundEmitterLocal::channels` a single soundEmitter can have many channels playing from the same point
+- member `idSoundFade idSoundEmitterLocal::hush`
+- member `idSoundWorldLocal *idSoundEmitterLocal::soundWorld` the world that holds this emitter
+- member `idVec3 idSoundEmitterLocal::origin`
+- member `idVec3 idSoundEmitterLocal::spatializedOrigin` the virtual sound origin, either the real sound origin,
+- member `int idSoundEmitterLocal::ampTime` this is just used for feedback to the game or rendering system: flashing lights and screen shakes. Because the material expression evaluation doesn't do common subexpression removal, we cache the last generated value
+- member `int idSoundEmitterLocal::index` in world emitter list
+- member `int idSoundEmitterLocal::lastValidPortalArea` so an emitter that slides out of the world continues playing
+- member `int idSoundEmitterLocal::listenerId`
+- member `removeStatus_t idSoundEmitterLocal::removeStatus`
+- member `s_channelType idSoundEmitterLocal::hushChannel`
+- member `soundMotion_t idSoundEmitterLocal::motion` Doppler effect
+- member `soundShaderParms_t idSoundEmitterLocal::parms` default overrides for all channels
+- class `class idSoundFade`
+- member `float idSoundFade::fadeEndVolume` in dB
+- member `float idSoundFade::fadeStartVolume` in dB
+- member `int idSoundFade::fadeEnd44kHz`
+- member `int idSoundFade::fadeStart44kHz`
+- class `class idSoundSample`
+- member `ALuint idSoundSample::openalBuffer` openal buffer
+- member `bool idSoundSample::defaultSound`
+- member `bool idSoundSample::hardwareBuffer`
+- member `bool idSoundSample::levelLoadReferenced` so we can tell which samples aren't needed any more
+- member `bool idSoundSample::onDemand`
+- member `bool idSoundSample::purged`
+- member `byte *idSoundSample::amplitudeData` precomputed min,max amplitude pairs
+- member `byte *idSoundSample::nonCacheData` if it's not cached
+- member `idStr idSoundSample::name` name of the sample file
+- member `int idSoundSample::objectMemSize` object size in memory
+- member `int idSoundSample::objectSize` size of waveform in samples, excludes the header
+- member `time_t idSoundSample::timestamp` the most recent of all images used in creation, for reloadImages command
+- member `waveformatex_t idSoundSample::objectInfo` what are we caching
+- class `class idSoundSystemLocal : idSoundSystem`
+- method `idSoundSystemLocal::idSoundSystemLocal( void )`
+- variable `static bool idSoundSystemLocal::alEnumerateAllAvailable` needs ALC_ENUMERATE_ALL_EXT
+- variable `static bool idSoundSystemLocal::alHRTFavailable` needs ALC_SOFT_HRTF extension
+- variable `static bool idSoundSystemLocal::alIsDisconnectAvailable` needs ALC_EXT_disconnect
+- variable `static bool idSoundSystemLocal::alOutputLimiterAvailable` needs ALC_SOFT_output_limiter extension (+ HRTF extension)
+- variable `static bool idSoundSystemLocal::alOutputModeAvailable` needs ALC_SOFT_output_mode
+- variable `static bool idSoundSystemLocal::useEFXReverb`
+- variable `static idCVar idSoundSystemLocal::s_alHRTF`
+- variable `static idCVar idSoundSystemLocal::s_alOutputLimiter`
+- variable `static idCVar idSoundSystemLocal::s_alReverbGain`
+- variable `static idCVar idSoundSystemLocal::s_clipVolumes`
+- variable `static idCVar idSoundSystemLocal::s_constantAmplitude`
+- variable `static idCVar idSoundSystemLocal::s_decompressionLimit`
+- variable `static idCVar idSoundSystemLocal::s_device`
+- variable `static idCVar idSoundSystemLocal::s_doorDistanceAdd`
+- variable `static idCVar idSoundSystemLocal::s_dotbias2`
+- variable `static idCVar idSoundSystemLocal::s_dotbias6`
+- variable `static idCVar idSoundSystemLocal::s_drawSounds`
+- variable `static idCVar idSoundSystemLocal::s_enviroSuitCutoffFreq`
+- variable `static idCVar idSoundSystemLocal::s_enviroSuitCutoffQ`
+- variable `static idCVar idSoundSystemLocal::s_enviroSuitSkipLowpass`
+- variable `static idCVar idSoundSystemLocal::s_enviroSuitSkipReverb`
+- variable `static idCVar idSoundSystemLocal::s_enviroSuitVolumeScale`
+- variable `static idCVar idSoundSystemLocal::s_force22kHz`
+- variable `static idCVar idSoundSystemLocal::s_globalFraction`
+- variable `static idCVar idSoundSystemLocal::s_maxSoundsPerShader`
+- variable `static idCVar idSoundSystemLocal::s_meterTopTime`
+- variable `static idCVar idSoundSystemLocal::s_minVolume2`
+- variable `static idCVar idSoundSystemLocal::s_minVolume6`
+- variable `static idCVar idSoundSystemLocal::s_noSound`
+- variable `static idCVar idSoundSystemLocal::s_numberOfSpeakers`
+- variable `static idCVar idSoundSystemLocal::s_playDefaultSound`
+- variable `static idCVar idSoundSystemLocal::s_quadraticFalloff`
+- variable `static idCVar idSoundSystemLocal::s_realTimeDecoding`
+- variable `static idCVar idSoundSystemLocal::s_reverbFeedback`
+- variable `static idCVar idSoundSystemLocal::s_reverbTime`
+- variable `static idCVar idSoundSystemLocal::s_scaleDownAndClamp`
+- variable `static idCVar idSoundSystemLocal::s_showLevelMeter`
+- variable `static idCVar idSoundSystemLocal::s_showStartSound`
+- variable `static idCVar idSoundSystemLocal::s_singleEmitter`
+- variable `static idCVar idSoundSystemLocal::s_skipHelltimeFX`
+- variable `static idCVar idSoundSystemLocal::s_slowAttenuate`
+- variable `static idCVar idSoundSystemLocal::s_spatializationDecay`
+- variable `static idCVar idSoundSystemLocal::s_subFraction`
+- variable `static idCVar idSoundSystemLocal::s_useEAXReverb`
+- variable `static idCVar idSoundSystemLocal::s_useOcclusion`
+- variable `static idCVar idSoundSystemLocal::s_volume`
+- variable `static int idSoundSystemLocal::EFXAvailable` mark available during initialization, or through an explicit test
+- member `ALCcontext *idSoundSystemLocal::openalContext`
+- member `ALCdevice *idSoundSystemLocal::openalDevice`
+- member `ALsizei idSoundSystemLocal::openalSourceCount`
+- member `LPALAUXILIARYEFFECTSLOTF idSoundSystemLocal::alAuxiliaryEffectSlotf`
+- member `LPALAUXILIARYEFFECTSLOTI idSoundSystemLocal::alAuxiliaryEffectSloti`
+- member `LPALCRESETDEVICESOFT idSoundSystemLocal::alcResetDeviceSOFT` DG: for CheckDeviceAndRecoverIfNeeded() needs ALC_SOFT_HRTF extension
+- member `LPALDELETEAUXILIARYEFFECTSLOTS idSoundSystemLocal::alDeleteAuxiliaryEffectSlots`
+- member `LPALDELETEEFFECTS idSoundSystemLocal::alDeleteEffects`
+- member `LPALDELETEFILTERS idSoundSystemLocal::alDeleteFilters`
+- member `LPALEFFECTF idSoundSystemLocal::alEffectf`
+- member `LPALEFFECTFV idSoundSystemLocal::alEffectfv`
+- member `LPALEFFECTI idSoundSystemLocal::alEffecti`
+- member `LPALFILTERF idSoundSystemLocal::alFilterf`
+- member `LPALFILTERI idSoundSystemLocal::alFilteri`
+- member `LPALGENAUXILIARYEFFECTSLOTS idSoundSystemLocal::alGenAuxiliaryEffectSlots`
+- member `LPALGENEFFECTS idSoundSystemLocal::alGenEffects`
+- member `LPALGENFILTERS idSoundSystemLocal::alGenFilters`
+- member `LPALISAUXILIARYEFFECTSLOT idSoundSystemLocal::alIsAuxiliaryEffectSlot`
+- member `LPALISEFFECT idSoundSystemLocal::alIsEffect`
+- member `LPALISFILTER idSoundSystemLocal::alIsFilter`
+- member `bool idSoundSystemLocal::efxloaded`
+- member `bool idSoundSystemLocal::isInitialized`
+- member `bool idSoundSystemLocal::muted`
+- member `bool idSoundSystemLocal::shutdown`
+- member `dword *idSoundSystemLocal::graph`
+- member `float *idSoundSystemLocal::finalMixBuffer` points inside realAccum at a 16 byte aligned boundary
+- member `float[1200] idSoundSystemLocal::volumesDB` dB to float volume conversion
+- member `float[24592] idSoundSystemLocal::realAccum`
+- member `idEFXFile idSoundSystemLocal::EFXDatabase`
+- member `idList<SoundFX *> idSoundSystemLocal::fxList`
+- member `idList<idStr> idSoundSystemLocal::q4AreaReverbs` Quake 4 maps name an EFX preset per portal area in maps/&lt;map>.reverb instead of shipping efxs/&lt;map>.efx; index = area number, "" = none
+- member `idSoundCache *idSoundSystemLocal::soundCache`
+- member `idSoundChannel *[8] idSoundSystemLocal::echoChannels`
+- member `idSoundWorldLocal *idSoundSystemLocal::currentSoundWorld` the one to mix each async tic
+- member `int idSoundSystemLocal::CurrentSoundTime` set by the async thread and only used by the main thread
+- member `int idSoundSystemLocal::buffers` statistics
+- member `int idSoundSystemLocal::olddwCurrentWritePos` statistics
+- member `int idSoundSystemLocal::resetRetryCount`
+- member `int[256] idSoundSystemLocal::meterTops`
+- member `int[256] idSoundSystemLocal::meterTopsTime`
+- member `openalSource_t[256] idSoundSystemLocal::openalSources`
+- member `s_stats idSoundSystemLocal::soundStats` NOTE: updated throughout the code, not displayed anywhere
+- member `unsigned int idSoundSystemLocal::lastCheckTime`
+- member `unsigned int idSoundSystemLocal::nextWriteBlock`
+- class `class idSoundWorldLocal : idSoundWorld`
+- member `ALuint idSoundWorldLocal::listenerEffect`
+- member `ALuint idSoundWorldLocal::listenerSlot`
+- member `ALuint[2] idSoundWorldLocal::listenerFilters` 0 - direct; 1 - send.
+- member `bool idSoundWorldLocal::enviroSuitActive`
+- member `bool idSoundWorldLocal::listenerAreFiltersInitialized`
+- member `bool idSoundWorldLocal::slowmoActive`
+- member `bool idSoundWorldLocal::tracedFilters` mixer: sources may have the tracer's filter
+- member `bool idSoundWorldLocal::tracedReverb` mixer: the effect slot holds the tracer's reverb
+- member `float idSoundWorldLocal::listenerSlotReverbGain`
+- member `float idSoundWorldLocal::slowmoSpeed`
+- member `idDemoFile *idSoundWorldLocal::writeDemo` if not NULL, archive commands here
+- member `idFile *[6] idSoundWorldLocal::fpa` avi stuff
+- member `idList<idSoundEmitterLocal *> idSoundWorldLocal::emitters`
+- member `idMat3 idSoundWorldLocal::listenerAxis`
+- member `idRenderWorld *idSoundWorldLocal::rw` for portals and debug drawing
+- member `idSoundEmitterLocal *idSoundWorldLocal::localSound` just for playShaderDirectly()
+- member `idSoundFade idSoundWorldLocal::hush` Horror Director
+- member `idSoundFade[4] idSoundWorldLocal::soundClassFade` for global sound fading
+- member `idSoundTracer *idSoundWorldLocal::tracer` Ray Traced Sound NULL until s_rayTracing is on for the first time
+- member `idStr idSoundWorldLocal::aviDemoName`
+- member `idStr idSoundWorldLocal::aviDemoPath`
+- member `idStr idSoundWorldLocal::listenerAreaName`
+- member `idVec3 idSoundWorldLocal::listenerPos` position in meters
+- member `idVec3 idSoundWorldLocal::listenerQU` position in "quake units"
+- member `int idSoundWorldLocal::game44kHz`
+- member `int idSoundWorldLocal::gameMsec`
+- member `int idSoundWorldLocal::lastAVI44kHz` determine when we need to mix and write another block
+- member `int idSoundWorldLocal::listenerArea`
+- member `int idSoundWorldLocal::listenerPrivateId`
+- member `int idSoundWorldLocal::pause44kHz`
+- member `soundMotion_t idSoundWorldLocal::listenerMotion` Doppler effect
+- class `class idWaveFile`
+- method `int idWaveFile::GetMemorySize( void )`
+- method `int idWaveFile::GetOutputSize( void )`
+- member `bool idWaveFile::isOgg`
+- member `bool idWaveFile::mbIsReadingFromMemory`
+- member `byte *idWaveFile::oggData` the contents of the .ogg for stbi_vorbis (it doesn't support custom reading callbacks)
+- member `dword idWaveFile::mMemSize` size of the wave data in memory
+- member `dword idWaveFile::mdwSize` size in samples
+- member `dword idWaveFile::mseekBase`
+- member `dword idWaveFile::mulDataSize`
+- member `idFile *idWaveFile::mhmmio` I/O handle for the WAVE
+- member `mminfo_t idWaveFile::mck` Multimedia RIFF chunk
+- member `mminfo_t idWaveFile::mckRiff` used when opening a WAVE file
+- member `short *idWaveFile::mpbData`
+- member `short *idWaveFile::mpbDataCur`
+- member `time_t idWaveFile::mfileTime`
+- member `void *idWaveFile::ogg` only !NULL when !s_realTimeDecoding
+- member `waveformatextensible_t idWaveFile::mpwfx` Pointer to waveformatex structure
+- struct `struct mminfo_s` RIFF chunk information data structure
+- member `dword mminfo_s::cksize` fourcc ckid; chunk ID
+- member `dword mminfo_s::dwDataOffset` fourcc fccType; form type or list type
+- member `fourcc mminfo_s::ckid`
+- member `fourcc mminfo_s::fccType` dword cksize; chunk size
+- struct `struct openalSource_t` idSoundSystemLocal
+- member `ALuint openalSource_t::handle`
+- member `bool openalSource_t::inUse`
+- member `bool openalSource_t::looping`
+- member `bool openalSource_t::stereo`
+- member `idSoundChannel *openalSource_t::chan`
+- member `int openalSource_t::startTime`
+- struct `struct pcmwaveformat_s` specific waveform format structure for PCM data
+- member `waveformat_t pcmwaveformat_s::wf`
+- member `word pcmwaveformat_s::wBitsPerSample`
+- class `class s_stats` idSoundWorldLocal
+- method `s_stats::s_stats( void )`
+- member `int s_stats::activeSounds`
+- member `int s_stats::missedUpdateWindow`
+- member `int s_stats::missedWindow`
+- member `int s_stats::rinuse`
+- member `int s_stats::runs`
+- member `int s_stats::timeinprocess`
+- struct `struct soundPortalTrace_s`
+- member `bool soundPortalTrace_s::blocked` Ray Traced Sound a closed door on the way to the next area
+- member `const struct soundPortalTrace_s *soundPortalTrace_s::prevStack`
+- member `idVec3 soundPortalTrace_s::point` where the sound leaves this area
+- member `int soundPortalTrace_s::portalArea`
+- struct `struct waveformat_s` OLD general waveform format structure (information common to all formats)
+- member `dword waveformat_s::nAvgBytesPerSec` dword nSamplesPerSec; sample rate
+- member `dword waveformat_s::nSamplesPerSec` word nChannels; number of channels (i.e. mono, stereo, etc.)
+- member `word waveformat_s::nBlockAlign` dword nAvgBytesPerSec; for buffer estimation
+- member `word waveformat_s::nChannels` word wFormatTag; format type
+- member `word waveformat_s::wFormatTag`
+- struct `struct waveformatex_s`
+- member `dword waveformatex_s::nAvgBytesPerSec` dword nSamplesPerSec; sample rate
+- member `dword waveformatex_s::nSamplesPerSec` word nChannels; number of channels (i.e. mono, stereo...)
+- member `word waveformatex_s::cbSize` word wBitsPerSample; Number of bits per sample of mono data
+- member `word waveformatex_s::nBlockAlign` dword nAvgBytesPerSec; for buffer estimation
+- member `word waveformatex_s::nChannels` word wFormatTag; format type
+- member `word waveformatex_s::wBitsPerSample` word nBlockAlign; block size of data
+- member `word waveformatex_s::wFormatTag`
+- struct `struct waveformatextensible_s`
+- member `dword waveformatextensible_s::dwChannelMask`
+- member `int waveformatextensible_s::SubFormat` present in stream
+- member `union waveformatextensible_s::Samples`
+- member `waveformatex_t waveformatextensible_s::Format`
+- member `word waveformatextensible_s::wReserved` word wSamplesPerBlock; valid if wBitsPerSample==0
+- member `word waveformatextensible_s::wSamplesPerBlock` word wValidBitsPerSample; bits of precision
+- member `word waveformatextensible_s::wValidBitsPerSample`
+
+## neo/sound/snd_raytrace.cpp (ours)
+
+- function `static float DistanceFalloff( float distance, float minDistance, float maxDistance )`
+- function `static int AcousticMaterial( const idMaterial *shader )` -1: sound passes through
+- function `static int ModelKey( const idRenderModel *model )`
+- function `static void FollowWave( wavePath_t &wave, const wavePath_t &target, float blend )`
+- constant `static const float RT_ENTITY_RADIUS` Doom units; doors, machines etc. farther away are left out
+- constant `static const float RT_MIN_SIZE` Doom units; smaller things don't block sound
+- constant `static const int RT_COPY_TRIS` copied from the renderer's models per update
+- constant `static const int RT_KEEP_UPDATES` copies nobody needed for a minute are freed
+- constant `static const int RT_MAX_CHANGES` a model that changes more often (falling glass, cloth) stops blocking sound
+- macro `#define RT_HAVE_THREADS`
+- macro `#define RT_LOCK()`
+- macro `#define RT_UNLOCK()`
+- cvar `s_rayTracing "1"` trace sound through the level: walls and doors muffle it, it bends around corners, rooms echo by their size and materials; 0 = original sound
+- cvar `s_rtBounces "8"` ray traced sound: walls each of these rays is reflected from
+- cvar `s_rtMaxSources "24"` ray traced sound: sounds traced per update, the others take turns
+- cvar `s_rtOcclusion "1"` ray traced sound: walls and doors muffle the sounds behind them
+- cvar `s_rtRays "256"` ray traced sound: rays sent out from the listener per update
+- cvar `s_rtReverb "1"` ray traced sound: echo of the room around the listener instead of the level's reverb presets (needs s_useEAXReverb)
+- cvar `s_rtReverbTime "1"` ray traced sound: scales how long echoes last
+- cvar `s_rtUpdateHz "20"` ray traced sound: updates per second
+- cvar `s_rtVersion "0"` internal: version of the ray traced sound defaults this config was moved to
+- cvar `s_waves "1"` ray traced sound: low sounds bend around corners as waves, in levels baked with bakeSoundWaves; 0 = only rays
+- method `bool idSoundTracer::IsBusy( void )`
+- method `bool idSoundTracer::SendWaves( ALuint source, float gain )` The low part of a source, around its own filter. OpenAL's filters can't let only low sounds through that steeply, so they go over an equalizer that turns everything else down and a slot that turns all of it down once more. Waves this long reach both ears equally loud. OpenAL would pan them like any other sound, on headphones nearly all to one ear, so a second slot plays them from the middle. ...
+- method `float idSoundTracer::ReverbSend( float distance ) const` Close to a source it drowns its own echo, beyond the critical distance the echo is louder.
+- method `idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBudget )` NULL when it isn't copied yet and the budget is used up
+- method `idSoundTracer::idSoundTracer( void )`
+- method `idSoundTracer::~idSoundTracer( void )`
+- method `static bool idSoundTracer::CopyModel( const idRenderModel *model, idAcousticMesh *mesh )` The tracer thread works on copies, because the renderer frees and reloads its models whenever it wants.
+- method `static bool idSoundTracer::IsEnabled( void )`
+- method `static bool idSoundTracer::OcclusionEnabled( void )`
+- method `static bool idSoundTracer::ReverbEnabled( void )`
+- method `static bool idSoundTracer::WavesEnabled( void )`
+- method `static bool idSoundTracer::WindowOnTheWay( const idAcousticScene &scene, const idVec3 &source, const idVec3 *points, int numPoints, const idVec3 &listener )` Follows the portals like the original sound system does. Only glass counts: the corners and crates that the straight lines between the portals cut through don't close an opening, and doors block their portal themselves.
+- method `static int idSoundTracer::ThreadMain( void *data )`
+- method `static void idSoundTracer::UpdateConfig( void )` When the sound system starts: the configs and the command line have been read, OpenAL's reverb isn't set up yet
+- method `void idSoundTracer::BakeWaves( const idSoundWorldLocal *world, bool stop )`
+- method `void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float minDistance, float maxDistance, channelAcoustics_t &out ) const` Two ways to the listener, each with the original falloff over its own distance: the straight one with what the walls let through or what bends around them, and the one through the rooms (the portals the original sound system follows) with what the rooms reflect. In the open this is exactly the original volume.
+- method `void idSoundTracer::Collect( idSoundWorldLocal *world )`
+- method `void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter )` After idSoundEmitterLocal::Spatialize. A sound that just started can't wait for the tracer thread, a shot behind a wall would be heard clearly for a moment, so it gets a quick estimate right here.
+- method `void idSoundTracer::FreeAL( void )`
+- method `void idSoundTracer::FreeMeshes( void )`
+- method `void idSoundTracer::FreeUnusedMeshes( void )` Only while the thread is idle and its last result was collected: the front scene was built after the old meshes had been replaced, and the back one is emptied here.
+- method `void idSoundTracer::FreeWaveEffect( void )`
+- method `void idSoundTracer::PrintInfo( const idSoundWorldLocal *world )`
+- method `void idSoundTracer::Reset( void )` main thread a new level; waits for the thread
+- method `void idSoundTracer::RunUpdate( void )` The tracer thread's work. The back half and the job belong to it until busy is false again.
+- method `void idSoundTracer::SetFilter( float gain, float gainHF )` One filter object is enough: a source copies its settings when it is attached
+- method `void idSoundTracer::ShowWaves( idSoundWorldLocal *world )`
+- method `void idSoundTracer::StartThread( void )`
+- method `void idSoundTracer::StartUpdate( idSoundWorldLocal *world )`
+- method `void idSoundTracer::StopThread( void )`
+- method `void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis )` Describes the traced room to OpenAL's reverb
+- method `void idSoundTracer::WaitUntilIdle( void )`
+
+## neo/sound/snd_raytrace.h (ours)
+
+- typedef `typedef struct channelAcoustics_t channelAcoustics_t` what the mixer does with a channel
+- typedef `typedef struct emitterAcoustics_t emitterAcoustics_t` what an emitter remembers
+- constant `const int RT_MAX_PORTALS` the most that idSoundWorldLocal::ResolveOrigin follows
+- struct `struct channelAcoustics_t` what the mixer does with a channel
+- member `bool channelAcoustics_t::useDir` false: from its real origin
+- member `float channelAcoustics_t::echoPitch` ... and of its echo
+- member `float channelAcoustics_t::gain` low pass filter: everything
+- member `float channelAcoustics_t::gainHF` low pass filter: high frequencies, on top of gain
+- member `float channelAcoustics_t::pitch` Doppler effect of the sound
+- member `float channelAcoustics_t::volume` falloff over the distance
+- member `float channelAcoustics_t::waveGain` what the baked waves add to the low sounds that the filter lets through
+- member `idVec3 channelAcoustics_t::dir` unit, where the sound comes from
+- struct `struct emitterAcoustics_t` what an emitter remembers
+- member `acousticPath_t emitterAcoustics_t::path` follows the target, used by the mixer
+- member `acousticPath_t emitterAcoustics_t::target`
+- member `bool emitterAcoustics_t::traced` by the tracer thread, not only the quick estimate
+- member `bool emitterAcoustics_t::valid` path holds something
+- member `bool emitterAcoustics_t::window` the way through the portals is closed by glass
+- member `int emitterAcoustics_t::lastUpdate` update that traced it last
+- member `int emitterAcoustics_t::serial` tells a recycled emitter from the one a result was traced for
+- member `wavePath_t emitterAcoustics_t::wave` follows the target, used by the mixer
+- member `wavePath_t emitterAcoustics_t::waveTarget` low sounds by the baked waves, weight 0 = none
+- class `class idSoundTracer` The tracer thread and what it found out, see above.
+- typedef `typedef struct half_t idSoundTracer::half_t` one half is read by the main thread while the tracer thread fills the other one
+- typedef `typedef struct jobInstance_t idSoundTracer::jobInstance_t`
+- typedef `typedef struct meshEntry_t idSoundTracer::meshEntry_t`
+- typedef `typedef struct source_t idSoundTracer::source_t`
+- method `ALuint idSoundTracer::GetFilter( void ) const`
+- method `bool idSoundTracer::HasRoom( void ) const` mixer
+- method `void idSoundTracer::DetachReverb( void )`
+- method `void idSoundTracer::HideWaves( void )`
+- member `ALuint idSoundTracer::effect`
+- member `ALuint idSoundTracer::filter` mixer
+- member `ALuint idSoundTracer::waveCenterEffect`
+- member `ALuint idSoundTracer::waveCenterSlot` waveSlot plays into this one, 0 = straight to the speakers
+- member `ALuint idSoundTracer::waveEffect`
+- member `ALuint idSoundTracer::waveSlot`
+- member `acousticRoom_t idSoundTracer::room` main thread writes, mixer reads, both under the sound system's critical section
+- member `bool idSoundTracer::alFailed`
+- member `bool idSoundTracer::busy`
+- member `bool idSoundTracer::effectSet`
+- member `bool idSoundTracer::jobReady` the job of the tracer thread, written while it is idle every part of the level is in it
+- member `bool idSoundTracer::jobWaves`
+- member `bool idSoundTracer::noThread` couldn't start one: updates run on the main thread
+- member `bool idSoundTracer::quit`
+- member `bool idSoundTracer::roomValid`
+- member `bool idSoundTracer::waveFailed`
+- member `const idRenderModel *idSoundTracer::firstModel`
+- member `double idSoundTracer::averageMsec`
+- member `double idSoundTracer::jobMsec` how long it took
+- member `float idSoundTracer::frameBlend` how far results move to their target in this frame
+- member `float idSoundTracer::jobAbsorption`
+- member `float[16] idSoundTracer::lastEffect`
+- member `half_t[2] idSoundTracer::halves`
+- member `idAcousticArray<jobInstance_t> idSoundTracer::jobInstances`
+- member `idHashIndex idSoundTracer::meshHash` main thread
+- member `idList<idAcousticMesh *> idSoundTracer::jobMeshes` to build
+- member `idList<idAcousticMesh *> idSoundTracer::oldMeshes` replaced ones, in use by a scene until the next update
+- member `idList<meshEntry_t> idSoundTracer::meshes`
+- member `idSoundWaves idSoundTracer::waves`
+- member `idStr idSoundTracer::mapName`
+- member `idVec3 idSoundTracer::jobListener`
+- member `int idSoundTracer::front` the main thread's half
+- member `int idSoundTracer::jobBounces`
+- member `int idSoundTracer::jobRays`
+- member `int idSoundTracer::jobSeed`
+- member `int idSoundTracer::lastEffectTime`
+- member `int idSoundTracer::lastFrameTime`
+- member `int idSoundTracer::lastUpdateTime`
+- member `int idSoundTracer::nextSerial`
+- member `int idSoundTracer::updateCount`
+- member `void *idSoundTracer::done`
+- member `void *idSoundTracer::lock`
+- member `void *idSoundTracer::thread`
+- member `void *idSoundTracer::wake`
+- struct `struct idSoundTracer::half_t` one half is read by the main thread while the tracer thread fills the other one
+- member `bool idSoundTracer::half_t::hasWaves`
+- member `bool idSoundTracer::half_t::ready` the scene and the listener are complete
+- member `idAcousticArray<source_t> idSoundTracer::half_t::sources`
+- member `idAcousticListener idSoundTracer::half_t::listener`
+- member `idAcousticScene idSoundTracer::half_t::scene`
+- member `waveListener_t idSoundTracer::half_t::waveListener`
+- struct `struct idSoundTracer::jobInstance_t`
+- member `const idAcousticMesh *idSoundTracer::jobInstance_t::mesh`
+- member `idMat3 idSoundTracer::jobInstance_t::axis`
+- member `idVec3 idSoundTracer::jobInstance_t::origin`
+- struct `struct idSoundTracer::meshEntry_t`
+- member `const idRenderModel *idSoundTracer::meshEntry_t::model`
+- member `const void *idSoundTracer::meshEntry_t::signature` changes when the model is reloaded or its memory is reused
+- member `idAcousticMesh *idSoundTracer::meshEntry_t::mesh`
+- member `int idSoundTracer::meshEntry_t::changes` how often it was copied again
+- member `int idSoundTracer::meshEntry_t::lastUsed` update
+- member `int idSoundTracer::meshEntry_t::numIndexes`
+- struct `struct idSoundTracer::source_t`
+- member `acousticPath_t idSoundTracer::source_t::path`
+- member `bool idSoundTracer::source_t::echoInSight`
+- member `bool idSoundTracer::source_t::window`
+- member `idVec3 idSoundTracer::source_t::origin`
+- member `idVec3[10] idSoundTracer::source_t::portalPoints`
+- member `int idSoundTracer::source_t::emitter`
+- member `int idSoundTracer::source_t::numPortalPoints`
+- member `int idSoundTracer::source_t::serial`
+- member `wavePath_t idSoundTracer::source_t::wave`
+
+## neo/sound/snd_shader.cpp
+
+- function `static bool Q4_ParseSoundShaderKey( idLexer &src, const idToken &key, soundShaderParms_t &parms )` Returns true when the key was a Quake 4 one and has been consumed.
+- function `static bool Q4_ResolveSamplePath( idToken &token )` Quake 4 lists samples as "sound/foo/bar" without an extension. Adds the extension of the file that exists (.wav first, then .ogg). Returns false for tokens that aren't sample paths.
+- method `bool idSoundShader::ParseShader( idLexer &src )`
+- method `idSoundShader::idSoundShader( void )`
+- method `idSoundShader::~idSoundShader( void )`
+- method `virtual bool idSoundShader::CheckShakesAndOgg( void ) const`
+- method `virtual bool idSoundShader::HasDefaultSound( void ) const`
+- method `virtual bool idSoundShader::Parse( const char *text, const int textLength )` this is called by the declManager
+- method `virtual bool idSoundShader::SetDefaultText( void )`
+- method `virtual const char *idSoundShader::DefaultDefinition( void ) const`
+- method `virtual const char *idSoundShader::GetDescription( void ) const`
+- method `virtual const char *idSoundShader::GetSound( int index ) const`
+- method `virtual const idSoundShader *idSoundShader::GetAltSound( void ) const` returns NULL if an AltSound isn't defined in the shader. we use this for pairing a specific broken light sound with a normal light sound
+- method `virtual const soundShaderParms_t *idSoundShader::GetParms( void ) const`
+- method `virtual float idSoundShader::GetMaxDistance( void ) const`
+- method `virtual float idSoundShader::GetMinDistance( void ) const` so the editor can draw correct default sound spheres this is currently defined as meters, which sucks, IMHO. FIXME: replace this with a GetSoundShaderParms()
+- method `virtual int idSoundShader::GetNumSounds( void ) const`
+- method `virtual size_t idSoundShader::Size( void ) const`
+- method `virtual void idSoundShader::FreeData( void )`
+- method `virtual void idSoundShader::List( void ) const`
+- method `void idSoundShader::Init( void )`
+
+## neo/sound/snd_speech.cpp (ours)
+
+- function `bool Speech_ShapeAt( const idSoundSample *sample, int time44kHz, speechShape_t &shape )` Main thread only. False while the voice is still being analysed, or if the time (in samples at 44.1 kHz) is outside it
+- function `static byte ToByte( float f )`
+- function `static void BandLevels( const float *samples, int rate, float hz, int numFrames, std::vector<float> &levels )` Loudness of one band in dB for every frame
+- function `static void Smooth( std::vector<float> &values, int radius )` Averages every value with its neighbours up to "radius" frames away, nearer ones count more
+- function `static void Speech_Work( speechJob_t &job )` Runs on the thread
+- function `void Speech_Analyse( const float *samples, int numSamples, int rate, std::vector<speechFrame_t> &frames )` The analysis itself, without the engine around it: samples of one channel at any scale
+- function `void Speech_Shutdown( void )`
+- variable `static const float[16] speechBandHz`
+- variable `static const float[4] speechBias`
+- variable `static const float[4][3][17] speechWeights`
+- variable `static idHashIndex speechHash`
+- variable `static idList<speechVoice_t *> speechVoices`
+- variable `static idVkWorkerThread<speechJob_t> speechThread`
+- constant `static const int SPEECH_BANDS` From sound to mouth The voice goes through 16 band filters. How loud each band is, compared with the average of this voice, tells the vowels and hissing sounds apart, whoever speaks and however the microphone or the radio colours it. The shape of the mouth is a weighted sum of these bands now, 50 ms ago and 50 ms from now. The weights are a least squares fit: 102 spoken lines, 9 minutes, went ...
+- constant `static const int SPEECH_INPUTS` the last one is the loudness of all of them
+- constant `static const int SPEECH_OUTPUTS` jaw, lips, closed, teeth
+- constant `static const int SPEECH_TIMES`
+- constant `static const int SPEECH_TIME_STEP` frames between them
+- constant `static const int SPEECH_VOICE_BANDS` up to here for the loudness, above is mostly noise
+- struct `struct speechJob_t`
+- member `bool speechJob_t::ogg`
+- member `int speechJob_t::channels`
+- member `int speechJob_t::rate`
+- member `speechVoice_t *speechJob_t::voice` only the main thread looks inside
+- member `std::vector<byte> speechJob_t::data` the file as it is in memory
+- member `std::vector<speechFrame_t> speechJob_t::frames`
+- struct `struct speechVoice_t` The voices played so far They are kept by name until the sound system shuts down, a minute of voice needs 36 KB. Samples come and go with the levels, so nothing here points at one.
+- member `bool speechVoice_t::ready`
+- member `idStr speechVoice_t::name`
+- member `std::vector<speechFrame_t> speechVoice_t::frames`
+- member `time_t speechVoice_t::timestamp` of the file, so that reloadSounds works
+
+## neo/sound/snd_speech.h (ours)
+
+- typedef `typedef struct speechFrame_t speechFrame_t`
+- constant `const int SPEECH_FRAMES_PER_SECOND` What the mouth does during a recorded voice, worked out from the sound alone, so it fits every language and every voice, also those of mods. A voice is analysed once, on a thread of its own, when it is played for the first time. That takes a few hundredths of a second, during which the mouth stays shut. The game asks for the result with idSoundEmitter::SpeechShape and moves the faces ...
+- struct `struct speechFrame_t`
+- member `byte speechFrame_t::closed` 255 = the lips touch, as in m, b and p
+- member `byte speechFrame_t::jaw` 0 shut to 255 wide open
+- member `byte speechFrame_t::stress` this word is louder than those around it
+- member `byte speechFrame_t::talking` 0 in pauses
+- member `byte speechFrame_t::teeth` 255 = the teeth meet and show, as in s
+- member `signed char speechFrame_t::lips` -127 rounded as in "oo" to 127 drawn wide as in "ee"
+
+## neo/sound/snd_system.cpp
+
+- function `bool CheckOpenALDeviceAndRecoverIfNeeded( void )` DG: make this function callable from idSessionLocal::Frame() without having to change the public idSoundSystem interface - that would break mod DLL compat, and this is not relevant for gamecode.
+- function `static ALCint cvarToAlcBoolish( const idCVar &cvar )`
+- function `static void BakeSoundWaves_f( const idCmdArgs &args )`
+- function `static void DrawMeter( dword *graph, int speaker, int numSpeakers, int firstRow, int numRows, dword color )` Fills rows of one speaker's bar in the 256x128 picture, counted from the bottom.
+- function `static void SetAlcAttrList( ALCint[6] attrList )` initialize attrList for alcCreateContext() or alcResetDeviceSOFT(), based on s_alHRTF and s_alOutputLimiter
+- function `static void SoundTraceInfo_f( const idCmdArgs &args )`
+- function `void ListSoundDecoders_f( const idCmdArgs &args )`
+- function `void ListSounds_f( const idCmdArgs &args )` Optional parameter to only list sounds containing that string
+- function `void SoundReloadSounds_f( const idCmdArgs &args )` this is called from the main thread
+- function `void SoundSystemRestart_f( const idCmdArgs &args )` restart the sound thread this is called from the main thread
+- function `void TestSound_f( const idCmdArgs &args )` this is called from the main thread
+- constant `D3_ALC_ATTRLIST_LEN = 6` currently we set at most two setting-pairs + terminating 0, 0
+- command `bakeSoundWaves = BakeSoundWaves_f` simulates how low sounds spread through the current level and saves it as maps/&lt;map>.waves; stop gives up
+- command `listSoundDecoders = ListSoundDecoders_f` list active sound decoders
+- command `listSounds = ListSounds_f` lists all sounds
+- command `reloadSounds = SoundReloadSounds_f` reloads all sounds
+- command `s_restart = SoundSystemRestart_f` restarts the sound system
+- command `soundTraceInfo = SoundTraceInfo_f` ray traced sound: shows the traced level, the room and every sound's way to the listener
+- command `testSound = TestSound_f` tests a sound
+- method `virtual void SoundFX_Comb::Initialize( void )`
+- method `virtual void SoundFX_Comb::ProcessSample( float *in, float *out )`
+- method `virtual void SoundFX_Lowpass::ProcessSample( float *in, float *out )`
+- method `virtual void SoundFX_LowpassFast::ProcessSample( float *in, float *out )`
+- method `void SoundFX_LowpassFast::SetParms( float p1, float p2, float p3 )`
+- method `ALuint idSoundSystemLocal::AllocEchoSource( idSoundChannel *chan )` 0 when all are in use, the echo then keeps the pitch of its sound
+- method `ALuint idSoundSystemLocal::AllocOpenALSource( idSoundChannel *chan, bool looping, bool stereo )`
+- method `bool idSoundSystemLocal::CheckDeviceAndRecoverIfNeeded( void )` DG: returns true if openalDevice is still available, otherwise it will try to recover the device and return false while it's gone (display audio sound devices sometimes disappear for a few seconds when switching resolution) As this is called every frame, it now also checks if s_alHRTF or s_alOutputLimiter are modified and if they are, resets the device to apply the change
+- method `bool idSoundSystemLocal::ResetALDevice( void )` DG: resets the OpenAL device, applying the settings of s_alHRTF and s_alOutputLimiter returns false if that failed, or the necessary OpenAL extension isn't available
+- method `float idSoundSystemLocal::dB2Scale( const float val ) const`
+- method `int idSoundSystemLocal::GetCurrent44kHzTime( void ) const`
+- method `int idSoundSystemLocal::MillisecondsToSamples( int ms ) const` idSoundSystemLocal::SamplesToMilliseconds
+- method `int idSoundSystemLocal::SamplesToMilliseconds( int samples ) const`
+- method `virtual bool idSoundSystemLocal::InitHW( void )`
+- method `virtual bool idSoundSystemLocal::ShutdownHW( void )` sound is attached to the window, and must be recreated when the window is changed
+- method `virtual cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool waveform )`
+- method `virtual idSoundWorld *idSoundSystemLocal::AllocSoundWorld( idRenderWorld *rw )` if rw == NULL, no portal occlusion or rendered debugging is available
+- method `virtual idSoundWorld *idSoundSystemLocal::GetPlayingSoundWorld( void )` some tools, like the sound dialog, may be used in both the game and the editor This can return NULL, so check!
+- method `virtual int idSoundSystemLocal::AsyncMix( int soundTime, float *mixBuffer )` direct mixing called from the sound driver thread for OSes that support it
+- method `virtual int idSoundSystemLocal::AsyncUpdate( int time )` called from async sound thread when com_asyncSound == 2 DG: using this for the "traditional" sound updates that only happen about every 100ms (and lead to delays between 1 and 110ms between starting a sound in gamecode and it being played), for people who like that..
+- method `virtual int idSoundSystemLocal::AsyncUpdateWrite( int time )` DG: using this now for 60Hz sound updates called from async sound thread when com_asyncSound is 3 or 1 also called from main thread if com_asyncSound == 0 (those were the default values used in dhewm3 on unix-likes (except mac) or rest) with this, once every async tic new sounds are started and existing ones updated, instead of once every ~100ms.
+- method `virtual int idSoundSystemLocal::GetSoundDecoderInfo( int index, soundDecoderInfo_t &decoderInfo )`
+- method `virtual int idSoundSystemLocal::IsEFXAvailable( void )`
+- method `virtual void idSoundSystemLocal::BeginLevelLoad( void )`
+- method `virtual void idSoundSystemLocal::EndLevelLoad( const char *mapString )`
+- method `virtual void idSoundSystemLocal::Init( void )` all non-hardware initialization
+- method `virtual void idSoundSystemLocal::PrintMemInfo( MemInfo_t *mi )`
+- method `virtual void idSoundSystemLocal::SetMute( bool mute )`
+- method `virtual void idSoundSystemLocal::SetPlayingSoundWorld( idSoundWorld *soundWorld )` specifying NULL will cause silence to be played
+- method `virtual void idSoundSystemLocal::Shutdown( void )` shutdown routine
+- method `void idSoundSystemLocal::DoEnviroSuit( float *samples, int numSamples, int numSpeakers )`
+- method `void idSoundSystemLocal::FreeEchoSource( idSoundChannel *chan )`
+- method `void idSoundSystemLocal::FreeOpenALSource( ALuint handle )`
+
+## neo/sound/snd_wavebake.cpp (ours)
+
+- typedef `typedef SDL_atomic_t waveAtomic_t`
+- typedef `typedef SDL_mutex waveMutex_t`
+- function `static idVec3 LoudnessColor( float energy )` Red, yellow, green and blue, 10 dB apart
+- function `static void AddDot( srfTriangles_t *tri, const idVec3 &point, const idMat3 &axis, float radius, const idVec3 &color, float brightness )` Six triangles that face the viewer and fade out to their edge
+- function `static void AddLine( srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, const idVec3 &viewOrigin, const idVec3 &color )`
+- function `static void AddVert( srfTriangles_t *tri, const idVec3 &point, const idVec3 &color, float brightness )`
+- variable `static const char *WAVE_VIEW_MATERIAL`
+- constant `static const int WAVE_MAX_DOTS`
+- constant `static const int WAVE_MAX_THREADS`
+- macro `#define WAVE_HAVE_THREADS`
+- macro `#define WaveAtomicGet`
+- macro `#define WaveAtomicSet`
+- macro `#define WaveCores`
+- macro `#define WaveLowPriority()`
+- cvar `s_showWaves "0"` debug view: 1 = every sound spreads through the level as a cloud of dots, red is loud and blue is quiet; 2 = also lines along its way to you
+- cvar `s_showWavesSpeed "8"` debug view: how fast the sounds spread, in meters per second (343 is real)
+- cvar `s_wavesBakeThreads "0"` processor cores that bakeSoundWaves uses, 0 = all but two
+- class `class idSoundWaveBake` One baking. It works on copies of everything, so the level may end and the models may be reloaded.
+- method `bool idSoundWaveBake::Failed( void ) const`
+- method `bool idSoundWaveBake::IsDone( void )`
+- method `idSoundWaveBake::idSoundWaveBake( void )`
+- method `idSoundWaveBake::~idSoundWaveBake( void )`
+- method `int idSoundWaveBake::Percent( void )`
+- method `static bool idSoundWaveBake::InLevel( const void *data, const idVec3 &point )` idRenderWorldLocal::PointInArea on a copy of the level's tree
+- method `static int idSoundWaveBake::ThreadMain( void *data )`
+- method `void idSoundWaveBake::Start( int numThreads )`
+- method `void idSoundWaveBake::Work( bool first )`
+- member `bool idSoundWaveBake::failed`
+- member `bool idSoundWaveBake::prepared` all of these under the lock
+- member `idAcousticScene idSoundWaveBake::scene`
+- member `idAcousticWaveBaker idSoundWaveBake::baker`
+- member `idAcousticWaves *idSoundWaveBake::waves`
+- member `idList<areaNode_t> idSoundWaveBake::areaNodes`
+- member `idList<idAcousticMesh *> idSoundWaveBake::meshes`
+- member `idList<idVec3> idSoundWaveBake::seeds`
+- member `idStr idSoundWaveBake::fileName`
+- member `int idSoundWaveBake::levelHash`
+- member `int idSoundWaveBake::nextProbe`
+- member `int idSoundWaveBake::numDone`
+- member `int idSoundWaveBake::numRunning`
+- member `int idSoundWaveBake::numThreads`
+- member `int idSoundWaveBake::printedPercent`
+- member `int idSoundWaveBake::startTime`
+- member `void *[64] idSoundWaveBake::threads`
+- member `void *idSoundWaveBake::lock`
+- member `volatile bool idSoundWaveBake::quit`
+- class `class idSoundWaveLoad` Reads and unpacks a level's waves on a thread of its own. They are large, and the game would stand still for half a second right after the loading screen otherwise.
+- method `bool idSoundWaveLoad::IsDone( void )`
+- method `idSoundWaveLoad::idSoundWaveLoad( idFile *_file, const char *_fileName )`
+- method `idSoundWaveLoad::~idSoundWaveLoad( void )`
+- method `static int idSoundWaveLoad::ThreadMain( void *data )`
+- method `void idSoundWaveLoad::Start( void )`
+- method `void idSoundWaveLoad::Work( void )`
+- member `idAcousticWaves *idSoundWaveLoad::waves` NULL when the file is damaged
+- member `idFile *idSoundWaveLoad::file` opened and closed by the main thread
+- member `idStr idSoundWaveLoad::fileName`
+- member `int idSoundWaveLoad::packedSize`
+- member `int idSoundWaveLoad::size`
+- member `void *idSoundWaveLoad::thread`
+- member `waveAtomic_t idSoundWaveLoad::done`
+- method `idAcousticWaves *idSoundWaves::FinishBake( void )` the new waves once they are done, else NULL
+- method `idSoundWaves::idSoundWaves( void )`
+- method `idSoundWaves::~idSoundWaves( void )`
+- method `static bool idSoundWaves::ViewCallback( struct renderEntity_s *entity, const struct renderView_s *view )` Entities with a callback are drawn as they are right now, nothing keeps a copy of their model
+- method `static idStr idSoundWaves::FileName( const idRenderWorldLocal *rw )`
+- method `static int idSoundWaves::LevelHash( const idRenderWorldLocal *rw )` Tells an edited level from the one that was baked. The tree of its areas changes with every wall that moves, but not with a texture or model pack.
+- method `void idSoundWaves::FinishLoad( void )`
+- method `void idSoundWaves::Free( void )` The render world is about to lose all its entities or already has, so the view must not touch it any more. Defined after idSoundWaveLoad so that deleting a running loader waits for its thread and closes the file.
+- method `void idSoundWaves::Hide( void )`
+- method `void idSoundWaves::Load( const idRenderWorldLocal *rw )` main thread, all of them in the background
+- method `void idSoundWaves::PrintInfo( void ) const`
+- method `void idSoundWaves::Save( const idAcousticWaves &out, const char *fileName, int levelHash ) const`
+- method `void idSoundWaves::Show( idSoundWorldLocal *world, const idAcousticScene &scene )` Sound takes the same way back, so what was baked for a listening point next to a source is also how the sound of that source spreads: a cell lights up when the front has come as far as its way is long.
+- method `void idSoundWaves::StartBake( const idSoundWorldLocal *world )` Only what never moves may be baked: the level itself and the entities the map calls func_static or light. Doors are left out, idSoundTracer closes the way for the waves when one is shut.
+- method `void idSoundWaves::StopBake( void )`
+- method `void idSoundWaves::Use( idAcousticWaves *newWaves )`
+
+## neo/sound/snd_wavebake.h (ours)
+
+- constant `const int WAVE_MAX_FRONTS` sounds the debug view follows at once
+- class `class idSoundWaves` The waves of the loaded level: loads them, bakes them in the background and draws them for the debug view.
+- typedef `typedef struct waveFront_t idSoundWaves::waveFront_t` a sound that spreads through the level in the debug view
+- method `bool idSoundWaves::IsViewModel( const idRenderModel *model ) const`
+- member `class idSoundWaveLoad *idSoundWaves::load`
+- member `idAcousticWaves *idSoundWaves::waves` NULL: this level has none. Only changes while the tracer thread is idle
+- member `idRenderModel *idSoundWaves::viewModel`
+- member `idRenderWorld *idSoundWaves::viewWorld`
+- member `idSoundWaveBake *idSoundWaves::bake`
+- member `int idSoundWaves::viewTime`
+- member `qhandle_t idSoundWaves::viewDef`
+- member `waveFront_t[8] idSoundWaves::fronts`
+- struct `struct idSoundWaves::waveFront_t` a sound that spreads through the level in the debug view
+- member `float idSoundWaves::waveFront_t::offset` Doom units from the source to the listening point
+- member `idVec3 idSoundWaves::waveFront_t::origin`
+- member `int idSoundWaves::waveFront_t::emitter` 0 = free
+- member `int idSoundWaves::waveFront_t::probe`
+- member `int idSoundWaves::waveFront_t::serial`
+- member `int idSoundWaves::waveFront_t::startTime` game time
+
+## neo/sound/snd_wavefile.cpp
+
+- method `idWaveFile::idWaveFile( void )` Name: idWaveFile::idWaveFile() Desc: Constructs the class. Call Open() to open a wave file for reading. Then call Read() as needed. Calling the destructor or Close() will close the file.
+- method `idWaveFile::~idWaveFile( void )` Name: idWaveFile::~idWaveFile() Desc: Destructs the class
+- method `int idWaveFile::Close( void )` Name: idWaveFile::Close() Desc: Closes the wave file
+- method `int idWaveFile::Open( const char *strFileName, waveformatex_t *pwfx )` Name: idWaveFile::Open() Desc: Opens a wave file for reading
+- method `int idWaveFile::Read( byte *pBuffer, int dwSizeToRead, int *pdwSizeRead )` Name: idWaveFile::Read() Desc: Reads section of data from a wave file into pBuffer and returns how much read in pdwSizeRead, reading not more than dwSizeToRead. This uses mck to determine where to start reading from. So subsequent calls will be continue where the last left off unless Reset() is called.
+- method `int idWaveFile::ReadMMIO( void )` Name: idWaveFile::ReadMMIO() Desc: Support function for reading from a multimedia I/O stream. mhmmio must be valid before calling. This function uses it to update mckRiff, and mpwfx.
+- method `int idWaveFile::ResetFile( void )` Name: idWaveFile::ResetFile() Desc: Resets the internal mck pointer so reading starts from the beginning of the file again
+- method `int idWaveFile::Seek( int offset )` Name: idWaveFile::Seek()
+
+## neo/sound/snd_waves.cpp (ours)
+
+- typedef `typedef struct waveReader_t waveReader_t`
+- function `float WaveLevelToEnergy( byte level )` 0.25 dB steps from -47.75 dB on, 0 = nothing arrives
+- function `idVec3 WaveDecodeDir( const byte[2] dir )` The direction lies on an octahedron that is folded into a square
+- function `static byte EnergyToWaveLevel( double energy )`
+- function `static float Pulse( int step )` A Ricker wavelet: most of it lies between 45 and 220 Hz
+- function `static int HeapPop( waveScratch_t &s )`
+- function `static int PulseSteps( void )` How long the pulse is, in steps
+- function `static void Append( idAcousticArray<byte> &out, const void *data, int size )`
+- function `static void HeapUp( waveScratch_t &s, int i )`
+- function `static void SetWall( waveWall_t &w, int index, int open, float loss )`
+- function `static void StepSpan( float *after, const float *now, int num, int row, int slice )` One time step for neighbours along x that have air all around. after comes in as the pressure before now. The plain version is the last loop.
+- function `static void StepWalls( float *after, const float *now, const waveWall_t *walls, int num, int row, int slice, int step )`
+- function `static void Take( waveReader_t &r, void *out, int size )`
+- function `static void WaveEncodeDir( const idVec3 &v, byte[2] dir )`
+- function `void AppendArray( idAcousticArray<byte> &out, const idAcousticArray<type> &list )`
+- function `void TakeArray( waveReader_t &r, idAcousticArray<type> &list )`
+- variable `static const int[6][3] fineDirs`
+- constant `FINE_AIR = 1`
+- constant `FINE_DONE = 2`
+- constant `static const byte WAVE_NO_SPOT`
+- constant `static const float WAVE_CELL_UNITS`
+- constant `static const float WAVE_COURANT2`
+- constant `static const float WAVE_FINE_UNITS`
+- constant `static const float WAVE_LISTENER_REACH` meters from a listening point it is used at
+- constant `static const float WAVE_LOSS_SCALE`
+- constant `static const float WAVE_PROBE_GAP` meters between listening points
+- constant `static const float WAVE_PULSE` Hz, middle of the pulse
+- constant `static const float WAVE_SPEED` The simulation is the standard finite difference scheme for the wave equation on a cubic grid (Botteldooren 1995, "Finite-difference time-domain simulation of low-frequency room acoustic problems"), at its stability limit of c * dt / dx = 1 / sqrt( 3 ), with walls that absorb by their admittance (Kowalczyk and van Walstijn 2008, "Modeling frequency-dependent boundaries as digital impedance ...
+- constant `static const float WAVE_STEP` seconds
+- constant `static const float WAVE_WINDOW` seconds of sound after the first that count
+- constant `static const int WAVE_BLOCK` simulated points along the side of a block
+- constant `static const int WAVE_FILE_ID` File: "D3WV", version, then everything as it is in memory. The caller compresses it.
+- constant `static const int WAVE_FILE_VERSION`
+- constant `static const int WAVE_MAX_FINE`
+- macro `#define WAVE_SSE2`
+- method `bool idAcousticWaveBaker::Flood( waveInLevel_t inLevel, const void *inLevelData, const idVec3 *seeds, int numSeeds )` Fills the level with simulated points, starting at the seeds. Two neighbours are connected when nothing lies between them, so even the thinnest wall is tight, and no wall is thicker than it really is.
+- method `bool idAcousticWaveBaker::Prepare( const idAcousticScene *scene, waveInLevel_t inLevel, const void *inLevelData, const idVec3 *seeds, int numSeeds, idAcousticWaves *out, const volatile bool *quit )` seeds: places in the open air. quit: set by another thread to give up
+- method `const waveFine_t *idAcousticWaveBaker::Fine( int x, int y, int z ) const` NULL when no sound can be there
+- method `idAcousticWaveBaker::idAcousticWaveBaker( void )`
+- method `idAcousticWaveBaker::~idAcousticWaveBaker( void )`
+- method `idVec3 idAcousticWaveBaker::FineOrigin( int x, int y, int z ) const`
+- method `static float idAcousticWaveBaker::ReferenceEnergy( void )` the loudness of the pulse one meter away in free air, found by simulating that
+- method `void idAcousticWaveBaker::BakeProbe( int probe, waveScratch_t &scratch ) const`
+- method `void idAcousticWaveBaker::FindCells( void )` The spot that stands for a cell is the one closest to its middle, preferably away from the walls
+- method `void idAcousticWaveBaker::FindWays( int probe, waveScratch_t &s ) const` The shortest way from the listening point to every cell, as lines from corner to corner: Dijkstra's algorithm, but a cell's way skips the last corner whenever the one before is in sight (Theta*, Nash and others 2007). It says when the sound arrives and from where.
+- method `void idAcousticWaveBaker::FreeBlocks( void )`
+- method `void idAcousticWaveBaker::LinkCells( void )`
+- method `void idAcousticWaveBaker::PlaceProbes( void )` Where a player's ears can be: 1.7 meters above a floor, or as high as there is room. A place becomes a listening point when no other one is close by and in sight.
+- method `waveFine_t *idAcousticWaveBaker::Fine( int x, int y, int z, bool add )` Most of a level's box is solid, so only the blocks with air in them exist
+- method `bool idAcousticWaves::FindListener( const idAcousticScene &scene, const idVec3 &listener, waveListener_t &out ) const` the listening points that see the listener; false when there are none
+- method `bool idAcousticWaves::Read( const byte *data, int size )` A damaged file must not crash the game, so every index in it is checked
+- method `const waveCell_t *idAcousticWaves::FindResult( int probe, int cell ) const`
+- method `idAcousticWaves::idAcousticWaves( void )`
+- method `idAcousticWaves::~idAcousticWaves( void )`
+- method `idVec3 idAcousticWaves::SpotOrigin( int cell, int x, int y, int z ) const`
+- method `int idAcousticWaves::FindCell( int x, int y, int z ) const` -1 when no sound can be there
+- method `int idAcousticWaves::NearestProbe( const idAcousticScene &scene, const idVec3 &point, float maxMeters ) const` -1 when none is in sight
+- method `size_t idAcousticWaves::Memory( void ) const`
+- method `void idAcousticWaves::Clear( void )`
+- method `void idAcousticWaves::FindPath( const idAcousticScene &scene, const waveListener_t &listener, const idVec3 &source, wavePath_t &path ) const` Blends the cells around the source that see it, and for each the listening points around the listener
+- method `void idAcousticWaves::Write( idAcousticArray<byte> &out ) const`
+- struct `struct waveReader_t`
+- member `bool waveReader_t::failed`
+- member `const byte *waveReader_t::data`
+- member `int waveReader_t::left`
+
+## neo/sound/snd_waves.h (ours)
+
+- typedef `typedef bool (*)(const void *, const idVec3 &) waveInLevel_t` idAcousticWaveBaker Prepare() finds the air of the level and the listening points. BakeProbe() may then run for different points on several threads at once, each with a waveScratch_t of its own.
+- typedef `typedef struct waveCell_t waveCell_t` the result for a sound in one cell, heard at one listening point
+- typedef `typedef struct waveEar_t waveEar_t`
+- typedef `typedef struct waveFine_t waveFine_t` a simulated point, WAVE_FINE meters from the next
+- typedef `typedef struct waveListener_t waveListener_t` the listening points around the listener
+- typedef `typedef struct wavePath_t wavePath_t` how the low part of a sound reaches the listener
+- typedef `typedef struct waveProbe_t waveProbe_t` a listening point
+- typedef `typedef struct waveRow_t waveRow_t` cells that hold air, side by side along x
+- typedef `typedef struct waveRun_t waveRun_t` neighbours in the list of all cells, which lie side by side along x
+- typedef `typedef struct waveScratch_t waveScratch_t`
+- typedef `typedef struct waveSpan_t waveSpan_t`
+- typedef `typedef struct waveWall_t waveWall_t` a simulated point next to a wall
+- constant `const float WAVE_CELL` meters between two results
+- constant `const float WAVE_DIST` meters per step of waveCell_t::dist
+- constant `const float WAVE_FINE` meters between two simulated points
+- constant `const float WAVE_REACH` meters a sound's way may be long
+- constant `const int WAVE_FINE_PER_CELL` Baked sound waves (s_waves): how low sounds, roughly 35 to 175 Hz, spread through a level. Rays travel in straight lines, but the waves of low sounds are as long as doors and corridors are wide. They bend around corners and pile up in small rooms. idAcousticWaveBaker simulates that once per level and idAcousticWaves holds the result: for a few hundred listening points all over the level, how ...
+- constant `const int WAVE_MAX_LISTENERS` listening points that are blended
+- class `class idAcousticWaveBaker` Works out the waves of a level: Prepare() once, then BakeProbe() for each listening point, on any thread.
+- method `int idAcousticWaveBaker::NumFine( void ) const`
+- member `const char *idAcousticWaveBaker::error` why Prepare() failed
+- member `const idAcousticScene *idAcousticWaveBaker::scene`
+- member `const volatile bool *idAcousticWaveBaker::quit`
+- member `float idAcousticWaveBaker::reference`
+- member `idAcousticArray<int> idAcousticWaveBaker::cellPos` x, y, z per cell
+- member `idAcousticArray<int> idAcousticWaveBaker::linkStart` per cell: the cells it sees among its 26 neighbours
+- member `idAcousticArray<int> idAcousticWaveBaker::links`
+- member `idAcousticArray<waveFine_t *> idAcousticWaveBaker::blocks`
+- member `idAcousticWaves *idAcousticWaveBaker::waves`
+- member `int idAcousticWaveBaker::numFine`
+- member `int[3] idAcousticWaveBaker::blockDims`
+- member `int[3] idAcousticWaveBaker::fineDims`
+- class `class idAcousticWaves`
+- method `idAcousticWaves::idAcousticWaves( const idAcousticWaves & )`
+- method `int idAcousticWaves::NumCells( void ) const`
+- method `void idAcousticWaves::operator=( const idAcousticWaves & )`
+- member `float idAcousticWaves::bakeSeconds`
+- member `idAcousticArray<byte> idAcousticWaves::spots` per cell: the simulated point that stands for it
+- member `idAcousticArray<int> idAcousticWaves::rowStart` first row of every y, z; one more at the end
+- member `idAcousticArray<waveProbe_t> idAcousticWaves::probes`
+- member `idAcousticArray<waveRow_t> idAcousticWaves::rows`
+- member `idVec3 idAcousticWaves::origin` Doom units, corner of cell 0, 0, 0
+- member `int[3] idAcousticWaves::dims` cells
+- struct `struct waveCell_t` the result for a sound in one cell, heard at one listening point
+- member `byte waveCell_t::dist` length of the way, WAVE_DIST meters each
+- member `byte waveCell_t::level` see WaveLevelToEnergy
+- member `byte[2] waveCell_t::dir` where it comes from, see WaveDecodeDir
+- struct `struct waveEar_t`
+- member `double waveEar_t::energy`
+- member `int waveEar_t::cell`
+- member `int waveEar_t::firstStep`
+- member `int waveEar_t::lastStep`
+- member `int waveEar_t::num`
+- member `int[7] waveEar_t::index`
+- struct `struct waveFine_t` a simulated point, WAVE_FINE meters from the next
+- member `byte waveFine_t::open` bit per direction: -x +x -y +y -z +z
+- member `byte waveFine_t::state`
+- member `unsigned short waveFine_t::loss` admittance of the walls around it, WAVE_LOSS_SCALE = 1
+- struct `struct waveListener_t` the listening points around the listener
+- member `float[4] waveListener_t::weights` sum is 1
+- member `idVec3 waveListener_t::origin`
+- member `int waveListener_t::num`
+- member `int[4] waveListener_t::probes`
+- struct `struct wavePath_t` how the low part of a sound reaches the listener
+- member `float wavePath_t::dist` meters, along the way
+- member `float wavePath_t::gain` amplitude, 1 = as loud as in sight at that distance
+- member `float wavePath_t::weight` 0 = nothing known, 1 = known
+- member `idVec3 wavePath_t::dir` unit, from the listener
+- struct `struct waveProbe_t` a listening point
+- member `idAcousticArray<waveCell_t> *waveProbe_t::results`
+- member `idAcousticArray<waveRun_t> *waveProbe_t::runs`
+- member `idVec3 waveProbe_t::origin` Doom units
+- struct `struct waveRow_t` cells that hold air, side by side along x
+- member `int waveRow_t::firstCell`
+- member `short waveRow_t::num`
+- member `short waveRow_t::x`
+- struct `struct waveRun_t` neighbours in the list of all cells, which lie side by side along x
+- member `int waveRun_t::firstCell`
+- member `int waveRun_t::firstResult` in waveProbe_t::results
+- struct `struct waveScratch_t`
+- member `double waveScratch_t::updates` points times steps, to measure the speed
+- member `idAcousticArray<byte> waveScratch_t::done`
+- member `idAcousticArray<float> waveScratch_t::dist` per cell
+- member `idAcousticArray<float> waveScratch_t::sights` squared distance of the cells in sight
+- member `idAcousticArray<idVec3> waveScratch_t::firstDir`
+- member `idAcousticArray<int> waveScratch_t::heap`
+- member `idAcousticArray<int> waveScratch_t::heapPos`
+- member `idAcousticArray<int> waveScratch_t::parent`
+- member `idAcousticArray<int> waveScratch_t::reached`
+- member `idAcousticArray<waveEar_t> waveScratch_t::ears`
+- member `idAcousticArray<waveSpan_t> waveScratch_t::spans`
+- member `idAcousticArray<waveWall_t> waveScratch_t::walls`
+- struct `struct waveSpan_t`
+- member `int waveSpan_t::firstStep`
+- member `int waveSpan_t::index`
+- member `int waveSpan_t::num`
+- struct `struct waveWall_t` a simulated point next to a wall
+- member `float waveWall_t::around` ... of the open neighbours
+- member `float waveWall_t::before` ... of the one before
+- member `float waveWall_t::keep` how much of the pressure stays
+- member `int waveWall_t::firstStep` the sound can't be here before
+- member `int waveWall_t::index`
+- member `int waveWall_t::open`
+
+## neo/sound/snd_world.cpp
+
+- constant `static const int MAX_PORTAL_TRACE_DEPTH` idSoundWorldLocal::ResolveOrigin Find out of the sound is completely occluded by a closed door portal, or the virtual sound origin position at the portal closest to the listener. this is called by the main thread dist is the distance from the orignial sound origin to the current portal that enters soundArea def->distance is the distance we are trying to reduce. If there is no path through open ...
+- constant `static const int Q4_SOUNDCLASS_MUSIC`
+- cvar `s_musicVolume "1"` Quake 4: volume of the music
+- cvar `s_volume "1"` Quake 4: volume of everything
+- method `float idSoundWorldLocal::FindAmplitude( idSoundEmitterLocal *sound, const int localTime, const idVec3 *listenerPosition, const s_channelType channel, bool shakesOnly )` this is called from the main thread if listenerPosition is NULL, this is being used for shader parameters, like flashing lights and glows based on sound level. Otherwise, it is being used for the screen-shake on a player. This doesn't do the portal-occlusion currently, because it would have to reset all the defs which would be problematic in multiplayer
+- method `idSoundEmitterLocal *idSoundWorldLocal::AllocLocalSoundEmitter( void )`
+- method `idSoundWorldLocal::idSoundWorldLocal( void )`
+- method `idSoundWorldLocal::~idSoundWorldLocal( void )`
+- method `virtual bool idSoundWorldLocal::IsPaused( void )`
+- method `virtual float idSoundWorldLocal::CurrentShakeAmplitudeForPosition( const int time, const idVec3 &listererPosition )` query data from all emitters in the world
+- method `virtual idSoundEmitter *idSoundWorldLocal::AllocSoundEmitter( void )` get a new emitter that can play sounds in this world
+- method `virtual idSoundEmitter *idSoundWorldLocal::EmitterForIndex( int index )` for load games
+- method `virtual void idSoundWorldLocal::AVIClose( void )`
+- method `virtual void idSoundWorldLocal::AVIOpen( const char *path, const char *name )` this is called by the main thread
+- method `virtual void idSoundWorldLocal::ClearAllSoundEmitters( void )` call at each map start
+- method `virtual void idSoundWorldLocal::FadeSoundClasses( const int soundClass, const float to, const float over )` fade all sounds in the world with a given shader soundClass to is in Db (sigh), over is in seconds
+- method `virtual void idSoundWorldLocal::Pause( void )` pause and unpause the sound world
+- method `virtual void idSoundWorldLocal::PlaceListener( const idVec3 &origin, const idMat3 &axis, const int listenerId, const int gameTime, const idStr &areaName )` where is the camera/microphone listenerId allows listener-private sounds to be added
+- method `virtual void idSoundWorldLocal::PlayShaderDirectly( const char *name, int channel )` start a music track this is called from the main thread
+- method `virtual void idSoundWorldLocal::ProcessDemoCommand( idDemoFile *readDemo )` read a sound command from a demo file
+- method `virtual void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idSoundWorldLocal::ReadFromSaveGameSoundChannel( idFile *saveGame, idSoundChannel *ch )`
+- method `virtual void idSoundWorldLocal::ReadFromSaveGameSoundShaderParams( idFile *saveGame, soundShaderParms_t *params )`
+- method `virtual void idSoundWorldLocal::SetEnviroSuit( bool active )`
+- method `virtual void idSoundWorldLocal::SetSlowmo( bool active )`
+- method `virtual void idSoundWorldLocal::SetSlowmoSpeed( float speed )`
+- method `virtual void idSoundWorldLocal::StartWritingDemo( idDemoFile *demo )` dumps the current state and begins archiving commands
+- method `virtual void idSoundWorldLocal::StopAllSounds( void )` this is called from the main thread
+- method `virtual void idSoundWorldLocal::StopWritingDemo( void )` this is called from the main thread
+- method `virtual void idSoundWorldLocal::UnPause( void )`
+- method `virtual void idSoundWorldLocal::WriteToSaveGame( idFile *savefile )` SaveGame Support
+- method `virtual void idSoundWorldLocal::WriteToSaveGameSoundChannel( idFile *saveGame, idSoundChannel *ch )`
+- method `virtual void idSoundWorldLocal::WriteToSaveGameSoundShaderParams( idFile *saveGame, soundShaderParms_t *params )`
+- method `void idSoundWorldLocal::AVIUpdate( void )` this is called by the main thread writes one block of sound samples if enough time has passed This can be used to write wave files even if no sound hardware exists
+- method `void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSoundChannel *chan, int current44kHz, int numSpeakers, float *finalMixBuffer )` Adds the contribution of a single sound channel to finalMixBuffer this is called from the async thread Mixes MIXBUFFER_SAMPLES samples starting at current44kHz sample time into finalMixBuffer
+- method `void idSoundWorldLocal::CalcEars( int numSpeakers, idVec3 realOrigin, idVec3 listenerPos, idMat3 listenerAxis, float[6] ears, float spatialize )` Determine the volumes from each speaker for a given sound emitter
+- method `void idSoundWorldLocal::ForegroundUpdate( int currentTime )` update
+- method `void idSoundWorldLocal::Init( idRenderWorld *rw )`
+- method `void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *finalMixBuffer )` Sum all sound contributions into finalMixBuffer, an unclamped float buffer holding all output channels. MIXBUFFER_SAMPLES samples will be created, with each sample consisting of 2 or 6 floats depending on numSpeakers. this is normally called from the sound thread, but also from the main thread for AVIdemo writing
+- method `void idSoundWorldLocal::OffsetSoundTime( int offset44kHz )`
+- method `void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTrace_t *prevStack, const int soundArea, const float dist, const idVec3 &soundOrigin, idSoundEmitterLocal *def )`
+- method `void idSoundWorldLocal::Shutdown( void )` this is called from the main thread
+
+## neo/sound/sound.h
+
+- typedef `typedef int s_channelType` the game uses its own series of enums, and we don't want to require casts
+- typedef `typedef struct soundDecoderInfo_t soundDecoderInfo_t` SOUND SYSTEM
+- typedef `typedef struct soundShaderParms_t soundShaderParms_t` these options can be overriden from sound shader defaults on a per-emitter and per-channel basis
+- typedef `typedef struct speechShape_t speechShape_t` 0 to 1, see snd_speech.h
+- variable `idSoundSystem *soundSystem`
+- constant `const float DOOM_TO_METERS` unfortunately, our minDistance / maxDistance is specified in meters, and we have far too many of them to change at this time. doom to meters
+- constant `const float METERS_TO_DOOM` meters to doom
+- constant `const int SOUND_MAX_CLASSES` sound classes are used to fade most sounds down inside cinematics, leaving dialog flagged with a non-zero class full volume
+- constant `const int SOUND_MAX_LIST_WAVS`
+- constant `static const int SCHANNEL_ANY` sound channels used in queries and commands to effect every channel at once, in
+- constant `static const int SCHANNEL_ONE` startSound to have it not override any other channel any following integer can be used as a channel number
+- constant `static const int SSF_ANTI_PRIVATE_SOUND` plays for everyone but the current listenerId
+- constant `static const int SSF_GLOBAL` play full volume to all speakers and all listeners
+- constant `static const int SSF_LOOPING` repeat the sound continuously
+- constant `static const int SSF_NO_DUPS` try not to play the same sound twice in a row
+- constant `static const int SSF_NO_FLICKER` always return 1.0 for volume queries
+- constant `static const int SSF_NO_OCCLUSION` don't flow through portals, only use straight line
+- constant `static const int SSF_OMNIDIRECTIONAL` fall off with distance, but play same volume in all speakers
+- constant `static const int SSF_PLAY_ONCE` never restart if already playing on any channel of a given emitter
+- constant `static const int SSF_PRIVATE_SOUND` sound shader flags only plays for the current listenerId
+- constant `static const int SSF_UNCLAMPED` don't clamp calculated volumes at 1.0
+- class `class idSoundEmitter`
+- method `idSoundEmitter::~idSoundEmitter( void )`
+- method `virtual bool idSoundEmitter::CurrentlyPlaying( void ) const` returns true if there are any sounds playing from this emitter. There is some conservative slop at the end to remove inconsistent race conditions with the sound thread updates. FIXME: network game: on a dedicated server, this will always be false
+- method `virtual bool idSoundEmitter::SpeechShape( const s_channelType channel, float ahead, speechShape_t &shape )` what the mouth does in the voice playing on this channel, "ahead" seconds from now. False if there is none. The first call for a voice starts its analysis, which takes a few frames.
+- method `virtual float idSoundEmitter::CurrentAmplitude( void )` returns a 0.0 to 1.0 value based on the current sound amplitude, allowing graphic effects to be modified in time with the audio. just samples the raw wav file, it doesn't account for volume overrides in the
+- method `virtual int idSoundEmitter::Index( void ) const` for save games. Index will always be > 0
+- method `virtual int idSoundEmitter::StartSound( const idSoundShader *shader, const s_channelType channel, float diversity, int shaderFlags, bool allowSlow )` returns the length of the started sound in msec
+- method `virtual void idSoundEmitter::FadeSound( const s_channelType channel, float to, float over )` to is in Db (sigh), over is in seconds
+- method `virtual void idSoundEmitter::Free( bool immediate )` a non-immediate free will let all currently playing sounds complete soundEmitters are not actually deleted, they are just marked as reusable by the soundWorld
+- method `virtual void idSoundEmitter::Hush( const s_channelType channel, float to, float over )` turns down everything this emitter plays on a channel (SCHANNEL_ANY: on all), also what starts later, and keeps its other channels as they are. Overrides idSoundWorld::Hush. Voices are left alone. to is in dB, over in seconds; asking again for the same is free. Not saved.
+- method `virtual void idSoundEmitter::ModifySound( const s_channelType channel, const soundShaderParms_t *parms )` pass SCHANNEL_ANY to effect all channels
+- method `virtual void idSoundEmitter::StopSound( const s_channelType channel )`
+- method `virtual void idSoundEmitter::UpdateEmitter( const idVec3 &origin, int listenerId, const soundShaderParms_t *parms )` the parms specified will be the default overrides for all sounds started on this emitter. NULL is acceptable for parms
+- class `class idSoundShader : idDecl` it is somewhat tempting to make this a virtual class to hide the private details here, but that doesn't fit easily with the decl manager at the moment.
+- member `bool idSoundShader::errorDuringParse`
+- member `bool idSoundShader::onDemand` only load when played, and free when finished
+- member `const idSoundShader *idSoundShader::altSound`
+- member `float idSoundShader::leadinVolume` allows light breaking leadin sounds to be much louder than the broken loop
+- member `idSoundSample *[32] idSoundShader::entries`
+- member `idSoundSample *[32] idSoundShader::leadins`
+- member `idStr idSoundShader::desc` description
+- member `int idSoundShader::numEntries`
+- member `int idSoundShader::numLeadins`
+- member `int idSoundShader::speakerMask`
+- member `soundShaderParms_t idSoundShader::parms` options from sound shader text can be overriden on a per-channel basis
+- class `class idSoundSystem`
+- method `idSoundSystem::~idSoundSystem( void )`
+- method `virtual bool idSoundSystem::InitHW( void )` sound is attached to the window, and must be recreated when the window is changed
+- method `virtual bool idSoundSystem::ShutdownHW( void )`
+- method `virtual cinData_t idSoundSystem::ImageForTime( const int milliseconds, const bool waveform )` for the sound level meter window
+- method `virtual idSoundWorld *idSoundSystem::AllocSoundWorld( idRenderWorld *rw )` if rw == NULL, no portal occlusion or rendered debugging is available
+- method `virtual idSoundWorld *idSoundSystem::GetPlayingSoundWorld( void )` some tools, like the sound dialog, may be used in both the game and the editor This can return NULL, so check!
+- method `virtual int idSoundSystem::AsyncMix( int soundTime, float *mixBuffer )` direct mixing for OSes that support it
+- method `virtual int idSoundSystem::AsyncUpdate( int time )` asyn loop, called at 60Hz
+- method `virtual int idSoundSystem::AsyncUpdateWrite( int time )` async loop, when the sound driver uses a write strategy
+- method `virtual int idSoundSystem::GetSoundDecoderInfo( int index, soundDecoderInfo_t &decoderInfo )` get sound decoder info
+- method `virtual int idSoundSystem::IsEFXAvailable( void )` is EFX support present - -1: disabled at compile time, 0: no suitable hardware, 1: ok
+- method `virtual void idSoundSystem::BeginLevelLoad( void )` Mark all soundSamples as currently unused, but don't free anything.
+- method `virtual void idSoundSystem::EndLevelLoad( const char *mapString )` Free all soundSamples marked as unused We might want to defer the loading of new sounds to this point, as we do with images, to avoid having a union in memory at one time.
+- method `virtual void idSoundSystem::Init( void )` all non-hardware initialization
+- method `virtual void idSoundSystem::PrintMemInfo( MemInfo_t *mi )` prints memory info
+- method `virtual void idSoundSystem::SetMute( bool mute )` it is a good idea to mute everything when starting a new level, because sounds may be started before a valid listener origin is specified
+- method `virtual void idSoundSystem::SetPlayingSoundWorld( idSoundWorld *soundWorld )` specifying NULL will cause silence to be played
+- method `virtual void idSoundSystem::Shutdown( void )` shutdown routine
+- class `class idSoundWorld` SOUND WORLD There can be multiple independent sound worlds, just as there can be multiple independent render worlds. The prime example is the editor sound preview option existing simultaniously with a live game.
+- method `idSoundWorld::~idSoundWorld( void )`
+- method `virtual bool idSoundWorld::IsPaused( void )`
+- method `virtual float idSoundWorld::CurrentShakeAmplitudeForPosition( const int time, const idVec3 &listenerPosition )` query sound samples from all emitters reaching a given position
+- method `virtual idSoundEmitter *idSoundWorld::AllocSoundEmitter( void )` get a new emitter that can play sounds in this world
+- method `virtual idSoundEmitter *idSoundWorld::EmitterForIndex( int index )` for load games, index 0 will return NULL
+- method `virtual void idSoundWorld::AVIClose( void )`
+- method `virtual void idSoundWorld::AVIOpen( const char *path, const char *name )` Write the sound output to multiple wav files. Note that this does not use the work done by AsyncUpdate, it mixes explicitly in the foreground every PlaceOrigin(), under the assumption that we are rendering out screenshots and the gameTime is going much slower than real time. path should not include an extension, and the generated filenames will be: &lt;path>_left.raw, &lt;path>_right.raw, or ...
+- method `virtual void idSoundWorld::ClearAllSoundEmitters( void )` call at each map start
+- method `virtual void idSoundWorld::EndHush( float over )` every emitter follows the world again
+- method `virtual void idSoundWorld::FadeSoundClasses( const int soundClass, const float to, const float over )` fade all sounds in the world with a given shader soundClass to is in Db (sigh), over is in seconds
+- method `virtual void idSoundWorld::Hush( float to, float over )` the same for every emitter that has no setting of its own
+- method `virtual void idSoundWorld::Pause( void )` pause and unpause the sound world
+- method `virtual void idSoundWorld::PlaceListener( const idVec3 &origin, const idMat3 &axis, const int listenerId, const int gameTime, const idStr &areaName )` where is the camera/microphone listenerId allows listener-private and antiPrivate sounds to be filtered gameTime is in msec, and is used to time sound queries and removals so that they are independent of any race conditions with the async update
+- method `virtual void idSoundWorld::PlayShaderDirectly( const char *name, int channel )` background music
+- method `virtual void idSoundWorld::ProcessDemoCommand( idDemoFile *demo )` read a sound command from a demo file
+- method `virtual void idSoundWorld::ReadFromSaveGame( idFile *savefile )`
+- method `virtual void idSoundWorld::SetEnviroSuit( bool active )`
+- method `virtual void idSoundWorld::SetSlowmo( bool active )`
+- method `virtual void idSoundWorld::SetSlowmoSpeed( float speed )`
+- method `virtual void idSoundWorld::StartWritingDemo( idDemoFile *demo )` dumps the current state and begins archiving commands
+- method `virtual void idSoundWorld::StopAllSounds( void )`
+- method `virtual void idSoundWorld::StopWritingDemo( void )`
+- method `virtual void idSoundWorld::UnPause( void )`
+- method `virtual void idSoundWorld::WriteToSaveGame( idFile *savefile )` SaveGame / demo Support
+- struct `struct soundDecoderInfo_t` SOUND SYSTEM
+- member `bool soundDecoderInfo_t::looping`
+- member `float soundDecoderInfo_t::lastVolume`
+- member `idStr soundDecoderInfo_t::format`
+- member `idStr soundDecoderInfo_t::name`
+- member `int soundDecoderInfo_t::current44kHzTime`
+- member `int soundDecoderInfo_t::num44kHzSamples`
+- member `int soundDecoderInfo_t::numBytes`
+- member `int soundDecoderInfo_t::numChannels`
+- member `int soundDecoderInfo_t::numSamplesPerSecond`
+- member `int soundDecoderInfo_t::start44kHzTime`
+- struct `struct soundShaderParms_t` these options can be overriden from sound shader defaults on a per-emitter and per-channel basis
+- member `float soundShaderParms_t::frequencyShift`
+- member `float soundShaderParms_t::maxDistance`
+- member `float soundShaderParms_t::minDistance`
+- member `float soundShaderParms_t::shakes`
+- member `float soundShaderParms_t::shiftMax`
+- member `float soundShaderParms_t::shiftMin`
+- member `float soundShaderParms_t::volume` in dB, unfortunately.  Negative values get quieter
+- member `int soundShaderParms_t::soundClass` for global fading of sounds
+- member `int soundShaderParms_t::soundShaderFlags` SSF_* bit flags
+- member `struct soundShaderParms_t::q4` Quake 4 pitch shift, appended so Doom 3 code that fills the fields above is unaffected. Only read under the quake4 profile. frequencyShift is the game's per-sound override (0 = none); shiftMin/shiftMax is the shader's random range (0 = none).
+- struct `struct speechShape_t` 0 to 1, see snd_speech.h
+- member `float speechShape_t::closed` 1 = the lips touch, as in m, b and p
+- member `float speechShape_t::jaw` 1 = wide open
+- member `float speechShape_t::lips` -1 = rounded as in "oo", 1 = drawn wide as in "ee"
+- member `float speechShape_t::stress` 1 = this word stands out
+- member `float speechShape_t::talking` 0 in pauses
+- member `float speechShape_t::teeth` 1 = the teeth meet and show, as in s
+
+## neo/sound/stbvorbis_impl.c
+
+- macro `#define STB_VORBIS_NO_PUSHDATA_API` we're using the pulldata API

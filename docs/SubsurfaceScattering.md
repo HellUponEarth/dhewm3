@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Skin subsurface scattering
 
 > **Vulkan renderer (stage 12):** the scattering runs as two compute passes after deferred lighting
@@ -24,6 +25,29 @@ It is off by default. With `r_sss 0` nothing is allocated and no pass runs (orig
    are not skin or are on another surface (depth jump) are replaced by the center color, so
    light does not bleed over silhouettes. Pixels that are not skin return right away.
 
+## Light through thin skin
+
+`r_sssTransmit` (on by default, needs `r_sss 1` and ray traced shadows): a lamp behind an ear, a hand, a nostril
+or a wing shines through it, red first, the way a hand glows in front of a torch. The blur above only spreads light
+that fell on the side of the skin we see; this is the light that came in on the other side.
+
+It is done in the deferred lighting pass (`shaders/skin_transmit.glsl`), for the pixels of the skin mask only:
+
+1. Of the lamps behind the surface (and up to a little around its edge), the one that could show the most is taken.
+2. A ray from just under the surface towards that lamp finds where the light went in: the distance is the thickness
+   of the flesh. Thicker than about `r_sssTransmitDepth`: nothing comes through, and that was the only ray.
+3. A shadow ray from there to the lamp says whether the lamp reaches that side at all.
+4. The skin profile of the blur (the same six gaussians, `vk_sss.cpp`), read at the thickness, says what is left of
+   each colour, as in Jimenez et al., "Real-Time Realistic Skin Translucency" (2010). They read the thickness from
+   a shadow map; the rays need none and work for every lamp.
+
+A sheet drawn from both sides (a wing, a membrane) has nothing behind its surface, so the first ray reaches the lamp
+and the sheet counts as thin skin. The two blur passes run afterwards and soften the glow like the rest of the skin.
+
+Doom 3's ears and fingers are a third to a whole unit thick, several times what real ones are, so
+`r_sssTransmitDepth` is a look to set and not a measure. A material's `subsurfaceParms <strength> <width>` scales
+both: strength the amount, width the depth.
+
 ## Which materials are skin
 
 - Material keywords:
@@ -48,6 +72,9 @@ It is off by default. With `r_sss 0` nothing is allocated and no pass runs (orig
 | `r_sssDepthTolerance` | 2.0 | Depth jump (in scatter widths) where neighbors stop counting |
 | `r_sssSkinTone` | 1 | Skin tone test for automatically detected materials |
 | `r_sssAutoMaterials` | see above | Name parts of automatic skin materials, `;` separated |
+| `r_sssTransmit` | 1 | Light through thin skin: strength, 0 = off (0..4) |
+| `r_sssTransmitDepth` | 1.5 | Thickness of flesh in world units behind which only a faint red is left |
+| `r_sssTransmitDistance` | 640 | View distance up to which skin lets light through (fades over the last quarter) |
 | `r_sssDebug` | 0 | 1 = show the mask (red = strength, green = width) |
 
 The launcher's Graphics tab has a "Skin subsurface scattering" row (Strength slider maps to
@@ -62,5 +89,8 @@ The launcher's Graphics tab has a "Skin subsurface scattering" row (Strength sli
 - The interaction shaders add diffuse and specular light into one color, so the blur also
   softens specular highlights on skin a little. The kernel keeps most weight in the center,
   so highlights stay visible.
-- No light transmission through thin parts (ears, fingers) yet; that needs the shadow maps.
+- Light through thin skin: skin pixels with a lamp behind them send one ray, and a second one where the flesh is
+  thin enough; nothing for other pixels, and nothing at all with `r_sssTransmit 0`. Only the brightest lamp behind
+  a pixel shines through. Lamps without shadows don't (they shine through walls), nor does the player's own lamp
+  through his own hands. Not in the path traced mode.
 - Mirrors and remote cameras (subviews) are not scattered.

@@ -1,27 +1,17 @@
 /*
 ===========================================================================
 
-Dhewm3Enhanced - Quake 4 material type and lip sync declarations
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: the two small Quake 4 decl types the engine itself needs,
+// the two small Quake 4 decl types the engine itself needs,
 // written from the retail files (materials/types/*.mtt, lipsync/*.lipsync):
 //   materialType <name> { description "<text>" rgb r,g,b }
 //   lipSync <name> { description "<text>" text "#str_..." visemes "<language>" "<viseme string>" ... }
@@ -45,6 +35,16 @@ const declType_t DECL_Q4_MATERIALTYPE = static_cast<declType_t>( 16 );
 const declType_t DECL_Q4_LIPSYNC = static_cast<declType_t>( 17 );
 const declType_t DECL_Q4_PLAYBACK = static_cast<declType_t>( 18 );
 
+/*
+===============================================================================
+
+	idDeclMaterialType
+
+	What a surface is made of in Quake 4, for the sounds and effects of a hit.
+
+===============================================================================
+*/
+
 class idDeclMaterialType : public idDecl {
 public:
 	virtual size_t			Size( void ) const { return sizeof( idDeclMaterialType ); }
@@ -63,6 +63,16 @@ private:
 	idStr					description;
 	int						rgb[3];
 };
+
+/*
+===============================================================================
+
+	idDeclLipSync
+
+	The mouth shapes of one line of speech in Quake 4.
+
+===============================================================================
+*/
 
 class idDeclLipSync : public idDecl {
 public:
@@ -101,27 +111,37 @@ enum {
 	PBF_ROTATION			= 4
 };
 
+/*
+===============================================================================
+
+	idDeclPlayback
+
+	A recorded path of view positions and angles in Quake 4.
+
+===============================================================================
+*/
+
 class idDeclPlayback : public idDecl {
 public:
-	virtual size_t			Size( void ) const { return sizeof( idDeclPlayback ); }
-	virtual const char *	DefaultDefinition( void ) const { return "{ sequence { frameRate 15 } data { } }"; }
-	virtual bool			Parse( const char *text, const int textLength );
-	virtual void			FreeData( void );
+	virtual size_t				Size( void ) const { return sizeof( idDeclPlayback ); }
+	virtual const char *		DefaultDefinition( void ) const { return "{ sequence { frameRate 15 } data { } }"; }
+	virtual bool				Parse( const char *text, const int textLength );
+	virtual void				FreeData( void );
 
-	const idVec3 &			GetOrigin( void ) const { return origin; }
-	float					GetFrameRate( void ) const { return frameRate; }
-	int						GetNumFrames( void ) const { return frames.Num(); }
+	const idVec3 &				GetOrigin( void ) const { return origin; }
+	float						GetFrameRate( void ) const { return frameRate; }
+	int							GetNumFrames( void ) const { return frames.Num(); }
 	// length in milliseconds
-	int						GetDuration( void ) const { return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate ); }	// inline: called from the game DLL
+	int							GetDuration( void ) const { return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate ); }	// inline: called from the game DLL
 	// frame values with earlier frames carried forward; flags tell what this frame itself wrote
-	const q4PlaybackFrame_t &GetFrame( int index ) const { return frames[ idMath::ClampInt( 0, frames.Num() - 1, index ) ]; }
+	const q4PlaybackFrame_t &	GetFrame( int index ) const { return frames[ idMath::ClampInt( 0, frames.Num() - 1, index ) ]; }
 	// linear blend between the frames around a time in milliseconds from the start
-	virtual void			GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;	// virtual: called from the game DLL
+	virtual void				GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;	// virtual: called from the game DLL
 
 private:
-	idVec3					origin;
-	float					frameRate;
-	idList<q4PlaybackFrame_t> frames;
+	idVec3						origin;
+	float						frameRate;
+	idList<q4PlaybackFrame_t>	frames;
 };
 
 // registers the decl types and their folders; called by the decl manager under the Quake 4 profile
@@ -144,4 +164,3 @@ typedef struct {
 
 #endif // !__DECLQ4TYPES_H__
 
-// End of Code Modification - Quake 4 Support

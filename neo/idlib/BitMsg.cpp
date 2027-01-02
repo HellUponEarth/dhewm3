@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Network messages, written and read bit by bit. idBitMsgDelta only sends what differs from an older message.
+
+	Reading past the end returns -1, so check a count or an index before you use it.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/BitMsg.h"

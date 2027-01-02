@@ -26,12 +26,29 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClip: collision between things in the level, see Clip.h. The level itself is entity 0; the collision detection between
+	two shapes is the engine's (cm/CollisionModel.h).
+
+	Things near a box:		ClipModelsTouchingBounds. The level is divided into sectors, idClipModel::Link puts a model in them
+	A trace:				Translation, Rotation, Motion: first the level, then each thing GetTraceClipModels found
+	Exact hits:				TraceRenderModel, bullets against the triangles that are drawn
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SaveGame.h"
 #include "Entity.h"
 #include "Game_local.h"
+#include "Tear.h"	// Code Modification - Deep Cuts
+#include "Actor.h"	// Code Modification - Entity Component System
+#include "Moveable.h"
 
 #include "physics/Clip.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 #define	MAX_SECTOR_DEPTH				12
 #define MAX_SECTORS						((1<<(MAX_SECTOR_DEPTH+1))-1)
@@ -83,15 +100,6 @@ idClipModel::ClearTraceModelCache
 void idClipModel::ClearTraceModelCache( void ) {
 	traceModelCache.DeleteContents( true );
 	traceModelHash.Free();
-}
-
-/*
-===============
-idClipModel::TraceModelCacheSize
-===============
-*/
-int idClipModel::TraceModelCacheSize( void ) {
-	return traceModelCache.Num() * sizeof( idTraceModel );
 }
 
 /*
@@ -827,6 +835,77 @@ int idClip::ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, i
 	return parms.count;
 }
 
+// Code Modification - Entity Component System
+/*
+================
+idClip::ObstaclesTouchingBounds_r
+
+Doesn't use touchCount to find duplicates, that would be a write to shared data. The lists are short because
+walls, triggers and the like are left out, so looking through them is as fast.
+================
+*/
+void idClip::ObstaclesTouchingBounds_r( const struct clipSector_s *node, listParms_t &parms ) const {
+
+	while ( node->axis != -1 ) {
+		if ( parms.bounds[0][node->axis] > node->dist ) {
+			node = node->children[0];
+		} else if ( parms.bounds[1][node->axis] < node->dist ) {
+			node = node->children[1];
+		} else {
+			ObstaclesTouchingBounds_r( node->children[0], parms );
+			node = node->children[1];
+		}
+	}
+
+	for ( clipLink_t *link = node->clipLinks; link; link = link->nextInSector ) {
+		idClipModel	*check = link->clipModel;
+
+		if ( !check->enabled || !( check->contents & parms.contentMask ) || !check->absBounds.IntersectsBounds( parms.bounds ) ) {
+			continue;
+		}
+		if ( !check->IsTraceModel() || check->entity == NULL ||
+				( !check->entity->IsType( idActor::Type ) && !check->entity->IsType( idMoveable::Type ) ) ) {
+			continue;
+		}
+
+		int i;
+		for ( i = 0; i < parms.count; i++ ) {
+			if ( parms.list[i] == check ) {
+				break;
+			}
+		}
+		if ( i < parms.count ) {
+			continue;
+		}
+
+		if ( parms.count >= parms.maxCount ) {
+			return;
+		}
+		parms.list[parms.count++] = check;
+	}
+}
+
+/*
+================
+idClip::ObstaclesTouchingBounds
+================
+*/
+int idClip::ObstaclesTouchingBounds( const idBounds &bounds, int contentMask, idClipModel **clipModelList, int maxCount ) const {
+	listParms_t parms;
+
+	parms.bounds[0] = bounds[0] - vec3_boxEpsilon;
+	parms.bounds[1] = bounds[1] + vec3_boxEpsilon;
+	parms.contentMask = contentMask;
+	parms.list = clipModelList;
+	parms.count = 0;
+	parms.maxCount = maxCount;
+
+	ObstaclesTouchingBounds_r( clipSectors, parms );
+
+	return parms.count;
+}
+// End of Code Modification - Entity Component System
+
 /*
 ================
 idClip::EntitiesTouchingBounds
@@ -895,6 +974,10 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 			clipModelList[i] = NULL;			// don't clip against the pass entity
 		} else if ( cm->entity == passOwner ) {
 			clipModelList[i] = NULL;			// missiles don't clip with their owner
+		// Code Modification - Co-op: two marines in one vent must not lock each other in
+		} else if ( gameLocal.isCoop && ( contentMask & CONTENTS_PLAYERCLIP ) && cm->entity && cm->entity->IsType( idPlayer::Type ) && passEntity->IsType( idPlayer::Type ) ) {
+			clipModelList[i] = NULL;
+		// End of Code Modification - Co-op
 		} else if ( cm->owner ) {
 			if ( cm->owner == passEntity ) {
 				clipModelList[i] = NULL;		// don't clip against own missiles
@@ -912,8 +995,21 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 idClip::TraceRenderModel
 ============
 */
-void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch ) const {
+void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch, float nearest ) const {
 	trace.fraction = 1.0f;
+
+	// Code Modification - Fast Model Traces: in a crowd the line often goes on through the bounds of monsters behind the
+	// one it already hit. Those can't win.
+	if ( nearest < 1.0f ) {
+		const idBounds bounds = touch->absBounds.Expand( radius + CM_CLIP_EPSILON );
+		for ( int i = 0; i < 3; i++ ) {
+			const float at = start[i] + ( end[i] - start[i] ) * nearest;
+			if ( ( start[i] < bounds[0][i] && at < bounds[0][i] ) || ( start[i] > bounds[1][i] && at > bounds[1][i] ) ) {
+				return;
+			}
+		}
+	}
+	// End of Code Modification - Fast Model Traces
 
 	// if the trace is passing through the bounds
 	if ( touch->absBounds.Expand( radius ).LineIntersection( start, end ) ) {
@@ -933,7 +1029,13 @@ void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3
 			trace.c.contents = modelTrace.material->GetContentFlags();
 			trace.c.material = modelTrace.material;
 			// NOTE: trace.c.id will be the joint number
-			touch->id = JOINT_HANDLE_TO_CLIPMODEL_ID( modelTrace.jointNumber );
+			// Code Modification - Deep Cuts: damage groups and ragdolls only know the skeleton
+			jointHandle_t joint = (jointHandle_t)modelTrace.jointNumber;
+			if ( touch->entity && touch->entity->IsType( idAnimatedEntity::Type ) ) {
+				joint = idTearManager::BaseJoint( static_cast<const idAnimatedEntity *>( touch->entity ), joint );
+			}
+			touch->id = JOINT_HANDLE_TO_CLIPMODEL_ID( joint );
+			// End of Code Modification - Deep Cuts
 		}
 	}
 }
@@ -989,33 +1091,24 @@ ID_INLINE bool TestHugeTranslation( trace_t &results, const idClipModel *mdl, co
 
 /*
 ============
-idClip::TranslationEntities
+idClip::TranslateThroughClipModels
+
+results holds what blocked the way so far
 ============
 */
-void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
-						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+void idClip::TranslateThroughClipModels( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
 	idClipModel *touch, *clipModelList[MAX_GENTITIES];
 	idBounds traceBounds;
 	float radius;
 	trace_t trace;
-	const idTraceModel *trm;
-
-	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
-		return;
-	}
-
-	trm = TraceModelForClipModel( mdl );
-
-	results.fraction = 1.0f;
-	results.endpos = end;
-	results.endAxis = trmAxis;
 
 	if ( !trm ) {
-		traceBounds.FromPointTranslation( start, end - start );
+		traceBounds.FromPointTranslation( start, results.endpos - start );
 		radius = 0.0f;
 	} else {
-		traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, end - start );
+		traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, results.endpos - start );
 		radius = trm->bounds.GetRadius();
 	}
 
@@ -1030,7 +1123,7 @@ void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const i
 
 		if ( touch->renderModelHandle != -1 ) {
 			idClip::numRenderModelTraces++;
-			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
+			TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
 		} else {
 			idClip::numTranslations++;
 			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
@@ -1050,16 +1143,33 @@ void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const i
 
 /*
 ============
+idClip::TranslationEntities
+============
+*/
+void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+	const idTraceModel *trm;
+
+	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
+		return;
+	}
+
+	trm = TraceModelForClipModel( mdl );
+
+	results.fraction = 1.0f;
+	results.endpos = end;
+	results.endAxis = trmAxis;
+
+	TranslateThroughClipModels( results, start, end, trm, trmAxis, contentMask, passEntity );
+}
+
+/*
+============
 idClip::Translation
 ============
 */
 bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
 						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
-	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
-	idBounds traceBounds;
-	float radius;
-	trace_t trace;
 	const idTraceModel *trm;
 
 	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
@@ -1083,41 +1193,7 @@ bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &e
 		results.endAxis = trmAxis;
 	}
 
-	if ( !trm ) {
-		traceBounds.FromPointTranslation( start, results.endpos - start );
-		radius = 0.0f;
-	} else {
-		traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, results.endpos - start );
-		radius = trm->bounds.GetRadius();
-	}
-
-	num = GetTraceClipModels( traceBounds, contentMask, passEntity, clipModelList );
-
-	for ( i = 0; i < num; i++ ) {
-		touch = clipModelList[i];
-
-		if ( !touch ) {
-			continue;
-		}
-
-		if ( touch->renderModelHandle != -1 ) {
-			idClip::numRenderModelTraces++;
-			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
-		} else {
-			idClip::numTranslations++;
-			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
-									touch->Handle(), touch->origin, touch->axis );
-		}
-
-		if ( trace.fraction < results.fraction ) {
-			results = trace;
-			results.c.entityNum = touch->entity->entityNumber;
-			results.c.id = touch->id;
-			if ( results.fraction == 0.0f ) {
-				break;
-			}
-		}
-	}
+	TranslateThroughClipModels( results, start, end, trm, trmAxis, contentMask, passEntity );
 
 	return ( results.fraction < 1.0f );
 }
@@ -1268,7 +1344,7 @@ bool idClip::Motion( trace_t &results, const idVec3 &start, const idVec3 &end, c
 
 			if ( touch->renderModelHandle != -1 ) {
 				idClip::numRenderModelTraces++;
-				TraceRenderModel( trace, start, end, radius, trmAxis, touch );
+				TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
 			} else {
 				idClip::numTranslations++;
 				collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
@@ -1513,19 +1589,6 @@ void idClip::RotationModel( trace_t &results, const idVec3 &start, const idRotat
 
 /*
 ============
-idClip::ContactsModel
-============
-*/
-int idClip::ContactsModel( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth,
-					const idClipModel *mdl, const idMat3 &trmAxis, int contentMask,
-					cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis ) {
-	const idTraceModel *trm = TraceModelForClipModel( mdl );
-	idClip::numContacts++;
-	return collisionModelManager->Contacts( contacts, maxContacts, start, dir, depth, trm, trmAxis, contentMask, model, modelOrigin, modelAxis );
-}
-
-/*
-============
 idClip::ContentsModel
 ============
 */
@@ -1637,35 +1700,3 @@ void idClip::DrawClipModels( const idVec3 &eye, const float radius, const idEnti
 	}
 }
 
-/*
-============
-idClip::DrawModelContactFeature
-============
-*/
-bool idClip::DrawModelContactFeature( const contactInfo_t &contact, const idClipModel *clipModel, int lifetime ) const {
-	int i;
-	idMat3 axis;
-	idFixedWinding winding;
-
-	if ( !GetModelContactFeature( contact, clipModel, winding ) ) {
-		return false;
-	}
-
-	axis = contact.normal.ToMat3();
-
-	if ( winding.GetNumPoints() == 1 ) {
-		gameRenderWorld->DebugLine( colorCyan, winding[0].ToVec3(), winding[0].ToVec3() + 2.0f * axis[0], lifetime );
-		gameRenderWorld->DebugLine( colorWhite, winding[0].ToVec3() - 1.0f * axis[1], winding[0].ToVec3() + 1.0f * axis[1], lifetime );
-		gameRenderWorld->DebugLine( colorWhite, winding[0].ToVec3() - 1.0f * axis[2], winding[0].ToVec3() + 1.0f * axis[2], lifetime );
-	} else {
-		for ( i = 0; i < winding.GetNumPoints(); i++ ) {
-			gameRenderWorld->DebugLine( colorCyan, winding[i].ToVec3(), winding[(i+1)%winding.GetNumPoints()].ToVec3(), lifetime );
-		}
-	}
-
-	axis[0] = -axis[0];
-	axis[2] = -axis[2];
-	gameRenderWorld->DrawText( contact.material->GetName(), winding.GetCenter() - 4.0f * axis[2], 0.1f, colorWhite, axis, 1, 5000 );
-
-	return true;
-}

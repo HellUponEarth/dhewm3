@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAI, its move commands and states, and idCombatNode.
+
+===============================================================================
+*/
+
 #ifndef __AI_H__
 #define __AI_H__
 
@@ -35,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 // Code Modification - Procedural Animation: Spine / head procedural motion layer.
 #include "ProcAnim.h"
+#include "WoundReact.h"	// Code Modification - Wound Reactions
 // End of Code Modification - Procedural Animation
 
 class idFuncEmitter;
@@ -148,6 +157,7 @@ typedef struct predictedPath_s {
 //
 // events
 //
+extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses
 extern const idEventDef AI_BeginAttack;
 extern const idEventDef AI_EndAttack;
 extern const idEventDef AI_MuzzleFlash;
@@ -171,6 +181,9 @@ extern const idEventDef AI_TriggerParticles;
 extern const idEventDef AI_RandomPath;
 
 class idPathCorner;
+
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
 
 typedef struct particleEmitter_s {
 	particleEmitter_s() {
@@ -285,8 +298,19 @@ public:
 							// Outputs a list of all monsters to the console.
 	static void				List_f( const idCmdArgs &args );
 
+	idWoundReact &			WoundReact( void ) { return woundReact; }	// Code Modification - Wound Reactions
+	friend class			idWoundReact;
+	friend class			idDeathThroes;	// Code Modification - Slow Deaths
+	friend class			idCoop;	// Code Modification - Co-op
+
 							// Finds a path around dynamic obstacles.
-	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path );
+	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path, bool *failed = NULL );
+	// Code Modification - Entity Component System: see ecs/AISystems.h
+							// Fills in the way for steer.goal. Called from jobs: only reads the game.
+	void					WorkOutSteering( aiSteer_t &steer ) const;
+							// False if the original function gives another way than WorkOutSteering did.
+	bool					CheckSteering( const aiSteer_t &steer ) const;
+	// End of Code Modification - Entity Component System
 							// Frees any nodes used for the dynamic obstacle avoidance.
 	static void				FreeObstacleAvoidanceNodes( void );
 							// Predicts movement, returns true if a stop event was triggered.
@@ -301,6 +325,8 @@ public:
 #endif
 
 protected:
+	friend class			idFigure;			// Code Modification - Horror Director: turns it where it has to stand
+	friend class			idHorrorDirector;	// Code Modification - Fight Pace: sees when it attacks, and the way it would come
 	// navigation
 	idAAS *					aas;
 	int						travelFlags;
@@ -390,6 +416,7 @@ protected:
 	// Code Modification - Procedural Animation: Not saved, re-initialized from the spawn args on restore.
 	idProceduralAnim		procAnim;
 	// End of Code Modification - Procedural Animation
+	idWoundReact			woundReact;		// Code Modification - Wound Reactions: not saved either
 	idList<idAngles>		lookJointAngles;
 	float					eyeVerticalOffset;
 	float					eyeHorizontalOffset;
@@ -470,7 +497,6 @@ protected:
 	void					PlayChatter( void );
 	virtual void			Hide( void );
 	virtual void			Show( void );
-	idVec3					FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const;
 	void					CalculateAttackOffsets( void );
 	void					PlayCinematic( void );
 
@@ -478,7 +504,16 @@ protected:
 	virtual void			ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse );
 	void					GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta );
 	void					CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos );
+	// Code Modification - Entity Component System
+	bool					decides;					// this tic is one of its turns
+	void					AddComponents( void );
+	void					TakeTurn( void );
+	idActor *				HeardEntity( void ) const;	// who made a noise
+	bool					KeepMovePos( idVec3 &seekPos );
+	void					FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const idVec3 &goalPos, idVec3 &newPos );
+	// End of Code Modification - Entity Component System
 	void					DeadMove( void );
+	void					FinishGroundMove( const idVec3 &oldorigin );
 	void					AnimMove( void );
 	void					SlideMove( void );
 	void					AdjustFlyingAngles( void );
@@ -500,6 +535,7 @@ protected:
 	float					TravelDistance( const idVec3 &start, const idVec3 &end ) const;
 	int						PointReachableAreaNum( const idVec3 &pos, const float boundsScale = 2.0f ) const;
 	bool					PathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const;
+	bool					CanReachEnemy( void );		// Code Modification - Fight Pace: was part of Event_CanReachEnemy
 	void					DrawRoute( void ) const;
 	bool					GetMovePos( idVec3 &seekPos );
 	bool					MoveDone( void ) const;
@@ -508,6 +544,7 @@ protected:
 
 	// movement control
 	void					StopMove( moveStatus_t status );
+	bool					NoWayToGoal( void );
 	bool					FaceEnemy( void );
 	bool					FaceEntity( idEntity *ent );
 	bool					DirectMoveToPosition( const idVec3 &pos );
@@ -546,6 +583,7 @@ protected:
 	idProjectile			*CreateProjectile( const idVec3 &pos, const idVec3 &dir );
 	void					RemoveProjectile( void );
 	idProjectile			*LaunchProjectile( const char *jointname, idEntity *target, bool clampToAttackCone );
+	idVec3					ProjectileStart( const idVec3 &muzzle, const idBounds &projBounds ) const;
 	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
 	void					DirectDamage( const char *meleeDefName, idEntity *ent );
 	bool					TestMelee( void ) const;
@@ -661,6 +699,10 @@ protected:
 	void					Event_ClearBurn( void );
 	// Code Modification - Burn Away: every dead enemy burns away (g_burnAllEnemies)
 	void					StartBurnAway( void );
+	// Code Modification - Keep Corpses
+	bool					KeepCorpse( void ) const;
+	void					Event_SafeRemove( void );
+	// End of Code Modification - Keep Corpses
 	// End of Code Modification - Burn Away
 	void					Event_SetSmokeVisibility( int num, int on );
 	void					Event_NumSmokeEmitters( void );

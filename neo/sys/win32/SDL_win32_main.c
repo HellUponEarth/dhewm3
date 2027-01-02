@@ -249,20 +249,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
 		FreeLibrary(handle);
 	}
 
-#if 0 // DG: output redirection is now done in dhewm3's main() aka SDL_main()
-	/* Check for stdio redirect settings and do the redirection */
-	if ((env_str = SDL_getenv("SDL_STDIO_REDIRECT"))) {
-		if (SDL_atoi(env_str)) {
-			redirect_output();
-		}
-	}
-#ifndef NO_STDIO_REDIRECT
-	else {
-		redirect_output();
-	}
-#endif
-#endif // 0
-
 #ifdef _WIN32_WCE
 	nLen = wcslen(szCmdLine)+128+1;
 	bufp = SDL_stack_alloc(wchar_t, nLen*2);

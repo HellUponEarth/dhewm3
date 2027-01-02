@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Moves other things out of the way of a door, lift or train. If one can't move, the pusher is blocked and nothing moves.
+
+	Entry:					idPush::ClipPush, ClipTranslationalPush, ClipRotationalPush
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "physics/Physics_Actor.h"
 #include "Entity.h"
@@ -33,6 +43,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Moveable.h"
 #include "Game_local.h"
 
+#include "physics/JoltWorld.h"			// Code Modification - Jolt Ragdolls
+#include "physics/Physics_Parametric.h"	// Code Modification - Jolt Ragdolls
 #include "physics/Push.h"
 
 /*
@@ -990,7 +1002,8 @@ int idPush::TryTranslatePushEntity( trace_t &results, idEntity *check, idClipMod
 idPush::DiscardEntities
 ============
 */
-int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags, idEntity *pusher ) {
+int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags, idEntity *pusher,
+								const idVec3 &newOrigin, const idMat3 &newAxis ) {	// Code Modification - Jolt Ragdolls: where the pusher goes
 	int i, num;
 	idEntity *check;
 
@@ -1002,6 +1015,15 @@ int idPush::DiscardEntities( idEntity *entityList[], int numEntities, int flags,
 		if ( !check->GetPhysics()->IsPushable() ) {
 			continue;
 		}
+
+		// Code Modification - Jolt Ragdolls: Jolt pushes those out of the way of movers. Its bodies touch each other
+		// more closely than the clip models may, so moving them here would block nearly every lift and door. Only what
+		// has nowhere left to go blocks the mover or is crushed, as in the original; Jolt would press it through the floor.
+		if ( pusher->GetPhysics()->IsType( idPhysics_Parametric::Type ) && idJoltWorld::IsSimulated( check ) &&
+				!idJoltWorld::IsSqueezed( check, pusher, newOrigin, newAxis ) ) {
+			continue;
+		}
+		// End of Code Modification - Jolt Ragdolls
 
 		// if the entity doesn't clip with this pusher
 		if ( !( check->GetPhysics()->GetClipMask() & pusher->GetPhysics()->GetContents() ) ) {
@@ -1083,7 +1105,7 @@ float idPush::ClipTranslationalPush( trace_t &results, idEntity *pusher, const i
 	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
 
 	// discard entities we cannot or should not push
-	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher );
+	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher, newOrigin, clipModel->GetAxis() );
 
 	if ( flags & PUSHFL_CLIP ) {
 
@@ -1259,7 +1281,7 @@ float idPush::ClipRotationalPush( trace_t &results, idEntity *pusher, const int 
 	listedEntities = gameLocal.clip.EntitiesTouchingBounds( pushBounds, -1, entityList, MAX_GENTITIES );
 
 	// discard entities we cannot or should not push
-	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher );
+	listedEntities = DiscardEntities( entityList, listedEntities, flags, pusher, clipModel->GetOrigin(), newAxis );
 
 	if ( flags & PUSHFL_CLIP ) {
 

@@ -25,6 +25,16 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The animation system: idMD5Anim (file) - idAnim (what a model def makes of it, with frame commands) - idAnimBlend (one
+	playing) - idAnimator (all that play on one entity).
+
+===============================================================================
+*/
+
 #ifndef __ANIM_H__
 #define __ANIM_H__
 
@@ -34,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model.h"
 
 #include "physics/Clip.h"
+#include "PoseInertia.h"	// Code Modification - Smooth Animations
 
 //
 // animation channels
@@ -262,13 +273,15 @@ public:
 	void					CheckModelHierarchy( const idRenderModel *model ) const;
 	void					GetInterpolatedFrame( frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const;
 	void					GetSingleFrame( int framenum, idJointQuat *joints, const int *index, int numIndexes ) const;
+	// Code Modification - Smooth Animations
+	void					SmoothKeys( const frameBlend_t &frame, idJointQuat *joints, const int *index, int numIndexes ) const;
+	// End of Code Modification - Smooth Animations
 	int						Length( void ) const;
 	int						NumFrames( void ) const;
 	int						NumJoints( void ) const;
 	const idVec3			&TotalMovementDelta( void ) const;
 	const char				*Name( void ) const;
 
-	void					GetFrameBlend( int framenum, frameBlend_t &frame ) const;	// frame 1 is first frame
 	void					ConvertTimeToFrame( int time, int cyclecount, frameBlend_t &frame ) const;
 
 	void					GetOrigin( idVec3 &offset, int currentTime, int cyclecount ) const;
@@ -409,12 +422,14 @@ private:
 	bool						allowFrameCommands;
 
 	friend class				idAnimator;
+	friend class				idCoop;	// Code Modification - Co-op
 
 	void						Reset( const idDeclModelDef *_modelDef );
 	void						CallFrameCommands( idEntity *ent, int fromtime, int totime ) const;
 	void						SetFrame( const idDeclModelDef *modelDef, int animnum, int frame, int currenttime, int blendtime );
 	void						CycleAnim( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime );
 	void						PlayAnim( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime );
+	const idAnim *				StartBlend( const idDeclModelDef *modelDef, int animnum, int currenttime, int blendtime );
 	bool						BlendAnim( int currentTime, int channel, int numJoints, idJointQuat *blendFrame, float &blendWeight, bool removeOrigin, bool overrideBlend, bool printInfo ) const;
 	void						BlendOrigin( int currentTime, idVec3 &blendPos, float &blendWeight, bool removeOriginOffset ) const;
 	void						BlendDelta( int fromtime, int totime, idVec3 &blendDelta, float &blendWeight ) const;
@@ -428,7 +443,6 @@ public:
 	const char					*AnimName( void ) const;
 	const char					*AnimFullName( void ) const;
 	float						GetWeight( int currenttime ) const;
-	float						GetFinalWeight( void ) const;
 	void						SetWeight( float newweight, int currenttime, int blendtime );
 	int							NumSyncedAnims( void ) const;
 	bool						SetSyncedAnimWeight( int num, float weight );
@@ -437,8 +451,6 @@ public:
 	bool						FrameHasChanged( int currentTime ) const;
 	int							GetCycleCount( void ) const;
 	void						SetCycleCount( int count );
-	void						SetPlaybackRate( int currentTime, float newRate );
-	float						GetPlaybackRate( void ) const;
 	void						SetStartTime( int startTime );
 	int							GetStartTime( void ) const;
 	int							GetEndTime( void ) const;
@@ -447,7 +459,6 @@ public:
 	int							NumFrames( void ) const;
 	int							Length( void ) const;
 	int							PlayLength( void ) const;
-	void						AllowMovement( bool allow );
 	void						AllowFrameCommands( bool allow );
 	const idAnim				*Anim( void ) const;
 	int							AnimNum( void ) const;
@@ -518,6 +529,10 @@ public:
 
 	void						GetJoints( int *numJoints, idJointMat **jointsPtr );
 	int							NumJoints( void ) const;
+	// Code Modification - Deep Cuts: joints that only a cut model has, after those of the skeleton. GetJoints counts
+	// them, NumJoints doesn't; idTearManager::PoseFlaps moves them.
+	void						SetExtraJoints( int num );
+	int							NumExtraJoints( void ) const { return numExtraJoints; }
 	jointHandle_t				GetFirstChild( jointHandle_t jointnum ) const;
 	jointHandle_t				GetFirstChild( const char *name ) const;
 
@@ -549,14 +564,6 @@ public:
 	void						ClearJoint( jointHandle_t jointnum );
 	void						ClearAllJoints( void );
 
-	// Code Modification - Dismemberment: a collapsed joint and all joints below it are shrunk
-	// into the collapsed joint, so the limb they skin disappears and leaves a stump. Applied after
-	// animation, AF pose and joint mods, so it also holds on ragdolls.
-	void						CollapseJoint( jointHandle_t jointnum );
-	void						ClearCollapsedJoints( void );
-	bool						IsJointCollapsed( jointHandle_t jointnum ) const;
-	// End of Code Modification - Dismemberment
-
 	void						InitAFPose( void );
 	void						SetAFPoseJointMod( const jointHandle_t jointNum, const AFJointModType_t mod, const idMat3 &axis, const idVec3 &origin );
 	void						FinishAFPose( int animnum, const idBounds &bounds, const int time );
@@ -583,16 +590,20 @@ public:
 private:
 	void						FreeData( void );
 	void						PushAnims( int channel, int currentTime, int blendTime );
+	void						SmoothPose( idJointQuat *pose, int currentTime );	// Code Modification - Smooth Animations
 
 private:
+	friend class				idCoop;	// Code Modification - Co-op
+
 	const idDeclModelDef *		modelDef;
 	idEntity *					entity;
 
 	idAnimBlend					channels[ ANIM_NumAnimChannels ][ ANIM_MaxAnimsPerChannel ];
 	idList<jointMod_t *>		jointMods;
-	idList<jointHandle_t>		collapsedJoints;	// Code Modification - Dismemberment
+	jointMod_t *				FindOrAddJointMod( jointHandle_t jointnum );
 	int							numJoints;
 	idJointMat *				joints;
+	int							numExtraJoints;		// Code Modification - Deep Cuts
 
 	mutable int					lastTransformTime;		// mutable because the value is updated in CreateFrame
 	mutable bool				stoppedAnimatingUpdate;
@@ -607,6 +618,8 @@ private:
 	idList<idJointQuat>			AFPoseJointFrame;
 	idBounds					AFPoseBounds;
 	int							AFPoseTime;
+
+	idPoseInertia				inertia;			// Code Modification - Smooth Animations: not saved
 };
 
 /*

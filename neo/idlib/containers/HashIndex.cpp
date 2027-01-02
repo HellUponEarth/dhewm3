@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Hash table of indexes into an array you keep yourself:
+
+		for ( i = hash.First( key ); i != -1; i = hash.Next( i ) ) { compare array[i] }
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/containers/HashIndex.h"

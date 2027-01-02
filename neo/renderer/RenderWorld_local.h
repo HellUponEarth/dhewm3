@@ -26,17 +26,34 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderWorldLocal: everything that can be drawn in one level: entities, lights, areas and the portals between them.
+
+	RenderWorld.cpp			adding, changing and removing entities and lights; traces; decals; RenderScene
+	RenderWorld_load.cpp		reads the .proc file dmap made
+	RenderWorld_portals.cpp	which areas and entities can be seen or lit through the doors
+	RenderWorld_demo.cpp		records and plays demos
+
+===============================================================================
+*/
+
 #ifndef __RENDERWORLDLOCAL_H__
 #define __RENDERWORLDLOCAL_H__
 
 #include "idlib/geometry/Winding.h"
 #include "renderer/RenderWorld.h"
+#include "renderer/WallPanels.h"	// Code Modification - Wall Panels
 #include "renderer/tr_local.h"
+#include "renderer/DecalVolumes.h"
+#include "renderer/LevelDecals.h"
 
 class idRenderLightLocal;
 
 // assume any lightDef or entityDef index above this is an internal error
-const int LUDICROUS_INDEX	= 10000;
+// Code Modification - Wall Panels: was 10000, but the walls of a Hell level alone take that many panels.
+const int LUDICROUS_INDEX	= 100000;
 
 typedef struct portal_s {
 	int						intoArea;		// area this portal leads to
@@ -80,8 +97,26 @@ typedef struct {
 } areaNode_t;
 
 
+#include "renderer/WallHoles.h"	// Code Modification - Wall Holes
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+#include "framework/UsercmdGen.h"	// Code Modification - Late Look
+#include "renderer/MarsSky.h"	// Code Modification - Mars Sky
+#include "renderer/RoomTemperature.h"	// Code Modification - Room Temperature
+
+// Code Modification - Meshes Ahead: how far the search for meshes to copy has come (MeshesAhead.cpp)
+typedef struct {
+	bool			started;		// the player has seen the level
+	int				fromArea;		// the areas around this one, the nearest first
+	idList<int>		areas;
+	int				next;			// index into areas
+	int				doneFrame;		// when all of them had been looked through
+} meshesAhead_t;
+// End of Code Modification - Meshes Ahead
+
 class idRenderWorldLocal : public idRenderWorld {
 public:
+	meshesAhead_t			meshesAhead;	// Code Modification - Meshes Ahead
+
 							idRenderWorldLocal();
 	virtual					~idRenderWorldLocal();
 
@@ -102,7 +137,19 @@ public:
 
 	virtual void			ProjectDecalOntoWorld( const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime );
 	virtual void			ProjectDecal( qhandle_t entityHandle, const idFixedWinding &winding, const idVec3 &projectionOrigin, const bool parallel, const float fadeDepth, const idMaterial *material, const int startTime );
+	// Code Modification - Blood Tracks: startTime
 	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material );
+	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime );	// Code Modification - Blood Tracks
+	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id );	// Code Modification - Blood On Bodies
+	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id );	// Code Modification - Blood On Bodies
+	virtual void			CutWallHole( const wallHole_t &hole );	// Code Modification - Wall Holes
+	virtual idRenderModel *	OwnModel( idRenderModel *model );		// Code Modification - Wall Holes
+	virtual void			SetCharred( qhandle_t entityHandle, const float charred );	// Code Modification - Spreading Fire
+	virtual void			AddArcBurst( const arcBurst_t &burst );	// Code Modification - Electric Arcs
+	// Code Modification - Room Temperature
+	virtual float			Temperature( const idVec3 &point );
+	virtual void			SetAreaTemperature( int areaNum, const float celsius, const char *roomName );
+	// End of Code Modification - Room Temperature
 	virtual void			RemoveDecals( qhandle_t entityHandle );
 
 	virtual void			SetRenderView( const renderView_t *renderView );
@@ -160,12 +207,61 @@ public:
 	idScreenRect *			areaScreenRect;
 
 	doublePortal_t *		doublePortals;
-	int						numInterAreaPortals;
+	int						numInterAreaPortals;	// Code Modification - Wall Holes: those of holes included, they are the last ones
+
+	idWallHoles				wallHoles;			// Code Modification - Wall Holes
+	idMarsSky				marsSky;			// Code Modification - Mars Sky
+	idRoomTemperature		roomTemperature;	// Code Modification - Room Temperature
 
 	idList<idRenderModel *>	localModels;
+	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls
+	struct turningPanel_t { int panel, def; };	// Code Modification - Turning Fans: in wallPanels, in entityDefs
+	idList<turningPanel_t>	turningPanels;
+	void					TurnWallPanels( int time );
+	bool					wallPanelsWanted;	// Code Modification - Wall Panels: r_wallPanels when the level was loaded
 
 	idList<idRenderEntityLocal*>	entityDefs;
 	idList<idRenderLightLocal*>		lightDefs;
+
+	// Code Modification - Uncapped Frame Rate: see FrameInterpolation.cpp
+	typedef struct {
+		renderView_t		prev, cur;			// the camera the game asked for in the last two tics it drew
+		int					prevTic, tic;
+		int					drawnTime;
+		mouseLook_t			prevLook, look;		// Code Modification - Late Look: what the mouse had done in these tics
+	} interpView_t;
+	// Code Modification - Late Look: see FrameInterpolation.cpp
+	typedef struct {
+		bool				on;					// the frame's scenes are turned to where the mouse is now
+		mouseLook_t			tic, now;
+		mouseLook_t			judged;				// CheckFollow: the last tic it looked at
+		float				judgedView[2];		// pitch, yaw
+		float				mouseMoved[2], viewMoved[2];
+		bool				follows[2];			// the game turns the view with the mouse
+		bool				turned;				// the scene being drawn is
+		int					viewID;
+		bool				fromTic;			// ... from where the last tic had them, not from their in-between place
+		idVec3				eyeBefore;			// the held things move with the view from here
+		idVec3				eye;				// to here
+		idMat3				turn;
+		idList<int>			entities;			// what the player holds: the weapon and its lights
+		idList<int>			lights;
+	} lateLook_t;
+	// End of Code Modification - Late Look
+	typedef struct {
+		bool				active;
+		bool				applied;			// the moving definitions hold in-between transforms
+		int					tic;
+		float				fraction;
+		int					pass;
+		int					numViews;			// scenes drawn this frame
+		interpView_t		views[INTERP_MAX_VIEWS];
+		idList<int>			entities;			// definitions that moved in this tic or the one before
+		idList<int>			lights;
+		lateLook_t			look;				// Code Modification - Late Look
+	} frameInterp_t;
+	frameInterp_t			interp;
+	// End of Code Modification - Uncapped Frame Rate
 
 	idBlockAlloc<areaReference_t, 1024> areaReferenceAllocator;
 	idBlockAlloc<idInteraction, 256>	interactionAllocator;
@@ -174,12 +270,17 @@ public:
 	// all light / entity interactions are referenced here for fast lookup without
 	// having to crawl the doubly linked lists.  EnntityDefs are sequential for better
 	// cache access, because the table is accessed by light in idRenderWorldLocal::CreateLightDefInteractions()
-	// Growing this table is time consuming, so we add a pad value to the number
-	// of entityDefs and lightDefs
-	idInteraction **		interactionTable;
-	int						interactionTableWidth;		// entityDefs
-	int						interactionTableHeight;		// lightDefs
+	// Code Modification - Growing Interaction Table: it had a pointer for every light with every entity, 286 MB in Delta 1
+	// with 82,000 of them in use, and was given up when it got too large. Now it is a hash table, a few slots per interaction.
+	idInteraction **		interactionTable;			// chains by idInteraction::tableNext, NULL = not in use
+	int						interactionTableSize;		// a power of two
+	int						interactionTableCount;		// interactions in it
 
+	int						InteractionSlot( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const;
+	idInteraction *			FindInteraction( const idRenderLightLocal *ldef, const idRenderEntityLocal *edef ) const;
+	void					AddToInteractionTable( idInteraction *inter );
+	void					RemoveFromInteractionTable( idInteraction *inter );
+	// End of Code Modification - Growing Interaction Table
 
 	bool					generateAllInteractionsCalled;
 
@@ -209,6 +310,10 @@ public:
 	void					FlowViewThroughPortals( const idVec3 origin, int numPlanes, const idPlane *planes );
 	void					FloodLightThroughArea_r( idRenderLightLocal *light, int areaNum, const struct portalStack_s *ps );
 	void					FlowLightThroughPortals( idRenderLightLocal *light );
+	// Code Modification - Light Reach
+	bool					FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const struct portalStack_s *ps, int &steps, uint64_t &areas ) const;
+	uint64_t				LightReachAreas( const idRenderLightLocal *light, float radius ) const;
+	// End of Code Modification - Light Reach
 	areaNumRef_t *			FloodFrustumAreas_r( const idFrustum &frustum, const int areaNum, const idBounds &bounds, areaNumRef_t *areas );
 	areaNumRef_t *			FloodFrustumAreas( const idFrustum &frustum, areaNumRef_t *areas );
 	bool					CullEntityByPortals( const idRenderEntityLocal *entity, const struct portalStack_s *ps );
@@ -219,6 +324,9 @@ public:
 	void					BuildConnectedAreas_r( int areaNum );
 	void					BuildConnectedAreas( void );
 	void					FindViewLightsAndEntities( void );
+	void					AddGlassReflections( void );	// Code Modification - Glass Reflections
+	void					AddMeshesAhead( void );		// Code Modification - Meshes Ahead
+	void					ClearMeshesAhead( void );	// Code Modification - Meshes Ahead
 
 	int						NumPortals( void ) const;
 	qhandle_t				FindPortal( const idBounds &b ) const;
@@ -227,7 +335,6 @@ public:
 	bool					AreasAreConnected( int areaNum1, int areaNum2, portalConnection_t connection );
 	void					FloodConnectedAreas( portalArea_t *area, int portalAttributeIndex );
 	idScreenRect &			GetAreaScreenRect( int areaNum ) const { return areaScreenRect[areaNum]; }
-	void					ShowPortals();
 
 	//--------------------------
 	// RenderWorld_demo.cpp
@@ -250,7 +357,25 @@ public:
 	//--------------------------
 	// RenderWorld.cpp
 
-	void					ResizeInteractionTable();
+	void					ResizeInteractionTable( int size );
+
+	// Code Modification - Joined Decals: the wet decals on the world, so a spot that is hit again and again
+	// doesn't collect an unlimited stack of them (r_decalMaxOverlap)
+	typedef struct {
+		int						id;
+		int						startTime;
+		int						endTime;
+		idVec3					origin;
+		idVec3					normal;
+		float					radius;
+	} joinedDecal_t;
+	idList<joinedDecal_t>	joinedDecals;
+	int						lastDecalId;
+
+	idDecalVolumes			decalVolumes;	// Code Modification - Decal Volumes
+	idLevelDecals			levelDecals;	// Code Modification - Decal Volumes
+	int						NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId );
+	// End of Code Modification - Joined Decals
 
 	void					AddEntityRefToArea( idRenderEntityLocal *def, portalArea_t *area );
 	void					AddLightRefToArea( idRenderLightLocal *light, portalArea_t *area );
@@ -259,7 +384,6 @@ public:
 
 	void					BoundsInAreas_r( int nodeNum, const idBounds &bounds, int *areas, int *numAreas, int maxAreas ) const;
 
-	float					DrawTextLength( const char *text, float scale, int len = 0 );
 
 	void					FreeInteractions();
 
@@ -270,6 +394,12 @@ public:
 	//-------------------------------
 	// tr_light.c
 	void					CreateLightDefInteractions( idRenderLightLocal *ldef );
+	areaNumRef_t *			AllocAreaNumRef( void );	// Code Modification - View Jobs
+	// Code Modification - View Jobs: the two halves of it. The first only looks, any thread may call it.
+	bool					CollectLightEntities( const idRenderLightLocal *ldef, idList<idRenderEntityLocal *> &entities, idList<idRenderEntityLocal *> &touched ) const;
+	void					CreateLightEntityInteractions( idRenderLightLocal *ldef, const idList<idRenderEntityLocal *> &entities, const idList<idRenderEntityLocal *> &touched );
+	void					CreateLightEntityInteraction( idRenderLightLocal *ldef, idRenderEntityLocal *edef );
+	// End of Code Modification - View Jobs
 };
 
 #endif /* !__RENDERWORLDLOCAL_H__ */

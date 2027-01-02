@@ -26,11 +26,26 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Player: how the player walks, jumps, swims, climbs and falls. Runs the same on client and server, so a change
+	here has to give the same result for the same input.
+
+	Order of a frame:		MovePlayer
+	Speed and feel:			Accelerate, Friction, WalkMove, AirMove; the numbers are the PM_ constants
+	Walls and steps:		SlideMove
+	Jump, crouch, ladder:	CheckJump, CheckDuck, CheckLadder
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
 
 #include "physics/Physics_Player.h"
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
 CLASS_DECLARATION( idPhysics_Actor, idPhysics_Player )
 END_CLASS
@@ -122,7 +137,6 @@ Handles user intended acceleration
 ==============
 */
 void idPhysics_Player::Accelerate( const idVec3 &wishdir, const float wishspeed, const float accel ) {
-#if 1
 	// q2 style
 	float addspeed, accelspeed, currentspeed;
 
@@ -137,25 +151,29 @@ void idPhysics_Player::Accelerate( const idVec3 &wishdir, const float wishspeed,
 	}
 
 	current.velocity += accelspeed * wishdir;
-#else
-	// proper way (avoids strafe jump maxspeed bug), but feels bad
-	idVec3		wishVelocity;
-	idVec3		pushDir;
-	float		pushLen;
-	float		canPush;
+}
 
-	wishVelocity = wishdir * wishspeed;
-	pushDir = wishVelocity - current.velocity;
-	pushLen = pushDir.Normalize();
+// Code Modification - Player Movement
+/*
+==============
+idPhysics_Player::LimitSpeedGain
 
-	canPush = accel * frametime * wishspeed;
-	if (canPush > pushLen) {
-		canPush = pushLen;
+	Gives the player weight: only a part of what one move adds to the speed is kept. A lower PM_ACCELERATE can't
+	do this: it has to win against the friction, and crouching at 80 would never get up to speed. Braking and
+	the first half of a turn lose speed, so they stay as quick as they were.
+==============
+*/
+void idPhysics_Player::LimitSpeedGain( const idVec3 &before ) {
+	if ( ( current.movementFlags & PMF_DUCKED ) || current.velocity.LengthSqr() <= before.LengthSqr() ) {
+		return;
 	}
 
-	current.velocity += canPush * pushDir;
-#endif
+	const float gain = before.LengthSqr() < Square( sprintFrom - 1.0f ) ? startGain : sprintGain;
+	if ( gain < 1.0f ) {
+		current.velocity = before + ( current.velocity - before ) * gain;
+	}
 }
+// End of Code Modification - Player Movement
 
 /*
 ==================
@@ -293,7 +311,8 @@ bool idPhysics_Player::SlideMove( bool gravity, bool stepUp, bool stepDown, bool
 
 			if ( totalMass > 0.0f ) {
 				// decrease velocity based on the total mass of the objects being pushed ?
-				current.velocity *= 1.0f - idMath::ClampFloat( 0.0f, 1000.0f, totalMass - 20.0f ) * ( 1.0f / 950.0f );
+				const float keep = 1.0f - idMath::ClampFloat( 0.0f, 1000.0f, totalMass - 20.0f ) * ( 1.0f / 950.0f );
+				current.velocity *= keep > 0.0f ? gameLocal.StepFactor( keep ) : keep;	// Code Modification - Game Steps: per 60 Hz tic
 				pushed = true;
 			}
 
@@ -670,6 +689,8 @@ void idPhysics_Player::WalkMove( void ) {
 		return;
 	}
 
+	const idVec3 before = current.velocity;	// Code Modification - Player Movement
+
 	idPhysics_Player::Friction();
 
 	scale = idPhysics_Player::CmdScale( command );
@@ -710,6 +731,11 @@ void idPhysics_Player::WalkMove( void ) {
 	}
 
 	idPhysics_Player::Accelerate( wishdir, wishspeed, accelerate );
+
+	// Code Modification - Player Movement: ice and knock back have their own, slower acceleration already
+	if ( accelerate == PM_ACCELERATE ) {
+		idPhysics_Player::LimitSpeedGain( before );
+	}
 
 	if ( ( groundMaterial && groundMaterial->GetSurfaceFlags() & SURF_SLICK ) || current.movementFlags & PMF_TIME_KNOCKBACK ) {
 		current.velocity += gravityVector * frametime;
@@ -1057,7 +1083,15 @@ void idPhysics_Player::CheckGround( void ) {
 		impactInfo_t info;
 		groundEntityPtr.GetEntity()->GetImpactInfo( self, groundTrace.c.id, groundTrace.c.point, &info );
 		if ( info.invMass != 0.0f ) {
-			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity / ( info.invMass * 10.0f ) );
+			// Code Modification - Game Steps: ticScale
+			// Code Modification - Jolt Physics: a tenth of the speed whatever it weighs made a crate of 15,000 kg rock
+			// under a jumping player, and its rim threw them off. Jolt gets no more than the player's own momentum
+			float pushMass = 1.0f / ( info.invMass * 10.0f );
+			if ( idJoltWorld::IsSimulated( groundEntityPtr.GetEntity() ) ) {
+				pushMass = Min( pushMass, mass );
+			}
+			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, current.velocity * ( pushMass * gameLocal.ticScale ) );
+			// End of Code Modification - Jolt Physics
 		}
 	}
 }
@@ -1438,15 +1472,6 @@ waterLevel_t idPhysics_Player::GetWaterLevel( void ) const {
 
 /*
 ================
-idPhysics_Player::GetWaterType
-================
-*/
-int idPhysics_Player::GetWaterType( void ) const {
-	return waterType;
-}
-
-/*
-================
 idPhysics_Player::HasJumped
 ================
 */
@@ -1503,6 +1528,7 @@ idPhysics_Player::idPhysics_Player( void ) {
 	saved = current;
 	walkSpeed = 0;
 	crouchSpeed = 0;
+	SetSpeedGain( 0.0f, 1.0f, 1.0f );	// Code Modification - Player Movement
 	maxStepHeight = 0;
 	maxJumpHeight = 0;
 	memset( &command, 0, sizeof( command ) );
@@ -1661,6 +1687,21 @@ void idPhysics_Player::SetSpeed( const float newWalkSpeed, const float newCrouch
 	walkSpeed = newWalkSpeed;
 	crouchSpeed = newCrouchSpeed;
 }
+
+// Code Modification - Player Movement
+/*
+================
+idPhysics_Player::SetSpeedGain
+
+	How fast the player picks up speed on the ground, up to normalSpeed and beyond it. 1 = original.
+================
+*/
+void idPhysics_Player::SetSpeedGain( const float normalSpeed, const float start, const float sprint ) {
+	sprintFrom = normalSpeed;
+	startGain = start;
+	sprintGain = sprint;
+}
+// End of Code Modification - Player Movement
 
 /*
 ================

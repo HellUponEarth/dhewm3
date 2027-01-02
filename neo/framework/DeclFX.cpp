@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	fx blocks: a list of timed actions (light, particle, model, sound, decal, shake). This parses them, game/Fx.cpp
+	plays them. New action: add it to the enum in DeclFX.h, to ParseSingleFXAction and to idEntityFx.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Vector.h"
 #include "framework/Common.h"
@@ -420,16 +429,7 @@ bool idDeclFX::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "bindto" ) ) {
 			src.ReadToken( &token );
 			joint = token;

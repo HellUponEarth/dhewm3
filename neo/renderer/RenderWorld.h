@@ -91,6 +91,11 @@ const int MAX_RENDERENTITY_GUI		= 3;
 typedef bool(*deferredEntityCallback_t)( renderEntity_s *, const renderView_s * );
 
 
+// Code Modification - Horror Director: for allowSurfaceInViewID and allowLightInViewID. No view shows the entity or
+// light directly, only mirrors and reflective glass do: somebody in the reflection who isn't in the room.
+const int ONLY_IN_MIRRORS = -1;
+// End of Code Modification - Horror Director
+
 typedef struct renderEntity_s {
 	idRenderModel *			hModel;				// this can only be null if callback is set
 
@@ -124,7 +129,7 @@ typedef struct renderEntity_s {
 
 	// if non-zero, the surface and shadow (if it casts one)
 	// will only show up in the specific view, ie: player weapons
-	int						allowSurfaceInViewID;
+	int						allowSurfaceInViewID;		// or ONLY_IN_MIRRORS
 
 	// positioning
 	// axis rotation vectors must be unit length for many
@@ -190,7 +195,7 @@ typedef struct renderLight_s {
 
 	// if non-zero, the light will only show up in the specific view
 	// which can allow player gun gui lights and such to not effect everyone
-	int						allowLightInViewID;
+	int						allowLightInViewID;			// or ONLY_IN_MIRRORS
 
 	// I am sticking the four bools together so there are no unused gaps in
 	// the padded structure, which could confuse the memcmp that checks for redundant
@@ -315,6 +320,55 @@ typedef enum {
 } portalConnection_t;
 
 
+// Code Modification - Wall Holes
+const int WALL_BEND_POINTS = 17;		// along each side of a dent
+const float WALL_THROAT = 0.6f;			// how narrow a hole is at its narrowest, a part of its radius
+const float WALL_THROAT_DEPTH = 0.3f;	// and where that is, a part of its depth
+
+// What a shot or an explosion does to a wall: metal bends first, and then there may be a hole
+typedef struct {
+	idVec3				origin;			// on the surface of the wall
+	idVec3				dir;			// into the wall
+	float				depth;			// with backRadius the thickness of the wall
+	float				radius;			// 0 = no hole
+	float				backRadius;		// on the far side, 0 = a crater that doesn't go through
+	int					seed;			// the same seed gives the same ragged shape
+	const idMaterial *	lining;			// the inside
+	bool				torn;			// sheet metal with its edges folded back, not something that crumbles
+	float				bend;			// how deep the wall is pressed in, 0 = not at all
+	idVec3				bendMiddle;		// of the rectangle that moves, on the surface of the wall
+	float				bendSize[2];	// half its sides, along the two normal vectors of dir
+	float				bendFall;		// what lies this deep in the wall doesn't move any more, 0 = both sides of the wall do
+	float				bendFront;		// the same in front of it, for something that isn't flat. 0 = all that sticks out of the wall moves along
+	int					bendTurn;		// quarters of a turn that the shape is laid on with
+	const idVec3 *		bendShape;		// WALL_BEND_POINTS squared moves, left and down and into the wall, 1 at the deepest
+	bool				atOnce;			// out of a savegame: everything is there in the first picture, however long it takes
+	idRenderModel *		model;			// NULL = the level, otherwise one of idRenderWorld::OwnModel(). All of the above is in its space then
+} wallHole_t;
+// End of Code Modification - Wall Holes
+
+// Code Modification - Electric Arcs: what idRenderWorld::AddArcBurst() shows. Forked arcs jump from origin to the surfaces
+// within reach and strike again and again for the duration, each stroke a new shape and a flash of light with shadows;
+// between the strokes it is dark. Sparks that split in flight can leave with the first stroke.
+typedef struct arcBurst_s {
+	idVec3					origin;				// a little off the surface, not in it
+	idVec3					dir;				// away from the surface, or the way a cable end points
+	idVec3					color;				// of the arcs and their light
+	idVec3					sparkColor;			// more blue than red: electric sparks, else white hot metal that cools to orange
+	float					reach;				// how far the arcs jump (units)
+	float					light;				// of the flash: 1 = as a sparking panel of the level, 0 = none
+	float					sparkSpeed;			// units per second, 0 = as the level's sparks
+	int						numArcs;			// 1 to 4, 0 = sparks only
+	int						numSparks;
+	int						startTime;			// game time (ms)
+	int						duration;			// ms
+	bool					crawl;				// the arcs run over the surface around origin instead of jumping off it
+} arcBurst_t;
+// End of Code Modification - Electric Arcs
+
+// Code Modification - Room Temperature: idRenderWorld::SetAreaTemperature()
+const float ROOM_TEMPERATURE_BY_NAME = -1000.0f;
+
 class idRenderWorld {
 public:
 	virtual					~idRenderWorld() {};
@@ -359,6 +413,11 @@ public:
 
 	// Creates overlays on dynamic models.
 	virtual void			ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) = 0;
+	// Code Modification - Blood Tracks: with a start time, see ProjectDryingOverlay()
+	void					ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
+								ProjectDryingOverlay( entityHandle, localTextureAxis, material, startTime );
+							}
+	// End of Code Modification - Blood Tracks
 
 	// Removes all decals and overlays from the given entity def.
 	virtual void			RemoveDecals( qhandle_t entityHandle ) = 0;
@@ -479,6 +538,57 @@ public:
 	// Appended last so the Doom 3 vtable order is unchanged.
 	virtual bool			AreaHasSky( int areaNum ) const = 0;
 	// End of Code Modification - Quake 4 Portal Sky
+
+	// Code Modification - Blood Tracks: startTime lets a decalInfo dry the blood on the player's gun. 0 = it stays.
+	// Not an argument of ProjectOverlay: a game library that was built for dhewm3 would leave it undefined.
+	virtual void			ProjectDryingOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) = 0;
+	// End of Code Modification - Blood Tracks
+
+	// Code Modification - Blood On Bodies
+	typedef enum {
+		SKIN_PICTURE,		// the material's own
+		SKIN_SOAKED,		// blood in the cloth: a soft oval as large as the axes say, the weave stays visible
+		SKIN_BEAD,			// a glossy drop, t down
+		SKIN_PATCH			// SKIN_SOAKED with an uneven outline, for the large patch around a wound
+	} skinShape_t;
+	// An overlay for the skin around one point only, where the game has traced already.
+	// ProjectOverlay goes through the whole body and stains the back as well. Point, normal (out of the body) and axes are in
+	// the entity's space. id: not 0 = takes the place of the one that had this id before, for blood that runs.
+	// Appended last so the vtable order is unchanged.
+	virtual void			ProjectSkinOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const idVec3 &localPoint, const idVec3 &localNormal, const int joint, const int shape, const int id ) = 0;
+	// A pool of blood on the floor of the level. Calling it again with the same id and a larger radius makes it spread.
+	// Returns false when the renderer can't do that ( r_decalVolumes 0 ).
+	virtual bool			ProjectPool( const idVec3 &origin, const idVec3 &normal, const float radius, const float depth, const idMaterial *material, const int startTime, const int id ) = 0;
+	// End of Code Modification - Blood On Bodies
+
+	// Code Modification - Wall Holes: cuts the walls of the level and what is modelled on them, see renderer/WallHoles.h.
+	// Only the picture: collision stays as it is. The holes are gone when the level starts again, a savegame has to keep them.
+	// Appended last so the vtable order is unchanged.
+	virtual void			CutWallHole( const wallHole_t &hole ) = 0;
+	// Entities share their models. This is a copy for one that gets dents, or the model itself if it is a copy already, and NULL if
+	// it can't have any. It belongs to the world, lasts as long as the level, and has the name of the shared one, for savegames.
+	virtual idRenderModel *	OwnModel( idRenderModel *model ) = 0;
+	// End of Code Modification - Wall Holes
+
+	// Code Modification - Spreading Fire: how much of an entity is burnt black, 0 to 1. It stays with the entity until it is freed.
+	// Not a member of renderEntity_t: game libraries of other games have their own copy of that.
+	// Appended last so the vtable order is unchanged.
+	virtual void			SetCharred( qhandle_t entityHandle, const float charred ) = 0;
+	// End of Code Modification - Spreading Fire
+
+	// Code Modification - Electric Arcs: a discharge at a place of the level, see arcBurst_t. Only the picture and its light:
+	// it hurts nobody and makes no sound. Nothing has to be freed and a savegame doesn't keep it.
+	// Appended last so the vtable order is unchanged.
+	virtual void			AddArcBurst( const arcBurst_t &burst ) = 0;
+	// End of Code Modification - Electric Arcs
+
+	// Code Modification - Room Temperature: degrees Celsius of the air at a point, see renderer/RoomTemperature.h.
+	// 18 where nobody said anything. Appended last so the vtable order is unchanged.
+	virtual float			Temperature( const idVec3 &point ) = 0;
+	// What the map says about a room: the "temperature" of its info_location, or ROOM_TEMPERATURE_BY_NAME to let the
+	// engine guess from the room's name ("Freezer", "Reactor"). leveltemps.txt still overrules both. Once per level.
+	virtual void			SetAreaTemperature( int areaNum, const float celsius, const char *roomName ) = 0;
+	// End of Code Modification - Room Temperature
 };
 
 #endif /* !__RENDERWORLD_H__ */

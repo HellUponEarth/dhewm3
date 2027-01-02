@@ -73,7 +73,6 @@ public:
 	void					Start( int time );
 	void					Stop( void );
 	const int				Duration( void );
-	const char *			EffectName( void );
 	const char *			Joint( void );
 	const bool				Done();
 

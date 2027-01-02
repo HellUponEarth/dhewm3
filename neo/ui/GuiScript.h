@@ -45,6 +45,7 @@ class idGuiScriptList;
 class idGuiScript {
 	friend class idGuiScriptList;
 	friend class idWindow;
+	friend class idGuiTargets;	// Code Modification - Voice Controls
 
 public:
 	idGuiScript();
@@ -79,6 +80,7 @@ protected:
 
 
 class idGuiScriptList {
+	friend class idGuiTargets;	// Code Modification - Voice Controls
 	idList<idGuiScript*> list;
 public:
 	idGuiScriptList() { list.SetGranularity( 4 ); };

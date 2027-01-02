@@ -1,3 +1,11 @@
+/*
+===============================================================================
+
+	Includes SDL 2 or SDL 3, whichever the build uses.
+
+===============================================================================
+*/
+
 // just a wrapper for #include <SDL.h> to support SDL1.2, SDL2 and SDL3
 
 #ifndef NEO_SYS_SYS_SDL_H_

@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "AFEntity.h"
 #include "IK.h"
 #include "PlayerView.h"
+#include "FaceAnim.h"	// Code Modification - Talking Faces
 
 /*
 ===============================================================================
@@ -163,8 +164,8 @@ public:
 	virtual void			GetViewPos( idVec3 &origin, idMat3 &axis ) const;
 	void					SetFOV( float fov );
 	bool					CheckFOV( const idVec3 &pos ) const;
+	bool					IsOutOfSight( void ) const;	// Code Modification - Drivable Vehicles
 	bool					CanSee( idEntity *ent, bool useFOV ) const;
-	bool					PointVisible( const idVec3 &point ) const;
 	virtual void			GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos );
 
 							// damage
@@ -219,6 +220,9 @@ public:
 
 protected:
 	friend class			idAnimState;
+	friend class			idTearManager;	// Code Modification - Flesh Tearing: heads and attachments go with the part that came off
+	friend class			idBleeding;	// Code Modification - Bleed Damage
+	friend class			idCoop;	// Code Modification - Co-op
 
 	float					fovDot;				// cos( fovDegrees )
 	idVec3					eyeOffset;			// offset of eye relative to physics origin
@@ -272,6 +276,8 @@ protected:
 
 	idList<idAttachInfo>	attachments;
 
+	idFaceAnim				face;		// Code Modification - Talking Faces
+
 #ifdef _D3XP
 	int						damageCap;
 #endif
@@ -286,6 +292,8 @@ protected:
 
 private:
 	void					SyncAnimChannels( int channel, int syncToChannel, int blendFrames );
+	void					BlendWith( idAnimState &state, int channel, const idAnimState &from, int fromChannel );
+	void					BlendIdleChannelsWith( int channel );
 	void					FinishSetup( void );
 	void					SetupHead( void );
 	void					PlayFootStepSound( void );

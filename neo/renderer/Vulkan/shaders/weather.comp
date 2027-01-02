@@ -1,0 +1,259 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 460
+// Dust, grime and rust that no texture has painted (vk_weather.cpp). Runs on the finished G-buffer, after the materials and
+// before the decals, so blood lies on the dust and not under it.
+//
+//	dust	settles on what faces up: tops of pipes, ledges, crates, floors along the walls
+//	grime	gathers where two surfaces meet, in the crevices a texture's occlusion map knows, and runs down walls in streaks
+//	rust	eats bare metal in patches, first where grime keeps it damp
+//
+// Everything is a function of where the pixel is in the level (or on its model, for things that move), so it stays put when
+// the camera moves. Only the search for corners looks at the screen: the view distances at a few points around the pixel.
+// To change the look, start in Weather(); to change what gets how much, in VK_Weather_MaterialAmounts (vk_weather.cpp).
+#extension GL_GOOGLE_include_directive : require
+#include "weather_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
+layout( set = 0, binding = 385, rg16 ) uniform readonly image2D gNormal;
+layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
+layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;
+layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform image2D gEmissive;
+layout( set = 2, binding = 424, r8 ) uniform readonly image2D cornerImage;	// weather_corners.comp
+
+/*
+====================
+LatticeValue
+
+	A random number for a corner of the unit grid. The three primes are those of Teschner et al., "Optimized Spatial
+	Hashing for Collision Detection of Deformable Objects" (2003).
+====================
+*/
+float LatticeValue( ivec3 c ) {
+	return float( PcgHash( uint( c.x ) * 73856093u ^ uint( c.y ) * 19349663u ^ uint( c.z ) * 83492791u ) >> 8u ) * ( 1.0 / 16777216.0 );
+}
+
+/*
+====================
+Noise
+
+	Smooth value noise, 0 to 1, one feature per unit
+====================
+*/
+float Noise( vec3 p ) {
+	vec3 cell = floor( p );
+	ivec3 i = ivec3( cell );
+	vec3 f = p - cell;
+	f = f * f * ( 3.0 - 2.0 * f );
+	vec4 lower = vec4( LatticeValue( i ), LatticeValue( i + ivec3( 1, 0, 0 ) ), LatticeValue( i + ivec3( 0, 1, 0 ) ), LatticeValue( i + ivec3( 1, 1, 0 ) ) );
+	vec4 upper = vec4( LatticeValue( i + ivec3( 0, 0, 1 ) ), LatticeValue( i + ivec3( 1, 0, 1 ) ), LatticeValue( i + ivec3( 0, 1, 1 ) ), LatticeValue( i + ivec3( 1, 1, 1 ) ) );
+	vec4 z = mix( lower, upper, f.z );
+	vec2 y = mix( z.xy, z.zw, f.y );
+	return mix( y.x, y.y, f.x );
+}
+
+/*
+====================
+FilteredNoise
+
+	Noise with features of the given size in world units. Where a pixel covers more than half a feature the noise could only
+	flicker, so it fades to its mean.
+====================
+*/
+float FilteredNoise( vec3 p, float size, float pixelSize ) {
+	float keep = 1.0 - smoothstep( 0.25, 0.5, pixelSize / size );
+	return keep > 0.0 ? mix( 0.5, Noise( p / size ), keep ) : 0.5;
+}
+
+/*
+====================
+Corner
+
+	0 on open surfaces, towards 1 where another surface stands up from this one (weather_corners.comp): the mean of the 2 x 2
+	texels around the pixel, each of which looked at other points. A texel of another surface, much nearer or farther, says
+	nothing about this one.
+====================
+*/
+float Corner( ivec2 pixel, float w ) {
+	if ( parms.corners.x <= 0.0 ) {
+		return 0.0;
+	}
+	ivec2 base = ( pixel - 1 ) >> 1;	// CORNER_STEP is 2
+	ivec2 last = ( ivec2( view.renderSize.xy ) - 1 ) / CORNER_STEP;
+	float sum = 0.0, weight = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 texel = clamp( base + ivec2( i & 1, i >> 1 ), ivec2( 0 ), last );
+		float near = 1.0 / ( 1.0 + 40.0 * abs( imageLoad( gViewDepth, texel * CORNER_STEP ).r - w ) / w );
+		float k = near * near + 1.0e-5;
+		sum += k * imageLoad( cornerImage, texel ).r;
+		weight += k;
+	}
+	return sum / weight;
+}
+
+/*
+====================
+ModelPosition
+
+	Where the pixel is on its model. The level's own geometry is its own model; anything else may move, and the dirt has to
+	move with it. Copies of a model get the patches in different places.
+====================
+*/
+vec3 ModelPosition( uint instance, vec3 world ) {
+	if ( ( instances[instance].flags & INSTANCE_LEVEL ) != 0u ) {
+		return world;
+	}
+	vec4 r0 = instances[instance].model[0], r1 = instances[instance].model[1], r2 = instances[instance].model[2];
+	mat3 toWorld = transpose( mat3( r0.xyz, r1.xyz, r2.xyz ) );
+	if ( abs( determinant( toWorld ) ) < 1.0e-8 ) {
+		return world;
+	}
+	vec3 local = inverse( toWorld ) * ( world - vec3( r0.w, r1.w, r2.w ) );
+	uint h = PcgHash( instances[instance].persistentId );
+	return local + vec3( h & 1023u, ( h >> 10u ) & 1023u, ( h >> 20u ) & 1023u );
+}
+
+// what Weather() works out for a pixel
+struct Amounts {
+	float	dust;
+	float	grime;
+	float	rust;
+	float	fine;	// the small noise, for the variation within a patch
+};
+
+/*
+====================
+Weather
+
+	amount: dust, grime and rust the material takes at most (0 to 1)
+	q: position on the model, face: the geometry's normal, bumped: the normal map's, both in the world
+	corner: Corner(), crevice: 1 - the texture's occlusion, metal: how much of the pixel is bare metal
+====================
+*/
+Amounts Weather( vec3 amount, vec3 q, vec3 face, vec3 bumped, float corner, float crevice, float metal, float pixelSize ) {
+	// turned, so the grid of the noise doesn't line up with the tiles of a floor
+	vec3 turned = vec3( dot( q, vec3( 0.60, 0.64, 0.48 ) ), dot( q, vec3( -0.80, 0.48, 0.36 ) ), dot( q, vec3( 0.0, -0.60, 0.80 ) ) );
+	float large = Noise( turned * ( 1.0 / 90.0 ) );
+	float medium = FilteredNoise( turned + 31.7, 13.0, pixelSize );
+	float fine = 0.6 * FilteredNoise( turned + 77.1, 3.1, pixelSize ) + 0.4 * FilteredNoise( turned.zxy + 12.9, 1.3, pixelSize );
+	float patches = 0.55 * large + 0.33 * medium + 0.12 * fine;
+
+	// streaks down walls: narrow across the wall, long along the fall
+	float wall = 1.0 - smoothstep( 0.3, 0.6, abs( face.z ) );
+	float streak = 0.0;
+	if ( wall > 0.0 ) {
+		vec2 side = face.xy * inversesqrt( max( dot( face.xy, face.xy ), 1.0e-8 ) );
+		float along = dot( q.xy, vec2( -side.y, side.x ) );
+		float column = FilteredNoise( vec3( along, q.z * 0.04, 3.3 ), 2.6, pixelSize );
+		float runs = Noise( vec3( along * ( 1.0 / 23.0 ), q.z * ( 1.0 / 70.0 ), 9.1 ) );
+		streak = wall * smoothstep( 0.55, 0.95, column ) * smoothstep( 0.5, 0.8, runs );
+	}
+
+	Amounts a;
+	a.fine = fine;
+
+	// the bumps of the normal map catch a little too, so ridges and bolts get dusty tops
+	float up = mix( face.z, bumped.z, 0.35 );
+	float settled = smoothstep( 0.45, 0.9, up );
+	float lying = settled * ( 0.3 + 0.7 * smoothstep( 0.3, 0.62, patches ) );
+	// swept into the corners, also where it is too steep to lie in the open
+	float swept = corner * smoothstep( 0.0, 0.45, up );
+	a.dust = amount.x * clamp( max( lying, swept ) * ( 0.8 + 0.2 * fine ), 0.0, 1.0 );
+
+	// Both start above a threshold. A level full of pipes and panels gives nearly every wall a faint corner term, and a remade
+	// occlusion map is a little grey all over; without the thresholds a film of grime lies over whole rooms and darkens them.
+	float cornered = smoothstep( 0.1, 0.7, corner );
+	float creviced = 0.6 * smoothstep( 0.35, 0.8, crevice );
+	float gathered = max( cornered, creviced ) * ( 0.6 + 0.4 * medium );
+	a.grime = amount.y * clamp( gathered + 0.3 * streak, 0.0, 1.0 );
+
+	// more of the metal goes as the amount rises; damp corners and crevices go first
+	float eaten = patches + 0.3 * corner + 0.2 * crevice + 0.25 * streak;
+	float level = mix( 0.95, 0.42, amount.z );
+	a.rust = amount.z > 0.0 ? metal * smoothstep( level, level + 0.1, eaten ) : 0.0;
+	return a;
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( !OnScreen( pixel ) ) {
+		return;
+	}
+	uint id = texelFetch( ids, pixel, 0 ).r;
+	if ( !IsWeathered( id ) ) {
+		return;
+	}
+	uint instance = clusters[id >> VIS_TRI_BITS].instance;
+	uint packed = surfaces[instance].weather;
+	vec4 params = imageLoad( gParams, pixel );
+	uint model = uint( params.g * 255.0 + 0.5 );
+	bool pbr = model == SHADING_PBR || ( model >= SHADING_BRUSHED && model <= SHADING_CLOTH );
+	// skin (params.b) stays clean, and so does every model this pass doesn't know
+	if ( ( model != SHADING_DOOM && !pbr ) || params.b > 0.0 ) {
+		return;
+	}
+	vec3 amount = vec3( packed & 1023u, ( packed >> 10u ) & 1023u, ( packed >> 20u ) & 1023u ) * ( 1.0 / 1023.0 );
+	vec4 albedo = imageLoad( gAlbedo, pixel );
+	vec4 specular = imageLoad( gSpecular, pixel );
+	// what glows is a lamp or a screen: nothing settles on the part that is lit
+	vec3 glow = vec3( 0.0 );
+	if ( ( surfaces[instance].flags & SURFACE_EMISSIVE ) != 0u || parms.dustColor.a != 0.0 ) {
+		glow = imageLoad( gEmissive, pixel ).rgb;
+		amount *= 1.0 - smoothstep( 0.03, 0.25, max( glow.r, max( glow.g, glow.b ) ) );
+	}
+
+	float w = imageLoad( gViewDepth, pixel ).r;
+	vec3 p = PixelPosition( pixel );
+	vec3 eye = PositionAt( vec2( 0.0 ), 0.0 );
+	vec3 bumped = DecodeNormal( imageLoad( gNormal, pixel ).xy );
+	vec3 face = FaceNormal( pixel, p, w, eye - p, bumped );
+	float pixelSize = w / parms.corners.y;
+
+	// Doom 3's materials only have a specular map to tell bare metal from paint
+	float metal = pbr ? params.r : smoothstep( 0.12, 0.45, max( specular.r, max( specular.g, specular.b ) ) );
+	Amounts a = Weather( amount, ModelPosition( instance, p ), face, bumped, Corner( pixel, w ), 1.0 - albedo.a, metal, pixelSize );
+	if ( a.dust + a.grime + a.rust <= 0.002 ) {
+		return;
+	}
+
+	float roughness = specular.a, metalness = params.r;
+	// rust is no metal any more: a rough, dark orange crust
+	vec3 rustColor = mix( vec3( 0.30, 0.13, 0.06 ), vec3( 0.15, 0.07, 0.04 ), a.fine );
+	float rusted = 0.92 * a.rust;
+	albedo.rgb = mix( albedo.rgb, rustColor, rusted );
+	roughness = mix( roughness, 0.85, rusted );
+	metalness *= 1.0 - rusted;
+	// grime is a dark, greasy film that the surface still shows through
+	albedo.rgb *= mix( vec3( 1.0 ), vec3( 0.34, 0.29, 0.24 ), a.grime );
+	roughness = mix( roughness, 0.9, 0.7 * a.grime );
+	metalness *= 1.0 - 0.5 * a.grime;
+	// dust lies on top of both and hides what is below
+	float dusted = 0.7 * a.dust;
+	albedo.rgb = mix( albedo.rgb, parms.dustColor.rgb, dusted );
+	roughness = mix( roughness, 0.95, dusted );
+	metalness *= 1.0 - dusted;
+
+	// how much of the surface's own shine is gone
+	float cover = 1.0 - ( 1.0 - rusted ) * ( 1.0 - 0.7 * a.grime ) * ( 1.0 - dusted );
+	if ( model == SHADING_BRUSHED ) {
+		specular.b *= 1.0 - cover;
+	} else if ( model == SHADING_LACQUER ) {
+		specular.r *= 1.0 - cover;
+		specular.g = mix( specular.g, 1.0, cover );
+	} else if ( model == SHADING_CLOTH ) {
+		specular.b *= 1.0 - cover;
+	} else {
+		specular.rgb *= 1.0 - 0.9 * cover;
+	}
+	specular.a = roughness;
+	params.r = metalness;
+
+	imageStore( gAlbedo, pixel, albedo );
+	imageStore( gSpecular, pixel, specular );
+	imageStore( gParams, pixel, params );
+	if ( parms.dustColor.a != 0.0 ) {
+		imageStore( gEmissive, pixel, vec4( glow + 0.5 * vec3( a.rust, a.dust, a.grime ), 0.0 ) );
+	}
+}

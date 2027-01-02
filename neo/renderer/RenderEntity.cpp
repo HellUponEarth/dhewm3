@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderEntityLocal and idRenderLightLocal, the renderer's own record of a model or light in the world. The game only
+	holds their number, see idRenderWorldLocal::AddEntityDef.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"
@@ -42,10 +51,28 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	dynamicModelFrameCount	= 0;
 	cachedDynamicModel		= NULL;
 	jointsHash				= 0;	// Code Modification - Unchanged Pose
+	preparedViewCount		= -1;	// Code Modification - Parallel Monsters
 	keptPoseFrame			= -1000;	// Code Modification - Kept Pose Streaming
+	// Code Modification - Monster Crowds
+	poseSlice				= 0;
+	poseInterval			= 0;
+	poseKept				= false;
+	poseSliceModel			= NULL;
+	poseSliceSkin			= NULL;
+	poseSliceShader			= NULL;
+	poseSliceOverlay		= NULL;
+	// End of Code Modification - Monster Crowds
+	// Code Modification - Real Hair
+	hairShown				= true;
+	hairFrame				= -1;
+	// End of Code Modification - Real Hair
+	worldArea				= -1;	// Code Modification - Light Reach
+	wallPanelArea			= -1;	// Code Modification - Wall Panels
+	charred					= 0.0f;	// Code Modification - Spreading Fire
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
 	viewEntity				= NULL;
+	reflectionViewCount		= 0;	// Code Modification - Glass Reflections
 	visibleCount			= 0;
 	decals					= NULL;
 	overlay					= NULL;
@@ -53,6 +80,23 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	firstInteraction		= NULL;
 	lastInteraction			= NULL;
 	needsPortalSky			= false;
+	// Code Modification - Uncapped Frame Rate
+	interpTic				= -1;
+	interpListed			= false;
+	interpApplied			= false;
+	interpPass				= 0;
+	poseJoints[0]			= NULL;
+	poseJoints[1]			= NULL;
+	poseTic[0]				= -1;
+	poseTic[1]				= -1;
+	poseCur					= 0;
+	poseNumJoints			= 0;
+	poseModel				= NULL;
+	poseMoved				= false;
+	poseBlended				= false;
+	poseBlendFrame			= -1;
+	lookListed				= false;	// Code Modification - Late Look
+	// End of Code Modification - Uncapped Frame Rate
 }
 
 void idRenderEntityLocal::FreeRenderEntity() {
@@ -87,6 +131,7 @@ idRenderLightLocal::idRenderLightLocal() {
 	memset( frustumWindings, 0, sizeof( frustumWindings ) );
 
 	lightHasMoved			= false;
+	lastMovedFrameNum		= 0;	// Code Modification - Moving Lights
 	world					= NULL;
 	index					= 0;
 	areaNum					= 0;
@@ -95,14 +140,31 @@ idRenderLightLocal::idRenderLightLocal() {
 	lightShader				= NULL;
 	falloffImage			= NULL;
 	globalLightOrigin		= vec3_zero;
+	// Code Modification - Light Reach
+	reachAreas				= 0;
+	reachRadius				= -1.0f;
+	// End of Code Modification - Light Reach
+	// Code Modification - Lamp Shapes
+	R_Lamps_Clear( lamp );
+	lampKnown				= false;
+	// End of Code Modification - Lamp Shapes
 	frustumTris				= NULL;
 	numShadowFrustums		= 0;
 	viewCount				= 0;
 	viewLight				= NULL;
+	reflectionViewCount		= 0;	// Code Modification - Glass Reflections
 	references				= NULL;
 	foggedPortals			= NULL;
 	firstInteraction		= NULL;
 	lastInteraction			= NULL;
+	// Code Modification - Uncapped Frame Rate
+	interpTic				= -1;
+	interpListed			= false;
+	interpApplied			= false;
+	interpPass				= 0;
+	lookListed				= false;	// Code Modification - Late Look
+	lookTurned				= false;
+	// End of Code Modification - Uncapped Frame Rate
 }
 
 void idRenderLightLocal::FreeRenderLight() {

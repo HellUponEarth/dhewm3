@@ -30,6 +30,10 @@ If you have questions concerning this license or the applicable additional terms
 #define __ASYNCSERVER_H__
 
 #include "framework/UsercmdGen.h"
+// Code Modification - Modern Multiplayer
+#include "framework/async/Introduction.h"
+#include "framework/async/RouterPort.h"
+// End of Code Modification - Modern Multiplayer
 
 /*
 ===============================================================================
@@ -139,7 +143,6 @@ public:
 	void				ExecuteMapChange( void );
 
 	int					GetPort( void ) const;
-	netadr_t			GetBoundAdr( void ) const;
 	bool				IsActive( void ) const { return active; }
 	int					GetDelay( void ) const { return gameTimeResidual; }
 	int					GetOutgoingRate( void ) const;
@@ -177,6 +180,14 @@ public:
 
 	void				PrintLocalServerInfo( void );
 
+	// Code Modification - Modern Multiplayer
+						// the text to send to friends, "" if there is no way in from the internet
+	idStr				GetInvite( void ) const;
+						// one sentence for the player about whether friends can get in
+	idStr				GetReachability( void ) const;
+	const char *		GetIntroCode( void ) const { return introduction.GetCode(); }
+	// End of Code Modification - Modern Multiplayer
+
 private:
 	bool				active;						// true if server is active
 	int					realTime;					// absolute time
@@ -207,6 +218,16 @@ private:
 
 	int					lastAuthTime;				// global for auth server timeout
 
+	// Code Modification - Modern Multiplayer
+	idRouterPort		routerPort;					// a way in through the player's own router
+	idIntroduction		introduction;				// a way in with the help of an introduction server
+	bool				toldReachability;
+	int					infoReplies;				// budget for answers to strangers
+	int					infoReplyTime;
+	void				UpdateReachability( void );
+	bool				MayAnswerStranger( const netadr_t &from );
+	// End of Code Modification - Modern Multiplayer
+
 	// track the max outgoing rate over the last few secs to watch for spikes
 	// dependent on net_serverSnapshotDelay. 50ms, for a 3 seconds backlog -> 60 samples
 	static const int	stats_numsamples = 60;
@@ -224,8 +245,6 @@ private:
 	void				BeginLocalClient( void );
 	void				LocalClientInput( void );
 	void				CheckClientTimeouts( void );
-	void				SendPrintBroadcast( const char *string );
-	void				SendPrintToClient( int clientNum, const char *string );
 	void				SendUserInfoBroadcast( int userInfoNum, const idDict &info, bool sendToAll = false );
 	void				SendUserInfoToClient( int clientNum, int userInfoNum, const idDict &info );
 	void				SendSyncedCvarsBroadcast( const idDict &cvars );

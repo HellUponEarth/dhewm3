@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A level is divided into areas, connected by portals (doors and other narrow places). Only what can be seen through the
+	portals from the area the viewer is in gets drawn.
+
+	What the viewer sees:		FlowViewThroughPortals, FindViewLightsAndEntities
+	Where a light reaches:		FlowLightThroughPortals
+	Closed doors:				SetPortalState, BuildConnectedAreas
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DemoFile.h"
 #include "framework/Session.h"
@@ -154,6 +167,66 @@ bool idRenderWorldLocal::PortalIsFoggedOut( const portal_t *p ) {
 
 /*
 ===================
+R_PortalInStack
+
+True if the flood came through this portal already. It must not enter it again.
+===================
+*/
+static bool R_PortalInStack( const portal_t *p, const portalStack_t *ps ) {
+	for ( ; ps; ps = ps->next ) {
+		if ( ps->p == p ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
+R_ClipToPortalPlanes
+
+False if nothing of the winding is left
+===================
+*/
+static bool R_ClipToPortalPlanes( idFixedWinding &w, const portalStack_t *ps ) {
+	for ( int i = 0; i < ps->numPortalPlanes; i++ ) {
+		if ( !w.ClipInPlace( -ps->portalPlanes[i], 0 ) ) {
+			break;
+		}
+	}
+	return w.GetNumPoints() != 0;
+}
+
+/*
+===================
+R_SetPortalPlanes
+
+Makes a plane through the origin and each edge of the winding, facing in
+===================
+*/
+static void R_SetPortalPlanes( portalStack_t &stack, const idFixedWinding &w, const idVec3 &origin ) {
+	const int numPoints = w.GetNumPoints();
+	const int addPlanes = Min( numPoints, MAX_PORTAL_PLANES );
+
+	stack.numPortalPlanes = 0;
+	for ( int i = 0; i < addPlanes; i++ ) {
+		const idVec3 v1 = origin - w[i].ToVec3();
+		const idVec3 v2 = origin - w[( i + 1 ) % numPoints].ToVec3();
+		idPlane &plane = stack.portalPlanes[stack.numPortalPlanes];
+
+		plane.Normal().Cross( v2, v1 );
+
+		// if it is degenerate, skip the plane
+		if ( plane.Normalize() < 0.01f ) {
+			continue;
+		}
+		plane.FitThroughPoint( origin );
+		stack.numPortalPlanes++;
+	}
+}
+
+/*
+===================
 FloodViewThroughArea_r
 ===================
 */
@@ -162,11 +235,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 	portal_t*		p;
 	float			d;
 	portalArea_t *	area;
-	const portalStack_t	*check;
 	portalStack_t	newStack;
-	int				i, j;
-	idVec3			v1, v2;
-	int				addPlanes;
 	idFixedWinding	w;		// we won't overflow because MAX_PORTAL_PLANES = 20
 
 	area = &portalAreas[ areaNum ];
@@ -195,12 +264,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 
 		// make sure the portal isn't in our stack trace,
 		// which would cause an infinite loop
-		for ( check = ps; check; check = check->next ) {
-			if ( check->p == p ) {
-				break;		// don't recursively enter a stack
-			}
-		}
-		if ( check ) {
+		if ( R_PortalInStack( p, ps ) ) {
 			continue;	// already in stack
 		}
 
@@ -218,12 +282,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 
 		// clip the portal winding to all of the planes
 		w = *p->w;
-		for ( j = 0; j < ps->numPortalPlanes; j++ ) {
-			if ( !w.ClipInPlace( -ps->portalPlanes[j], 0 ) ) {
-				break;
-			}
-		}
-		if ( !w.GetNumPoints() ) {
+		if ( !R_ClipToPortalPlanes( w, ps ) ) {
 			continue;	// portal not visible
 		}
 
@@ -245,32 +304,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 
 		// generate a set of clipping planes that will further restrict
 		// the visible view beyond just the scissor rect
-
-		addPlanes = w.GetNumPoints();
-		if ( addPlanes > MAX_PORTAL_PLANES ) {
-			addPlanes = MAX_PORTAL_PLANES;
-		}
-
-		newStack.numPortalPlanes = 0;
-		for ( i = 0; i < addPlanes; i++ ) {
-			j = i+1;
-			if ( j == w.GetNumPoints() ) {
-				j = 0;
-			}
-
-			v1 = origin - w[i].ToVec3();
-			v2 = origin - w[j].ToVec3();
-
-			newStack.portalPlanes[newStack.numPortalPlanes].Normal().Cross( v2, v1 );
-
-			// if it is degenerate, skip the plane
-			if ( newStack.portalPlanes[newStack.numPortalPlanes].Normalize() < 0.01f ) {
-				continue;
-			}
-			newStack.portalPlanes[newStack.numPortalPlanes].FitThroughPoint( origin );
-
-			newStack.numPortalPlanes++;
-		}
+		R_SetPortalPlanes( newStack, w, origin );
 
 		// the last stack plane is the portal plane
 		newStack.portalPlanes[newStack.numPortalPlanes] = p->plane;
@@ -338,17 +372,18 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 	portal_t*		p;
 	float			d;
 	portalArea_t *	area;
-	const portalStack_t	*check, *firstPortalStack = NULL;
+	const portalStack_t	*firstPortalStack;
 	portalStack_t	newStack;
-	int				i, j;
-	idVec3			v1, v2;
-	int				addPlanes;
 	idFixedWinding	w;		// we won't overflow because MAX_PORTAL_PLANES = 20
 
 	area = &portalAreas[ areaNum ];
 
 	// add an areaRef
 	AddLightRefToArea( light, area );
+
+	// the first one has the planes of the light itself
+	for ( firstPortalStack = ps; firstPortalStack->next; firstPortalStack = firstPortalStack->next ) {
+	}
 
 	// go through all the portals
 	for ( p = area->portals; p; p = p->next ) {
@@ -360,13 +395,7 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 
 		// make sure the portal isn't in our stack trace,
 		// which would cause an infinite loop
-		for ( check = ps; check; check = check->next ) {
-			firstPortalStack = check;
-			if ( check->p == p ) {
-				break;		// don't recursively enter a stack
-			}
-		}
-		if ( check ) {
+		if ( R_PortalInStack( p, ps ) ) {
 			continue;	// already in stack
 		}
 
@@ -383,22 +412,12 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 
 		// clip the portal winding to all of the planes
 		w = *p->w;
-		for ( j = 0; j < ps->numPortalPlanes; j++ ) {
-			if ( !w.ClipInPlace( -ps->portalPlanes[j], 0 ) ) {
-				break;
-			}
-		}
-		if ( !w.GetNumPoints() ) {
+		if ( !R_ClipToPortalPlanes( w, ps ) ) {
 			continue;	// portal not visible
 		}
 		// also always clip to the original light planes, because they aren't
 		// necessarily extending to infinitiy like a view frustum
-		for ( j = 0; j < firstPortalStack->numPortalPlanes; j++ ) {
-			if ( !w.ClipInPlace( -firstPortalStack->portalPlanes[j], 0 ) ) {
-				break;
-			}
-		}
-		if ( !w.GetNumPoints() ) {
+		if ( !R_ClipToPortalPlanes( w, firstPortalStack ) ) {
 			continue;	// portal not visible
 		}
 
@@ -408,32 +427,7 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 
 		// generate a set of clipping planes that will further restrict
 		// the visible view beyond just the scissor rect
-
-		addPlanes = w.GetNumPoints();
-		if ( addPlanes > MAX_PORTAL_PLANES ) {
-			addPlanes = MAX_PORTAL_PLANES;
-		}
-
-		newStack.numPortalPlanes = 0;
-		for ( i = 0; i < addPlanes; i++ ) {
-			j = i+1;
-			if ( j == w.GetNumPoints() ) {
-				j = 0;
-			}
-
-			v1 = light->globalLightOrigin - w[i].ToVec3();
-			v2 = light->globalLightOrigin - w[j].ToVec3();
-
-			newStack.portalPlanes[newStack.numPortalPlanes].Normal().Cross( v2, v1 );
-
-			// if it is degenerate, skip the plane
-			if ( newStack.portalPlanes[newStack.numPortalPlanes].Normalize() < 0.01f ) {
-				continue;
-			}
-			newStack.portalPlanes[newStack.numPortalPlanes].FitThroughPoint( light->globalLightOrigin );
-
-			newStack.numPortalPlanes++;
-		}
+		R_SetPortalPlanes( newStack, w, light->globalLightOrigin );
 
 		FloodLightThroughArea_r( light, p->intoArea, &newStack );
 	}
@@ -469,7 +463,136 @@ void idRenderWorldLocal::FlowLightThroughPortals( idRenderLightLocal *light ) {
 	FloodLightThroughArea_r( light, light->areaNum, &ps );
 }
 
+// Code Modification - Light Reach /////////////////////////////////////////////////////////////////////////////////////
+// Areas are sealed off from each other by walls, with portals (doorways, hall corners) between them. A surface of the level
+// in an area that no straight line from the lamp through the portals gets to is dark, so no shadow ray has to find that out.
+// FloodLightThroughArea_r() answers this for a point. Lamps here are spheres (soft shadows): every plane is tilted
+// outwards until it touches the far side of the sphere. Doors are left out, open and closed ones count as open.
+
+const int MAX_REACH_STEPS = 512;	// levels with rings of areas have very many paths
+
+/*
+====================
+idRenderWorldLocal::FloodLightReach_r
+
+	false: gave up
+====================
+*/
+bool idRenderWorldLocal::FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const portalStack_t *ps, int &steps, uint64_t &areas ) const {
+	if ( ++steps > MAX_REACH_STEPS ) {
+		return false;
+	}
+	areas |= (uint64_t)1 << ( areaNum & 63 );
+	for ( const portal_t *p = portalAreas[areaNum].portals; p; p = p->next ) {
+		const float d = p->plane.Distance( light->globalLightOrigin );
+		if ( d < -radius ) {
+			continue;	// all of the lamp is on the other side
+		}
+		const portalStack_t *check, *first = ps;
+		for ( check = ps; check; check = check->next ) {
+			first = check;
+			if ( check->p == p ) {
+				break;
+			}
+		}
+		if ( check ) {
+			continue;	// already in stack
+		}
+		portalStack_t newStack;
+		newStack.p = const_cast<portal_t *>( p );
+		newStack.next = ps;
+		newStack.numPortalPlanes = 0;
+		idFixedWinding w;
+		w = *p->w;
+		// the light's volume, then the portals on the way
+		for ( int pass = 0; pass < 2 && w.GetNumPoints(); pass++ ) {
+			const portalStack_t *planes = pass ? ps : first;
+			for ( int j = 0; j < planes->numPortalPlanes; j++ ) {
+				if ( !w.ClipInPlace( -planes->portalPlanes[j], 0.1f ) ) {
+					break;
+				}
+			}
+		}
+		if ( !w.GetNumPoints() ) {
+			continue;
+		}
+		// too close for planes: the lamp may shine in any direction behind the portal
+		if ( d > radius + 1.0f ) {
+			for ( int i = 0; i < w.GetNumPoints() && newStack.numPortalPlanes < MAX_PORTAL_PLANES; i++ ) {
+				const idVec3 a = w[i].ToVec3();
+				const idVec3 b = w[( i + 1 ) % w.GetNumPoints()].ToVec3();
+				idVec3 edge = b - a;
+				if ( edge.Normalize() < 0.1f ) {
+					continue;
+				}
+				// from the lamp straight to the line of the edge
+				idVec3 out = a - light->globalLightOrigin;
+				out -= edge * ( out * edge );
+				const float dist = out.Normalize();
+				if ( dist <= radius * 1.05f + 0.1f ) {
+					continue;
+				}
+				idVec3 normal = out.Cross( edge );
+				if ( normal * ( w.GetCenter() - a ) > 0.0f ) {
+					normal = -normal;	// the positive side is outside
+				}
+				const float s = radius / dist;
+				idPlane &plane = newStack.portalPlanes[newStack.numPortalPlanes++];
+				plane.SetNormal( normal * idMath::Sqrt( 1.0f - s * s ) - out * s );
+				plane.FitThroughPoint( a );
+			}
+		}
+		if ( !FloodLightReach_r( light, radius, p->intoArea, &newStack, steps, areas ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+====================
+idRenderWorldLocal::LightReachAreas
+
+	bit n: light can get to areas n, n + 64, n + 128...; 0 = not known, it may get anywhere
+====================
+*/
+uint64_t idRenderWorldLocal::LightReachAreas( const idRenderLightLocal *light, float radius ) const {
+	if ( light->parms.parallel || numPortalAreas < 2 ) {
+		return 0;
+	}
+	const int areaNum = PointInArea( light->globalLightOrigin );
+	if ( areaNum < 0 ) {
+		return 0;	// inside a wall
+	}
+	portalStack_t ps;
+	memset( &ps, 0, sizeof( ps ) );
+	ps.numPortalPlanes = 6;
+	for ( int i = 0; i < 6; i++ ) {
+		ps.portalPlanes[i] = light->frustum[i];
+	}
+	int steps = 0;
+	uint64_t areas = 0;
+	return FloodLightReach_r( light, radius + 0.5f, areaNum, &ps, steps, areas ) ? areas : 0;
+}
+// End of Code Modification - Light Reach //////////////////////////////////////////////////////////////////////////////
+
 //======================================================================================================
+
+// Code Modification - View Jobs
+/*
+===================
+idRenderWorldLocal::AllocAreaNumRef
+
+Worker threads that work out what a light touches need these as well
+===================
+*/
+areaNumRef_t *idRenderWorldLocal::AllocAreaNumRef( void ) {
+	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
+	areaNumRef_t *ref = areaNumRefAllocator.Alloc();
+	Sys_LeaveCriticalSection( CRITICAL_SECTION_THREE );
+	return ref;
+}
+// End of Code Modification - View Jobs
 
 /*
 ===================
@@ -518,7 +641,7 @@ areaNumRef_t *idRenderWorldLocal::FloodFrustumAreas_r( const idFrustum &frustum,
 
 		newBounds[1][0] = frustum.GetFarDistance();
 
-		a = areaNumRefAllocator.Alloc();
+		a = AllocAreaNumRef();
 		a->areaNum = p->intoArea;
 		a->next = areas;
 		areas = a;
@@ -622,7 +745,8 @@ void idRenderWorldLocal::AddAreaEntityRefs( int areaNum, const portalStack_t *ps
 				continue;
 			}
 			if ( entity->parms.allowSurfaceInViewID
-					&& entity->parms.allowSurfaceInViewID != tr.viewDef->renderView.viewID ) {
+					&& entity->parms.allowSurfaceInViewID != tr.viewDef->renderView.viewID
+					&& !( entity->parms.allowSurfaceInViewID == ONLY_IN_MIRRORS && tr.viewDef->isMirror ) ) {	// Code Modification - Horror Director
 				continue;
 			}
 		}
@@ -792,8 +916,6 @@ if more than one portal sees into the area
 ===================
 */
 void idRenderWorldLocal::AddAreaRefs( int areaNum, const portalStack_t *ps ) {
-	// mark the viewCount, so r_showPortals can display the
-	// considered portals
 	portalAreas[ areaNum ].viewCount = tr.viewCount;
 
 	// add the models and lights, using more precise culling to the planes
@@ -919,7 +1041,7 @@ NumPortals
 ==============
 */
 int idRenderWorldLocal::NumPortals( void ) const {
-	return numInterAreaPortals;
+	return numInterAreaPortals - wallHoles.NumPortals();	// Code Modification - Wall Holes: the game only knows those of the level
 }
 
 /*
@@ -1055,44 +1177,3 @@ int		idRenderWorldLocal::GetPortalState( qhandle_t portal ) {
 	return doublePortals[portal-1].blockingBits;
 }
 
-/*
-=====================
-idRenderWorldLocal::ShowPortals
-
-Debugging tool, won't work correctly with SMP or when mirrors are present
-=====================
-*/
-void idRenderWorldLocal::ShowPortals() {
-	int			i, j;
-	portalArea_t	*area;
-	portal_t	*p;
-	idWinding	*w;
-
-	// flood out through portals, setting area viewCount
-	for ( i = 0 ; i < numPortalAreas ; i++ ) {
-		area = &portalAreas[i];
-		if ( area->viewCount != tr.viewCount ) {
-			continue;
-		}
-		for ( p = area->portals ; p ; p = p->next ) {
-			w = p->w;
-			if ( !w ) {
-				continue;
-			}
-
-			if ( portalAreas[ p->intoArea ].viewCount != tr.viewCount ) {
-				// red = can't see
-				qglColor3f( 1, 0, 0 );
-			} else {
-				// green = see through
-				qglColor3f( 0, 1, 0 );
-			}
-
-			qglBegin( GL_LINE_LOOP );
-			for ( j = 0 ; j < w->GetNumPoints() ; j++ ) {
-				qglVertex3fv( (*w)[j].ToFloatPtr() );
-			}
-			qglEnd();
-		}
-	}
-}

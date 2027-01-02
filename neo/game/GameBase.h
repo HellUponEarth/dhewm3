@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Types and constants that every game header needs, without the rest of Game_local.h.
+
+===============================================================================
+*/
+
 #ifndef __GAMEBASE_H__
 #define	__GAMEBASE_H__
 

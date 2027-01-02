@@ -4,6 +4,11 @@
 Doom 3 GPL Source Code
 Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
 
+The rest of this file:
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
+ProjectSplat is adapted from id Software's game/Game_local.cpp.
+
 This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
 
 Doom 3 Source Code is free software: you can redistribute it and/or modify
@@ -22,7 +27,21 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor
+/*
+===============================================================================
+
+	Studio, the level editor in the engine: its state, tools, views and panels. The map itself, undo and .map files are
+	in StudioDoc.cpp.
+
+	Everything on screen:	Studio_DrawUI. The 3D view: Studio_DrawScene
+	Mouse in a brush tool:	BrushToolUpdate, PaintToolUpdate, FxToolPress
+	Moving and turning:		StartGizmoDrag, UpdateGizmoDrag, EndDrag
+	Making things:			CreateEntityAt, CreateBoxBrush, InsertPrefab
+	Playing the map:		StudioPlayBuilt_f, Studio_PlaytestKey
+
+===============================================================================
+*/
+
 // Studio editor: editor mode state, ImGui panels, 3D and grid views, gizmos and play-testing.
 
 #include "framework/studio/Studio.h"
@@ -41,10 +60,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===============================================================================
 */
 
+/*
+====================
+Studio_f
+====================
+*/
 static void Studio_f( const idCmdArgs &args ) {
 	common->Printf( "Studio needs a build with Dear ImGui (IMGUI=ON).\n" );
 }
 
+/*
+====================
+Studio_RegisterCommands
+====================
+*/
 void Studio_RegisterCommands( void ) {
 	cmdSystem->AddCommand( "studio", Studio_f, CMD_FL_TOOL, "opens the Studio level editor" );
 }
@@ -75,14 +104,13 @@ bool Studio_PlaytestKey( bool isF8 ) { return false; }
 static idCVar studio_fov( "studio_fov", "90", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "Studio editor: horizontal field of view of the 3D view", 40.0f, 140.0f );
 static idCVar studio_cameraSpeed( "studio_cameraSpeed", "400", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "Studio editor: fly speed of the 3D camera in units per second", 10.0f, 10000.0f );
 static idCVar studio_unlitMaterial( "studio_unlitMaterial", "lights/ambientLight", CVAR_SYSTEM | CVAR_ARCHIVE, "Studio editor: light material used to light the scene evenly in Unlit mode" );
-// Code Modification - Studio Map Loading: building a big map in one frame blocked the window for as long as
+// building a big map in one frame blocked the window for as long as
 // its textures took to load (about a minute with the remaster's upscaled textures), so Windows showed it as not
 // responding and nothing told the user what was happening. 0 = the original single-frame build.
 static idCVar studio_loadFrameTime( "studio_loadFrameTime", "100", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: an opened map loads its textures as one batch, then builds its entities this many milliseconds "
 	"per frame, with a progress window; 0 = the original build of the whole map in one frame", 0, 1000 );
-// End of Code Modification - Studio Map Loading
-// Code Modification - Studio Light Budget: the editor's world has no portals, so without a limit every light
+// the editor's world has no portals, so without a limit every light
 // of a level (hundreds) was drawn with its shadows every frame, which stalled the GPU for seconds per frame
 static idCVar studio_lightRange( "studio_lightRange", "4096", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
 	"Studio editor: lights whose volume is farther from the camera than this aren't drawn; 0 = no limit. "
@@ -91,7 +119,9 @@ static idCVar studio_maxLights( "studio_maxLights", "24", CVAR_SYSTEM | CVAR_ARC
 	"Studio editor: how many lights nearest the camera the 3D view draws; 0 = all of them (the original behavior)", 0, 4096 );
 static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
-// End of Code Modification - Studio Light Budget
+// the user wants Exit to close the program, not to fall back to the game's menu
+static idCVar studio_exitQuits( "studio_exitQuits", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
+	"Studio editor: Exit quits the program (1) or goes back to the game's main menu (0, the original behavior)" );
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)", 1000, 15000 );
@@ -183,7 +213,7 @@ struct studioBrushRef_t {
 
 // one side of a pending clip, for the preview
 struct studioClipPreview_t {
-	studioBrush			brush;
+	idStudioBrush		brush;
 	idVec3				org;
 	idMat3				axis;
 	bool				kept;
@@ -198,9 +228,9 @@ struct studioRect_t {
 };
 
 struct studioOrtho_t {
-	studioViewType_t		type;
-	idVec2				center;		// world units on the view's two axes
-	float				zoom;		// pixels per unit
+	studioViewType_t	type;
+	idVec2				center;	// world units on the view's two axes
+	float				zoom;	// pixels per unit
 };
 
 // camera of the 3D view, as of the last UI frame (the scene is rendered with exactly this)
@@ -209,31 +239,31 @@ struct studioCamera_t {
 	float				yaw, pitch;
 	idMat3				axis;
 	float				fovX, fovY;
-	studioRect_t			rect;
+	studioRect_t		rect;
 };
 
 // state of a gizmo or grid-view drag, applied from the start state every frame so nothing accumulates
 struct studioDrag_t {
-	bool				active;
-	studioHandle_t		handle;
-	studioTool_t			tool;
-	int					view;			// -1 = 3D view, else the grid view index
-	idVec3				pivot;
-	idVec3				axisDir;		// axis or plane normal of the handle
-	idVec3				startHit;		// where the drag started on the axis/plane
-	float				startParam;
-	ImVec2				startMouse;
-	idList<studioSel_t>	items;
-	idList<studioEntityData_t> startData;	// one per entity touched (see entityUids)
-	idList<int>			entityUids;
-	idMat3				gizmoAxis;
+	bool						active;
+	studioHandle_t				handle;
+	studioTool_t				tool;
+	int							view;		// -1 = 3D view, else the grid view index
+	idVec3						pivot;
+	idVec3						axisDir;	// axis or plane normal of the handle
+	idVec3						startHit;	// where the drag started on the axis/plane
+	float						startParam;
+	ImVec2						startMouse;
+	idList<studioSel_t>			items;
+	idList<studioEntityData_t>	startData;	// one per entity touched (see entityUids)
+	idList<int>					entityUids;
+	idMat3						gizmoAxis;
 	// face/edge/vertex drags move brush points instead of objects
-	bool				compMode;
-	bool				compFailed;
-	idList<studioCompMove_t> compItems;
-	idList<idVec3>		faceNormals;	// entity-space normal of each selected face at the start
-	idVec3				lastDelta;
-	idVec3				startSize;		// Code Modification - Studio Editor: selection size along the gizmo axes, for grid-snapped scaling
+	bool						compMode;
+	bool						compFailed;
+	idList<studioCompMove_t>	compItems;
+	idList<idVec3>				faceNormals;	// entity-space normal of each selected face at the start
+	idVec3						lastDelta;
+	idVec3						startSize;	// selection size along the gizmo axes, for grid-snapped scaling
 };
 
 struct studioMessage_t {
@@ -241,15 +271,26 @@ struct studioMessage_t {
 	bool				error;
 };
 
-class studioEditor {
+/*
+===============================================================================
+
+	idStudioEditor
+
+	The editor's window: panels, tools, selection and undo. Everything the menus and keys do
+	starts here.
+
+===============================================================================
+*/
+
+class idStudioEditor {
 public:
 	studioState_t		state;
-	studioDoc			doc;
-	studioScene			scene;
+	idStudioDoc			doc;
+	idStudioScene		scene;
 	idList<studioSel_t>	selection;
 
 	studioCamera_t		cam;
-	studioTool_t			tool;
+	studioTool_t		tool;
 	bool				localSpace;
 	int					gridPower;		// grid size = 1 << gridPower
 	bool				snap;
@@ -262,7 +303,7 @@ public:
 	bool				flying;
 	bool				orbiting;
 	bool				panning3D;
-	studioDrag_t			drag;
+	studioDrag_t		drag;
 	ImVec2				pressMouse;
 	int					pressView;		// -2 none, -1 3D, 0..2 grid views
 	bool				pressOnSelection;
@@ -280,7 +321,7 @@ public:
 	idStrList			mapList;
 	idStrList			entityClasses;
 	int					paletteSelected;
-	idList<studioMessage_t> messages;
+	idList<studioMessage_t>	messages;
 	int					pendingAction;	// what to do after "discard changes?" is answered
 	idStr				pendingMap;
 	bool				openPopupRequest[5];	// POPUP_COUNT
@@ -289,9 +330,9 @@ public:
 	idStr				playMap;
 
 	// brush modeling (stage 2)
-	studioEditMode_t		editMode;
-	idList<studioFaceSel_t> faces;
-	idList<studioCompSel_t> comps;
+	studioEditMode_t	editMode;
+	idList<studioFaceSel_t>	faces;
+	idList<studioCompSel_t>	comps;
 	int					drawShape;		// studioShape_t
 	int					drawSides;
 	float				drawLo[3], drawHi[3];	// extent of the last drawn brush per axis: the depth of the next one
@@ -306,7 +347,7 @@ public:
 	bool				clipFlip;
 	int					clipDragPoint;
 	int					clipPreviewFrame;
-	idList<studioClipPreview_t> clipPreview;
+	idList<studioClipPreview_t>	clipPreview;
 	char				materialFilter[128];
 	bool				texturesOnly;
 	float				thumbSize;
@@ -330,18 +371,11 @@ public:
 	int					assetListKind;
 	int					assetListCount;
 	idStr				assetListFilter;
-	idRenderWorld *		previewWorld;
-	qhandle_t			previewEntity;
-	qhandle_t			previewLight;
-	idStr				previewModel;
-	renderEntity_t		previewRent;
-	int					previewStart;
-	float				previewYaw, previewPitch, previewZoom;
-	bool				previewWanted;
-	bool				previewReady;
+	idStudioPreview		assetPreview;
+	idStr				previewModel;	// the one it shows
 
 	// painting and previews (stage 4)
-	studioPaint			paint;
+	idStudioPaint		paint;
 	int					paintChannel;	// studioPaintChannel_t
 	float				paintRadius, paintStrength, paintHardness;
 	bool				paintErase;
@@ -362,22 +396,21 @@ public:
 	bool				liquidPreview;
 	idRandom			fxRandom;
 
-	// Code Modification - Studio Map Loading: an opened map is built over several frames
+	// an opened map is built over several frames
 	bool				loading;
 	int					loadStartTime;
 	idStrList			loadMaterials;	// the materials the map's brushes and patches use
 	int					loadMaterialIndex;
 	bool				loadImagesShown;
 	int					loadEntitiesLeft;
-	// End of Code Modification - Studio Map Loading
 
-						studioEditor( void );
+						idStudioEditor( void );
 
 	int					GridSize( void ) const { return 1 << gridPower; }
 	void				Message( bool error, const char *fmt, ... ) id_attribute((format(printf,3,4)));
 };
 
-static studioEditor *fe = NULL;
+static idStudioEditor *fe = NULL;
 
 // brush modeling (stage 2), defined after the views they hook into
 static bool ComponentMode( void );
@@ -414,7 +447,12 @@ enum {
 	ACTION_EXIT
 };
 
-studioEditor::studioEditor( void ) {
+/*
+====================
+idStudioEditor::idStudioEditor
+====================
+*/
+idStudioEditor::idStudioEditor( void ) : assetPreview( "_studioPreview" ) {
 	state = FS_CLOSED;
 	cam.origin.Set( -256.0f, 0.0f, 128.0f );
 	cam.yaw = 0.0f;
@@ -426,14 +464,12 @@ studioEditor::studioEditor( void ) {
 	localSpace = false;
 	gridPower = 3;
 	snap = true;
-	rotateSnap = 0.0f;	// Code Modification - Studio Editor: 0 = the grid size in degrees
-	// Code Modification - Studio Map Loading
+	rotateSnap = 0.0f;	// 0 = the grid size in degrees
 	loading = false;
 	loadStartTime = 0;
 	loadMaterialIndex = 0;
 	loadImagesShown = false;
 	loadEntitiesLeft = 0;
-	// End of Code Modification - Studio Map Loading
 	lit = true;
 	fourViews = false;
 	leftWidth = 260.0f;
@@ -489,14 +525,6 @@ studioEditor::studioEditor( void ) {
 	assetFilter[0] = '\0';
 	assetListKind = -1;
 	assetListCount = -1;
-	previewWorld = NULL;
-	previewEntity = previewLight = -1;
-	memset( &previewRent, 0, sizeof( previewRent ) );
-	previewStart = 0;
-	previewYaw = 45.0f;
-	previewPitch = 20.0f;
-	previewZoom = 1.0f;
-	previewWanted = previewReady = false;
 	paintChannel = PAINT_LAYER1;
 	paintRadius = 48.0f;
 	paintStrength = 0.35f;
@@ -518,7 +546,12 @@ studioEditor::studioEditor( void ) {
 	fxRandom.SetSeed( 1234 );
 }
 
-void studioEditor::Message( bool error, const char *fmt, ... ) {
+/*
+====================
+idStudioEditor::Message
+====================
+*/
+void idStudioEditor::Message( bool error, const char *fmt, ... ) {
 	va_list argptr;
 	char text[1024];
 	va_start( argptr, fmt );
@@ -537,10 +570,15 @@ void studioEditor::Message( bool error, const char *fmt, ... ) {
 	}
 }
 
-// Code Modification - Studio Material and FX Editors: what the editors use from the main editor
+// what the editors use from the main editor
 static void ApplyMaterial( const char *material );
 static void PlaceAsset( int kind, const char *name );
 
+/*
+====================
+Studio_Message
+====================
+*/
 void Studio_Message( bool error, const char *fmt, ... ) {
 	va_list argptr;
 	char text[1024];
@@ -553,7 +591,6 @@ void Studio_Message( bool error, const char *fmt, ... ) {
 		common->Printf( "Studio: %s\n", text );
 	}
 }
-// End of Code Modification - Studio Material and FX Editors
 
 /*
 ===============================================================================
@@ -563,14 +600,29 @@ void Studio_Message( bool error, const char *fmt, ... ) {
 ===============================================================================
 */
 
+/*
+====================
+SnapValue
+====================
+*/
 static float SnapValue( float v, float grid ) {
 	return idMath::Floor( v / grid + 0.5f ) * grid;
 }
 
+/*
+====================
+SnapVec
+====================
+*/
 static idVec3 SnapVec( const idVec3 &v, float grid ) {
 	return idVec3( SnapValue( v.x, grid ), SnapValue( v.y, grid ), SnapValue( v.z, grid ) );
 }
 
+/*
+====================
+ColorU32
+====================
+*/
 static ImU32 ColorU32( const idVec4 &c ) {
 	return ImGui::ColorConvertFloat4ToU32( ImVec4( c.x, c.y, c.z, c.w ) );
 }
@@ -581,18 +633,38 @@ static const ImU32 COLOR_BRUSH		= IM_COL32( 170, 178, 190, 255 );
 static const ImU32 COLOR_BRUSH_ENT	= IM_COL32( 90, 170, 255, 255 );
 static const ImU32 COLOR_AXIS[3]	= { IM_COL32( 235, 70, 70, 255 ), IM_COL32( 90, 210, 90, 255 ), IM_COL32( 80, 140, 255, 255 ) };
 
+/*
+====================
+IsLayerHidden
+====================
+*/
 static bool IsLayerHidden( const char *layer ) {
 	return fe->hiddenLayers.FindIndex( layer ) >= 0;
 }
 
+/*
+====================
+IsLayerLocked
+====================
+*/
 static bool IsLayerLocked( const char *layer ) {
 	return fe->lockedLayers.FindIndex( layer ) >= 0;
 }
 
-static bool Selectable( const studioEntity *ent ) {
+/*
+====================
+Selectable
+====================
+*/
+static bool Selectable( const idStudioEntity *ent ) {
 	return ent->shown && !IsLayerLocked( ent->Layer() );
 }
 
+/*
+====================
+IsSelected
+====================
+*/
 static bool IsSelected( int uid, int brush ) {
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].uid == uid && fe->selection[i].brush == brush ) {
@@ -602,14 +674,29 @@ static bool IsSelected( int uid, int brush ) {
 	return false;
 }
 
+/*
+====================
+IsEntitySelected
+====================
+*/
 static bool IsEntitySelected( int uid ) {
 	return IsSelected( uid, -1 );
 }
 
+/*
+====================
+ClearSelection
+====================
+*/
 static void ClearSelection( void ) {
 	fe->selection.Clear();
 }
 
+/*
+====================
+SelectItem
+====================
+*/
 static void SelectItem( int uid, int brush, bool add, bool toggle ) {
 	if ( !add && !toggle ) {
 		ClearSelection();
@@ -628,47 +715,64 @@ static void SelectItem( int uid, int brush, bool add, bool toggle ) {
 	fe->selection.Append( s );
 }
 
-// drops selection entries whose entity or brush no longer exists (after undo, delete, load)
+/*
+====================
+ValidateSelection
+
+	Drops selection entries whose entity or brush no longer exists (after undo, delete, load)
+====================
+*/
 static void ValidateSelection( void ) {
 	for ( int i = fe->selection.Num() - 1; i >= 0; i-- ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent || ( s.brush >= 0 && s.brush >= ent->data.brushes.Num() ) || ( s.brush < 0 && ent->IsWorld() ) ) {
 			fe->selection.RemoveIndex( i );
 		}
 	}
 	// faces live on any brush; edge/vertex picks only on brushes still being edited
 	for ( int i = fe->faces.Num() - 1; i >= 0; i-- ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->faces[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->faces[i].uid );
 		if ( !ent || fe->faces[i].brush >= ent->data.brushes.Num() || fe->faces[i].side >= ent->data.brushes[ fe->faces[i].brush ].sides.Num() ) {
 			fe->faces.RemoveIndex( i );
 		}
 	}
 	for ( int i = fe->comps.Num() - 1; i >= 0; i-- ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
 		if ( !ent || fe->comps[i].brush >= ent->data.brushes.Num() || fe->comps[i].patch >= ent->data.patches.Num() || !IsEditBrush( fe->comps[i].uid, fe->comps[i].brush ) ) {
 			fe->comps.RemoveIndex( i );
 		}
 	}
 }
 
-static studioEntity *SingleSelectedEntity( void ) {
+/*
+====================
+SingleSelectedEntity
+====================
+*/
+static idStudioEntity *SingleSelectedEntity( void ) {
 	if ( fe->selection.Num() != 1 || fe->selection[0].brush >= 0 ) {
 		return NULL;
 	}
 	return fe->doc.FindByUid( fe->selection[0].uid );
 }
 
-// world-space bounds of one selection item
+/*
+====================
+ItemBounds
+
+	world-space bounds of one selection item
+====================
+*/
 static idBounds ItemBounds( const studioSel_t &s ) {
-	studioEntity *ent = fe->doc.FindByUid( s.uid );
+	idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 	idBounds b;
 	b.Clear();
 	if ( !ent ) {
 		return b;
 	}
 	if ( s.brush >= 0 ) {
-		const studioBrush &brush = ent->data.brushes[ s.brush ];
+		const idStudioBrush &brush = ent->data.brushes[ s.brush ];
 		if ( brush.IsValid() ) {
 			b = brush.bounds;	// worldspawn brushes are in world space
 		}
@@ -677,11 +781,16 @@ static idBounds ItemBounds( const studioSel_t &s ) {
 	return ent->WorldBounds();
 }
 
+/*
+====================
+SelectionBounds
+====================
+*/
 static idBounds SelectionBounds( void ) {
 	idBounds b;
 	b.Clear();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
-		idBounds ib = ItemBounds( fe->selection[i] );
+		const idBounds ib = ItemBounds( fe->selection[i] );
 		if ( !ib.IsCleared() ) {
 			b.AddBounds( ib );
 		}
@@ -689,21 +798,32 @@ static idBounds SelectionBounds( void ) {
 	return b;
 }
 
-// gizmo pivot: entity origin for a single entity, else the centre of the selection bounds
+/*
+====================
+SelectionPivot
+
+	Gizmo pivot: entity origin for a single entity, else the centre of the selection bounds
+====================
+*/
 static idVec3 SelectionPivot( void ) {
 	idVec3 compPivot;
 	if ( ComponentMode() && ComponentPivot( compPivot ) ) {
 		return compPivot;
 	}
-	studioEntity *single = SingleSelectedEntity();
+	idStudioEntity *single = SingleSelectedEntity();
 	if ( single ) {
 		return single->Origin();
 	}
-	idBounds b = SelectionBounds();
+	const idBounds b = SelectionBounds();
 	return b.IsCleared() ? vec3_origin : b.GetCenter();
 }
 
-static void MarkEntityChanged( studioEntity *ent, bool geometry ) {
+/*
+====================
+MarkEntityChanged
+====================
+*/
+static void MarkEntityChanged( idStudioEntity *ent, bool geometry ) {
 	ent->MarkDirty( geometry );
 	fe->doc.modified = true;
 }
@@ -731,7 +851,12 @@ struct studioXform_t {
 	idMat3				scaleAxis;
 };
 
-static void TransformEntity( studioEntity *ent, const studioXform_t &x ) {
+/*
+====================
+TransformEntity
+====================
+*/
+static void TransformEntity( idStudioEntity *ent, const studioXform_t &x ) {
 	const bool texLock = studio_textureLock.GetBool();
 	switch ( x.type ) {
 		case XFORM_TRANSLATE: {
@@ -769,7 +894,7 @@ static void TransformEntity( studioEntity *ent, const studioXform_t &x ) {
 				// scale the brushes (and patch control points) around the pivot expressed in entity space
 				const idMat3 axis = ent->Axis();
 				const idVec3 localPivot = ( x.pivot - ent->Origin() ) * axis.Transpose();
-				idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
+				const idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
 				const idMat3 linear = axis * x.scaleAxis.Transpose() * s * x.scaleAxis * axis.Transpose();
 				for ( int i = 0; i < ent->data.brushes.Num(); i++ ) {
 					ent->data.brushes[i].Transform( localPivot, linear );
@@ -787,8 +912,13 @@ static void TransformEntity( studioEntity *ent, const studioXform_t &x ) {
 	}
 }
 
-static void TransformWorldBrush( studioEntity *world, int b, const studioXform_t &x ) {
-	studioBrush &brush = world->data.brushes[b];
+/*
+====================
+TransformWorldBrush
+====================
+*/
+static void TransformWorldBrush( idStudioEntity *world, int b, const studioXform_t &x ) {
+	idStudioBrush &brush = world->data.brushes[b];
 	switch ( x.type ) {
 		case XFORM_TRANSLATE:
 			brush.Translate( x.delta, true, studio_textureLock.GetBool() );
@@ -797,7 +927,7 @@ static void TransformWorldBrush( studioEntity *world, int b, const studioXform_t
 			brush.Transform( x.pivot, x.rotation );
 			break;
 		case XFORM_SCALE: {
-			idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
+			const idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
 			brush.Transform( x.pivot, x.scaleAxis.Transpose() * s * x.scaleAxis );
 			break;
 		}
@@ -805,10 +935,16 @@ static void TransformWorldBrush( studioEntity *world, int b, const studioXform_t
 	MarkEntityChanged( world, true );
 }
 
-// restores the drag's start state, then applies the whole transform once
+/*
+====================
+ApplyDragTransform
+
+	Restores the drag's start state, then applies the whole transform once
+====================
+*/
 static void ApplyDragTransform( const studioXform_t &x ) {
 	for ( int i = 0; i < fe->drag.entityUids.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->drag.entityUids[i] );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->drag.entityUids[i] );
 		if ( ent ) {
 			ent->data = fe->drag.startData[i];
 		}
@@ -822,7 +958,7 @@ static void ApplyDragTransform( const studioXform_t &x ) {
 	}
 	for ( int i = 0; i < fe->drag.items.Num(); i++ ) {
 		const studioSel_t &s = fe->drag.items[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
@@ -836,6 +972,11 @@ static void ApplyDragTransform( const studioXform_t &x ) {
 	}
 }
 
+/*
+====================
+BeginDrag
+====================
+*/
 static void BeginDrag( studioHandle_t handle, int view, const char *undoName ) {
 	studioDrag_t &d = fe->drag;
 	d.active = true;
@@ -851,7 +992,7 @@ static void BeginDrag( studioHandle_t handle, int view, const char *undoName ) {
 	d.startData.Clear();
 	fe->doc.BeginChange( undoName );
 	for ( int i = 0; i < d.items.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( d.items[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( d.items[i].uid );
 		if ( !ent || d.entityUids.FindIndex( ent->data.uid ) >= 0 ) {
 			continue;
 		}
@@ -861,6 +1002,11 @@ static void BeginDrag( studioHandle_t handle, int view, const char *undoName ) {
 	}
 }
 
+/*
+====================
+EndDrag
+====================
+*/
 static void EndDrag( void ) {
 	if ( !fe->drag.active ) {
 		return;
@@ -880,6 +1026,11 @@ static void EndDrag( void ) {
 ===============================================================================
 */
 
+/*
+====================
+DeleteSelection
+====================
+*/
 static void DeleteSelection( void ) {
 	if ( !fe->selection.Num() ) {
 		return;
@@ -889,7 +1040,7 @@ static void DeleteSelection( void ) {
 	fe->comps.Clear();
 	fe->doc.BeginChange( "Delete" );
 	// world brushes: remove highest index first so the others stay valid
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<int> brushes;
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush >= 0 ) {
@@ -909,7 +1060,7 @@ static void DeleteSelection( void ) {
 	}
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush < 0 ) {
-			studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+			idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 			if ( ent && !ent->IsWorld() ) {
 				fe->doc.Touch( ent );
 				fe->doc.DeleteEntity( ent->data.uid );
@@ -920,6 +1071,11 @@ static void DeleteSelection( void ) {
 	ClearSelection();
 }
 
+/*
+====================
+DuplicateSelection
+====================
+*/
 static void DuplicateSelection( void ) {
 	if ( !fe->selection.Num() ) {
 		return;
@@ -927,16 +1083,16 @@ static void DuplicateSelection( void ) {
 	const idVec3 offset( (float)fe->GridSize(), (float)fe->GridSize(), 0.0f );
 	idList<studioSel_t> newSel;
 	fe->doc.BeginChange( "Duplicate" );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
 		if ( s.brush >= 0 ) {
 			fe->doc.Touch( world );
-			studioBrush copy = world->data.brushes[ s.brush ];
+			idStudioBrush copy = world->data.brushes[ s.brush ];
 			copy.Translate( offset, true, studio_textureLock.GetBool() );
 			studioSel_t ns;
 			ns.uid = world->data.uid;
@@ -952,7 +1108,7 @@ static void DuplicateSelection( void ) {
 			if ( !idStr::Icmp( args.GetString( "model" ), oldName ) ) {
 				args.Set( "model", name );
 			}
-			studioEntity *copy = fe->doc.CreateEntity( args );
+			idStudioEntity *copy = fe->doc.CreateEntity( args );
 			copy->data.brushes = ent->data.brushes;
 			copy->data.patches = ent->data.patches;
 			studioXform_t x;
@@ -972,9 +1128,15 @@ static void DuplicateSelection( void ) {
 	fe->Message( false, "duplicated %d item(s)", newSel.Num() );
 }
 
-// turns the selected world brushes into a new func_static with its origin at their centre
+/*
+====================
+BrushesToEntity
+
+	Turns the selected world brushes into a new func_static with its origin at their centre
+====================
+*/
 static void BrushesToEntity( const char *classname ) {
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<int> brushes;
 	idBounds b;
 	b.Clear();
@@ -998,9 +1160,9 @@ static void BrushesToEntity( const char *classname ) {
 	args.Set( "name", name );
 	args.Set( "model", name );
 	args.SetVector( "origin", origin );
-	studioEntity *ent = fe->doc.CreateEntity( args );
+	idStudioEntity *ent = fe->doc.CreateEntity( args );
 	for ( int i = 0; i < brushes.Num(); i++ ) {
-		studioBrush copy = world->data.brushes[ brushes[i] ];
+		idStudioBrush copy = world->data.brushes[ brushes[i] ];
 		// planes become relative to the new origin; textures are computed from world positions, so they don't move
 		copy.Translate( -origin, true, false );
 		ent->data.brushes.Append( copy );
@@ -1016,9 +1178,15 @@ static void BrushesToEntity( const char *classname ) {
 	fe->Message( false, "made %s from %d brush(es)", name.c_str(), brushes.Num() );
 }
 
-// moves the brushes of the selected brush entities back into worldspawn and removes the entities
-static void EntityToWorld( studioEntity *ent ) {
-	studioEntity *world = fe->doc.World();
+/*
+====================
+EntityToWorld
+
+	Moves the brushes of the selected brush entities back into worldspawn and removes the entities
+====================
+*/
+static void EntityToWorld( idStudioEntity *ent ) {
+	idStudioEntity *world = fe->doc.World();
 	if ( !ent || ent->IsWorld() || !ent->data.brushes.Num() ) {
 		return;
 	}
@@ -1028,7 +1196,7 @@ static void EntityToWorld( studioEntity *ent ) {
 	const idVec3 origin = ent->Origin();
 	const idMat3 axis = ent->Axis();
 	for ( int i = 0; i < ent->data.brushes.Num(); i++ ) {
-		studioBrush copy = ent->data.brushes[i];
+		idStudioBrush copy = ent->data.brushes[i];
 		if ( !axis.IsIdentity() ) {
 			copy.Transform( vec3_origin, axis );
 		}
@@ -1041,13 +1209,18 @@ static void EntityToWorld( studioEntity *ent ) {
 	ClearSelection();
 }
 
+/*
+====================
+SetSelectionLayer
+====================
+*/
 static void SetSelectionLayer( const char *layer ) {
 	fe->doc.BeginChange( "Move to layer" );
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush >= 0 ) {
 			continue;	// world brushes live in worldspawn's layer
 		}
-		studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 		if ( ent && !ent->IsWorld() ) {
 			fe->doc.Touch( ent );
 			if ( !idStr::Icmp( layer, "Default" ) ) {
@@ -1069,6 +1242,11 @@ static void SetSelectionLayer( const char *layer ) {
 ===============================================================================
 */
 
+/*
+====================
+UpdateCameraAxis
+====================
+*/
 static void UpdateCameraAxis( void ) {
 	if ( fe->cam.pitch > 89.0f ) {
 		fe->cam.pitch = 89.0f;
@@ -1079,18 +1257,29 @@ static void UpdateCameraAxis( void ) {
 	fe->cam.axis = idAngles( fe->cam.pitch, fe->cam.yaw, 0.0f ).ToMat3();
 }
 
+/*
+====================
+UpdateCameraFov
+====================
+*/
 static void UpdateCameraFov( void ) {
 	const studioRect_t &r = fe->cam.rect;
 	fe->cam.fovX = studio_fov.GetFloat();
 	if ( r.Width() > 1.0f && r.Height() > 1.0f ) {
-		float x = r.Width() / idMath::Tan( DEG2RAD( fe->cam.fovX * 0.5f ) );
+		const float x = r.Width() / idMath::Tan( DEG2RAD( fe->cam.fovX * 0.5f ) );
 		fe->cam.fovY = RAD2DEG( idMath::ATan( r.Height(), x ) ) * 2.0f;
 	} else {
 		fe->cam.fovY = fe->cam.fovX;
 	}
 }
 
-// world point -> screen pixel of the 3D view; false if behind the camera
+/*
+====================
+Project
+
+	World point -> screen pixel of the 3D view; false if behind the camera
+====================
+*/
 static bool Project( const idVec3 &p, ImVec2 &out ) {
 	const idVec3 d = p - fe->cam.origin;
 	const float x = d * fe->cam.axis[0];
@@ -1106,11 +1295,17 @@ static bool Project( const idVec3 &p, ImVec2 &out ) {
 	return true;
 }
 
-// segment clipped against the near plane, then projected
+/*
+====================
+ProjectSegment
+
+	Segment clipped against the near plane, then projected
+====================
+*/
 static bool ProjectSegment( idVec3 a, idVec3 b, ImVec2 &sa, ImVec2 &sb ) {
 	const float nearDist = 1.5f;
-	float da = ( a - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
-	float db = ( b - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
+	const float da = ( a - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
+	const float db = ( b - fe->cam.origin ) * fe->cam.axis[0] - nearDist;
 	if ( da < 0.0f && db < 0.0f ) {
 		return false;
 	}
@@ -1122,6 +1317,11 @@ static bool ProjectSegment( idVec3 a, idVec3 b, ImVec2 &sa, ImVec2 &sb ) {
 	return Project( a, sa ) && Project( b, sb );
 }
 
+/*
+====================
+MouseRay
+====================
+*/
 static void MouseRay( const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
 	const studioRect_t &r = fe->cam.rect;
 	const ImVec2 c = r.Center();
@@ -1134,6 +1334,11 @@ static void MouseRay( const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
 	dir.Normalize();
 }
 
+/*
+====================
+DistToSegment2D
+====================
+*/
 static float DistToSegment2D( const ImVec2 &p, const ImVec2 &a, const ImVec2 &b ) {
 	const ImVec2 ab = b - a;
 	const float len2 = ab.x * ab.x + ab.y * ab.y;
@@ -1144,19 +1349,19 @@ static float DistToSegment2D( const ImVec2 &p, const ImVec2 &a, const ImVec2 &b 
 }
 
 /*
-================
+====================
 PickRay
 
-Nearest selectable thing along a world ray: brushes exactly (convex test in entity space),
-models through the render world's precise trace, point entities and lights by their box.
-================
+	Nearest selectable thing along a world ray: brushes exactly (convex test in entity space),
+	models through the render world's precise trace, point entities and lights by their box.
+====================
 */
 static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, float &hitDist ) {
 	hitDist = idMath::INFINITY;
 	bool found = false;
 
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !Selectable( ent ) ) {
 			continue;
 		}
@@ -1198,7 +1403,7 @@ static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, f
 	// models (static meshes, posed characters) through the renderer's own trace
 	float fraction;
 	const float maxDist = 65536.0f;
-	studioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
+	idStudioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
 	if ( m && !m->IsWorld() && !m->data.brushes.Num() && Selectable( m ) && fraction * maxDist < hitDist ) {
 		hitDist = fraction * maxDist;
 		hit.uid = m->data.uid;
@@ -1208,10 +1413,16 @@ static bool PickRay( const idVec3 &start, const idVec3 &dir, studioSel_t &hit, f
 	return found;
 }
 
-// where a newly placed entity goes: what the view centre looks at, else in front of the camera
+/*
+====================
+PlacementPoint
+
+	Where a newly placed entity goes: what the view centre looks at, else in front of the camera
+====================
+*/
 static idVec3 PlacementPoint( void ) {
-	idVec3 start = fe->cam.origin;
-	idVec3 dir = fe->cam.axis[0];
+	const idVec3 start = fe->cam.origin;
+	const idVec3 dir = fe->cam.axis[0];
 	studioSel_t hit;
 	float dist;
 	idVec3 p;
@@ -1223,8 +1434,13 @@ static idVec3 PlacementPoint( void ) {
 	return fe->snap ? SnapVec( p, (float)fe->GridSize() ) : p;
 }
 
+/*
+====================
+FocusSelection
+====================
+*/
 static void FocusSelection( void ) {
-	idBounds b = SelectionBounds();
+	const idBounds b = SelectionBounds();
 	if ( b.IsCleared() ) {
 		return;
 	}
@@ -1244,6 +1460,11 @@ static void FocusSelection( void ) {
 ===============================================================================
 */
 
+/*
+====================
+Line3D
+====================
+*/
 static void Line3D( ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 color, float thickness = 1.0f ) {
 	ImVec2 sa, sb;
 	if ( ProjectSegment( a, b, sa, sb ) ) {
@@ -1251,10 +1472,15 @@ static void Line3D( ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 colo
 	}
 }
 
+/*
+====================
+Box3D
+====================
+*/
 static void Box3D( ImDrawList *dl, const idBounds &b, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness = 1.0f ) {
 	idVec3 p[8];
 	for ( int i = 0; i < 8; i++ ) {
-		idVec3 local( b[ ( i ^ ( i >> 1 ) ) & 1 ].x, b[ ( i >> 1 ) & 1 ].y, b[ ( i >> 2 ) & 1 ].z );
+		const idVec3 local( b[ ( i ^ ( i >> 1 ) ) & 1 ].x, b[ ( i >> 1 ) & 1 ].y, b[ ( i >> 2 ) & 1 ].z );
 		p[i] = org + local * axis;
 	}
 	for ( int i = 0; i < 4; i++ ) {
@@ -1264,7 +1490,12 @@ static void Box3D( ImDrawList *dl, const idBounds &b, const idVec3 &org, const i
 	}
 }
 
-static void BrushOutline3D( ImDrawList *dl, const studioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color ) {
+/*
+====================
+BrushOutline3D
+====================
+*/
+static void BrushOutline3D( ImDrawList *dl, const idStudioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color ) {
 	for ( int s = 0; s < brush.windings.Num(); s++ ) {
 		const idWinding &w = brush.windings[s];
 		for ( int k = 0; k < w.GetNumPoints(); k++ ) {
@@ -1275,9 +1506,14 @@ static void BrushOutline3D( ImDrawList *dl, const studioBrush &brush, const idVe
 	}
 }
 
+/*
+====================
+DrawSceneOverlay
+====================
+*/
 static void DrawSceneOverlay( ImDrawList *dl ) {
 	for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->shown ) {
 			continue;
 		}
@@ -1327,7 +1563,7 @@ static void DrawSceneOverlay( ImDrawList *dl ) {
 	}
 
 	// selected world brushes
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].brush >= 0 && world && fe->selection[i].brush < world->data.brushes.Num() ) {
 			BrushOutline3D( dl, world->data.brushes[ fe->selection[i].brush ], vec3_origin, mat3_identity, COLOR_SELECTED );
@@ -1343,31 +1579,52 @@ static void DrawSceneOverlay( ImDrawList *dl ) {
 ===============================================================================
 */
 
+/*
+====================
+GizmoAxis
+====================
+*/
 static idMat3 GizmoAxis( void ) {
-	studioEntity *single = SingleSelectedEntity();
+	idStudioEntity *single = SingleSelectedEntity();
 	if ( fe->localSpace && single && !ComponentMode() ) {
 		return single->Axis();
 	}
 	return mat3_identity;
 }
 
+/*
+====================
+GizmoLength
+====================
+*/
 static float GizmoLength( const idVec3 &pivot ) {
 	// constant size on screen: proportional to the distance from the camera
-	float d = ( pivot - fe->cam.origin ) * fe->cam.axis[0];
+	const float d = ( pivot - fe->cam.origin ) * fe->cam.axis[0];
 	return Max( d, 8.0f ) * 0.18f;
 }
 
+/*
+====================
+CirclePoints
+====================
+*/
 static void CirclePoints( const idVec3 &pivot, const idVec3 &axis, float radius, idVec3 *pts, int num ) {
 	idVec3 u, v;
 	axis.NormalVectors( u, v );
 	for ( int i = 0; i < num; i++ ) {
-		float a = idMath::TWO_PI * i / num;
+		const float a = idMath::TWO_PI * i / num;
 		pts[i] = pivot + ( u * idMath::Cos( a ) + v * idMath::Sin( a ) ) * radius;
 	}
 }
 
-// returns the handle under the mouse (screen-space distance tests)
-// whether the gizmo shows: transform tools only; faces/edges/vertices only move
+/*
+====================
+GizmoVisible
+
+	Returns the handle under the mouse (screen-space distance tests)
+	whether the gizmo shows: transform tools only; faces/edges/vertices only move
+====================
+*/
 static bool GizmoVisible( void ) {
 	if ( fe->tool != TOOL_MOVE && fe->tool != TOOL_ROTATE && fe->tool != TOOL_SCALE ) {
 		return false;
@@ -1378,6 +1635,11 @@ static bool GizmoVisible( void ) {
 	return fe->selection.Num() > 0;
 }
 
+/*
+====================
+GizmoHitTest
+====================
+*/
 static studioHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 	if ( !GizmoVisible() ) {
 		return HANDLE_NONE;
@@ -1401,7 +1663,7 @@ static studioHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 			for ( int i = 0; i < num; i++ ) {
 				ImVec2 s0, s1;
 				if ( ProjectSegment( pts[i], pts[ ( i + 1 ) % num ], s0, s1 ) ) {
-					float d = DistToSegment2D( mouse, s0, s1 );
+					const float d = DistToSegment2D( mouse, s0, s1 );
 					if ( d < bestDist ) {
 						bestDist = d;
 						best = (studioHandle_t)( HANDLE_X + a );
@@ -1433,7 +1695,7 @@ static studioHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 	for ( int a = 0; a < 3; a++ ) {
 		ImVec2 s0, s1;
 		if ( ProjectSegment( pivot, pivot + axis[a] * len, s0, s1 ) ) {
-			float d = DistToSegment2D( mouse, s0, s1 );
+			const float d = DistToSegment2D( mouse, s0, s1 );
 			if ( d < bestDist ) {
 				bestDist = d;
 				best = (studioHandle_t)( HANDLE_X + a );
@@ -1443,6 +1705,11 @@ static studioHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 	return best;
 }
 
+/*
+====================
+DrawGizmo
+====================
+*/
 static void DrawGizmo( ImDrawList *dl, studioHandle_t hover ) {
 	if ( !GizmoVisible() && !fe->drag.active ) {
 		return;
@@ -1496,7 +1763,13 @@ static void DrawGizmo( ImDrawList *dl, studioHandle_t hover ) {
 	}
 }
 
-// closest point parameter along the line pivot + t * axis to the mouse ray
+/*
+====================
+AxisParam
+
+	Closest point parameter along the line pivot + t * axis to the mouse ray
+====================
+*/
 static float AxisParam( const idVec3 &pivot, const idVec3 &axis, const idVec3 &rs, const idVec3 &rd ) {
 	const idVec3 w = pivot - rs;
 	const float b = axis * rd;
@@ -1509,6 +1782,11 @@ static float AxisParam( const idVec3 &pivot, const idVec3 &axis, const idVec3 &r
 	return ( b * e - d ) / denom;
 }
 
+/*
+====================
+RayPlane
+====================
+*/
 static bool RayPlane( const idVec3 &rs, const idVec3 &rd, const idVec3 &point, const idVec3 &normal, idVec3 &hit ) {
 	const float denom = normal * rd;
 	if ( idMath::Fabs( denom ) < 1e-5f ) {
@@ -1522,6 +1800,11 @@ static bool RayPlane( const idVec3 &rs, const idVec3 &rd, const idVec3 &point, c
 	return true;
 }
 
+/*
+====================
+StartGizmoDrag
+====================
+*/
 static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 	static const char *names[] = { "Select", "Move", "Rotate", "Scale", "Draw", "Clip" };
 	idVec3 rs, rd;
@@ -1533,7 +1816,7 @@ static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 	d.pivot = pivot;
 	d.gizmoAxis = axis;
 	d.startMouse = mouse;
-	// Code Modification - Studio Editor: the selection's size along each gizmo axis (its world box
+	// the selection's size along each gizmo axis (its world box
 	// measured along the axis), so scaling can snap the new size to whole grid steps
 	{
 		const idBounds sb = SelectionBounds();
@@ -1545,7 +1828,6 @@ static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 			}
 		}
 	}
-	// End of Code Modification - Studio Editor
 	if ( handle >= HANDLE_X && handle <= HANDLE_Z ) {
 		d.axisDir = axis[ handle - HANDLE_X ];
 	} else if ( handle >= HANDLE_YZ && handle <= HANDLE_XY ) {
@@ -1562,6 +1844,11 @@ static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 	}
 }
 
+/*
+====================
+UpdateGizmoDrag
+====================
+*/
 static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 	studioDrag_t &d = fe->drag;
 	idVec3 rs, rd;
@@ -1590,7 +1877,7 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			x.delta = hit - d.startHit;
 			if ( fe->snap ) {
 				// snap in the gizmo frame so local-space moves stay on its axes
-				idVec3 local = d.gizmoAxis * x.delta;
+				const idVec3 local = d.gizmoAxis * x.delta;
 				x.delta = SnapVec( local, grid ) * d.gizmoAxis;
 			}
 		}
@@ -1608,41 +1895,38 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			return;
 		}
 		float angle = RAD2DEG( idMath::ATan( ( a.Cross( b ) ) * d.axisDir, a * b ) );
-		// Code Modification - Studio Editor: rotateSnap 0 = snap to the grid size in degrees, like moves
+		// rotateSnap 0 = snap to the grid size in degrees, like moves
 		if ( fe->snap ) {
 			const float step = ( fe->rotateSnap > 0.0f ) ? fe->rotateSnap : grid;
 			angle = SnapValue( angle, step );
 		}
-		// End of Code Modification - Studio Editor
 		x.rotation = idRotation( vec3_origin, d.axisDir, angle ).ToMat3();
 	} else if ( d.tool == TOOL_SCALE ) {
 		x.type = XFORM_SCALE;
 		if ( d.handle >= HANDLE_X && d.handle <= HANDLE_Z ) {
 			const float len = GizmoLength( d.pivot );
-			float t = AxisParam( d.pivot, d.axisDir, rs, rd );
+			const float t = AxisParam( d.pivot, d.axisDir, rs, rd );
 			float factor = ( len + ( t - d.startParam ) ) / len;
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
 			}
-			// Code Modification - Studio Editor: with snap on, the size along the axis changes in
+			// with snap on, the size along the axis changes in
 			// whole grid steps (never below one step)
 			const float size = d.startSize[ d.handle - HANDLE_X ];
 			if ( fe->snap && size > 0.5f ) {
 				factor = Max( SnapValue( size * factor, grid ), grid ) / size;
 			}
-			// End of Code Modification - Studio Editor
 			x.scale[ d.handle - HANDLE_X ] = factor;
 		} else {
 			float factor = 1.0f + ( d.startMouse.y - mouse.y ) * 0.01f;
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
 			}
-			// Code Modification - Studio Editor: uniform scaling snaps the largest side to grid steps
+			// uniform scaling snaps the largest side to grid steps
 			const float size = Max( d.startSize.x, Max( d.startSize.y, d.startSize.z ) );
 			if ( fe->snap && size > 0.5f ) {
 				factor = Max( SnapValue( size * factor, grid ), grid ) / size;
 			}
-			// End of Code Modification - Studio Editor
 			x.scale.Set( factor, factor, factor );
 		}
 	} else {
@@ -1659,6 +1943,11 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 ===============================================================================
 */
 
+/*
+====================
+OrthoAxes
+====================
+*/
 static void OrthoAxes( studioViewType_t type, int &ax, int &ay, int &depth ) {
 	switch ( type ) {
 		case VIEW_TOP:		ax = 0; ay = 1; depth = 2; break;
@@ -1667,6 +1956,11 @@ static void OrthoAxes( studioViewType_t type, int &ax, int &ay, int &depth ) {
 	}
 }
 
+/*
+====================
+OrthoToScreen
+====================
+*/
 static ImVec2 OrthoToScreen( const studioOrtho_t &v, const studioRect_t &r, const idVec3 &p ) {
 	int ax, ay, dz;
 	OrthoAxes( v.type, ax, ay, dz );
@@ -1674,25 +1968,46 @@ static ImVec2 OrthoToScreen( const studioOrtho_t &v, const studioRect_t &r, cons
 	return ImVec2( c.x + ( p[ax] - v.center.x ) * v.zoom, c.y - ( p[ay] - v.center.y ) * v.zoom );
 }
 
+/*
+====================
+ScreenToOrtho
+====================
+*/
 static idVec2 ScreenToOrtho( const studioOrtho_t &v, const studioRect_t &r, const ImVec2 &s ) {
 	const ImVec2 c = r.Center();
 	return idVec2( v.center.x + ( s.x - c.x ) / v.zoom, v.center.y - ( s.y - c.y ) / v.zoom );
 }
 
-// a 2D rectangle in view units for the visible area, to cull outlines that can't be seen
+/*
+====================
+OrthoVisible
+
+	A 2D rectangle in view units for the visible area, to cull outlines that can't be seen
+====================
+*/
 static void OrthoVisible( const studioOrtho_t &v, const studioRect_t &r, idVec2 &mins, idVec2 &maxs ) {
-	idVec2 a = ScreenToOrtho( v, r, r.min );
-	idVec2 b = ScreenToOrtho( v, r, r.max );
+	const idVec2 a = ScreenToOrtho( v, r, r.min );
+	const idVec2 b = ScreenToOrtho( v, r, r.max );
 	mins.Set( Min( a.x, b.x ), Min( a.y, b.y ) );
 	maxs.Set( Max( a.x, b.x ), Max( a.y, b.y ) );
 }
 
+/*
+====================
+BoundsVisible2D
+====================
+*/
 static bool BoundsVisible2D( const idBounds &b, int ax, int ay, const idVec2 &mins, const idVec2 &maxs ) {
 	return !( b[1][ax] < mins.x || b[0][ax] > maxs.x || b[1][ay] < mins.y || b[0][ay] > maxs.y );
 }
 
+/*
+====================
+DrawOrthoView
+====================
+*/
 static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
-	studioOrtho_t &v = fe->ortho[index];
+	const studioOrtho_t &v = fe->ortho[index];
 	int ax, ay, dz;
 	OrthoAxes( v.type, ax, ay, dz );
 
@@ -1710,30 +2025,30 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 		const float s = pass ? major : step;
 		const ImU32 c = pass ? IM_COL32( 70, 74, 82, 255 ) : IM_COL32( 44, 47, 53, 255 );
 		for ( float x = idMath::Floor( vmin.x / s ) * s; x <= vmax.x; x += s ) {
-			float sx = OrthoToScreen( v, r, idVec3( ax == 0 ? x : 0, ax == 1 ? x : 0, 0 ) ).x;
+			const float sx = OrthoToScreen( v, r, idVec3( ax == 0 ? x : 0, ax == 1 ? x : 0, 0 ) ).x;
 			dl->AddLine( ImVec2( sx, r.min.y ), ImVec2( sx, r.max.y ), c );
 		}
 		for ( float y = idMath::Floor( vmin.y / s ) * s; y <= vmax.y; y += s ) {
 			idVec3 p( 0, 0, 0 );
 			p[ay] = y;
-			float sy = OrthoToScreen( v, r, p ).y;
+			const float sy = OrthoToScreen( v, r, p ).y;
 			dl->AddLine( ImVec2( r.min.x, sy ), ImVec2( r.max.x, sy ), c );
 		}
 	}
 	// world axes through the origin
 	{
-		ImVec2 o = OrthoToScreen( v, r, vec3_origin );
+		const ImVec2 o = OrthoToScreen( v, r, vec3_origin );
 		dl->AddLine( ImVec2( o.x, r.min.y ), ImVec2( o.x, r.max.y ), ( COLOR_AXIS[ay] & 0x00FFFFFF ) | 0x80000000 );
 		dl->AddLine( ImVec2( r.min.x, o.y ), ImVec2( r.max.x, o.y ), ( COLOR_AXIS[ax] & 0x00FFFFFF ) | 0x80000000 );
 	}
 
 	int budget = studio_maxGridLines.GetInteger();
 	bool truncated = false;
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 
 	// brushes (and patch control nets) of every visible entity
 	for ( int i = 0; i < fe->doc.entities.Num() && !truncated; i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->shown || ( !ent->data.brushes.Num() && !ent->data.patches.Num() ) ) {
 			continue;
 		}
@@ -1742,7 +2057,7 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 		const idMat3 axis = isWorld ? mat3_identity : ent->Axis();
 		const bool entSelected = !isWorld && IsEntitySelected( ent->data.uid );
 		for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-			const studioBrush &brush = ent->data.brushes[b];
+			const idStudioBrush &brush = ent->data.brushes[b];
 			if ( !brush.IsValid() ) {
 				continue;
 			}
@@ -1794,7 +2109,7 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 
 	// point entities and lights
 	for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->shown || ent->data.brushes.Num() ) {
 			continue;
 		}
@@ -1804,30 +2119,30 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 		}
 		const bool sel = IsEntitySelected( ent->data.uid );
 		const ImU32 c = sel ? COLOR_SELECTED : ColorU32( ent->editorColor );
-		ImVec2 a = OrthoToScreen( v, r, wb[0] );
-		ImVec2 b = OrthoToScreen( v, r, wb[1] );
+		const ImVec2 a = OrthoToScreen( v, r, wb[0] );
+		const ImVec2 b = OrthoToScreen( v, r, wb[1] );
 		dl->AddRect( ImVec2( Min( a.x, b.x ), Min( a.y, b.y ) ), ImVec2( Max( a.x, b.x ), Max( a.y, b.y ) ), c, 0.0f, 0, sel ? 2.0f : 1.0f );
 		if ( ent->isLight && sel && !ent->data.args.GetString( "light_target", NULL ) ) {
 			const idVec3 radius = ent->data.args.GetVector( "light_radius", "320 320 320" );
 			const idVec3 center = ent->Origin() + ent->data.args.GetVector( "light_center" );
-			ImVec2 ra = OrthoToScreen( v, r, center - radius );
-			ImVec2 rb = OrthoToScreen( v, r, center + radius );
+			const ImVec2 ra = OrthoToScreen( v, r, center - radius );
+			const ImVec2 rb = OrthoToScreen( v, r, center + radius );
 			dl->AddRect( ImVec2( Min( ra.x, rb.x ), Min( ra.y, rb.y ) ), ImVec2( Max( ra.x, rb.x ), Max( ra.y, rb.y ) ), IM_COL32( 255, 220, 120, 140 ) );
 		}
 		if ( !ent->isLight ) {
 			// facing direction
 			const idVec3 c3 = wb.GetCenter();
 			const idVec3 dir = ent->Axis()[0];
-			ImVec2 s0 = OrthoToScreen( v, r, c3 );
-			ImVec2 s1 = OrthoToScreen( v, r, c3 + dir * ( wb.GetRadius() + 8.0f ) );
+			const ImVec2 s0 = OrthoToScreen( v, r, c3 );
+			const ImVec2 s1 = OrthoToScreen( v, r, c3 + dir * ( wb.GetRadius() + 8.0f ) );
 			dl->AddLine( s0, s1, c );
 		}
 	}
 
 	// the 3D camera
 	{
-		ImVec2 cp = OrthoToScreen( v, r, fe->cam.origin );
-		ImVec2 fwd = OrthoToScreen( v, r, fe->cam.origin + fe->cam.axis[0] * ( 24.0f / v.zoom ) );
+		const ImVec2 cp = OrthoToScreen( v, r, fe->cam.origin );
+		const ImVec2 fwd = OrthoToScreen( v, r, fe->cam.origin + fe->cam.axis[0] * ( 24.0f / v.zoom ) );
 		dl->AddCircle( cp, 5.0f, IM_COL32( 120, 220, 255, 255 ), 12, 2.0f );
 		dl->AddLine( cp, fwd, IM_COL32( 120, 220, 255, 255 ), 2.0f );
 	}
@@ -1841,7 +2156,13 @@ static void DrawOrthoView( int index, const studioRect_t &r, ImDrawList *dl ) {
 	(void)world;
 }
 
-// what is under a point of a grid view: entity boxes first (they are small), then the smallest brush
+/*
+====================
+PickOrtho
+
+	What is under a point of a grid view: entity boxes first (they are small), then the smallest brush
+====================
+*/
 static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, studioSel_t &hit ) {
 	const studioOrtho_t &v = fe->ortho[index];
 	int ax, ay, dz;
@@ -1852,7 +2173,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 	bool found = false;
 
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !Selectable( ent ) ) {
 			continue;
 		}
@@ -1861,7 +2182,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 			const idVec3 org = isWorld ? vec3_origin : ent->Origin();
 			const idMat3 axis = isWorld ? mat3_identity : ent->Axis();
 			for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-				const studioBrush &brush = ent->data.brushes[b];
+				const idStudioBrush &brush = ent->data.brushes[b];
 				if ( !brush.IsValid() ) {
 					continue;
 				}
@@ -1870,7 +2191,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 				if ( p.x < wb[0][ax] - tol || p.x > wb[1][ax] + tol || p.y < wb[0][ay] - tol || p.y > wb[1][ay] + tol ) {
 					continue;
 				}
-				float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] );
+				const float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] );
 				if ( area < bestArea ) {
 					bestArea = area;
 					hit.uid = ent->data.uid;
@@ -1888,7 +2209,7 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 			continue;
 		}
 		// point entities win over the brushes around them
-		float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] ) * 0.01f;
+		const float area = ( wb[1][ax] - wb[0][ax] ) * ( wb[1][ay] - wb[0][ay] ) * 0.01f;
 		if ( area < bestArea ) {
 			bestArea = area;
 			hit.uid = ent->data.uid;
@@ -1907,8 +2228,13 @@ static bool PickOrtho( int index, const studioRect_t &r, const ImVec2 &mouse, st
 ===============================================================================
 */
 
-static studioBrush MakeBoxBrush( const idBounds &b, const char *material ) {
-	studioBrush brush;
+/*
+====================
+MakeBoxBrush
+====================
+*/
+static idStudioBrush MakeBoxBrush( const idBounds &b, const char *material ) {
+	idStudioBrush brush;
 	for ( int axis = 0; axis < 3; axis++ ) {
 		for ( int side = 0; side < 2; side++ ) {
 			studioBrushSide_t &s = brush.sides.Alloc();
@@ -1927,7 +2253,12 @@ static studioBrush MakeBoxBrush( const idBounds &b, const char *material ) {
 
 static idCVar studio_defaultMaterial( "studio_defaultMaterial", "_default", CVAR_SYSTEM | CVAR_ARCHIVE, "Studio editor: material given to new brushes" );
 
-static studioEntity *CreateEntityAt( const char *classname, const idVec3 &origin, bool select ) {
+/*
+====================
+CreateEntityAt
+====================
+*/
+static idStudioEntity *CreateEntityAt( const char *classname, const idVec3 &origin, bool select ) {
 	idDict args;
 	args.Set( "classname", classname );
 	args.Set( "name", fe->doc.UniqueName( classname ) );
@@ -1935,7 +2266,7 @@ static studioEntity *CreateEntityAt( const char *classname, const idVec3 &origin
 	if ( !idStr::Icmp( classname, "light" ) ) {
 		args.Set( "light_radius", "320 320 320" );
 	}
-	studioEntity *ent = fe->doc.CreateEntity( args );
+	idStudioEntity *ent = fe->doc.CreateEntity( args );
 	fe->doc.NoteCreated( ent );
 	if ( select ) {
 		SelectItem( ent->data.uid, -1, false, false );
@@ -1943,32 +2274,48 @@ static studioEntity *CreateEntityAt( const char *classname, const idVec3 &origin
 	return ent;
 }
 
+/*
+====================
+PlaceEntity
+====================
+*/
 static void PlaceEntity( const char *classname ) {
 	fe->doc.BeginChange( va( "Create %s", classname ) );
 	CreateEntityAt( classname, PlacementPoint(), true );
 	fe->doc.EndChange();
 }
 
+/*
+====================
+CreateBoxBrush
+====================
+*/
 static void CreateBoxBrush( void ) {
 	const float size = Max( 64.0f, (float)fe->GridSize() * 4.0f );
 	const idVec3 c = PlacementPoint();
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	fe->doc.BeginChange( "Create box brush" );
 	fe->doc.Touch( world );
-	int index = world->data.brushes.Append( MakeBoxBrush( idBounds( c - idVec3( size, size, size ) * 0.5f, c + idVec3( size, size, size ) * 0.5f ), studio_defaultMaterial.GetString() ) );
+	const int index = world->data.brushes.Append( MakeBoxBrush( idBounds( c - idVec3( size, size, size ) * 0.5f, c + idVec3( size, size, size ) * 0.5f ), studio_defaultMaterial.GetString() ) );
 	MarkEntityChanged( world, true );
 	fe->doc.EndChange();
 	SelectItem( world->data.uid, index, false, false );
 }
 
-// a sealed hollow box with a light and a player start: the smallest map dmap compiles and the game plays
+/*
+====================
+CreateRoom
+
+	A sealed hollow box with a light and a player start: the smallest map dmap compiles and the game plays
+====================
+*/
 static void CreateRoom( void ) {
 	const idVec3 c = PlacementPoint();
 	const float wall = Max( 8.0f, (float)fe->GridSize() );
 	const idVec3 half( 256.0f, 256.0f, 128.0f );
 	const idBounds inner( c - half, c + half );
 	const idBounds outer = inner.Expand( wall );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	const char *mat = studio_defaultMaterial.GetString();
 
 	fe->doc.BeginChange( "Create room" );
@@ -1982,12 +2329,12 @@ static void CreateRoom( void ) {
 			} else {
 				b[1][axis] = inner[0][axis];
 			}
-			int index = world->data.brushes.Append( MakeBoxBrush( b, mat ) );
+			const int index = world->data.brushes.Append( MakeBoxBrush( b, mat ) );
 			SelectItem( world->data.uid, index, true, false );
 		}
 	}
 	MarkEntityChanged( world, true );
-	studioEntity *light = CreateEntityAt( "light", c + idVec3( 0, 0, half.z * 0.5f ), false );
+	idStudioEntity *light = CreateEntityAt( "light", c + idVec3( 0, 0, half.z * 0.5f ), false );
 	light->data.args.Set( "light_radius", va( "%g %g %g", half.x * 1.5f, half.y * 1.5f, half.z * 1.5f ) );
 	bool haveStart = false;
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
@@ -2010,16 +2357,26 @@ static void CreateRoom( void ) {
 ===============================================================================
 */
 
-static void OnEntityRemoved( studioEntity *ent ) {
+/*
+====================
+OnEntityRemoved
+====================
+*/
+static void OnEntityRemoved( idStudioEntity *ent ) {
 	if ( fe ) {
 		fe->scene.FreeEntity( ent );
 	}
 }
 
+/*
+====================
+ResetViewsToStart
+====================
+*/
 static void ResetViewsToStart( void ) {
 	// start where the player would: the first info_player_start, at eye height
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !idStr::Icmp( ent->ClassName(), "info_player_start" ) ) {
 			fe->cam.origin = ent->Origin() + idVec3( 0, 0, 68 );
 			fe->cam.yaw = ent->data.args.GetFloat( "angle" );
@@ -2038,8 +2395,14 @@ static void ResetViewsToStart( void ) {
 	UpdateCameraAxis();
 }
 
-// Code Modification - Studio Map Loading: lists the materials of the map's brushes and patches, which
-// the loading frames then load (with their images) a few at a time before the scene is built
+/*
+====================
+BeginMapLoading
+
+	Lists the materials of the map's brushes and patches, which
+	the loading frames then load (with their images) a few at a time before the scene is built
+====================
+*/
 static void BeginMapLoading( void ) {
 	fe->loadMaterials.Clear();
 	fe->loadMaterialIndex = 0;
@@ -2054,7 +2417,7 @@ static void BeginMapLoading( void ) {
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
 		const studioEntityData_t &data = fe->doc.entities[i]->data;
 		for ( int b = 0; b < data.brushes.Num(); b++ ) {
-			const studioBrush &brush = data.brushes[b];
+			const idStudioBrush &brush = data.brushes[b];
 			for ( int k = 0; k < brush.sides.Num(); k++ ) {
 				const idStr &name = brush.sides[k].material;
 				const int key = hash.GenerateKey( name.c_str(), false );
@@ -2081,14 +2444,25 @@ static void BeginMapLoading( void ) {
 	}
 }
 
-// a material parsed before the level load bracket doesn't look its images up again, so they are marked
-// as used here; otherwise EndLevelLoad would purge them and the first draw would load them one by one
+/*
+====================
+KeepMaterialImage
+
+	A material parsed before the level load bracket doesn't look its images up again, so they are marked
+	as used here; otherwise EndLevelLoad would purge them and the first draw would load them one by one
+====================
+*/
 static void KeepMaterialImage( idImage *image ) {
 	if ( image && !image->generatorFunction ) {
 		image->levelLoadReferenced = true;
 	}
 }
 
+/*
+====================
+KeepMaterialImages
+====================
+*/
 static void KeepMaterialImages( const idMaterial *mat ) {
 	for ( int i = 0; i < mat->GetNumStages(); i++ ) {
 		const shaderStage_t *stage = mat->GetStage( i );
@@ -2101,13 +2475,18 @@ static void KeepMaterialImages( const idMaterial *mat ) {
 	}
 	KeepMaterialImage( mat->GetPBRImage() );
 	KeepMaterialImage( mat->GetSubsurfaceImage() );
-	KeepMaterialImage( mat->GetDisplacementImage() );
 }
 
-// one frame of loading. The first frame only shows the progress window. The second loads the materials
-// inside an image level load bracket, as a level load does: their images are then loaded together by
-// idImageManager::EndLevelLoad (which can use several cores), and images of a previous level that this
-// map doesn't use are freed. The frames after that build the entities within studio_loadFrameTime.
+/*
+====================
+StepMapLoading
+
+	One frame of loading. The first frame only shows the progress window. The second loads the materials
+	inside an image level load bracket, as a level load does: their images are then loaded together by
+	idImageManager::EndLevelLoad (which can use several cores), and images of a previous level that this
+	map doesn't use are freed. The frames after that build the entities within studio_loadFrameTime.
+====================
+*/
 static void StepMapLoading( void ) {
 	if ( fe->loadMaterialIndex < fe->loadMaterials.Num() ) {
 		if ( !fe->loadImagesShown ) {
@@ -2147,7 +2526,13 @@ static void StepMapLoading( void ) {
 	}
 }
 
-// a progress window over the editor while a map loads
+/*
+====================
+DrawMapLoading
+
+	A progress window over the editor while a map loads
+====================
+*/
 static void DrawMapLoading( void ) {
 	const int materials = fe->loadMaterials.Num();
 	const int entities = fe->doc.entities.Num();
@@ -2172,8 +2557,12 @@ static void DrawMapLoading( void ) {
 	ImGui::TextDisabled( "%.0f s", ( Sys_Milliseconds() - fe->loadStartTime ) * 0.001f );
 	ImGui::End();
 }
-// End of Code Modification - Studio Map Loading
 
+/*
+====================
+AfterDocumentReplaced
+====================
+*/
 static void AfterDocumentReplaced( void ) {
 	ClearSelection();
 	fe->hiddenLayers.Clear();
@@ -2187,55 +2576,72 @@ static void AfterDocumentReplaced( void ) {
 		}
 	}
 	ResetViewsToStart();
-	BeginMapLoading();	// Code Modification - Studio Map Loading
+	BeginMapLoading();
 }
 
+/*
+====================
+LoadMap
+====================
+*/
 static bool LoadMap( const char *name ) {
 	if ( !fe->doc.Load( name ) ) {
 		fe->Message( true, "couldn't open maps/%s.map", name );
 		return false;
 	}
-	// Code Modification - Studio Editor: the map's painting (stage 4)
+	// the map's painting (stage 4)
 	if ( !fe->paint.Load( fe->doc.mapName ) ) {
 		fe->Message( true, "couldn't read the painting of maps/%s (maps/%s.blendpaint)", fe->doc.mapName.c_str(), fe->doc.mapName.c_str() );
 	}
 	PushPaintAll();
-	// End of Code Modification - Studio Editor
 	AfterDocumentReplaced();
 	fe->Message( false, "opened maps/%s.map", fe->doc.mapName.c_str() );
 	return true;
 }
 
+/*
+====================
+NewMap
+====================
+*/
 static void NewMap( void ) {
 	fe->doc.New();
-	// Code Modification - Studio Editor: a new map starts unpainted (stage 4)
+	// a new map starts unpainted (stage 4)
 	fe->paint.Clear();
 	fe->paint.ClearUndo();
 	fe->paint.modified = false;
 	PushPaintAll();
-	// End of Code Modification - Studio Editor
 	AfterDocumentReplaced();
 	fe->Message( false, "new map" );
 }
 
+/*
+====================
+SaveMap
+====================
+*/
 static bool SaveMap( const char *name ) {
 	if ( !fe->doc.Save( name ) ) {
 		fe->Message( true, "couldn't save maps/%s.map", name );
 		return false;
 	}
-	// Code Modification - Studio Editor: the painting goes next to the map (stage 4)
+	// the painting goes next to the map (stage 4)
 	if ( !fe->paint.Save( fe->doc.mapName ) ) {
 		fe->Message( true, "couldn't save the painting as maps/%s.blendpaint", fe->doc.mapName.c_str() );
 		return false;
 	}
-	// End of Code Modification - Studio Editor
 	fe->Message( false, "saved maps/%s.map", fe->doc.mapName.c_str() );
 	return true;
 }
 
+/*
+====================
+EnterEditor
+====================
+*/
 static void EnterEditor( const char *mapToOpen ) {
 	if ( !fe ) {
-		fe = new studioEditor();
+		fe = new idStudioEditor();
 		fe->doc.onEntityRemoved = OnEntityRemoved;
 	}
 	const bool fromPlaytest = ( fe->state == FS_PLAYTEST );
@@ -2247,11 +2653,10 @@ static void EnterEditor( const char *mapToOpen ) {
 	// the editor owns the screen: no game, no menu
 	sessLocal.Stop();
 	fe->state = FS_EDITING;
-	// Code Modification - Studio Error Recovery: while editing, entityDefs are parsed without
+	// while editing, entityDefs are parsed without
 	// precaching their media (as for Radiant and the AAS compiler): loading a map's 2800 entities
 	// otherwise precached every model, anim and sound they name, and raised errors from that data
 	com_editors |= EDITOR_AAS;
-	// End of Code Modification - Studio Error Recovery
 	fe->scene.Init();
 	FreeAssetPreview();	// a level load may have purged its model
 	// level loads purge models and images the editor's render world pointed at: rebuild everything
@@ -2274,24 +2679,27 @@ static void EnterEditor( const char *mapToOpen ) {
 	} else if ( fromPlaytest ) {
 		fe->Message( false, "back from the play-test" );
 	}
-	// Code Modification - Studio Editor: a level load replaced the renderer's painting; splats were
+	// a level load replaced the renderer's painting; splats were
 	// on render entities that are gone now
 	PushPaintAll();
-	// End of Code Modification - Studio Editor
-	// Code Modification - Studio Map Loading: back from a play-test the whole map is rebuilt (the level load
+	// back from a play-test the whole map is rebuilt (the level load
 	// purged its models and images), which goes through the loading frames like an opened map
 	BeginMapLoading();
-	// End of Code Modification - Studio Map Loading
 	D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 }
 
+/*
+====================
+ExitEditor
+====================
+*/
 static void ExitEditor( void ) {
 	if ( !fe || fe->state == FS_CLOSED ) {
 		return;
 	}
 	EndDrag();
 	fe->state = FS_CLOSED;
-	com_editors &= ~EDITOR_AAS;	// Code Modification - Studio Error Recovery
+	com_editors &= ~EDITOR_AAS;
 	D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 	fe->scene.FreeAll( fe->doc );
 	if ( fe->unlitLight >= 0 && fe->scene.world ) {
@@ -2299,19 +2707,23 @@ static void ExitEditor( void ) {
 	}
 	fe->unlitLight = -1;
 	FreeAssetPreview();
-	// Code Modification - Studio Material and FX Editors: their render worlds go, their edits stay
+	// their render worlds go, their edits stay
 	StudioMaterialEditor_ReleasePreview();
 	StudioFxEditor_ReleasePreview();
-	// End of Code Modification - Studio Material and FX Editors
-	// Code Modification - Studio Editor: the game draws without the editor's painting and ripples
+	StudioGpuFx_Release();
+	// the game draws without the editor's painting and ripples
 	R_LiquidRipples_SetPreviewWorld( NULL );
 	R_BlendLayers_SetVolume( NULL );
 	fe->painting = false;
-	// End of Code Modification - Studio Editor
 	fe->scene.Shutdown();
 	sessLocal.StartMenu();
 }
 
+/*
+====================
+ProcFileTime
+====================
+*/
 static ID_TIME_T ProcFileTime( const char *mapName ) {
 	ID_TIME_T stamp = 0;
 	if ( fileSystem->ReadFile( va( "maps/%s.proc", mapName ), NULL, &stamp ) < 0 ) {
@@ -2322,7 +2734,13 @@ static ID_TIME_T ProcFileTime( const char *mapName ) {
 
 static ID_TIME_T playOldProcTime = 0;
 
-// saves, then queues dmap (which also builds the AAS files) and the check that starts the map
+/*
+====================
+StartPlaytest
+
+	Saves, then queues dmap (which also builds the AAS files) and the check that starts the map
+====================
+*/
 static void StartPlaytest( bool fromCamera ) {
 	if ( !fe->doc.mapName.Length() ) {
 		fe->openPopupRequest[ POPUP_SAVEAS ] = true;
@@ -2341,6 +2759,11 @@ static void StartPlaytest( bool fromCamera ) {
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio_playBuilt\n" );
 }
 
+/*
+====================
+StudioPlayBuilt_f
+====================
+*/
 static void StudioPlayBuilt_f( const idCmdArgs &args ) {
 	if ( !fe || fe->state != FS_EDITING || !fe->playMap.Length() ) {
 		return;
@@ -2358,7 +2781,7 @@ static void StudioPlayBuilt_f( const idCmdArgs &args ) {
 	fe->playMap.Clear();
 
 	fe->state = FS_PLAYTEST;
-	com_editors &= ~EDITOR_AAS;	// Code Modification - Studio Error Recovery: the game precaches as usual
+	com_editors &= ~EDITOR_AAS;	// the game precaches as usual
 	D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 	fe->scene.FreeAll( fe->doc );
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "map \"%s\"\n", map.c_str() ) );
@@ -2368,9 +2791,14 @@ static void StudioPlayBuilt_f( const idCmdArgs &args ) {
 	common->Printf( "Studio: play-testing maps/%s, press F8 to return to the editor\n", map.c_str() );
 }
 
+/*
+====================
+RequestAction
+====================
+*/
 static void RequestAction( int action, const char *map = NULL ) {
 	fe->pendingMap = map ? map : "";
-	if ( fe->doc.modified || fe->paint.modified ) {	// Code Modification - Studio Editor: unsaved painting counts too
+	if ( fe->doc.modified || fe->paint.modified ) {	// unsaved painting counts too
 		fe->pendingAction = action;
 		fe->openPopupRequest[ POPUP_DISCARD ] = true;
 		return;
@@ -2385,10 +2813,17 @@ static void RequestAction( int action, const char *map = NULL ) {
 				fe->openPopupRequest[ POPUP_OPEN ] = true;
 			}
 			break;
-		case ACTION_EXIT:	ExitEditor(); break;
+		// the user's Exit (after the unsaved-changes question) runs from the
+		// command buffer, outside the editor's ImGui frame, and quits the game unless studio_exitQuits is 0
+		case ACTION_EXIT:	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio_leave\n" ); break;
 	}
 }
 
+/*
+====================
+DoUndo
+====================
+*/
 static void DoUndo( bool redo ) {
 	EndDrag();
 	if ( redo ) {
@@ -2411,27 +2846,54 @@ static bool InputTextCommit( const char *label, const char *value, idStr &result
 ===============================================================================
 */
 
+/*
+====================
+ComponentMode
+====================
+*/
 static bool ComponentMode( void ) {
 	return fe->editMode != MODE_OBJECT;
 }
 
-// brushes of worldspawn are stored in world space, those of other entities in entity space
-static idVec3 OwnerOrigin( const studioEntity *ent ) {
+/*
+====================
+OwnerOrigin
+
+	Brushes of worldspawn are stored in world space, those of other entities in entity space
+====================
+*/
+static idVec3 OwnerOrigin( const idStudioEntity *ent ) {
 	return ent->IsWorld() ? vec3_origin : ent->Origin();
 }
 
-static idMat3 OwnerAxis( const studioEntity *ent ) {
+/*
+====================
+OwnerAxis
+====================
+*/
+static idMat3 OwnerAxis( const idStudioEntity *ent ) {
 	return ent->IsWorld() ? mat3_identity : ent->Axis();
 }
 
-// a world plane in an entity's brush space (p_local = ( p_world - org ) * axis^T)
+/*
+====================
+WorldPlaneToLocal
+
+	A world plane in an entity's brush space (p_local = ( p_world - org ) * axis^T)
+====================
+*/
 static idPlane WorldPlaneToLocal( const idPlane &p, const idVec3 &org, const idMat3 &axis ) {
 	const idVec3 n = axis * p.Normal();
 	return idPlane( n, p.Dist() - p.Normal() * org );
 }
 
-static studioBrush *FindBrush( int uid, int brush, studioEntity **owner ) {
-	studioEntity *ent = fe->doc.FindByUid( uid );
+/*
+====================
+FindBrush
+====================
+*/
+static idStudioBrush *FindBrush( int uid, int brush, idStudioEntity **owner ) {
+	idStudioEntity *ent = fe->doc.FindByUid( uid );
 	if ( owner ) {
 		*owner = ent;
 	}
@@ -2441,13 +2903,19 @@ static studioBrush *FindBrush( int uid, int brush, studioEntity **owner ) {
 	return &ent->data.brushes[ brush ];
 }
 
-// the brushes the face/edge/vertex tools and the clip tool work on: selected world
-// brushes and every brush of selected brush entities
+/*
+====================
+CollectEditBrushes
+
+	The brushes the face/edge/vertex tools and the clip tool work on: selected world
+	brushes and every brush of selected brush entities
+====================
+*/
 static void CollectEditBrushes( idList<studioBrushRef_t> &out ) {
 	out.Clear();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
@@ -2463,11 +2931,22 @@ static void CollectEditBrushes( idList<studioBrushRef_t> &out ) {
 	}
 }
 
+/*
+====================
+IsEditBrush
+====================
+*/
 static bool IsEditBrush( int uid, int brush ) {
 	return IsSelected( uid, brush ) || IsSelected( uid, -1 );
 }
 
-// a ray straight into a grid view at a screen point, from in front of everything
+/*
+====================
+OrthoRay
+
+	A ray straight into a grid view at a screen point, from in front of everything
+====================
+*/
 static void OrthoRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
 	const studioOrtho_t &v = fe->ortho[ view ];
 	int ax, ay, dz;
@@ -2483,6 +2962,11 @@ static void OrthoRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVe
 	dir = -toward;
 }
 
+/*
+====================
+ViewRay
+====================
+*/
 static void ViewRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
 	if ( view < 0 ) {
 		MouseRay( mouse, start, dir );
@@ -2491,6 +2975,11 @@ static void ViewRay( int view, const studioRect_t &r, const ImVec2 &mouse, idVec
 	}
 }
 
+/*
+====================
+ViewProject
+====================
+*/
 static bool ViewProject( int view, const studioRect_t &r, const idVec3 &p, ImVec2 &out ) {
 	if ( view < 0 ) {
 		return Project( p, out );
@@ -2499,6 +2988,11 @@ static bool ViewProject( int view, const studioRect_t &r, const idVec3 &p, ImVec
 	return true;
 }
 
+/*
+====================
+ViewLine
+====================
+*/
 static void ViewLine( int view, const studioRect_t &r, ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 color, float thickness ) {
 	if ( view < 0 ) {
 		Line3D( dl, a, b, color, thickness );
@@ -2507,7 +3001,12 @@ static void ViewLine( int view, const studioRect_t &r, ImDrawList *dl, const idV
 	}
 }
 
-static void ViewBrushOutline( int view, const studioRect_t &r, ImDrawList *dl, const studioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness ) {
+/*
+====================
+ViewBrushOutline
+====================
+*/
+static void ViewBrushOutline( int view, const studioRect_t &r, ImDrawList *dl, const idStudioBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness ) {
 	for ( int s = 0; s < brush.windings.Num(); s++ ) {
 		const idWinding &w = brush.windings[s];
 		for ( int k = 0; k < w.GetNumPoints(); k++ ) {
@@ -2517,18 +3016,18 @@ static void ViewBrushOutline( int view, const studioRect_t &r, ImDrawList *dl, c
 }
 
 /*
-================
+====================
 PickFace
 
-Nearest brush face along a world ray, on any visible, unlocked entity. The face is the
-plane the ray enters through (the one the hit point lies on).
-================
+	Nearest brush face along a world ray, on any visible, unlocked entity. The face is the
+	plane the ray enters through (the one the hit point lies on).
+====================
 */
 static bool PickFace( const idVec3 &start, const idVec3 &dir, studioFaceSel_t &hit, idVec3 &point, idVec3 &normal ) {
 	float best = idMath::INFINITY;
 	bool found = false;
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->data.brushes.Num() || !Selectable( ent ) ) {
 			continue;
 		}
@@ -2537,7 +3036,7 @@ static bool PickFace( const idVec3 &start, const idVec3 &dir, studioFaceSel_t &h
 		const idVec3 ls = ( start - org ) * axis.Transpose();
 		const idVec3 ld = dir * axis.Transpose();
 		for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-			const studioBrush &brush = ent->data.brushes[b];
+			const idStudioBrush &brush = ent->data.brushes[b];
 			float d;
 			if ( !brush.RayIntersection( ls, ld, d ) || d >= best ) {
 				continue;
@@ -2570,6 +3069,11 @@ static bool PickFace( const idVec3 &start, const idVec3 &dir, studioFaceSel_t &h
 	return found;
 }
 
+/*
+====================
+IsFaceSelected
+====================
+*/
 static bool IsFaceSelected( const studioFaceSel_t &f ) {
 	for ( int i = 0; i < fe->faces.Num(); i++ ) {
 		if ( fe->faces[i].uid == f.uid && fe->faces[i].brush == f.brush && fe->faces[i].side == f.side ) {
@@ -2579,6 +3083,11 @@ static bool IsFaceSelected( const studioFaceSel_t &f ) {
 	return false;
 }
 
+/*
+====================
+SelectFace
+====================
+*/
 static void SelectFace( const studioFaceSel_t &f, bool add, bool toggle ) {
 	if ( !add && !toggle ) {
 		fe->faces.Clear();
@@ -2595,12 +3104,12 @@ static void SelectFace( const studioFaceSel_t &f, bool add, bool toggle ) {
 }
 
 /*
-================
+====================
 CollectHandles
 
-The vertex or edge handles of the brushes being edited, in world space for drawing and
-picking, and in entity space for the edit itself.
-================
+	The vertex or edge handles of the brushes being edited, in world space for drawing and
+	picking, and in entity space for the edit itself.
+====================
 */
 static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idVec3> &worldPts ) {
 	out.Clear();
@@ -2609,8 +3118,8 @@ static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idV
 	CollectEditBrushes( refs );
 	idList<idVec3> pts;
 	for ( int i = 0; i < refs.Num() && out.Num() < 8192; i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 		if ( !brush || !brush->IsValid() ) {
 			continue;
 		}
@@ -2660,7 +3169,7 @@ static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idV
 		return;
 	}
 	for ( int i = 0; i < fe->selection.Num() && out.Num() < 8192; i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 		if ( !ent || fe->selection[i].brush >= 0 || !ent->data.patches.Num() ) {
 			continue;
 		}
@@ -2683,6 +3192,11 @@ static void CollectHandles( bool edges, idList<studioCompSel_t> &out, idList<idV
 	}
 }
 
+/*
+====================
+CompMatches
+====================
+*/
 static bool CompMatches( const studioCompSel_t &x, const studioCompSel_t &y ) {
 	if ( x.uid != y.uid || x.brush != y.brush || x.edge != y.edge || x.patch != y.patch ) {
 		return false;
@@ -2696,6 +3210,11 @@ static bool CompMatches( const studioCompSel_t &x, const studioCompSel_t &y ) {
 	return ( x.a.Compare( y.a, 0.05f ) && x.b.Compare( y.b, 0.05f ) ) || ( x.a.Compare( y.b, 0.05f ) && x.b.Compare( y.a, 0.05f ) );
 }
 
+/*
+====================
+IsCompSelected
+====================
+*/
 static bool IsCompSelected( const studioCompSel_t &c ) {
 	for ( int i = 0; i < fe->comps.Num(); i++ ) {
 		if ( CompMatches( fe->comps[i], c ) ) {
@@ -2705,6 +3224,11 @@ static bool IsCompSelected( const studioCompSel_t &c ) {
 	return false;
 }
 
+/*
+====================
+SelectComp
+====================
+*/
 static void SelectComp( const studioCompSel_t &c, bool add, bool toggle ) {
 	if ( !add && !toggle ) {
 		fe->comps.Clear();
@@ -2720,7 +3244,13 @@ static void SelectComp( const studioCompSel_t &c, bool add, bool toggle ) {
 	fe->comps.Append( c );
 }
 
-// the vertex or edge handle under a screen point, or -1
+/*
+====================
+PickHandle
+
+	The vertex or edge handle under a screen point, or -1
+====================
+*/
 static int PickHandle( int view, const studioRect_t &r, const ImVec2 &mouse, const idList<studioCompSel_t> &handles, const idList<idVec3> &worldPts ) {
 	int best = -1;
 	float bestDist = 8.0f;
@@ -2752,7 +3282,13 @@ static int PickHandle( int view, const studioRect_t &r, const ImVec2 &mouse, con
 	return best;
 }
 
-// what a press or click in face/edge/vertex mode hits; returns 1 for a face or handle
+/*
+====================
+PickComponent
+
+	What a press or click in face/edge/vertex mode hits; returns 1 for a face or handle
+====================
+*/
 static bool PickComponent( int view, const studioRect_t &r, const ImVec2 &mouse, studioFaceSel_t &face, studioCompSel_t &comp ) {
 	if ( fe->editMode == MODE_FACE ) {
 		idVec3 rs, rd, p, n;
@@ -2770,10 +3306,20 @@ static bool PickComponent( int view, const studioRect_t &r, const ImVec2 &mouse,
 	return true;
 }
 
+/*
+====================
+ComponentIsSelected
+====================
+*/
 static bool ComponentIsSelected( const studioFaceSel_t &face, const studioCompSel_t &comp ) {
 	return fe->editMode == MODE_FACE ? IsFaceSelected( face ) : IsCompSelected( comp );
 }
 
+/*
+====================
+SelectComponent
+====================
+*/
 static void SelectComponent( const studioFaceSel_t &face, const studioCompSel_t &comp, bool add, bool toggle ) {
 	if ( fe->editMode == MODE_FACE ) {
 		SelectFace( face, add, toggle );
@@ -2782,7 +3328,13 @@ static void SelectComponent( const studioFaceSel_t &face, const studioCompSel_t 
 	}
 }
 
-// a click in face/edge/vertex mode; false when it hit no face or handle (the caller then selects objects)
+/*
+====================
+ComponentClick
+
+	A click in face/edge/vertex mode; false when it hit no face or handle (the caller then selects objects)
+====================
+*/
 static bool ComponentClick( int view, const studioRect_t &r, const ImVec2 &mouse, bool shift, bool ctrl ) {
 	studioFaceSel_t face;
 	studioCompSel_t comp;
@@ -2797,18 +3349,29 @@ static bool ComponentClick( int view, const studioRect_t &r, const ImVec2 &mouse
 	return false;
 }
 
+/*
+====================
+ComponentCount
+====================
+*/
 static int ComponentCount( void ) {
 	return fe->editMode == MODE_FACE ? fe->faces.Num() : ( fe->editMode == MODE_OBJECT ? 0 : fe->comps.Num() );
 }
 
-// centre of the selected faces / edges / vertices, for the gizmo
+/*
+====================
+ComponentPivot
+
+	Centre of the selected faces / edges / vertices, for the gizmo
+====================
+*/
 static bool ComponentPivot( idVec3 &pivot ) {
 	idVec3 sum( 0, 0, 0 );
 	int count = 0;
 	if ( fe->editMode == MODE_FACE ) {
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 			if ( !brush || fe->faces[i].side >= brush->windings.Num() || brush->windings[ fe->faces[i].side ].GetNumPoints() < 3 ) {
 				continue;
 			}
@@ -2817,7 +3380,7 @@ static bool ComponentPivot( idVec3 &pivot ) {
 		}
 	} else if ( fe->editMode != MODE_OBJECT ) {
 		for ( int i = 0; i < fe->comps.Num(); i++ ) {
-			studioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+			idStudioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
 			if ( !ent ) {
 				continue;
 			}
@@ -2832,6 +3395,11 @@ static bool ComponentPivot( idVec3 &pivot ) {
 	return true;
 }
 
+/*
+====================
+CompMoveIndex
+====================
+*/
 static int CompMoveIndex( idList<studioCompMove_t> &list, int uid, int brush, int patch = -1 ) {
 	for ( int i = 0; i < list.Num(); i++ ) {
 		if ( list[i].uid == uid && list[i].brush == brush && list[i].patch == patch ) {
@@ -2845,13 +3413,19 @@ static int CompMoveIndex( idList<studioCompMove_t> &list, int uid, int brush, in
 	return list.Num() - 1;
 }
 
-// the brush points a face/edge/vertex drag moves, grouped by brush, in entity space
+/*
+====================
+CollectCompMoves
+
+	The brush points a face/edge/vertex drag moves, grouped by brush, in entity space
+====================
+*/
 static void CollectCompMoves( idList<studioCompMove_t> &out ) {
 	out.Clear();
 	if ( fe->editMode == MODE_FACE ) {
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
 			const studioFaceSel_t &f = fe->faces[i];
-			studioBrush *brush = FindBrush( f.uid, f.brush, NULL );
+			idStudioBrush *brush = FindBrush( f.uid, f.brush, NULL );
 			if ( !brush || f.side >= brush->windings.Num() ) {
 				continue;
 			}
@@ -2881,14 +3455,20 @@ static void CollectCompMoves( idList<studioCompMove_t> &out ) {
 	}
 }
 
-// moves the dragged points by a world delta (the drag has restored the start state already)
+/*
+====================
+ApplyComponentMove
+
+	Moves the dragged points by a world delta (the drag has restored the start state already)
+====================
+*/
 static void ApplyComponentMove( const idVec3 &delta ) {
 	bool failed = false;
 	for ( int i = 0; i < fe->drag.compItems.Num(); i++ ) {
 		const studioCompMove_t &m = fe->drag.compItems[i];
 		if ( m.patch >= 0 ) {
 			// patch control points simply move
-			studioEntity *pent = fe->doc.FindByUid( m.uid );
+			idStudioEntity *pent = fe->doc.FindByUid( m.uid );
 			if ( !pent || m.patch >= pent->data.patches.Num() ) {
 				continue;
 			}
@@ -2902,13 +3482,13 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 			MarkEntityChanged( pent, true );
 			continue;
 		}
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( m.uid, m.brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( m.uid, m.brush, &ent );
 		if ( !brush ) {
 			continue;
 		}
 		const idVec3 localDelta = delta * OwnerAxis( ent ).Transpose();
-		studioBrush moved;
+		idStudioBrush moved;
 		if ( Studio_MoveBrushPoints( *brush, m.points, localDelta, moved ) ) {
 			*brush = moved;
 		} else {
@@ -2920,11 +3500,17 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 	fe->drag.compFailed = failed;
 }
 
-// after a face/edge/vertex drag: the selection follows the moved points
+/*
+====================
+FinishComponentDrag
+
+	After a face/edge/vertex drag: the selection follows the moved points
+====================
+*/
 static void FinishComponentDrag( void ) {
 	const idVec3 delta = fe->drag.lastDelta;
 	for ( int i = 0; i < fe->comps.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
 		if ( ent ) {
 			const idVec3 ld = delta * OwnerAxis( ent ).Transpose();
 			fe->comps[i].a += ld;
@@ -2933,7 +3519,7 @@ static void FinishComponentDrag( void ) {
 	}
 	// a moved face keeps its normal; its index can change when the hull is rebuilt
 	for ( int i = fe->faces.Num() - 1; i >= 0; i-- ) {
-		studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
+		idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
 		int found = -1;
 		if ( brush && i < fe->drag.faceNormals.Num() ) {
 			for ( int s = 0; s < brush->sides.Num() && found < 0; s++ ) {
@@ -2953,12 +3539,17 @@ static void FinishComponentDrag( void ) {
 	}
 }
 
+/*
+====================
+BeginComponentDrag
+====================
+*/
 static void BeginComponentDrag( void ) {
 	studioDrag_t &d = fe->drag;
 	CollectCompMoves( d.compItems );
 	d.faceNormals.Clear();
 	for ( int i = 0; i < fe->faces.Num(); i++ ) {
-		studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
+		idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
 		d.faceNormals.Append( brush && fe->faces[i].side < brush->sides.Num() ? brush->sides[ fe->faces[i].side ].plane.Normal() : vec3_origin );
 	}
 	d.lastDelta.Zero();
@@ -2984,6 +3575,11 @@ static void BeginComponentDrag( void ) {
 
 static const char *shapeNames[ SHAPE_COUNT ] = { "Box", "Cylinder", "Cone", "Pyramid", "Wedge", "Sphere" };
 
+/*
+====================
+DrawBounds
+====================
+*/
 static bool DrawBounds( idBounds &b ) {
 	const int ua = fe->drawAxis;
 	const int a0 = ( ua + 1 ) % 3;
@@ -3006,10 +3602,20 @@ static bool DrawBounds( idBounds &b ) {
 	return b[1][a0] - b[0][a0] > 0.1f && b[1][a1] - b[0][a1] > 0.1f;
 }
 
+/*
+====================
+SnapPoint
+====================
+*/
 static idVec3 SnapPoint( const idVec3 &p ) {
 	return fe->snap ? SnapVec( p, (float)fe->GridSize() ) : p;
 }
 
+/*
+====================
+DrawToolPress
+====================
+*/
 static void DrawToolPress( int view, const studioRect_t &r, const ImVec2 &mouse ) {
 	fe->drawing = true;
 	fe->drawView = view;
@@ -3052,6 +3658,11 @@ static void DrawToolPress( int view, const studioRect_t &r, const ImVec2 &mouse 
 	fe->drawEnd = fe->drawStart;
 }
 
+/*
+====================
+DrawToolUpdate
+====================
+*/
 static void DrawToolUpdate( const studioRect_t &r, const ImVec2 &mouse ) {
 	const int ua = fe->drawAxis;
 	if ( fe->drawView >= 0 ) {
@@ -3077,20 +3688,26 @@ static void DrawToolUpdate( const studioRect_t &r, const ImVec2 &mouse ) {
 	}
 }
 
-// returns false when the press was a click (nothing drawn), so the caller can select instead
+/*
+====================
+DrawToolFinish
+
+	Returns false when the press was a click (nothing drawn), so the caller can select instead
+====================
+*/
 static bool DrawToolFinish( void ) {
 	fe->drawing = false;
 	idBounds b;
 	if ( !DrawBounds( b ) ) {
 		return false;
 	}
-	studioBrush brush;
+	idStudioBrush brush;
 	const char *material = studio_defaultMaterial.GetString();
 	if ( !Studio_MakeShape( (studioShape_t)fe->drawShape, b, fe->drawAxis, fe->drawSides, material, brush ) ) {
 		fe->Message( true, "that %s is too thin to make a brush", shapeNames[ fe->drawShape ] );
 		return true;
 	}
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	fe->doc.BeginChange( va( "Draw %s", shapeNames[ fe->drawShape ] ) );
 	fe->doc.Touch( world );
 	const int index = world->data.brushes.Append( brush );
@@ -3114,6 +3731,11 @@ static bool DrawToolFinish( void ) {
 ===============================================================================
 */
 
+/*
+====================
+ClipPlane
+====================
+*/
 static bool ClipPlane( idPlane &plane ) {
 	const idList<idVec3> &p = fe->clipPoints;
 	idVec3 n;
@@ -3138,18 +3760,28 @@ static bool ClipPlane( idPlane &plane ) {
 	return true;
 }
 
+/*
+====================
+ClipDepth
+====================
+*/
 static float ClipDepth( int dz ) {
-	idBounds b = SelectionBounds();
+	const idBounds b = SelectionBounds();
 	return b.IsCleared() ? 0.0f : b.GetCenter()[dz];
 }
 
+/*
+====================
+ClipToolPress
+====================
+*/
 static void ClipToolPress( int view, const studioRect_t &r, const ImVec2 &mouse ) {
 	fe->clipDragPoint = -1;
 	if ( view >= 0 ) {
 		// grab a point that is already there
 		if ( fe->clipView == view ) {
 			for ( int i = 0; i < fe->clipPoints.Num(); i++ ) {
-				ImVec2 s = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[i] );
+				const ImVec2 s = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[i] );
 				if ( idMath::Fabs( s.x - mouse.x ) < 7.0f && idMath::Fabs( s.y - mouse.y ) < 7.0f ) {
 					fe->clipDragPoint = i;
 					return;
@@ -3184,6 +3816,11 @@ static void ClipToolPress( int view, const studioRect_t &r, const ImVec2 &mouse 
 	fe->clipPoints.Append( SnapPoint( p ) );
 }
 
+/*
+====================
+ClipToolDrag
+====================
+*/
 static void ClipToolDrag( const studioRect_t &r, const ImVec2 &mouse ) {
 	const int i = fe->clipDragPoint;
 	if ( i < 0 || i >= fe->clipPoints.Num() || fe->clipView < 0 ) {
@@ -3200,13 +3837,24 @@ static void ClipToolDrag( const studioRect_t &r, const ImVec2 &mouse ) {
 	fe->clipPoints[i] = q;
 }
 
+/*
+====================
+ClearClip
+====================
+*/
 static void ClearClip( void ) {
 	fe->clipPoints.Clear();
 	fe->clipView = -1;
 	fe->clipDragPoint = -1;
 }
 
-// the clip result for every brush being edited, worked out once per UI frame for the previews
+/*
+====================
+UpdateClipPreview
+
+	The clip result for every brush being edited, worked out once per UI frame for the previews
+====================
+*/
 static void UpdateClipPreview( void ) {
 	const int frame = ImGui::GetFrameCount();
 	if ( fe->clipPreviewFrame == frame ) {
@@ -3221,8 +3869,8 @@ static void UpdateClipPreview( void ) {
 	idList<studioBrushRef_t> refs;
 	CollectEditBrushes( refs );
 	for ( int i = 0; i < refs.Num() && i < 64; i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 		if ( !brush || !brush->IsValid() ) {
 			continue;
 		}
@@ -3244,7 +3892,13 @@ static void UpdateClipPreview( void ) {
 	}
 }
 
-// keeps the side behind the plane (Tab flips it); split keeps both parts as separate brushes
+/*
+====================
+ApplyClip
+
+	Keeps the side behind the plane (Tab flips it); split keeps both parts as separate brushes
+====================
+*/
 static void ApplyClip( bool split ) {
 	idPlane plane;
 	if ( !ClipPlane( plane ) ) {
@@ -3261,8 +3915,8 @@ static void ApplyClip( bool split ) {
 	int changed = 0;
 	idList<studioSel_t> newSel;
 	for ( int i = 0; i < refs.Num(); i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 		if ( !brush ) {
 			continue;
 		}
@@ -3270,7 +3924,7 @@ static void ApplyClip( bool split ) {
 		if ( !Studio_BrushCrossesPlane( *brush, lp ) ) {
 			continue;
 		}
-		studioBrush back, front;
+		idStudioBrush back, front;
 		const bool haveBack = Studio_ClipBrush( *brush, lp, false, NULL, back );
 		const bool haveFront = Studio_ClipBrush( *brush, lp, true, NULL, front );
 		if ( !haveBack || !haveFront ) {
@@ -3306,9 +3960,14 @@ static void ApplyClip( bool split ) {
 ===============================================================================
 */
 
+/*
+====================
+SelectedWorldBrushes
+====================
+*/
 static void SelectedWorldBrushes( idList<int> &out ) {
 	out.Clear();
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
 		if ( world && s.uid == world->data.uid && s.brush >= 0 && s.brush < world->data.brushes.Num() && out.FindIndex( s.brush ) < 0 ) {
@@ -3317,8 +3976,14 @@ static void SelectedWorldBrushes( idList<int> &out ) {
 	}
 }
 
-// replaces the world's brush list and selects the given new indices
-static void ReplaceWorldBrushes( studioEntity *world, const idList<studioBrush> &brushes, const idList<int> &select ) {
+/*
+====================
+ReplaceWorldBrushes
+
+	Replaces the world's brush list and selects the given new indices
+====================
+*/
+static void ReplaceWorldBrushes( idStudioEntity *world, const idList<idStudioBrush> &brushes, const idList<int> &select ) {
 	world->data.brushes = brushes;
 	MarkEntityChanged( world, true );
 	fe->faces.Clear();
@@ -3329,7 +3994,13 @@ static void ReplaceWorldBrushes( studioEntity *world, const idList<studioBrush> 
 	}
 }
 
-// the selected world brushes carve every other world brush they overlap
+/*
+====================
+CsgSubtract
+
+	The selected world brushes carve every other world brush they overlap
+====================
+*/
 static void CsgSubtract( void ) {
 	idList<int> cutters;
 	SelectedWorldBrushes( cutters );
@@ -3337,24 +4008,24 @@ static void CsgSubtract( void ) {
 		fe->Message( true, "select the world brushes to subtract with first" );
 		return;
 	}
-	studioEntity *world = fe->doc.World();
-	idList<studioBrush> result;
+	idStudioEntity *world = fe->doc.World();
+	idList<idStudioBrush> result;
 	idList<int> select;
 	int carved = 0;
 	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
-		const studioBrush &b = world->data.brushes[i];
+		const idStudioBrush &b = world->data.brushes[i];
 		if ( cutters.FindIndex( i ) >= 0 ) {
 			select.Append( result.Append( b ) );
 			continue;
 		}
-		idList<studioBrush> pieces;
+		idList<idStudioBrush> pieces;
 		pieces.Append( b );
 		bool touched = false;
 		for ( int c = 0; c < cutters.Num(); c++ ) {
-			const studioBrush &cutter = world->data.brushes[ cutters[c] ];
-			idList<studioBrush> next;
+			const idStudioBrush &cutter = world->data.brushes[ cutters[c] ];
+			idList<idStudioBrush> next;
 			for ( int p = 0; p < pieces.Num(); p++ ) {
-				idList<studioBrush> frags;
+				idList<idStudioBrush> frags;
 				if ( Studio_SubtractBrush( pieces[p], cutter, frags ) ) {
 					next.Append( frags );
 					touched = true;
@@ -3380,7 +4051,13 @@ static void CsgSubtract( void ) {
 	fe->Message( false, "carved %d brush%s", carved, carved == 1 ? "" : "es" );
 }
 
-// each selected world brush becomes walls of grid-size thickness around its old volume
+/*
+====================
+CsgHollow
+
+	Each selected world brush becomes walls of grid-size thickness around its old volume
+====================
+*/
 static void CsgHollow( void ) {
 	idList<int> sel;
 	SelectedWorldBrushes( sel );
@@ -3389,15 +4066,15 @@ static void CsgHollow( void ) {
 		return;
 	}
 	const float thickness = (float)fe->GridSize();
-	studioEntity *world = fe->doc.World();
-	idList<studioBrush> result;
+	idStudioEntity *world = fe->doc.World();
+	idList<idStudioBrush> result;
 	idList<int> select;
 	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
 		if ( sel.FindIndex( i ) < 0 ) {
 			result.Append( world->data.brushes[i] );
 			continue;
 		}
-		idList<studioBrush> walls;
+		idList<idStudioBrush> walls;
 		Studio_HollowBrush( world->data.brushes[i], thickness, walls );
 		if ( !walls.Num() ) {
 			select.Append( result.Append( world->data.brushes[i] ) );	// too thin to hollow
@@ -3413,7 +4090,13 @@ static void CsgHollow( void ) {
 	fe->doc.EndChange();
 }
 
-// the convex hull of the selected world brushes replaces them
+/*
+====================
+CsgMerge
+
+	The convex hull of the selected world brushes replaces them
+====================
+*/
 static void CsgMerge( void ) {
 	idList<int> sel;
 	SelectedWorldBrushes( sel );
@@ -3421,18 +4104,18 @@ static void CsgMerge( void ) {
 		fe->Message( true, "select two or more world brushes to merge" );
 		return;
 	}
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<idVec3> pts, all;
 	for ( int i = 0; i < sel.Num(); i++ ) {
 		Studio_BrushPoints( world->data.brushes[ sel[i] ], pts );
 		all.Append( pts );
 	}
-	studioBrush merged;
+	idStudioBrush merged;
 	if ( !Studio_BrushFromPoints( all, &world->data.brushes[ sel[0] ], NULL, merged ) ) {
 		fe->Message( true, "those brushes can't be merged (too many corners or no volume)" );
 		return;
 	}
-	idList<studioBrush> result;
+	idList<idStudioBrush> result;
 	idList<int> select;
 	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
 		if ( sel.FindIndex( i ) < 0 ) {
@@ -3454,7 +4137,13 @@ static void CsgMerge( void ) {
 ===============================================================================
 */
 
-// face mode: the selected faces; otherwise every face of the selected brushes, and patches
+/*
+====================
+ApplyMaterial
+
+	Face mode: the selected faces; otherwise every face of the selected brushes, and patches
+====================
+*/
 static void ApplyMaterial( const char *material ) {
 	if ( !material || !material[0] ) {
 		return;
@@ -3463,8 +4152,8 @@ static void ApplyMaterial( const char *material ) {
 	fe->doc.BeginChange( "Apply material" );
 	if ( fe->editMode == MODE_FACE && fe->faces.Num() ) {
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 			if ( !brush || fe->faces[i].side >= brush->sides.Num() ) {
 				continue;
 			}
@@ -3477,8 +4166,8 @@ static void ApplyMaterial( const char *material ) {
 		idList<studioBrushRef_t> refs;
 		CollectEditBrushes( refs );
 		for ( int i = 0; i < refs.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
 			if ( !brush ) {
 				continue;
 			}
@@ -3490,7 +4179,7 @@ static void ApplyMaterial( const char *material ) {
 			count++;
 		}
 		for ( int i = 0; i < fe->selection.Num(); i++ ) {
-			studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+			idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 			if ( ent && fe->selection[i].brush < 0 && ent->data.patches.Num() ) {
 				fe->doc.Touch( ent );
 				for ( int p = 0; p < ent->data.patches.Num(); p++ ) {
@@ -3519,13 +4208,18 @@ enum studioFaceOp_t {
 	FACEOP_COPY_FIRST	// the first selected face's alignment on the others
 };
 
+/*
+====================
+FaceTextureOp
+====================
+*/
 static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, int mask, float value, bool mergeable ) {
 	if ( !fe->faces.Num() ) {
 		return;
 	}
 	idVec3 firstMat[2];
 	{
-		studioBrush *first = FindBrush( fe->faces[0].uid, fe->faces[0].brush, NULL );
+		idStudioBrush *first = FindBrush( fe->faces[0].uid, fe->faces[0].brush, NULL );
 		if ( !first || fe->faces[0].side >= first->sides.Num() ) {
 			return;
 		}
@@ -3535,8 +4229,8 @@ static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, i
 	static const char *names[] = { "Texture", "Fit texture", "Reset texture", "Flip texture", "Flip texture", "Rotate texture", "Shift texture", "Shift texture", "Copy alignment" };
 	fe->doc.BeginChange( names[ op ], mergeable );
 	for ( int i = 0; i < fe->faces.Num(); i++ ) {
-		studioEntity *ent;
-		studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+		idStudioEntity *ent;
+		idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 		if ( !brush || fe->faces[i].side >= brush->sides.Num() ) {
 			continue;
 		}
@@ -3585,9 +4279,14 @@ static void FaceTextureOp( studioFaceOp_t op, const studioTexParams_t &params, i
 	fe->doc.EndChange();
 }
 
+/*
+====================
+DrawFaceInspector
+====================
+*/
 static void DrawFaceInspector( void ) {
-	studioEntity *ent;
-	studioBrush *brush = FindBrush( fe->faces[0].uid, fe->faces[0].brush, &ent );
+	idStudioEntity *ent;
+	idStudioBrush *brush = FindBrush( fe->faces[0].uid, fe->faces[0].brush, &ent );
 	if ( !brush || fe->faces[0].side >= brush->sides.Num() ) {
 		return;
 	}
@@ -3672,6 +4371,11 @@ static void DrawFaceInspector( void ) {
 ===============================================================================
 */
 
+/*
+====================
+RefreshMaterialList
+====================
+*/
 static void RefreshMaterialList( void ) {
 	const int count = declManager->GetNumDecls( DECL_MATERIAL );
 	if ( count == fe->materialListCount && fe->materialListFilter == fe->materialFilter && fe->materialListTexturesOnly == fe->texturesOnly ) {
@@ -3698,7 +4402,13 @@ static void RefreshMaterialList( void ) {
 	}
 }
 
-// the material's editor image, loaded on demand (only for thumbnails that are on screen)
+/*
+====================
+MaterialThumbnail
+
+	The material's editor image, loaded on demand (only for thumbnails that are on screen)
+====================
+*/
 static idImage *MaterialThumbnail( int declIndex ) {
 	const idMaterial *mat = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declIndex, true ) );
 	if ( !mat ) {
@@ -3714,6 +4424,11 @@ static idImage *MaterialThumbnail( int declIndex ) {
 	return img->texnum == idImage::TEXTURE_NOT_LOADED ? NULL : img;
 }
 
+/*
+====================
+DrawMaterials
+====================
+*/
 static void DrawMaterials( void ) {
 	ImGui::SetNextItemWidth( 260.0f );
 	ImGui::InputTextWithHint( "##matfilter", "Filter materials", fe->materialFilter, sizeof( fe->materialFilter ) );
@@ -3726,7 +4441,6 @@ static void DrawMaterials( void ) {
 	if ( ImGui::Button( "Apply to selection" ) ) {
 		ApplyMaterial( studio_defaultMaterial.GetString() );
 	}
-	// Code Modification - Studio Material and FX Editors
 	ImGui::SameLine();
 	if ( ImGui::Button( "Edit" ) ) {
 		StudioMaterialEditor_Open( studio_defaultMaterial.GetString() );
@@ -3738,7 +4452,6 @@ static void DrawMaterials( void ) {
 	if ( ImGui::Button( "Material Editor" ) ) {
 		StudioMaterialEditor_Open( NULL );
 	}
-	// End of Code Modification - Studio Material and FX Editors
 	ImGui::SameLine();
 	ImGui::TextDisabled( "%s", studio_defaultMaterial.GetString() );
 
@@ -3776,7 +4489,7 @@ static void DrawMaterials( void ) {
 				if ( hovered ) {
 					ImGui::SetTooltip( "%s\nClick to pick, double-click to apply to the selection", name );
 				}
-				// Code Modification - Studio Material and FX Editors: right-click opens the material in the editor
+				// right-click opens the material in the editor
 				if ( ImGui::BeginPopupContextItem( "##matmenu" ) ) {
 					if ( ImGui::MenuItem( "Edit in Material Editor" ) ) {
 						StudioMaterialEditor_Open( name );
@@ -3786,7 +4499,6 @@ static void DrawMaterials( void ) {
 					}
 					ImGui::EndPopup();
 				}
-				// End of Code Modification - Studio Material and FX Editors
 				ImDrawList *dl = ImGui::GetWindowDrawList();
 				const ImVec2 end = pos + ImVec2( fe->thumbSize, fe->thumbSize );
 				if ( ImGui::IsItemVisible() ) {
@@ -3832,15 +4544,20 @@ static void DrawMaterials( void ) {
 ===============================================================================
 */
 
+/*
+====================
+DrawBrushToolOverlay
+====================
+*/
 static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *dl ) {
-	DrawPaintOverlay( view, dl );	// Code Modification - Studio Editor: stage 4 brush circle
+	DrawPaintOverlay( view, dl );	// stage 4 brush circle
 	// selected faces: tinted and outlined
 	if ( fe->editMode == MODE_FACE ) {
 		const ImDrawListFlags oldFlags = dl->Flags;
 		dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;	// the fill is convex but its winding depends on the view
 		for ( int i = 0; i < fe->faces.Num(); i++ ) {
-			studioEntity *ent;
-			studioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			idStudioEntity *ent;
+			idStudioBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
 			if ( !brush || fe->faces[i].side >= brush->windings.Num() ) {
 				continue;
 			}
@@ -3896,8 +4613,8 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 			} else {
 				int ax, ay, dz;
 				OrthoAxes( fe->ortho[ view ].type, ax, ay, dz );
-				ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, b[0] );
-				ImVec2 c = OrthoToScreen( fe->ortho[ view ], r, b[1] );
+				const ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, b[0] );
+				const ImVec2 c = OrthoToScreen( fe->ortho[ view ], r, b[1] );
 				dl->AddRect( ImVec2( Min( a.x, c.x ), Min( a.y, c.y ) ), ImVec2( Max( a.x, c.x ), Max( a.y, c.y ) ), IM_COL32( 120, 255, 140, 255 ), 0.0f, 0, 2.0f );
 				const idVec3 size = b[1] - b[0];
 				dl->AddText( ImVec2( Max( a.x, c.x ) + 4.0f, Min( a.y, c.y ) ), IM_COL32( 120, 255, 140, 255 ), va( "%.0f x %.0f", size[ax], size[ay] ) );
@@ -3921,8 +4638,8 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 		}
 		if ( view >= 0 && view == fe->clipView && fe->clipPoints.Num() == 2 ) {
 			// the plane seen edge-on: a line through both points across the view
-			ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[0] );
-			ImVec2 b = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[1] );
+			const ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[0] );
+			const ImVec2 b = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[1] );
 			ImVec2 d = b - a;
 			const float len = idMath::Sqrt( d.x * d.x + d.y * d.y );
 			if ( len > 0.5f ) {
@@ -3939,7 +4656,7 @@ static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *d
 	Stage 4: blend layer painting, gore splats and liquid ripples
 
 	Painting writes the weights of blend materials (materials with blendLayer keywords) into the
-	map's paint volume (studioPaint, StudioPaint.cpp); the renderer draws them with r_blendLayers 1.
+	map's paint volume (idStudioPaint, StudioPaint.cpp); the renderer draws them with r_blendLayers 1.
 	The FX tool previews what the game adds at run time: blood splats projected like the game's
 	decals, and splashes in the liquid ripple field of the remaster liquids.
 
@@ -3959,21 +4676,38 @@ enum studioFxMode_t {
 
 static const char *fxModeNames[ FX_COUNT ] = { "Blood splat", "Liquid splash" };
 
-// the renderer's copy of the painting follows the document's
+/*
+====================
+PushPaintAll
+
+	The renderer's copy of the painting follows the document's
+====================
+*/
 static void PushPaintAll( void ) {
 	R_BlendLayers_SetVolume( fe->paint.HasVolume() ? &fe->paint.vol : NULL );
 }
 
+/*
+====================
+PushPaintBox
+====================
+*/
 static void PushPaintBox( const int mins[3], const int maxs[3] ) {
 	R_BlendLayers_UpdateVolume( fe->paint.vol, mins, maxs );
 }
 
-// world bounds of everything with geometry: the area a new paint volume covers
+/*
+====================
+PaintableBounds
+
+	World bounds of everything with geometry: the area a new paint volume covers
+====================
+*/
 static idBounds PaintableBounds( void ) {
 	idBounds b;
 	b.Clear();
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		const studioEntity *ent = fe->doc.entities[i];
+		const idStudioEntity *ent = fe->doc.entities[i];
 		if ( !ent->data.brushes.Num() && !ent->data.patches.Num() ) {
 			continue;
 		}
@@ -3989,14 +4723,14 @@ static idBounds PaintableBounds( void ) {
 }
 
 /*
-================
+====================
 SurfaceHit
 
-Nearest surface under a world ray: brush faces with their normal, models and patches (through the
-renderer's trace) facing the ray.
-================
+	Nearest surface under a world ray: brush faces with their normal, models and patches (through the
+	renderer's trace) facing the ray.
+====================
 */
-static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, idVec3 &normal, studioEntity **entity ) {
+static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, idVec3 &normal, idStudioEntity **entity ) {
 	bool found = false;
 	float best = idMath::INFINITY;
 	studioFaceSel_t face;
@@ -4010,7 +4744,7 @@ static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, i
 	}
 	float fraction;
 	const float maxDist = 65536.0f;
-	studioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
+	idStudioEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
 	// the face wins ties: it has a real normal
 	if ( m && fraction * maxDist < best - 0.5f ) {
 		point = start + dir * ( fraction * maxDist );
@@ -4021,10 +4755,20 @@ static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, i
 	return found;
 }
 
+/*
+====================
+PaintChannelErases
+====================
+*/
 static bool PaintChannelErases( void ) {
 	return fe->paintErase != ImGui::GetIO().KeyCtrl;
 }
 
+/*
+====================
+PaintDab
+====================
+*/
 static void PaintDab( const idVec3 &p ) {
 	int mins[3], maxs[3];
 	if ( fe->paint.Dab( p, fe->paintRadius, fe->paintStrength, fe->paintHardness, (studioPaintChannel_t)fe->paintChannel,
@@ -4036,7 +4780,13 @@ static void PaintDab( const idVec3 &p ) {
 	}
 }
 
-// makes the paint area on the first stroke, so painting just works on a new map
+/*
+====================
+EnsurePaintVolume
+
+	Makes the paint area on the first stroke, so painting just works on a new map
+====================
+*/
 static bool EnsurePaintVolume( void ) {
 	if ( fe->paint.HasVolume() ) {
 		return true;
@@ -4052,6 +4802,11 @@ static bool EnsurePaintVolume( void ) {
 	return true;
 }
 
+/*
+====================
+FitPaintArea
+====================
+*/
 static void FitPaintArea( void ) {
 	const idBounds area = PaintableBounds();
 	if ( area.IsCleared() ) {
@@ -4067,6 +4822,11 @@ static void FitPaintArea( void ) {
 		fe->paint.vol.size[1], fe->paint.vol.size[2], fe->paint.CellSize() );
 }
 
+/*
+====================
+ClearPainting
+====================
+*/
 static void ClearPainting( void ) {
 	if ( !fe->paint.HasVolume() ) {
 		return;
@@ -4078,18 +4838,28 @@ static void ClearPainting( void ) {
 	fe->Message( false, "painting cleared (saving the map removes its .blendpaint file)" );
 }
 
+/*
+====================
+PaintUndo
+====================
+*/
 static void PaintUndo( bool redo ) {
 	if ( redo ? fe->paint.Redo() : fe->paint.Undo() ) {
 		PushPaintAll();
 	}
 }
 
+/*
+====================
+PaintToolPress
+====================
+*/
 static bool PaintToolPress( int view, const ImVec2 &mouse ) {
 	if ( view != -1 ) {
 		return false;	// paints on surfaces in the 3D view; the grid views keep selecting
 	}
 	idVec3 rs, rd, p, n;
-	studioEntity *ent = NULL;
+	idStudioEntity *ent = NULL;
 	MouseRay( mouse, rs, rd );
 	if ( !SurfaceHit( rs, rd, p, n, &ent ) || !EnsurePaintVolume() ) {
 		return true;
@@ -4102,7 +4872,13 @@ static bool PaintToolPress( int view, const ImVec2 &mouse ) {
 	return true;
 }
 
-// keeps the brush circle on the surface under the mouse and lays dabs along a stroke
+/*
+====================
+PaintToolUpdate
+
+	Keeps the brush circle on the surface under the mouse and lays dabs along a stroke
+====================
+*/
 static void PaintToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse ) {
 	if ( view != -1 ) {
 		return;
@@ -4110,7 +4886,7 @@ static void PaintToolUpdate( int view, const studioRect_t &r, const ImVec2 &mous
 	fe->paintHoverValid = false;
 	if ( r.Contains( mouse ) && !fe->flying && !fe->orbiting ) {
 		idVec3 rs, rd;
-		studioEntity *ent = NULL;
+		idStudioEntity *ent = NULL;
 		MouseRay( mouse, rs, rd );
 		fe->paintHoverValid = SurfaceHit( rs, rd, fe->paintHover, fe->paintHoverNormal, &ent );
 	}
@@ -4128,6 +4904,11 @@ static void PaintToolUpdate( int view, const studioRect_t &r, const ImVec2 &mous
 	}
 }
 
+/*
+====================
+DrawSurfaceCircle
+====================
+*/
 static void DrawSurfaceCircle( ImDrawList *dl, const idVec3 &center, const idVec3 &normal, float radius, ImU32 color, float thickness ) {
 	idVec3 a, b;
 	normal.NormalVectors( a, b );
@@ -4144,6 +4925,11 @@ static void DrawSurfaceCircle( ImDrawList *dl, const idVec3 &center, const idVec
 	dl->AddPolyline( pts, n, color, ImDrawFlags_Closed, thickness );
 }
 
+/*
+====================
+DrawPaintOverlay
+====================
+*/
 static void DrawPaintOverlay( int view, ImDrawList *dl ) {
 	if ( view != -1 || !fe->paintHoverValid ) {
 		return;
@@ -4164,7 +4950,13 @@ static void DrawPaintOverlay( int view, ImDrawList *dl ) {
 	}
 }
 
-// blood decal materials of the game (the gore system picks from the same ones)
+/*
+====================
+RefreshGoreMaterials
+
+	Blood decal materials of the game (the gore system picks from the same ones)
+====================
+*/
 static void RefreshGoreMaterials( void ) {
 	if ( fe->goreMaterials.Num() ) {
 		return;
@@ -4188,14 +4980,14 @@ static void RefreshGoreMaterials( void ) {
 }
 
 /*
-================
+====================
 ProjectSplat
 
-idGameLocal::ProjectDecal() on one render entity of the editor's world: a randomly turned square
-projected along dir (into the surface).
-================
+	idGameLocal::ProjectDecal() on one render entity of the editor's world: a randomly turned square
+	projected along dir (into the surface).
+====================
 */
-static void ProjectSplat( studioEntity *ent, const idVec3 &origin, const idVec3 &dir, float size, const idMaterial *material ) {
+static void ProjectSplat( idStudioEntity *ent, const idVec3 &origin, const idVec3 &dir, float size, const idMaterial *material ) {
 	static const idVec3 corners[4] = {
 		idVec3( 1.0f, 1.0f, 0.0f ), idVec3( -1.0f, 1.0f, 0.0f ), idVec3( -1.0f, -1.0f, 0.0f ), idVec3( 1.0f, -1.0f, 0.0f ) };
 	static const idVec2 st[4] = { idVec2( 1, 1 ), idVec2( 0, 1 ), idVec2( 0, 0 ), idVec2( 1, 0 ) };
@@ -4217,12 +5009,17 @@ static void ProjectSplat( studioEntity *ent, const idVec3 &origin, const idVec3 
 	fe->scene.world->ProjectDecal( ent->renderEntity, winding, projectionOrigin, true, depth * 0.5f, material, com_frameTime );
 }
 
+/*
+====================
+FxToolPress
+====================
+*/
 static bool FxToolPress( int view, const ImVec2 &mouse ) {
 	if ( view != -1 ) {
 		return false;
 	}
 	idVec3 rs, rd, p, n;
-	studioEntity *ent = NULL;
+	idStudioEntity *ent = NULL;
 	MouseRay( mouse, rs, rd );
 	if ( !SurfaceHit( rs, rd, p, n, &ent ) ) {
 		return true;
@@ -4246,6 +5043,11 @@ static bool FxToolPress( int view, const ImVec2 &mouse ) {
 	return true;
 }
 
+/*
+====================
+ClearSplats
+====================
+*/
 static void ClearSplats( void ) {
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
 		if ( fe->doc.entities[i]->renderEntity >= 0 ) {
@@ -4255,12 +5057,12 @@ static void ClearSplats( void ) {
 }
 
 /*
-================
+====================
 CreateBlendMaterial
 
-Writes textures/studio/<name> to materials/studio_blend.mtr: the base material's own definition with
-the picked layers added, so it renders exactly like the base until something is painted.
-================
+	Writes textures/studio/<name> to materials/studio_blend.mtr: the base material's own definition with
+	the picked layers added, so it renders exactly like the base until something is painted.
+====================
 */
 static bool CreateBlendMaterial( void ) {
 	idStr shortName = fe->blendName;
@@ -4312,7 +5114,7 @@ static bool CreateBlendMaterial( void ) {
 	const int length = base->GetTextLength();
 	char *text = (char *)Mem_Alloc( length + 1 );
 	base->GetText( text );
-	idStr source = text;
+	const idStr source = text;
 	Mem_Free( text );
 	const int open = source.Find( '{' );
 	const int close = source.Last( '}' );
@@ -4320,7 +5122,7 @@ static bool CreateBlendMaterial( void ) {
 		fe->Message( true, "couldn't read the definition of %s", base->GetName() );
 		return false;
 	}
-	idStr body = source.Mid( open + 1, close - open - 1 );
+	const idStr body = source.Mid( open + 1, close - open - 1 );
 
 	idStr def = name;
 	def += "\n{\n";
@@ -4344,6 +5146,11 @@ static bool CreateBlendMaterial( void ) {
 	return true;
 }
 
+/*
+====================
+BlendSlot
+====================
+*/
 static void BlendSlot( int index, const char *label ) {
 	ImGui::PushID( index );
 	if ( ImGui::Button( "Use picked" ) ) {
@@ -4377,7 +5184,13 @@ static void BlendSlot( int index, const char *label ) {
 	ImGui::PopID();
 }
 
-// the bottom panel's Paint tab: the paint area, what the picked material blends, and new blend materials
+/*
+====================
+DrawPaintPanel
+
+	The bottom panel's Paint tab: the paint area, what the picked material blends, and new blend materials
+====================
+*/
 static void DrawPaintPanel( void ) {
 	if ( ImGui::BeginTable( "##paint", 3, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable ) ) {
 		ImGui::TableNextColumn();
@@ -4464,6 +5277,11 @@ static void DrawPaintPanel( void ) {
 	}
 }
 
+/*
+====================
+DrawPaintToolbar
+====================
+*/
 static void DrawPaintToolbar( void ) {
 	if ( fe->tool == TOOL_PAINT ) {
 		ImGui::SameLine();
@@ -4547,16 +5365,21 @@ static void DrawPaintToolbar( void ) {
 ===============================================================================
 */
 
-// a left press with the draw or clip tool; returns true when the tool took it
+/*
+====================
+BrushToolPress
+
+	A left press with the draw or clip tool; returns true when the tool took it
+====================
+*/
 static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse ) {
-	// Code Modification - Studio Editor: stage 4 tools work on surfaces in the 3D view
+	// stage 4 tools work on surfaces in the 3D view
 	if ( fe->tool == TOOL_PAINT ) {
 		return PaintToolPress( view, mouse );
 	}
 	if ( fe->tool == TOOL_FX ) {
 		return FxToolPress( view, mouse );
 	}
-	// End of Code Modification - Studio Editor
 	if ( fe->tool == TOOL_DRAW ) {
 		DrawToolPress( view, r, mouse );
 		return true;
@@ -4568,16 +5391,21 @@ static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse
 	return false;
 }
 
-// follows a draw or clip-point drag in its view; a press that didn't move selects like a click
+/*
+====================
+BrushToolUpdate
+
+	Follows a draw or clip-point drag in its view; a press that didn't move selects like a click
+====================
+*/
 static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse ) {
-	ImGuiIO &io = ImGui::GetIO();
-	// Code Modification - Studio Editor: stage 4 brush circle and paint strokes
+	const ImGuiIO &io = ImGui::GetIO();
+	// stage 4 brush circle and paint strokes
 	if ( fe->tool == TOOL_PAINT || fe->tool == TOOL_FX ) {
 		PaintToolUpdate( view, r, mouse );
 		return;
 	}
 	fe->paintHoverValid = false;
-	// End of Code Modification - Studio Editor
 	if ( fe->drawing && fe->drawView == view ) {
 		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
 			DrawToolUpdate( r, mouse );
@@ -4628,8 +5456,14 @@ static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mous
 
 static const char *patchShapeNames[ PATCH_SHAPE_COUNT ] = { "Plane", "Cylinder", "Cone", "Bevel", "Arch" };
 
-// a func_static holding one patch given in world space (stored relative to the entity origin)
-static studioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
+/*
+====================
+CreatePatchEntity
+
+	A func_static holding one patch given in world space (stored relative to the entity origin)
+====================
+*/
+static idStudioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 	idBounds b;
 	b.Clear();
 	for ( int i = 0; i < worldPatch.verts.Num(); i++ ) {
@@ -4642,7 +5476,7 @@ static studioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 	args.Set( "name", name );
 	args.Set( "model", name );
 	args.SetVector( "origin", origin );
-	studioEntity *ent = fe->doc.CreateEntity( args );
+	idStudioEntity *ent = fe->doc.CreateEntity( args );
 	studioPatch_t p = worldPatch;
 	for ( int i = 0; i < p.verts.Num(); i++ ) {
 		p.verts[i].xyz -= origin;
@@ -4653,11 +5487,17 @@ static studioEntity *CreatePatchEntity( const studioPatch_t &worldPatch ) {
 	return ent;
 }
 
-// one patch per selected world brush (replacing it, like the classic editor), else one at the view centre
+/*
+====================
+CreatePatch
+
+	One patch per selected world brush (replacing it, like the classic editor), else one at the view centre
+====================
+*/
 static void CreatePatch( studioPatchShape_t shape, int planeSize ) {
 	idList<int> brushes;
 	SelectedWorldBrushes( brushes );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<idBounds> boxes;
 	for ( int i = 0; i < brushes.Num(); i++ ) {
 		boxes.Append( world->data.brushes[ brushes[i] ].bounds );
@@ -4711,21 +5551,32 @@ enum studioPatchOp_t {
 	PATCHOP_COUNT
 };
 
-static void SelectedPatchEntities( idList<studioEntity *> &out ) {
+/*
+====================
+SelectedPatchEntities
+====================
+*/
+static void SelectedPatchEntities( idList<idStudioEntity *> &out ) {
 	out.Clear();
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		idStudioEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
 		if ( ent && fe->selection[i].brush < 0 && ent->data.patches.Num() && out.FindIndex( ent ) < 0 ) {
 			out.Append( ent );
 		}
 	}
 }
 
-// applies to every patch of the selected entities; caps and thickening add patches next to them
+/*
+====================
+PatchOp
+
+	Applies to every patch of the selected entities; caps and thickening add patches next to them
+====================
+*/
 static void PatchOp( studioPatchOp_t op ) {
 	static const char *names[ PATCHOP_COUNT ] = { "Cap patch", "Thicken patch", "Invert patch", "Insert columns", "Insert rows",
 		"Remove columns", "Remove rows", "Natural texture", "Fit texture", "Patch subdivision", "Patch subdivision" };
-	idList<studioEntity *> ents;
+	idList<idStudioEntity *> ents;
 	SelectedPatchEntities( ents );
 	if ( !ents.Num() ) {
 		fe->Message( true, "select an entity with patches first (Patch > Create)" );
@@ -4734,7 +5585,7 @@ static void PatchOp( studioPatchOp_t op ) {
 	int refused = 0;
 	fe->doc.BeginChange( names[ op ] );
 	for ( int e = 0; e < ents.Num(); e++ ) {
-		studioEntity *ent = ents[e];
+		idStudioEntity *ent = ents[e];
 		fe->doc.Touch( ent );
 		const int count = ent->data.patches.Num();	// patches added below are not processed again
 		for ( int i = 0; i < count; i++ ) {
@@ -4753,10 +5604,10 @@ static void PatchOp( studioPatchOp_t op ) {
 					break;
 				}
 				case PATCHOP_INVERT:			Studio_PatchInvert( patch ); break;
-				case PATCHOP_INSERT_COLUMNS:	refused += !Studio_PatchInsert( patch, true ); break;
-				case PATCHOP_INSERT_ROWS:		refused += !Studio_PatchInsert( patch, false ); break;
-				case PATCHOP_REMOVE_COLUMNS:	refused += !Studio_PatchRemove( patch, true ); break;
-				case PATCHOP_REMOVE_ROWS:		refused += !Studio_PatchRemove( patch, false ); break;
+				case PATCHOP_INSERT_COLUMNS:	refused += !Studio_PatchInsert_r( patch, true ); break;
+				case PATCHOP_INSERT_ROWS:		refused += !Studio_PatchInsert_r( patch, false ); break;
+				case PATCHOP_REMOVE_COLUMNS:	refused += !Studio_PatchRemove_r( patch, true ); break;
+				case PATCHOP_REMOVE_ROWS:		refused += !Studio_PatchRemove_r( patch, false ); break;
 				case PATCHOP_NATURAL:			Studio_PatchNaturalTexture( patch, 128.0f ); break;
 				case PATCHOP_FIT:				Studio_PatchFitTexture( patch, fe->fitRepeat[0], fe->fitRepeat[1] ); break;
 				case PATCHOP_SUBDIV_AUTO:
@@ -4779,7 +5630,12 @@ static void PatchOp( studioPatchOp_t op ) {
 	}
 }
 
-static void DrawPatchInspector( studioEntity *ent ) {
+/*
+====================
+DrawPatchInspector
+====================
+*/
+static void DrawPatchInspector( idStudioEntity *ent ) {
 	const studioPatch_t &first = ent->data.patches[0];
 	ImGui::SeparatorText( "Patches" );
 	ImGui::Text( "%d patch%s, first is %d x %d", ent->data.patches.Num(), ent->data.patches.Num() == 1 ? "" : "es", first.width, first.height );
@@ -4838,8 +5694,13 @@ static void DrawPatchInspector( studioEntity *ent ) {
 ===============================================================================
 */
 
+/*
+====================
+GroupOf
+====================
+*/
 static const char *GroupOf( int uid, int brush ) {
-	studioEntity *ent = fe->doc.FindByUid( uid );
+	idStudioEntity *ent = fe->doc.FindByUid( uid );
 	if ( !ent ) {
 		return "";
 	}
@@ -4849,6 +5710,11 @@ static const char *GroupOf( int uid, int brush ) {
 	return ent->data.args.GetString( "studio_group" );
 }
 
+/*
+====================
+DeselectItem
+====================
+*/
 static void DeselectItem( int uid, int brush ) {
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		if ( fe->selection[i].uid == uid && fe->selection[i].brush == brush ) {
@@ -4858,10 +5724,16 @@ static void DeselectItem( int uid, int brush ) {
 	}
 }
 
-// selects or deselects every member of a group
+/*
+====================
+SetGroupSelected
+
+	Selects or deselects every member of a group
+====================
+*/
 static void SetGroupSelected( const char *group, bool selected ) {
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !Selectable( ent ) ) {
 			continue;
 		}
@@ -4885,7 +5757,13 @@ static void SetGroupSelected( const char *group, bool selected ) {
 	}
 }
 
-// picking in the views: like SelectItem, but takes the item's whole group with it
+/*
+====================
+SelectItemGrouped
+
+	Picking in the views: like SelectItem, but takes the item's whole group with it
+====================
+*/
 static void SelectItemGrouped( int uid, int brush, bool add, bool toggle ) {
 	SelectItem( uid, brush, add, toggle );
 	if ( !fe->pickGroups ) {
@@ -4897,10 +5775,15 @@ static void SelectItemGrouped( int uid, int brush, bool add, bool toggle ) {
 	}
 }
 
+/*
+====================
+CollectGroups
+====================
+*/
 static void CollectGroups( idStrList &groups ) {
 	groups.Clear();
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		const char *g = ent->data.args.GetString( "studio_group" );
 		if ( g[0] ) {
 			groups.AddUnique( g );
@@ -4916,22 +5799,33 @@ static void CollectGroups( idStrList &groups ) {
 	}
 }
 
+/*
+====================
+NewGroupName
+====================
+*/
 static idStr NewGroupName( void ) {
 	idStrList groups;
 	CollectGroups( groups );
 	for ( int n = 1; ; n++ ) {
-		idStr name = va( "group_%d", n );
+		const idStr name = va( "group_%d", n );
 		if ( groups.FindIndex( name ) < 0 ) {
 			return name;
 		}
 	}
 }
 
-// sets (or with an empty name, removes) the group of every selected item, inside the caller's undo step
+/*
+====================
+SetSelectionGroupKeys
+
+	Sets (or with an empty name, removes) the group of every selected item, inside the caller's undo step
+====================
+*/
 static void SetSelectionGroupKeys( const char *group ) {
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
@@ -4946,6 +5840,11 @@ static void SetSelectionGroupKeys( const char *group ) {
 	}
 }
 
+/*
+====================
+GroupSelection
+====================
+*/
 static void GroupSelection( void ) {
 	if ( fe->selection.Num() < 2 ) {
 		fe->Message( true, "select two or more things to group" );
@@ -4958,13 +5857,24 @@ static void GroupSelection( void ) {
 	fe->Message( false, "grouped %d item(s) as %s", fe->selection.Num(), name.c_str() );
 }
 
+/*
+====================
+UngroupSelection
+====================
+*/
 static void UngroupSelection( void ) {
 	fe->doc.BeginChange( "Ungroup" );
 	SetSelectionGroupKeys( "" );
 	fe->doc.EndChange();
 }
 
-// copies made by duplicate or prefab insertion get groups of their own
+/*
+====================
+RegroupSelection
+
+	Copies made by duplicate or prefab insertion get groups of their own
+====================
+*/
 static void RegroupSelection( void ) {
 	idStrList oldGroups, newGroups;
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
@@ -4977,7 +5887,7 @@ static void RegroupSelection( void ) {
 	CollectGroups( taken );
 	for ( int i = 0; i < oldGroups.Num(); i++ ) {
 		for ( int n = 1; ; n++ ) {
-			idStr name = va( "group_%d", n );
+			const idStr name = va( "group_%d", n );
 			if ( taken.FindIndex( name ) < 0 ) {
 				newGroups.Append( name );
 				taken.Append( name );
@@ -4988,7 +5898,7 @@ static void RegroupSelection( void ) {
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
 		const int k = oldGroups.FindIndex( GroupOf( s.uid, s.brush ) );
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( k < 0 || !ent ) {
 			continue;
 		}
@@ -4998,6 +5908,11 @@ static void RegroupSelection( void ) {
 	}
 }
 
+/*
+====================
+DrawGroups
+====================
+*/
 static void DrawGroups( void ) {
 	ImGui::SeparatorText( "Groups" );
 	ImGui::Checkbox( "Clicking picks the whole group", &fe->pickGroups );
@@ -5036,6 +5951,11 @@ static void DrawGroups( void ) {
 ===============================================================================
 */
 
+/*
+====================
+SavePrefab
+====================
+*/
 static bool SavePrefab( const char *name ) {
 	idStr clean = name;
 	clean.BackSlashesToSlashes();
@@ -5056,12 +5976,12 @@ static bool SavePrefab( const char *name ) {
 	idList<studioEntityData_t> ents;
 	for ( int i = 0; i < fe->selection.Num(); i++ ) {
 		const studioSel_t &s = fe->selection[i];
-		studioEntity *ent = fe->doc.FindByUid( s.uid );
+		idStudioEntity *ent = fe->doc.FindByUid( s.uid );
 		if ( !ent ) {
 			continue;
 		}
 		if ( s.brush >= 0 ) {
-			studioBrush copy = ent->data.brushes[ s.brush ];
+			idStudioBrush copy = ent->data.brushes[ s.brush ];
 			copy.Translate( -pivot, true, true );
 			worldData.brushes.Append( copy );
 		} else if ( !ent->IsWorld() ) {
@@ -5087,6 +6007,11 @@ static bool SavePrefab( const char *name ) {
 	return true;
 }
 
+/*
+====================
+InsertPrefab
+====================
+*/
 static void InsertPrefab( const char *name ) {
 	idMapFile mapFile;
 	if ( !mapFile.Parse( idStr( "prefabs/" ) + name, true, false ) ) {
@@ -5094,7 +6019,7 @@ static void InsertPrefab( const char *name ) {
 		return;
 	}
 	const idVec3 at = SnapVec( PlacementPoint(), (float)fe->GridSize() );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	idList<int> newUids;
 	idStrList oldNames, newNames;
 	idList<int> newBrushes;
@@ -5133,7 +6058,7 @@ static void InsertPrefab( const char *name ) {
 		for ( int k = 0; k < d.brushes.Num(); k++ ) {
 			d.brushes[k].Translate( at, false, true );
 		}
-		studioEntity *ent = fe->doc.CreateEntity( d.args );
+		idStudioEntity *ent = fe->doc.CreateEntity( d.args );
 		ent->data.brushes = d.brushes;
 		ent->data.patches = d.patches;
 		ent->MarkDirty( true );
@@ -5142,7 +6067,7 @@ static void InsertPrefab( const char *name ) {
 	}
 	// links between the inserted entities (targets, binds, brush models) follow the renames
 	for ( int i = 0; i < newUids.Num(); i++ ) {
-		studioEntity *ent = fe->doc.FindByUid( newUids[i] );
+		idStudioEntity *ent = fe->doc.FindByUid( newUids[i] );
 		for ( int k = 0; ent && k < ent->data.args.GetNumKeyVals(); k++ ) {
 			const idKeyValue *kv = ent->data.args.GetKeyVal( k );
 			if ( !idStr::Icmp( kv->GetKey(), "name" ) ) {
@@ -5170,6 +6095,11 @@ static void InsertPrefab( const char *name ) {
 	fe->Message( false, "inserted prefab %s", name );
 }
 
+/*
+====================
+RefreshPrefabList
+====================
+*/
 static void RefreshPrefabList( void ) {
 	if ( fe->prefabList.Num() ) {
 		return;
@@ -5204,6 +6134,11 @@ enum studioAssetKind_t {
 	ASSET_PREFAB
 };
 
+/*
+====================
+RefreshAssetLists
+====================
+*/
 static void RefreshAssetLists( void ) {
 	if ( !fe->assetModels.Num() ) {
 		// static model formats the renderer loads directly (md5 characters come through entity defs)
@@ -5222,6 +6157,11 @@ static void RefreshAssetLists( void ) {
 	}
 }
 
+/*
+====================
+AssetCount
+====================
+*/
 static int AssetCount( int kind ) {
 	switch ( kind ) {
 		case ASSET_MODEL:		return fe->assetModels.Num();
@@ -5231,6 +6171,11 @@ static int AssetCount( int kind ) {
 	}
 }
 
+/*
+====================
+AssetName
+====================
+*/
 static const char *AssetName( int kind, int index ) {
 	switch ( kind ) {
 		case ASSET_MODEL:		return fe->assetModels[ index ];
@@ -5240,6 +6185,11 @@ static const char *AssetName( int kind, int index ) {
 	}
 }
 
+/*
+====================
+PlaceAsset
+====================
+*/
 static void PlaceAsset( int kind, const char *name ) {
 	if ( !name || !name[0] ) {
 		return;
@@ -5250,7 +6200,7 @@ static void PlaceAsset( int kind, const char *name ) {
 	}
 	static const char *classes[] = { "func_static", "func_emitter", "speaker" };
 	fe->doc.BeginChange( va( "Place %s", name ) );
-	studioEntity *ent = CreateEntityAt( classes[ kind ], PlacementPoint(), true );
+	idStudioEntity *ent = CreateEntityAt( classes[ kind ], PlacementPoint(), true );
 	if ( kind == ASSET_MODEL ) {
 		ent->data.args.Set( "model", name );
 	} else if ( kind == ASSET_PARTICLE ) {
@@ -5262,54 +6212,126 @@ static void PlaceAsset( int kind, const char *name ) {
 	fe->doc.EndChange();
 }
 
-// Code Modification - Studio Material and FX Editors
+/*
+====================
+Studio_PickedMaterial
+====================
+*/
 const char *Studio_PickedMaterial( void ) {
 	return studio_defaultMaterial.GetString();
 }
 
+/*
+====================
+Studio_SetPickedMaterial
+====================
+*/
 void Studio_SetPickedMaterial( const char *material ) {
 	studio_defaultMaterial.SetString( material );
 }
 
+/*
+====================
+Studio_ApplyMaterialToSelection
+====================
+*/
 void Studio_ApplyMaterialToSelection( const char *material ) {
 	if ( fe ) {
 		ApplyMaterial( material );
 	}
 }
 
+/*
+====================
+Studio_MaterialsChanged
+====================
+*/
 void Studio_MaterialsChanged( void ) {
 	if ( fe ) {
 		fe->materialListCount = -1;	// the browser lists new materials and reloads changed thumbnails
 	}
 }
 
+/*
+====================
+Studio_PlaceParticle
+====================
+*/
 void Studio_PlaceParticle( const char *name ) {
 	if ( fe && Studio_IsEditing() ) {
 		PlaceAsset( ASSET_PARTICLE, name );
 	}
 }
 
-// particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
+/*
+====================
+Studio_SceneWorld
+====================
+*/
+idRenderWorld *Studio_SceneWorld( void ) {
+	return ( fe && Studio_IsEditing() ) ? fe->scene.world : NULL;
+}
+
+/*
+====================
+Studio_CameraOrigin
+====================
+*/
+idVec3 Studio_CameraOrigin( void ) {
+	return fe ? fe->cam.origin : vec3_origin;
+}
+
+/*
+====================
+Studio_TestEffectPoint
+====================
+*/
+idVec3 Studio_TestEffectPoint( bool onFloor ) {
+	if ( !fe ) {
+		return vec3_origin;
+	}
+	idVec3 p = PlacementPoint();
+	if ( onFloor ) {
+		// stand it on what is below, if there is anything within reach
+		studioSel_t hit;
+		float dist;
+		if ( PickRay( p + idVec3( 0.0f, 0.0f, 8.0f ), idVec3( 0.0f, 0.0f, -1.0f ), hit, dist ) && dist < 1024.0f ) {
+			p.z += 8.0f - dist;
+		}
+	}
+	return p;
+}
+
+/*
+====================
+Studio_ParticleChanged
+
+	Particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
+====================
+*/
 void Studio_ParticleChanged( const char *name ) {
 	if ( !fe || !fe->scene.world ) {
 		return;
 	}
 	const idStr model = va( "%s.prt", name );
 	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
-		studioEntity *ent = fe->doc.entities[i];
+		idStudioEntity *ent = fe->doc.entities[i];
 		if ( !model.Icmp( ent->data.args.GetString( "model" ) ) ) {
 			fe->scene.FreeEntity( ent );
 		}
 	}
 	// the asset browser's preview may show it too
-	if ( fe->assetKind == ASSET_PARTICLE && !fe->assetSelected.Icmp( name ) && fe->previewEntity >= 0 && fe->previewWorld ) {
-		fe->previewWorld->FreeEntityDef( fe->previewEntity );
-		fe->previewEntity = -1;
+	if ( fe->assetKind == ASSET_PARTICLE && !fe->assetSelected.Icmp( name ) ) {
+		fe->assetPreview.DropModel();
 		fe->previewModel.Clear();
 	}
 }
-// End of Code Modification - Studio Material and FX Editors
 
+/*
+====================
+PlayAssetSound
+====================
+*/
 static void PlayAssetSound( const char *name ) {
 	if ( !sessLocal.menuSoundWorld ) {
 		return;
@@ -5321,34 +6343,26 @@ static void PlayAssetSound( const char *name ) {
 	}
 }
 
+/*
+====================
+DrawAssetPreview
+====================
+*/
 static void DrawAssetPreview( void ) {
 	const float size = 256.0f;
 	ImGui::BeginGroup();
 	const char *name = fe->assetSelected.c_str();
 	const bool renderable = fe->assetSelected.Length() && ( fe->assetKind == ASSET_MODEL || fe->assetKind == ASSET_PARTICLE );
-	const ImVec2 pos = ImGui::GetCursorScreenPos();
-	ImGui::InvisibleButton( "##preview", ImVec2( size, size ) );
-	ImDrawList *dl = ImGui::GetWindowDrawList();
-	idImage *img = renderable ? globalImages->GetImage( "_studioPreview" ) : NULL;
-	if ( img && img->texnum != idImage::TEXTURE_NOT_LOADED && fe->previewReady ) {
-		// captured from the GL framebuffer: row 0 is the bottom
-		dl->AddImage( ImTextureRef( (ImTextureID)img->texnum ), pos, pos + ImVec2( size, size ), ImVec2( 0, 1 ), ImVec2( 1, 0 ) );
-	} else {
-		dl->AddRectFilled( pos, pos + ImVec2( size, size ), IM_COL32( 24, 26, 30, 255 ) );
-		dl->AddText( pos + ImVec2( 8, 8 ), IM_COL32( 160, 160, 160, 255 ), renderable ? "loading..." : ( fe->assetKind == ASSET_SOUND ? "sound: use Play" : "no preview" ) );
+	const idStr modelName = !renderable ? "" : ( fe->assetKind == ASSET_PARTICLE ? va( "%s.prt", name ) : name );
+	if ( modelName.Icmp( fe->previewModel ) ) {
+		fe->previewModel = modelName;
+		fe->assetPreview.SetModel( renderable ? renderModelManager->FindModel( modelName ) : NULL, NULL, true );
+		fe->assetPreview.Restart();
+		fe->assetPreview.yaw = 45.0f;
+		fe->assetPreview.pitch = 20.0f;
+		fe->assetPreview.zoom = 1.0f;
 	}
-	if ( ImGui::IsItemActive() ) {
-		fe->previewYaw -= ImGui::GetIO().MouseDelta.x * 0.5f;
-		fe->previewPitch = idMath::ClampFloat( -89.0f, 89.0f, fe->previewPitch + ImGui::GetIO().MouseDelta.y * 0.5f );
-	}
-	if ( ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f ) {
-		fe->previewZoom = idMath::ClampFloat( 0.2f, 5.0f, fe->previewZoom * idMath::Pow( 0.85f, ImGui::GetIO().MouseWheel ) );
-	}
-	if ( ImGui::IsItemHovered() && renderable ) {
-		ImGui::SetTooltip( "Drag to turn, wheel to zoom" );
-	}
-	// the scene renders this before the next frame's UI
-	fe->previewWanted = renderable;
+	fe->assetPreview.DrawWidget( size, fe->assetKind == ASSET_SOUND ? "sound: use Play" : "no preview" );
 	if ( fe->assetSelected.Length() ) {
 		ImGui::PushTextWrapPos( ImGui::GetCursorPosX() + size );
 		ImGui::TextUnformatted( name );
@@ -5366,18 +6380,21 @@ static void DrawAssetPreview( void ) {
 		if ( ImGui::Button( fe->assetKind == ASSET_PREFAB ? "Insert" : "Place" ) ) {
 			PlaceAsset( fe->assetKind, name );
 		}
-		// Code Modification - Studio Material and FX Editors
 		if ( fe->assetKind == ASSET_PARTICLE ) {
 			ImGui::SameLine();
 			if ( ImGui::Button( "Edit in FX Editor" ) ) {
 				StudioFxEditor_Open( name );
 			}
 		}
-		// End of Code Modification - Studio Material and FX Editors
 	}
 	ImGui::EndGroup();
 }
 
+/*
+====================
+DrawAssets
+====================
+*/
 static void DrawAssets( void ) {
 	static const char *kinds[] = { "Models", "Particles", "Sounds", "Prefabs" };
 	for ( int i = 0; i < 4; i++ ) {
@@ -5453,111 +6470,14 @@ static void DrawAssets( void ) {
 }
 
 /*
-================
-RenderAssetPreview
-
-Renders the selected model or particle system into a 256x256 corner of the frame and
-copies it into the "_studioPreview" image before the editor's main view is drawn over it.
-================
+====================
+FreeAssetPreview
+====================
 */
 static void FreeAssetPreview( void ) {
-	if ( fe->previewWorld ) {
-		renderSystem->FreeRenderWorld( fe->previewWorld );
-		fe->previewWorld = NULL;
-	}
-	fe->previewEntity = fe->previewLight = -1;
+	fe->assetPreview.Free();
+	fe->assetPreview.DropModel();
 	fe->previewModel.Clear();
-	fe->previewReady = false;
-}
-
-// the capture target exists from the start, so looking it up never tries to load a file of that name
-static void StudioPreviewImage( idImage *image ) {
-	byte data[8][8][4];
-	memset( data, 0, sizeof( data ) );
-	image->GenerateImage( (byte *)data, 8, 8, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
-}
-
-static void RenderAssetPreview( void ) {
-	if ( !fe->previewWanted ) {
-		return;
-	}
-	globalImages->ImageFromFunction( "_studioPreview", StudioPreviewImage );
-	fe->previewWanted = false;	// the UI asks again every frame the preview is on screen
-	if ( !fe->previewWorld ) {
-		fe->previewWorld = renderSystem->AllocRenderWorld();
-		fe->previewWorld->InitFromMap( NULL );
-		fe->previewEntity = fe->previewLight = -1;
-	}
-	const idStr modelName = ( fe->assetKind == ASSET_PARTICLE ) ? va( "%s.prt", fe->assetSelected.c_str() ) : fe->assetSelected.c_str();
-	if ( modelName.Icmp( fe->previewModel ) ) {
-		if ( fe->previewEntity >= 0 ) {
-			fe->previewWorld->FreeEntityDef( fe->previewEntity );
-			fe->previewEntity = -1;
-		}
-		fe->previewModel = modelName;
-		fe->previewStart = com_frameTime;
-		fe->previewYaw = 45.0f;
-		fe->previewPitch = 20.0f;
-		fe->previewZoom = 1.0f;
-		idRenderModel *model = renderModelManager->FindModel( modelName );
-		if ( model ) {
-			memset( &fe->previewRent, 0, sizeof( fe->previewRent ) );
-			fe->previewRent.hModel = model;
-			fe->previewRent.axis.Identity();
-			fe->previewRent.shaderParms[ SHADERPARM_RED ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_GREEN ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-			fe->previewRent.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( fe->previewStart );
-			fe->previewRent.bounds = model->Bounds( &fe->previewRent );
-			fe->previewEntity = fe->previewWorld->AddEntityDef( &fe->previewRent );
-		}
-	}
-
-	idBounds b = fe->previewRent.bounds;
-	if ( fe->previewEntity < 0 || b.IsCleared() ) {
-		b = idBounds( vec3_origin ).Expand( 32.0f );
-	}
-	const float radius = Max( b.GetRadius(), 16.0f );
-	const idVec3 center = b.GetCenter();
-	idAngles angles( fe->previewPitch, fe->previewYaw, 0.0f );
-	const idMat3 axis = angles.ToMat3();
-	// 60 degree view: twice the radius fits the whole model
-	const idVec3 eye = center - axis[0] * ( radius * 2.0f * fe->previewZoom );
-
-	renderLight_t light;
-	memset( &light, 0, sizeof( light ) );
-	light.origin = eye + axis[2] * radius;
-	light.axis.Identity();
-	light.lightRadius.Set( radius * 8.0f, radius * 8.0f, radius * 8.0f );
-	light.pointLight = true;
-	light.noShadows = true;
-	light.shaderParms[ SHADERPARM_RED ] = light.shaderParms[ SHADERPARM_GREEN ] = light.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
-	light.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-	if ( fe->previewLight < 0 ) {
-		fe->previewLight = fe->previewWorld->AddLightDef( &light );
-	} else {
-		fe->previewWorld->UpdateLightDef( fe->previewLight, &light );
-	}
-
-	renderSystem->CropRenderSize( 256, 256, true, true );
-	renderSystem->SetColor4( 0.11f, 0.12f, 0.14f, 1.0f );
-	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
-	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
-	renderView_t rv;
-	memset( &rv, 0, sizeof( rv ) );
-	rv.x = 0;
-	rv.y = 0;
-	rv.width = SCREEN_WIDTH;
-	rv.height = SCREEN_HEIGHT;
-	rv.fov_x = rv.fov_y = 60.0f;	// the crop is square
-	rv.vieworg = eye;
-	rv.viewaxis = axis;
-	rv.time = com_frameTime;
-	fe->previewWorld->RenderScene( &rv );
-	renderSystem->CaptureRenderToImage( "_studioPreview" );
-	renderSystem->UnCrop();
-	fe->previewReady = true;
 }
 
 /*
@@ -5568,8 +6488,13 @@ static void RenderAssetPreview( void ) {
 ===============================================================================
 */
 
+/*
+====================
+HandleView3D
+====================
+*/
 static void HandleView3D( const studioRect_t &r ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	ImGui::SetCursorScreenPos( r.min );
 	ImGui::InvisibleButton( "##view3d", ImVec2( Max( r.Width(), 1.0f ), Max( r.Height(), 1.0f ) ),
 		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle );
@@ -5631,8 +6556,8 @@ static void HandleView3D( const studioRect_t &r ) {
 		fe->orbiting = false;
 	}
 	if ( fe->orbiting ) {
-		idVec3 pivot = fe->selection.Num() ? SelectionPivot() : fe->cam.origin + fe->cam.axis[0] * 256.0f;
-		float dist = ( pivot - fe->cam.origin ).Length();
+		const idVec3 pivot = fe->selection.Num() ? SelectionPivot() : fe->cam.origin + fe->cam.axis[0] * 256.0f;
+		const float dist = ( pivot - fe->cam.origin ).Length();
 		fe->cam.yaw -= io.MouseDelta.x * 0.25f;
 		fe->cam.pitch += io.MouseDelta.y * 0.25f;
 		UpdateCameraAxis();
@@ -5661,7 +6586,7 @@ static void HandleView3D( const studioRect_t &r ) {
 		}
 	}
 	if ( fe->pressView == -1 && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) ) {
-		ImVec2 d = mouse - fe->pressMouse;
+		const ImVec2 d = mouse - fe->pressMouse;
 		if ( d.x * d.x + d.y * d.y < 16.0f && !( ComponentMode() && ComponentClick( -1, r, mouse, io.KeyShift, io.KeyCtrl ) ) ) {
 			idVec3 rs, rd;
 			MouseRay( mouse, rs, rd );
@@ -5688,8 +6613,13 @@ static void HandleView3D( const studioRect_t &r ) {
 	dl->PopClipRect();
 }
 
+/*
+====================
+HandleOrthoView
+====================
+*/
 static void HandleOrthoView( int index, const studioRect_t &r ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	studioOrtho_t &v = fe->ortho[index];
 	int ax, ay, dz;
 	OrthoAxes( v.type, ax, ay, dz );
@@ -5705,9 +6635,9 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 
 	// zoom around the mouse
 	if ( hovered && io.MouseWheel != 0.0f ) {
-		idVec2 before = ScreenToOrtho( v, r, mouse );
+		const idVec2 before = ScreenToOrtho( v, r, mouse );
 		v.zoom = idMath::ClampFloat( 0.005f, 64.0f, v.zoom * idMath::Pow( 1.25f, io.MouseWheel ) );
-		idVec2 after = ScreenToOrtho( v, r, mouse );
+		const idVec2 after = ScreenToOrtho( v, r, mouse );
 		v.center += before - after;
 	}
 	// pan with the right or middle button
@@ -5740,10 +6670,10 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 		}
 	}
 	if ( fe->pressView == index && ImGui::IsMouseDown( ImGuiMouseButton_Left ) && fe->pressOnSelection && !fe->drag.active ) {
-		ImVec2 d = mouse - fe->pressMouse;
+		const ImVec2 d = mouse - fe->pressMouse;
 		if ( d.x * d.x + d.y * d.y > 16.0f ) {
 			BeginDrag( HANDLE_SCREEN, index, "Move" );
-			idVec2 p = ScreenToOrtho( v, r, fe->pressMouse );
+			const idVec2 p = ScreenToOrtho( v, r, fe->pressMouse );
 			fe->drag.startHit.Zero();
 			fe->drag.startHit[ax] = p.x;
 			fe->drag.startHit[ay] = p.y;
@@ -5751,7 +6681,7 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 	}
 	if ( fe->drag.active && fe->drag.view == index ) {
 		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
-			idVec2 p = ScreenToOrtho( v, r, mouse );
+			const idVec2 p = ScreenToOrtho( v, r, mouse );
 			studioXform_t x;
 			x.type = XFORM_TRANSLATE;
 			x.delta.Zero();
@@ -5767,7 +6697,7 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 	}
 	BrushToolUpdate( index, r, mouse );
 	if ( fe->pressView == index && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) ) {
-		ImVec2 d = mouse - fe->pressMouse;
+		const ImVec2 d = mouse - fe->pressMouse;
 		if ( d.x * d.x + d.y * d.y < 16.0f && !( ComponentMode() && ComponentClick( index, r, mouse, io.KeyShift, io.KeyCtrl ) ) ) {
 			studioSel_t hit;
 			if ( PickOrtho( index, r, mouse, hit ) ) {
@@ -5795,7 +6725,13 @@ static void HandleOrthoView( int index, const studioRect_t &r ) {
 ===============================================================================
 */
 
-// edits a text value; returns true (with the text in result) when the edit is committed
+/*
+====================
+InputTextCommit
+
+	Edits a text value; returns true (with the text in result) when the edit is committed
+====================
+*/
 static bool InputTextCommit( const char *label, const char *value, idStr &result, float width ) {
 	static ImGuiID activeId = 0;
 	static char activeBuf[1024];
@@ -5822,7 +6758,12 @@ static bool InputTextCommit( const char *label, const char *value, idStr &result
 	return commit;
 }
 
-static void SetEntityKey( studioEntity *ent, const char *key, const char *value ) {
+/*
+====================
+SetEntityKey
+====================
+*/
+static void SetEntityKey( idStudioEntity *ent, const char *key, const char *value ) {
 	fe->doc.BeginChange( va( "Set %s", key ), true );
 	fe->doc.Touch( ent );
 	// renaming a brush entity renames its model with it (dmap names the model after the entity)
@@ -5838,6 +6779,11 @@ static void SetEntityKey( studioEntity *ent, const char *key, const char *value 
 	fe->doc.EndChange();
 }
 
+/*
+====================
+DrawToolbar
+====================
+*/
 static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	ImGui::SetNextWindowPos( pos );
 	ImGui::SetNextWindowSize( size );
@@ -5884,7 +6830,7 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 			ImGui::SetTooltip( "%s", modeTips[i] );
 		}
 	}
-	DrawPaintToolbar();	// Code Modification - Studio Editor: stage 4 tool options
+	DrawPaintToolbar();	// stage 4 tool options
 	if ( fe->tool == TOOL_DRAW ) {
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 90 );
@@ -5929,10 +6875,13 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 			ImGui::TextDisabled( "2 points in a grid view or 3 on surfaces" );
 		}
 	}
-	// Code Modification - Studio Editor: the toolbar has two rows (tools and their options, then
-	// snapping, view and play), so tool options never push other controls under the Play buttons
-	ImGui::NewLine();
-	// End of Code Modification - Studio Editor
+	// the toolbar has two rows (tools and their options, then
+	// snapping, view and play), so tool options never push other controls under the Play buttons.
+	// the second row is placed directly. ImGui::NewLine() here
+	// added an empty text line, because the last option already ended the first row, and pushed the
+	// second row below the toolbar's height, under the panels.
+	ImGui::GetCurrentWindow()->DC.IsSameLine = false;	// a dangling SameLine() would keep the row
+	ImGui::SetCursorPosY( ImGui::GetStyle().WindowPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y );
 	if ( ImGui::Button( fe->localSpace ? "Local" : "World" ) ) {
 		fe->localSpace = !fe->localSpace;
 	}
@@ -5956,7 +6905,7 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth( 60 );
-	// Code Modification - Studio Editor: "Grid" (0) snaps rotations to the grid size in degrees
+	// "Grid" (0) snaps rotations to the grid size in degrees
 	if ( ImGui::BeginCombo( "Angle", fe->rotateSnap > 0.0f ? va( "%g", fe->rotateSnap ) : "Grid" ) ) {
 		static const float angles[] = { 0, 1, 5, 15, 45, 90 };
 		for ( int i = 0; i < 6; i++ ) {
@@ -5969,7 +6918,6 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	if ( ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip( "Rotation snap in degrees while Snap is on. Grid uses the grid size, like moves and scaling" );
 	}
-	// End of Code Modification - Studio Editor
 	ImGui::SameLine();
 	bool texLock = studio_textureLock.GetBool();
 	if ( ImGui::Checkbox( "Texture lock", &texLock ) ) {
@@ -5986,11 +6934,10 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 
 	// play buttons on the right
 	const float playWidth = ImGui::CalcTextSize( "Play from camera" ).x + ImGui::CalcTextSize( "Play" ).x + ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x * 2;
-	// Code Modification - Studio Editor: right aligned, but never over the last control of the row
+	// right aligned, but never over the last control of the row
 	// (the cursor is already on the next line here, so measure from the last item instead)
 	const float rowEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
 	ImGui::SameLine( Max( rowEnd, ImGui::GetWindowWidth() - playWidth - ImGui::GetStyle().WindowPadding.x ) );
-	// End of Code Modification - Studio Editor
 	ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.20f, 0.45f, 0.22f, 1.0f ) );
 	ImGui::PushStyleColor( ImGuiCol_ButtonHovered, ImVec4( 0.26f, 0.58f, 0.28f, 1.0f ) );
 	if ( ImGui::Button( "Play" ) ) {
@@ -6010,11 +6957,16 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	ImGui::End();
 }
 
+/*
+====================
+DrawOutliner
+====================
+*/
 static void DrawOutliner( void ) {
 	ImGui::SetNextItemWidth( -FLT_MIN );
 	ImGui::InputTextWithHint( "##filter", "Filter by name or class", fe->outlinerFilter, sizeof( fe->outlinerFilter ) );
 	ImGui::BeginChild( "##outlinerlist", ImVec2( 0, 0 ), ImGuiChildFlags_None );
-	studioEntity *world = fe->doc.World();
+	idStudioEntity *world = fe->doc.World();
 	if ( world ) {
 		ImGui::TextDisabled( "World: %d brushes, %d patches", world->data.brushes.Num(), world->data.patches.Num() );
 	}
@@ -6033,7 +6985,7 @@ static void DrawOutliner( void ) {
 			continue;
 		}
 		for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-			studioEntity *ent = fe->doc.entities[i];
+			idStudioEntity *ent = fe->doc.entities[i];
 			if ( idStr::Icmp( ent->Layer(), layer ) ) {
 				continue;
 			}
@@ -6059,6 +7011,11 @@ static void DrawOutliner( void ) {
 	ImGui::EndChild();
 }
 
+/*
+====================
+DrawLayers
+====================
+*/
 static void DrawLayers( void ) {
 	int moveTo = -1, removeLayer = -1;
 	if ( ImGui::BeginTable( "##layers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit ) ) {
@@ -6115,7 +7072,7 @@ static void DrawLayers( void ) {
 		const idStr layer = fe->doc.layers[ removeLayer ];
 		fe->doc.BeginChange( "Remove layer" );
 		for ( int i = 1; i < fe->doc.entities.Num(); i++ ) {
-			studioEntity *ent = fe->doc.entities[i];
+			idStudioEntity *ent = fe->doc.entities[i];
 			if ( !idStr::Icmp( ent->Layer(), layer ) ) {
 				fe->doc.Touch( ent );
 				ent->data.args.Delete( "studio_layer" );
@@ -6139,7 +7096,12 @@ static void DrawLayers( void ) {
 	DrawGroups();
 }
 
-static void DrawEntityInspector( studioEntity *ent ) {
+/*
+====================
+DrawEntityInspector
+====================
+*/
+static void DrawEntityInspector( idStudioEntity *ent ) {
 	const char *cls = ent->ClassName();
 	ImGui::Text( "%s", cls );
 	ImGui::Separator();
@@ -6161,7 +7123,7 @@ static void DrawEntityInspector( studioEntity *ent ) {
 			TransformEntity( ent, x );
 			fe->doc.EndChange();
 		}
-		idAngles ang = ent->Axis().ToAngles();
+		const idAngles ang = ent->Axis().ToAngles();
 		idVec3 pyr( ang.pitch, ang.yaw, ang.roll );
 		if ( ImGui::DragFloat3( "Pitch/Yaw/Roll", pyr.ToFloatPtr(), 0.5f, 0.0f, 0.0f, "%.1f" ) ) {
 			fe->doc.BeginChange( "Rotate", true );
@@ -6264,6 +7226,11 @@ static void DrawEntityInspector( studioEntity *ent ) {
 	}
 }
 
+/*
+====================
+DrawInspector
+====================
+*/
 static void DrawInspector( void ) {
 	ValidateSelection();
 	if ( fe->editMode == MODE_FACE ) {
@@ -6274,7 +7241,7 @@ static void DrawInspector( void ) {
 		ImGui::TextDisabled( "Face mode: click faces to texture them" );
 		ImGui::Separator();
 	}
-	studioEntity *single = SingleSelectedEntity();
+	idStudioEntity *single = SingleSelectedEntity();
 	if ( single ) {
 		if ( single->data.patches.Num() ) {
 			DrawPatchInspector( single );
@@ -6301,12 +7268,12 @@ static void DrawInspector( void ) {
 	ImGui::Text( "%d brush(es), %d entit%s selected", brushes, ents, ents == 1 ? "y" : "ies" );
 	idBounds b = SelectionBounds();
 	if ( !b.IsCleared() ) {
-		idVec3 size = b[1] - b[0];
+		const idVec3 size = b[1] - b[0];
 		ImGui::TextDisabled( "Size %.0f x %.0f x %.0f", size.x, size.y, size.z );
 	}
 	ImGui::Separator();
 	if ( brushes ) {
-		studioEntity *world = fe->doc.World();
+		idStudioEntity *world = fe->doc.World();
 		const studioSel_t *first = NULL;
 		for ( int i = 0; i < fe->selection.Num() && !first; i++ ) {
 			if ( fe->selection[i].brush >= 0 ) {
@@ -6320,7 +7287,7 @@ static void DrawInspector( void ) {
 			fe->doc.Touch( world );
 			for ( int i = 0; i < fe->selection.Num(); i++ ) {
 				if ( fe->selection[i].brush >= 0 ) {
-					studioBrush &br = world->data.brushes[ fe->selection[i].brush ];
+					idStudioBrush &br = world->data.brushes[ fe->selection[i].brush ];
 					for ( int s = 0; s < br.sides.Num(); s++ ) {
 						br.sides[s].material = mat;
 					}
@@ -6349,8 +7316,13 @@ static void DrawInspector( void ) {
 	}
 }
 
+/*
+====================
+CollectEntityClasses
+====================
+*/
 static void CollectEntityClasses( void ) {
-	// Code Modification - Studio Error Recovery: collected once, even when some defs fail to parse
+	// collected once, even when some defs fail to parse
 	// (an empty list used to start the whole parse again every frame)
 	static int collectedCount = -1;
 	const int num = declManager->GetNumDecls( DECL_ENTITYDEF );
@@ -6358,9 +7330,8 @@ static void CollectEntityClasses( void ) {
 		return;
 	}
 	collectedCount = num;
-	// End of Code Modification - Studio Error Recovery
 	for ( int i = 0; i < num; i++ ) {
-		// Code Modification - Studio Error Recovery: a def that raises an error is left out of the palette
+		// a def that raises an error is left out of the palette
 		const idDeclEntityDef *def = NULL;
 		try {
 			def = static_cast<const idDeclEntityDef *>( declManager->DeclByIndex( DECL_ENTITYDEF, i, true ) );
@@ -6368,7 +7339,6 @@ static void CollectEntityClasses( void ) {
 			fe->Message( true, "entity class %d left out of the palette: %s", i, ex.error );
 			def = NULL;
 		}
-		// End of Code Modification - Studio Error Recovery
 		if ( !def ) {
 			continue;
 		}
@@ -6380,6 +7350,11 @@ static void CollectEntityClasses( void ) {
 	fe->entityClasses.Sort();
 }
 
+/*
+====================
+DrawPalette
+====================
+*/
 static void DrawPalette( void ) {
 	CollectEntityClasses();
 	if ( ImGui::Button( "Box brush" ) ) {
@@ -6433,6 +7408,11 @@ static void DrawPalette( void ) {
 	ImGui::EndChild();
 }
 
+/*
+====================
+DrawMessages
+====================
+*/
 static void DrawMessages( void ) {
 	ImGui::BeginChild( "##messages", ImVec2( 0, 0 ) );
 	for ( int i = 0; i < fe->messages.Num(); i++ ) {
@@ -6456,6 +7436,11 @@ static void DrawMessages( void ) {
 ===============================================================================
 */
 
+/*
+====================
+DrawMenuBar
+====================
+*/
 static void DrawMenuBar( void ) {
 	if ( !ImGui::BeginMainMenuBar() ) {
 		return;
@@ -6479,7 +7464,7 @@ static void DrawMenuBar( void ) {
 			fe->openPopupRequest[ POPUP_SAVEAS ] = true;
 		}
 		ImGui::Separator();
-		if ( ImGui::MenuItem( "Exit editor" ) ) {
+		if ( ImGui::MenuItem( studio_exitQuits.GetBool() ? "Exit" : "Exit editor" ) ) {
 			RequestAction( ACTION_EXIT );
 		}
 		ImGui::EndMenu();
@@ -6635,7 +7620,7 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// Code Modification - Studio Editor: stage 4
+	// stage 4
 	if ( ImGui::BeginMenu( "Paint" ) ) {
 		if ( ImGui::MenuItem( "Paint tool", "P", fe->tool == TOOL_PAINT ) ) {
 			fe->tool = TOOL_PAINT;
@@ -6667,7 +7652,6 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// End of Code Modification - Studio Editor
 	if ( ImGui::BeginMenu( "Build" ) ) {
 		if ( ImGui::MenuItem( "Play", "Ctrl+P" ) ) {
 			StartPlaytest( false );
@@ -6683,7 +7667,6 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// Code Modification - Studio Material and FX Editors
 	if ( ImGui::BeginMenu( "Tools" ) ) {
 		if ( ImGui::MenuItem( "Material Editor", NULL, StudioMaterialEditor_IsOpen() ) ) {
 			StudioMaterialEditor_Open( NULL );
@@ -6697,7 +7680,6 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// End of Code Modification - Studio Material and FX Editors
 	if ( ImGui::BeginMenu( "Help" ) ) {
 		if ( ImGui::MenuItem( "Controls" ) ) {
 			fe->openPopupRequest[ POPUP_HELP ] = true;
@@ -6711,6 +7693,11 @@ static void DrawMenuBar( void ) {
 	ImGui::EndMainMenuBar();
 }
 
+/*
+====================
+DrawPopups
+====================
+*/
 static void DrawPopups( void ) {
 	static const char *ids[ POPUP_COUNT ] = { "Open map##studio", "Save map as##studio", "Unsaved changes##studio", "Studio controls##studio", "Save prefab##studio" };
 	for ( int i = 0; i < POPUP_COUNT; i++ ) {
@@ -6771,7 +7758,7 @@ static void DrawPopups( void ) {
 		ImGui::TextUnformatted( "prefabs/" );
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 320 );
-		bool enter = ImGui::InputText( ".map##prefab", fe->prefabName, sizeof( fe->prefabName ), ImGuiInputTextFlags_EnterReturnsTrue );
+		const bool enter = ImGui::InputText( ".map##prefab", fe->prefabName, sizeof( fe->prefabName ), ImGuiInputTextFlags_EnterReturnsTrue );
 		if ( ( ImGui::Button( "Save" ) || enter ) && fe->prefabName[0] ) {
 			SavePrefab( fe->prefabName );
 			ImGui::CloseCurrentPopup();
@@ -6788,7 +7775,7 @@ static void DrawPopups( void ) {
 		ImGui::TextUnformatted( "maps/" );
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 320 );
-		bool enter = ImGui::InputText( ".map", fe->saveAsName, sizeof( fe->saveAsName ), ImGuiInputTextFlags_EnterReturnsTrue );
+		const bool enter = ImGui::InputText( ".map", fe->saveAsName, sizeof( fe->saveAsName ), ImGuiInputTextFlags_EnterReturnsTrue );
 		if ( ( ImGui::Button( "Save" ) || enter ) && fe->saveAsName[0] ) {
 			SaveMap( fe->saveAsName );
 			ImGui::CloseCurrentPopup();
@@ -6803,7 +7790,7 @@ static void DrawPopups( void ) {
 	ImGui::SetNextWindowPos( center, ImGuiCond_Appearing, ImVec2( 0.5f, 0.5f ) );
 	if ( ImGui::BeginPopupModal( ids[ POPUP_DISCARD ], NULL, ImGuiWindowFlags_AlwaysAutoResize ) ) {
 		ImGui::TextUnformatted( "The map has unsaved changes." );
-		int action = fe->pendingAction;
+		const int action = fe->pendingAction;
 		bool go = false;
 		if ( ImGui::Button( "Save" ) ) {
 			go = fe->doc.mapName.Length() ? SaveMap( fe->doc.mapName ) : false;
@@ -6815,7 +7802,7 @@ static void DrawPopups( void ) {
 		ImGui::SameLine();
 		if ( ImGui::Button( "Discard changes" ) ) {
 			fe->doc.modified = false;
-			fe->paint.modified = false;	// Code Modification - Studio Editor
+			fe->paint.modified = false;
 			go = true;
 			ImGui::CloseCurrentPopup();
 		}
@@ -6885,25 +7872,28 @@ static void DrawPopups( void ) {
 	}
 }
 
+/*
+====================
+HandleShortcuts
+====================
+*/
 static void HandleShortcuts( void ) {
-	ImGuiIO &io = ImGui::GetIO();
+	const ImGuiIO &io = ImGui::GetIO();
 	if ( io.WantTextInput || fe->flying || console->Active() || ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) ) {
 		return;
 	}
-	// Code Modification - Studio Material and FX Editors: their own Ctrl+Z / Ctrl+S work on what they edit
+	// their own Ctrl+Z / Ctrl+S work on what they edit
 	if ( StudioMaterialEditor_HasFocus() || StudioFxEditor_HasFocus() ) {
 		return;
 	}
-	// End of Code Modification - Studio Material and FX Editors
 	const bool ctrl = io.KeyCtrl;
 	if ( ctrl ) {
-		// Code Modification - Studio Editor: with the paint tool, undo / redo take back paint strokes
+		// with the paint tool, undo / redo take back paint strokes
 		if ( fe->tool == TOOL_PAINT && ImGui::IsKeyPressed( ImGuiKey_Z, false ) ) {
 			PaintUndo( io.KeyShift );
 		} else if ( fe->tool == TOOL_PAINT && ImGui::IsKeyPressed( ImGuiKey_Y, false ) ) {
 			PaintUndo( true );
 		} else
-		// End of Code Modification - Studio Editor
 		if ( ImGui::IsKeyPressed( ImGuiKey_Z, false ) ) {
 			DoUndo( io.KeyShift );
 		} else if ( ImGui::IsKeyPressed( ImGuiKey_Y, false ) ) {
@@ -6953,12 +7943,11 @@ static void HandleShortcuts( void ) {
 		fe->tool = TOOL_DRAW;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_X, false ) ) {
 		fe->tool = TOOL_CLIP;
-	// Code Modification - Studio Editor: stage 4 tools
+	// stage 4 tools
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_P, false ) ) {
 		fe->tool = TOOL_PAINT;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_G, false ) ) {
 		fe->tool = TOOL_FX;
-	// End of Code Modification - Studio Editor
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_1, false ) ) {
 		fe->editMode = MODE_OBJECT;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_2, false ) ) {
@@ -6985,16 +7974,21 @@ static void HandleShortcuts( void ) {
 }
 
 /*
-================
+====================
 PushStudioStyle
 
-Studio's own look: graphite panels with a studio-ember accent. Pushed around the editor's
-windows only, so the rest of the engine's ImGui (settings menu) keeps the user's style.
-================
+	Studio's own look: graphite panels with a studio-ember accent. Pushed around the editor's
+	windows only, so the rest of the engine's ImGui (settings menu) keeps the user's style.
+====================
 */
 static const int STUDIO_STYLE_COLORS = 19;
 static const int STUDIO_STYLE_VARS = 4;
 
+/*
+====================
+PushStudioStyle
+====================
+*/
 static void PushStudioStyle( void ) {
 	const ImVec4 bg( 0.105f, 0.110f, 0.122f, 1.0f );
 	const ImVec4 panel( 0.135f, 0.140f, 0.155f, 1.0f );
@@ -7026,6 +8020,11 @@ static void PushStudioStyle( void ) {
 	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 6.0f, 6.0f ) );
 }
 
+/*
+====================
+PopStudioStyle
+====================
+*/
 static void PopStudioStyle( void ) {
 	ImGui::PopStyleVar( STUDIO_STYLE_VARS );
 	ImGui::PopStyleColor( STUDIO_STYLE_COLORS );
@@ -7039,14 +8038,29 @@ static void PopStudioStyle( void ) {
 ===============================================================================
 */
 
+/*
+====================
+Studio_IsEditing
+====================
+*/
 bool Studio_IsEditing( void ) {
 	return fe && fe->state == FS_EDITING;
 }
 
+/*
+====================
+Studio_IsPlaytesting
+====================
+*/
 bool Studio_IsPlaytesting( void ) {
 	return fe && fe->state == FS_PLAYTEST;
 }
 
+/*
+====================
+Studio_PlaytestKey
+====================
+*/
 bool Studio_PlaytestKey( bool isF8 ) {
 	if ( !Studio_IsPlaytesting() || !isF8 ) {
 		return false;
@@ -7055,29 +8069,32 @@ bool Studio_PlaytestKey( bool isF8 ) {
 	return true;
 }
 
-// Code Modification - Studio Error Recovery: the frame's UI, wrapped by Studio_DrawUI
+/*
+====================
+DrawUIFrame
+
+	The frame's UI, wrapped by Studio_DrawUI
+====================
+*/
 static void DrawUIFrame( void ) {
 	PushStudioStyle();
 
 	// bring the render world up to date first, so the overlays use fresh bounds
-	// Code Modification - Studio Map Loading: an opened map loads over several frames
+	// an opened map loads over several frames
 	if ( fe->loading ) {
 		StepMapLoading();
 	} else {
 		fe->scene.Sync( fe->doc, fe->hiddenLayers );
 	}
-	// End of Code Modification - Studio Map Loading
-	// Code Modification - Studio Light Budget
+	StudioGpuFx_Frame();
 	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, fe->cam.axis, fe->cam.fovX, fe->cam.fovY,
 		studio_lightRange.GetFloat(), studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
-	// End of Code Modification - Studio Light Budget
 	for ( int i = 0; i < fe->scene.errors.Num(); i++ ) {
 		fe->Message( true, "%s", fe->scene.errors[i].c_str() );
 	}
 	fe->scene.errors.Clear();
-	// Code Modification - Studio Editor: the ripple field runs in the editor's world only while previewed
+	// the ripple field runs in the editor's world only while previewed
 	R_LiquidRipples_SetPreviewWorld( fe->liquidPreview ? fe->scene.world : NULL );
-	// End of Code Modification - Studio Editor
 
 	DrawMenuBar();
 	HandleShortcuts();
@@ -7085,9 +8102,8 @@ static void DrawUIFrame( void ) {
 	const ImGuiViewport *vp = ImGui::GetMainViewport();
 	const ImVec2 work = vp->WorkPos;
 	const ImVec2 workSize = vp->WorkSize;
-	// Code Modification - Studio Editor: two toolbar rows
+	// two toolbar rows
 	const float toolbarH = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y * 2.0f;
-	// End of Code Modification - Studio Editor
 	DrawToolbar( work, ImVec2( workSize.x, toolbarH ) );
 
 	const float top = work.y + toolbarH;
@@ -7143,12 +8159,11 @@ static void DrawUIFrame( void ) {
 				DrawAssets();
 				ImGui::EndTabItem();
 			}
-			// Code Modification - Studio Editor: stage 4
+			// stage 4
 			if ( ImGui::BeginTabItem( "Paint" ) ) {
 				DrawPaintPanel();
 				ImGui::EndTabItem();
 			}
-			// End of Code Modification - Studio Editor
 			if ( ImGui::BeginTabItem( "Messages" ) ) {
 				DrawMessages();
 				ImGui::EndTabItem();
@@ -7172,12 +8187,18 @@ static void DrawUIFrame( void ) {
 	// splitters in a 4 pixel gutter on the inner edges, to resize the side and bottom panels
 	const float gutter = 4.0f;
 	studioRect_t inner = area;
-	if ( fe->showOutliner ) inner.min.x += gutter;
-	if ( fe->showInspector ) inner.max.x -= gutter;
-	if ( fe->showBottom ) inner.max.y -= gutter;
+	if ( fe->showOutliner ) {
+		inner.min.x += gutter;
+	}
+	if ( fe->showInspector ) {
+		inner.max.x -= gutter;
+	}
+	if ( fe->showBottom ) {
+		inner.max.y -= gutter;
+	}
 	{
 		struct splitter_t { bool on; ImVec2 pos, size; float *value; float sign; bool vertical; };
-		splitter_t splits[3] = {
+		const splitter_t splits[3] = {
 			{ fe->showOutliner, ImVec2( area.min.x, area.min.y ), ImVec2( gutter, area.Height() ), &fe->leftWidth, 1.0f, false },
 			{ fe->showInspector, ImVec2( area.max.x - gutter, area.min.y ), ImVec2( gutter, area.Height() ), &fe->rightWidth, -1.0f, false },
 			{ fe->showBottom, ImVec2( area.min.x, area.max.y - gutter ), ImVec2( area.Width(), gutter ), &fe->bottomHeight, -1.0f, true },
@@ -7213,7 +8234,7 @@ static void DrawUIFrame( void ) {
 		rects[0] = inner;
 	}
 	for ( int i = 0; i < numViews; i++ ) {
-		studioRect_t r = rects[i];
+		const studioRect_t r = rects[i];
 		if ( r.Width() < 8.0f || r.Height() < 8.0f ) {
 			if ( i == 0 ) {
 				fe->cam.rect.min = fe->cam.rect.max = ImVec2( 0, 0 );
@@ -7232,29 +8253,26 @@ static void DrawUIFrame( void ) {
 	}
 	ImGui::End();
 
-	// Code Modification - Studio Material and FX Editors: floating windows over the panels
+	// floating windows over the panels
 	StudioMaterialEditor_Draw();
 	StudioFxEditor_Draw();
-	// End of Code Modification - Studio Material and FX Editors
 
-	// Code Modification - Studio Map Loading
 	if ( fe->loading ) {
 		DrawMapLoading();
 	}
-	// End of Code Modification - Studio Map Loading
 	DrawPopups();
 	PopStudioStyle();
 }
 
 /*
-================
+====================
 Studio_DrawUI
 
-An error raised while the editor builds its UI (decls, models, files) would otherwise unwind through
-ImGui with windows and style pushes still open, leaving ImGui broken and the editor stuck. Errors
-only throw here (EDITOR_GUI, as in id's GUI editor), ImGui's state is recovered to the start of the
-frame and the message goes to the Messages tab, so the editor keeps running.
-================
+	An error raised while the editor builds its UI (decls, models, files) would otherwise unwind through
+	ImGui with windows and style pushes still open, leaving ImGui broken and the editor stuck. Errors
+	only throw here (EDITOR_GUI, as in id's GUI editor), ImGui's state is recovered to the start of the
+	frame and the message goes to the Messages tab, so the editor keeps running.
+====================
 */
 void Studio_DrawUI( void ) {
 	if ( !Studio_IsEditing() ) {
@@ -7263,11 +8281,10 @@ void Studio_DrawUI( void ) {
 	ImGuiErrorRecoveryState recovery;
 	ImGui::ErrorRecoveryStoreState( &recovery );
 	const int savedEditors = com_editors;
-	// Code Modification - Studio Error Recovery: EDITOR_AAS as well, so entityDefs the editor parses
+	// EDITOR_AAS as well, so entityDefs the editor parses
 	// (the class palette parses all of them) don't precache every model, anim and sound they name
 	// through game->CacheDictionaryMedia: that took minutes and raised errors from unrelated data
 	com_editors |= EDITOR_GUI | EDITOR_AAS;
-	// End of Code Modification - Studio Error Recovery
 	static int failedFrames = 0;
 	try {
 		DrawUIFrame();
@@ -7290,37 +8307,40 @@ void Studio_DrawUI( void ) {
 		}
 	}
 	com_editors = savedEditors;
+	// leaving the editor in this frame cleared EDITOR_AAS, and restoring the
+	// flags saved at the frame's start put it back. On Windows a com_editors flag outside the editor stops
+	// idSessionLocal::UpdateScreen from drawing, so the game window froze after Exit.
+	if ( !Studio_IsEditing() ) {
+		com_editors &= ~EDITOR_AAS;
+	}
 }
-// End of Code Modification - Studio Error Recovery
 
 /*
-================
+====================
 Studio_DrawScene
 
-Called by idSessionLocal::Draw() instead of the menu or game. Renders the editor's
-render world into the 3D view's rectangle with the normal renderer; ImGui is drawn on top
-at the end of the frame.
-================
+	Called by idSessionLocal::Draw() instead of the menu or game. Renders the editor's
+	render world into the 3D view's rectangle with the normal renderer; ImGui is drawn on top
+	at the end of the frame.
+====================
 */
 void Studio_DrawScene( void ) {
 	if ( !Studio_IsEditing() ) {
 		return;
 	}
 	// the asset preview renders into a corner first; the editor's own frame then covers it
-	RenderAssetPreview();
-	// Code Modification - Studio Material and FX Editors: their previews are captured the same way
+	fe->assetPreview.Render();
+	// their previews are captured the same way
 	StudioMaterialEditor_RenderPreview();
 	StudioFxEditor_RenderPreview();
-	// End of Code Modification - Studio Material and FX Editors
 	renderSystem->SetColor4( 0.07f, 0.075f, 0.085f, 1.0f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
 	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
 
-	// Code Modification - Studio Map Loading: a half built map isn't worth the time its frames would take
+	// a half built map isn't worth the time its frames would take
 	if ( fe->loading ) {
 		return;
 	}
-	// End of Code Modification - Studio Map Loading
 	const studioRect_t &r = fe->cam.rect;
 	const ImVec2 display = ImGui::GetIO().DisplaySize;
 	if ( !fe->scene.world || r.Width() < 8.0f || r.Height() < 8.0f || display.x < 1.0f || display.y < 1.0f ) {
@@ -7367,6 +8387,11 @@ void Studio_DrawScene( void ) {
 	fe->scene.world->RenderScene( &rv );
 }
 
+/*
+====================
+Studio_Shutdown
+====================
+*/
 void Studio_Shutdown( void ) {
 	if ( !fe ) {
 		return;
@@ -7376,10 +8401,9 @@ void Studio_Shutdown( void ) {
 	}
 	fe->state = FS_CLOSED;
 	FreeAssetPreview();
-	// Code Modification - Studio Material and FX Editors
 	StudioMaterialEditor_Shutdown();
 	StudioFxEditor_Shutdown();
-	// End of Code Modification - Studio Material and FX Editors
+	StudioGpuFx_Shutdown();
 	fe->scene.FreeAll( fe->doc );
 	fe->scene.Shutdown();
 	fe->doc.onEntityRemoved = NULL;
@@ -7395,6 +8419,11 @@ void Studio_Shutdown( void ) {
 ===============================================================================
 */
 
+/*
+====================
+Studio_f
+====================
+*/
 static void Studio_f( const idCmdArgs &args ) {
 	const char *map = args.Argc() > 1 ? args.Argv( 1 ) : NULL;
 	if ( fe && fe->state == FS_EDITING ) {
@@ -7406,6 +8435,28 @@ static void Studio_f( const idCmdArgs &args ) {
 	EnterEditor( map );
 }
 
+/*
+====================
+StudioLeave_f
+====================
+*/
+static void StudioLeave_f( const idCmdArgs &args ) {
+	if ( !fe || fe->state != FS_EDITING ) {
+		return;
+	}
+	if ( studio_exitQuits.GetBool() ) {
+		// the normal shutdown frees the editor (Studio_Shutdown) while the renderer is still up
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
+	} else {
+		ExitEditor();
+	}
+}
+
+/*
+====================
+StudioExit_f
+====================
+*/
 static void StudioExit_f( const idCmdArgs &args ) {
 	if ( fe && fe->state == FS_EDITING ) {
 		RequestAction( ACTION_EXIT );
@@ -7414,12 +8465,17 @@ static void StudioExit_f( const idCmdArgs &args ) {
 	}
 }
 
+/*
+====================
+Studio_RegisterCommands
+====================
+*/
 void Studio_RegisterCommands( void ) {
 	cmdSystem->AddCommand( "studio", Studio_f, CMD_FL_TOOL, "opens the Studio level editor (optionally with a map: studio <name>), or returns to it from a play-test", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "studio_exit", StudioExit_f, CMD_FL_TOOL, "leaves the Studio level editor" );
 	cmdSystem->AddCommand( "studio_playBuilt", StudioPlayBuilt_f, CMD_FL_TOOL, "used by Studio's Play button after dmap: starts the compiled map" );
+	cmdSystem->AddCommand( "studio_leave", StudioLeave_f, CMD_FL_TOOL, "used by Studio's Exit once unsaved changes are settled: quits, or leaves the editor (studio_exitQuits)" );
 }
 
 #endif // ImGui available
 
-// End of Code Modification - Studio Editor

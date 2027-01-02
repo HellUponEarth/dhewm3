@@ -1,6 +1,15 @@
-// Code Modification - Vulkan Renderer: hierarchical depth occlusion test. The HZB holds the farthest
-// depth of each texel's footprint (mip 0 = 2x2 pixels of the rendered area). A world space box is
-// occluded when its nearest point is behind the farthest depth of every texel it covers.
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/*
+====================
+OccludedByHZB
+
+	Hierarchical depth occlusion test. The HZB holds the farthest
+	depth of each texel's footprint (mip 0 = 2x2 pixels of the rendered area). A world space box is
+	occluded when its nearest point is behind the farthest depth of every texel it covers.
+====================
+*/
 bool OccludedByHZB( vec3 center, vec3 extents ) {
 	vec2 ndcMin = vec2( 1e30 ), ndcMax = vec2( -1e30 );
 	float nearest = 1.0;
@@ -43,4 +52,3 @@ bool OccludedByHZB( vec3 center, vec3 extents ) {
 	// footprints wider than 2 texels at this level can't happen: level was picked so they fit
 	return nearest > farthest;
 }
-// End of Code Modification - Vulkan Renderer

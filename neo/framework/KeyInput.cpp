@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Key names, key bindings and which keys are down. "bind" ends up in idKeyInput::SetBinding.
+	What a bound game action does (_attack, _forward...) is in UsercmdGen.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Str.h"
 #include "idlib/LangDict.h"

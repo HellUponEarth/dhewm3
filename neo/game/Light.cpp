@@ -26,18 +26,37 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idLight: a light in the map, with levels, fades, breaking lamps and the model that goes with it.
+
+	Spawn args to a light:	idGameEdit::ParseSpawnArgsToRenderLight
+	On, off, broken:		SetLightLevel, BecomeBroken
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ScreenColor.h"	// Code Modification - Screen Lights
 
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
 
 #include "Light.h"
+#include "ElectricArcs.h"	// Code Modification - Electric Arcs
 
 // Code Modification - Survival Tuning
 static idCVar g_ambientLightScale( "g_ambientLightScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"brightness of ambient (fill) lights (1 = original, smaller = darker shadows); applied when a light changes or the map loads", 0.0f, 2.0f );
 // End of Code Modification - Survival Tuning
+
+// Code Modification - Screen Lights
+static idCVar g_screenLights( "g_screenLights", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"lights that belong to a monitor or door panel (\"screen\" in the map) take the colour it shows, 0 = the map's colour" );
+extern const screenColorService_t *screenColors;	// NULL with an engine that doesn't have it
+// End of Code Modification - Screen Lights
 
 /*
 ===============================================================================
@@ -214,7 +233,87 @@ idLight::idLight() {
 	fadeStart			= 0;
 	fadeEnd				= 0;
 	soundWasPlaying		= false;
+	// Code Modification - Horror Director
+	failure				= 1.0f;
+	scripted			= false;
+	failureSound		= NULL;
+	// End of Code Modification - Horror Director
+	// Code Modification - Screen Lights
+	screenSearched		= false;
+	screenColor.Set( -1.0f, -1.0f, -1.0f );
+	// End of Code Modification - Screen Lights
 }
+
+// Code Modification - Screen Lights
+/*
+================
+idLight::FollowScreen
+
+A light with "screen" "<entity>" belongs to that entity's monitor or door panel ("screen_num" 1..3 = its gui, gui2 or
+gui3) and takes the colour the panel shows: a door that turns red lights its frame red. The map's _color stays the
+brightness, and the colour until the panel was drawn for the first time. "bind" the light to the entity as well when
+that moves.
+"screen_num" "0" is for a door frame's own lamps, which textures/base_door/doorlight shows red or green by the
+entity's shaderParm7.
+================
+*/
+void idLight::FollowScreen( void ) {
+	// not in Spawn: the entity may come later in the map, and after a load its gui is a new one
+	if ( !screenSearched ) {
+		screenSearched = true;
+		screen = gameLocal.FindEntity( spawnArgs.GetString( "screen" ) );
+		if ( !screen.GetEntity() ) {
+			gameLocal.Warning( "light '%s' has no screen '%s'", name.c_str(), spawnArgs.GetString( "screen" ) );
+		}
+	}
+
+	idVec3 wanted( -1.0f, -1.0f, -1.0f );
+	idEntity *ent = screen.GetEntity();
+	const int num = Min( spawnArgs.GetInt( "screen_num", "1" ), MAX_RENDERENTITY_GUI ) - 1;
+	if ( ent && num < 0 && g_screenLights.GetBool() ) {
+		if ( ent->GetRenderEntity()->shaderParms[ SHADERPARM_MODE ] == 0.0f ) {
+			wanted.Set( 1.0f, 0.12f, 0.05f );
+		} else {
+			wanted.Set( 0.12f, 1.0f, 0.4f );
+		}
+	} else if ( ent && num >= 0 && screenColors && g_screenLights.GetBool() ) {
+		idVec3 shown;
+		if ( !screenColors->GetColor( ent->GetRenderEntity()->gui[ num ], shown ) ) {
+			return;		// not drawn yet
+		}
+		// Panels are mostly dark with bright lines and white text, so the mean colour is dark and pale. Take the hue at
+		// full strength; a panel that shows next to nothing gives no light.
+		const float brightest = Max( shown.x, Max( shown.y, shown.z ) );
+		wanted.Zero();
+		if ( brightest > 0.0f ) {
+			const float lit = Min( 1.0f, brightest / 0.03f );
+			for ( int i = 0; i < 3; i++ ) {
+				wanted[i] = lit * Square( shown[i] / brightest );
+			}
+		}
+	}
+
+	if ( wanted.x < 0.0f ) {
+		// switched off or the entity is gone: back to the map's colour
+		if ( screenColor.x >= 0.0f ) {
+			screenColor = wanted;
+			PresentLightDefChange();
+		}
+		return;
+	}
+
+	// panels flicker and scroll: follow within about a fifth of a second, and leave the light alone for tiny changes
+	idVec3 next = wanted;
+	if ( screenColor.x >= 0.0f ) {
+		next = screenColor + ( wanted - screenColor ) * 0.2f;
+		if ( ( wanted - screenColor ).LengthSqr() < Square( 0.02f ) ) {
+			return;
+		}
+	}
+	screenColor = next;
+	PresentLightDefChange();
+}
+// End of Code Modification - Screen Lights
 
 /*
 ================
@@ -222,6 +321,12 @@ idLight::~idLight
 ================
 */
 idLight::~idLight() {
+	// Code Modification - Horror Director
+	if ( failureSound ) {
+		failureSound->Free( true );
+		failureSound = NULL;
+	}
+	// End of Code Modification - Horror Director
 	if ( lightDefHandle != -1 ) {
 		gameRenderWorld->FreeLightDef( lightDefHandle );
 	}
@@ -421,6 +526,12 @@ void idLight::Spawn( void ) {
 	}
 
 	PostEventMS( &EV_PostSpawn, 0 );
+
+	// Code Modification - Screen Lights: Think() follows it, also after loading a game
+	if ( *spawnArgs.GetString( "screen" ) ) {
+		BecomeActive( TH_THINK );
+	}
+	// End of Code Modification - Screen Lights
 
 	UpdateVisuals();
 }
@@ -651,6 +762,7 @@ idLight::BecomeBroken
 ================
 */
 void idLight::BecomeBroken( idEntity *activator ) {
+	scripted = true;	// Code Modification - Horror Director
 	const char *damageDefName;
 
 	fl.takedamage = false;
@@ -679,6 +791,12 @@ void idLight::BecomeBroken( idEntity *activator ) {
 	}
 
 		ActivateTargets( activator );
+
+	// Code Modification - Electric Arcs: a lamp that breaks arcs and sparks for a moment. A light without a lamp has nothing to break.
+	if ( renderEntity.hModel != NULL && !IsHidden() ) {
+		idElectricArcs::Broken( renderEntity.origin + renderEntity.bounds.GetCenter() * renderEntity.axis, idVec3( 0.0f, 0.0f, -1.0f ) );
+	}
+	// End of Code Modification - Electric Arcs
 
 	// offset the start time of the shader to sync it to the game time
 	renderEntity.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( gameLocal.time );
@@ -727,6 +845,30 @@ void idLight::PresentLightDefChange( void ) {
 		dimmed.shaderParms[ SHADERPARM_BLUE ] *= ambientScale;
 		present = &dimmed;
 	}
+	// Code Modification - Horror Director: on a copy as well, a script reads and fades the lamp's own colour
+	if ( failure != 1.0f ) {
+		if ( present != &dimmed ) {
+			dimmed = renderLight;
+			present = &dimmed;
+		}
+		dimmed.shaderParms[ SHADERPARM_RED ] *= failure;
+		dimmed.shaderParms[ SHADERPARM_GREEN ] *= failure;
+		dimmed.shaderParms[ SHADERPARM_BLUE ] *= failure;
+	}
+	// End of Code Modification - Horror Director
+	// Code Modification - Screen Lights: on the copy, so switching the light, fading it and saving work as before
+	if ( screenColor.x >= 0.0f ) {
+		if ( present != &dimmed ) {
+			dimmed = renderLight;
+			present = &dimmed;
+		}
+		float *parms = dimmed.shaderParms;
+		const float bright = Max( parms[ SHADERPARM_RED ], Max( parms[ SHADERPARM_GREEN ], parms[ SHADERPARM_BLUE ] ) );
+		for ( int i = 0; i < 3; i++ ) {
+			parms[ SHADERPARM_RED + i ] = bright * screenColor[i];
+		}
+	}
+	// End of Code Modification - Screen Lights
 	if ( ( lightDefHandle != -1 ) ) {
 		gameRenderWorld->UpdateLightDef( lightDefHandle, present );
 	} else {
@@ -746,13 +888,125 @@ void idLight::PresentModelDefChange( void ) {
 		return;
 	}
 
+	// Code Modification - Horror Director: the tube goes dark with its light
+	float parms[3];
+	for ( int i = 0; i < 3; i++ ) {
+		parms[i] = renderEntity.shaderParms[ SHADERPARM_RED + i ];
+		renderEntity.shaderParms[ SHADERPARM_RED + i ] *= failure;
+	}
+	// End of Code Modification - Horror Director
 	// add to refresh list
 	if ( modelDefHandle == -1 ) {
 		modelDefHandle = gameRenderWorld->AddEntityDef( &renderEntity );
 	} else {
 		gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 	}
+	// Code Modification - Horror Director
+	for ( int i = 0; i < 3; i++ ) {
+		renderEntity.shaderParms[ SHADERPARM_RED + i ] = parms[i];
+	}
+	// End of Code Modification - Horror Director
 }
+
+// Code Modification - Horror Director
+/*
+================
+idLight::IsBurning
+================
+*/
+bool idLight::IsBurning( void ) const {
+	if ( lightDefHandle == -1 || !currentLevel || IsHidden() || !renderLight.shader || renderLight.shader->IsAmbientLight()
+		|| renderLight.shader->IsFogLight() || renderLight.shader->IsBlendLight() ) {
+		return false;
+	}
+	return Max( renderLight.shaderParms[ SHADERPARM_RED ], Max( renderLight.shaderParms[ SHADERPARM_GREEN ], renderLight.shaderParms[ SHADERPARM_BLUE ] ) ) > 0.1f;
+}
+
+/*
+================
+idLight::BrightnessAt
+================
+*/
+float idLight::BrightnessAt( const idVec3 &point ) const {
+	if ( !IsBurning() ) {
+		return 0.0f;
+	}
+	const idVec3 to = point - renderLight.origin;
+	const idVec3 local( to * renderLight.axis[0], to * renderLight.axis[1], to * renderLight.axis[2] );
+	float reach;
+	if ( renderLight.pointLight ) {
+		idVec3 part;
+		for ( int i = 0; i < 3; i++ ) {
+			part[i] = local[i] / Max( renderLight.lightRadius[i], 1.0f );
+		}
+		reach = part.Length();
+	} else {
+		// inside the cone, darker towards its end
+		const float range = renderLight.target.LengthSqr();
+		reach = range > 0.0f ? ( local * renderLight.target ) / range : 0.0f;
+		if ( reach <= 0.0f ) {
+			return 0.0f;
+		}
+		const idVec3 off = local / reach;
+		if ( idMath::Fabs( off * renderLight.right ) > renderLight.right.LengthSqr() || idMath::Fabs( off * renderLight.up ) > renderLight.up.LengthSqr() ) {
+			return 0.0f;
+		}
+	}
+	if ( reach >= 1.0f ) {
+		return 0.0f;
+	}
+	const float *parms = renderLight.shaderParms;
+	return ( 1.0f - reach ) * failure * Max( parms[ SHADERPARM_RED ], Max( parms[ SHADERPARM_GREEN ], parms[ SHADERPARM_BLUE ] ) );
+}
+
+/*
+================
+idLight::MayFail
+
+Not what a script or trigger controls, not a lamp that moves, not a tiny glow or a whole hall's light. "nofail" "1"
+in the map keeps a lamp out of it.
+================
+*/
+bool idLight::MayFail( void ) const {
+	if ( scripted || lightParent || targets.Num() || fadeEnd > 0 || levels > 1 || GetBindMaster() || spawnArgs.GetBool( "nofail" ) || *spawnArgs.GetString( "screen" ) ) {
+		return false;
+	}
+	if ( !renderLight.pointLight ) {
+		return true;
+	}
+	const float reach = Max( renderLight.lightRadius[0], Max( renderLight.lightRadius[1], renderLight.lightRadius[2] ) );
+	return reach > 80.0f && reach < 900.0f;
+}
+
+/*
+================
+idLight::SetFailure
+================
+*/
+void idLight::SetFailure( float brightness ) {
+	if ( brightness == 1.0f && failureSound ) {
+		failureSound->Free( true );
+		failureSound = NULL;
+	}
+	if ( failure != brightness ) {
+		failure = brightness;
+		PresentLightDefChange();
+		PresentModelDefChange();
+	}
+}
+
+/*
+================
+idLight::SetFailureSound
+================
+*/
+void idLight::SetFailureSound( idSoundEmitter *emitter ) {
+	if ( failureSound ) {
+		failureSound->Free( true );
+	}
+	failureSound = emitter;
+}
+// End of Code Modification - Horror Director
 
 /*
 ================
@@ -802,10 +1056,17 @@ void idLight::Think( void ) {
 			} else {
 				color = fadeTo;
 				fadeEnd = 0;
-				BecomeInactive( TH_THINK );
+				if ( !*spawnArgs.GetString( "screen" ) ) {	// Code Modification - Screen Lights
+					BecomeInactive( TH_THINK );
+				}
 			}
 			SetColor( color );
 		}
+		// Code Modification - Screen Lights
+		if ( *spawnArgs.GetString( "screen" ) ) {
+			FollowScreen();
+		}
+		// End of Code Modification - Screen Lights
 	}
 
 	RunPhysics();
@@ -870,6 +1131,7 @@ idLight::Event_SetShader
 ================
 */
 void idLight::Event_SetShader( const char *shadername ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetShader( shadername );
 }
 
@@ -892,6 +1154,7 @@ idLight::Event_SetLightParm
 ================
 */
 void idLight::Event_SetLightParm( int parmnum, float value ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetLightParm( parmnum, value );
 }
 
@@ -901,6 +1164,7 @@ idLight::Event_SetLightParms
 ================
 */
 void idLight::Event_SetLightParms( float parm0, float parm1, float parm2, float parm3 ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetLightParms( parm0, parm1, parm2, parm3 );
 }
 
@@ -910,6 +1174,7 @@ idLight::Event_SetRadiusXYZ
 ================
 */
 void idLight::Event_SetRadiusXYZ( float x, float y, float z ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetRadiusXYZ( x, y, z );
 }
 
@@ -919,6 +1184,7 @@ idLight::Event_SetRadius
 ================
 */
 void idLight::Event_SetRadius( float radius ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetRadius( radius );
 }
 
@@ -928,6 +1194,7 @@ idLight::Event_Hide
 ================
 */
 void idLight::Event_Hide( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	Hide();
 	PresentModelDefChange();
 	Off();
@@ -939,6 +1206,7 @@ idLight::Event_Show
 ================
 */
 void idLight::Event_Show( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	Show();
 	PresentModelDefChange();
 	On();
@@ -950,6 +1218,7 @@ idLight::Event_On
 ================
 */
 void idLight::Event_On( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	On();
 }
 
@@ -959,6 +1228,7 @@ idLight::Event_Off
 ================
 */
 void idLight::Event_Off( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	Off();
 }
 
@@ -968,6 +1238,7 @@ idLight::Event_ToggleOnOff
 ================
 */
 void idLight::Event_ToggleOnOff( idEntity *activator ) {
+	scripted = true;	// Code Modification - Horror Director
 	triggercount++;
 	if ( triggercount < count ) {
 		return;
@@ -1035,6 +1306,7 @@ idLight::Event_FadeOut
 ================
 */
 void idLight::Event_FadeOut( float time ) {
+	scripted = true;	// Code Modification - Horror Director
 	FadeOut( time );
 }
 
@@ -1044,6 +1316,7 @@ idLight::Event_FadeIn
 ================
 */
 void idLight::Event_FadeIn( float time ) {
+	scripted = true;	// Code Modification - Horror Director
 	FadeIn( time );
 }
 
@@ -1089,7 +1362,6 @@ void idLight::WriteToSnapshot( idBitMsgDelta &msg ) const {
 
 	msg.WriteFloat( renderLight.shaderParms[SHADERPARM_TIMESCALE], 5, 10 );
 	msg.WriteInt( renderLight.shaderParms[SHADERPARM_TIMEOFFSET] );
-	//msg.WriteByte( renderLight.shaderParms[SHADERPARM_DIVERSITY] );
 	msg.WriteShort( renderLight.shaderParms[SHADERPARM_MODE] );
 
 	WriteColorToSnapshot( msg );
@@ -1142,7 +1414,6 @@ void idLight::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 	renderLight.shaderParms[SHADERPARM_TIMESCALE] = msg.ReadFloat( 5, 10 );
 	renderLight.shaderParms[SHADERPARM_TIMEOFFSET] = msg.ReadInt();
-	//renderLight.shaderParms[SHADERPARM_DIVERSITY] = msg.ReadFloat();
 	renderLight.shaderParms[SHADERPARM_MODE] = msg.ReadShort();
 
 	ReadColorFromSnapshot( msg );

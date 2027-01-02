@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	SDL events in, engine events (sysEvent_t) out: keyboard, mouse, gamepad and window.
+
+	New key or button:		the tables that map SDL keys to K_ values, and keyNum_t in framework/KeyInput.h
+	Mouse grab:				handleMouseGrab. One event: Sys_GetEvent
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"
@@ -366,31 +377,6 @@ const char* Sys_GetLocalizedJoyKeyName( int key ) {
 	if (key >= K_FIRST_JOY && key <= K_LAST_JOY) {
 
 		if (key <= K_JOY_BTN_BACK) {
-#if 0 //SDL_VERSION_ATLEAST(3, 0, 0)
-			// TODO: or use the SDL2 code and just set joy_gamepadLayout automatically based on SDL_GetGamepadType() ?
-			SDL_GamepadButton gpbtn = (SDL_GamepadButton)(SDL_GAMEPAD_BUTTON_SOUTH + (key - K_JOY_BTN_SOUTH));
-			SDL_GamepadType sdlGamepadType = TODO;
-			SDL_GamepadButtonLabel label = SDL_GetGamepadButtonLabelForType(sdlGamepadType, gpbtn);
-			switch(label) {
-				case SDL_GAMEPAD_BUTTON_LABEL_A:
-					return "Pad A";
-				case SDL_GAMEPAD_BUTTON_LABEL_B:
-					return "Pad B";
-				case SDL_GAMEPAD_BUTTON_LABEL_X:
-					return "Pad X";
-				case SDL_GAMEPAD_BUTTON_LABEL_Y:
-					return "Pad Y";
-				case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
-					return "Pad Cross";
-				case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
-					return "Pad Circle";
-				case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
-					return "Pad Square";
-				case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
-					return "Pad Triangle";
-			}
-
-#else // SDL2
 			//                                          South,   East,       West,         North        Back
 			static const char* xboxBtnNames[5]     = { "Pad A", "Pad B",    "Pad X",      "Pad Y",   "Pad Back" };
 			static const char* nintendoBtnNames[5] = { "Pad B", "Pad A",    "Pad Y",      "Pad X",   "Pad -" };
@@ -420,7 +406,6 @@ const char* Sys_GetLocalizedJoyKeyName( int key ) {
 				case D3_GAMEPAD_PLAYSTATION:
 					return psBtnNames[btnIdx];
 			}
-#endif // face button names for SDL2
 		}
 
 		// the labels for the remaining keys are the same for SDL2 and SDL3 (and all controllers)
@@ -866,6 +851,11 @@ idCVar joy_rumble( "joy_rumble", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 static idList<SDL_GameController*> openGamepads;
 
+/*
+====================
+RememberGamepad
+====================
+*/
 static void RememberGamepad( SDL_GameController* gc ) {
 	if ( gc != NULL && openGamepads.FindIndex( gc ) < 0 ) {
 		openGamepads.Append( gc );
@@ -873,6 +863,11 @@ static void RememberGamepad( SDL_GameController* gc ) {
 }
 #endif
 
+/*
+====================
+Rumble_f
+====================
+*/
 static void Rumble_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 4 ) {
 		common->Printf( "usage: in_rumble <low frequency 0..1> <high frequency 0..1> <milliseconds>\n" );
@@ -1941,6 +1936,39 @@ void Sys_EndMouseInputEvents() {
 	mouse_polls.SetNum(0, false);
 }
 
+// Code Modification - Late Look
+/*
+================
+Sys_PeekMouseMotion
+
+	Main thread only, like everything that pumps events
+================
+*/
+void Sys_PeekMouseMotion( int &dx, int &dy ) {
+	dx = dy = 0;
+	for ( int i = 0; i < mouse_polls.Num(); i++ ) {
+		if ( mouse_polls[i].action == M_DELTAX ) {
+			dx += mouse_polls[i].value;
+		} else if ( mouse_polls[i].action == M_DELTAY ) {
+			dy += mouse_polls[i].value;
+		}
+	}
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	if ( !in_relativeMouseMode ) {
+		return;
+	}
+	static SDL_Event events[1024];		// 8000 a second is the most a mouse sends
+	SDL_PumpEvents();
+	const int num = SDL_PeepEvents( events, sizeof( events ) / sizeof( events[0] ), SDL_PEEKEVENT, SDL_MOUSEMOTION, SDL_MOUSEMOTION );
+	for ( int i = 0; i < num; i++ ) {
+		// whole numbers, as Sys_GetEvent() takes them
+		dx += (int)events[i].motion.xrel;
+		dy += (int)events[i].motion.yrel;
+	}
+#endif
+}
+// End of Code Modification - Late Look
+
 /*
 ================
 Joystick Input Methods
@@ -1971,4 +1999,3 @@ int	Sys_ReturnJoystickInputEvent( const int n, int &action, int &value ) {
 void Sys_EndJoystickInputEvents() {
 	joystick_polls.SetNum(0, false);
 }
-

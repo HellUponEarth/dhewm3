@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The "Bear Shoot" arcade game on the machines in Doom 3's map.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session_local.h"
 #include "sound/sound.h"
@@ -533,34 +541,6 @@ void idGameBearShootWindow::Draw(int time, float x, float y) {
 	for( i = entities.Num()-1; i >= 0; i-- ) {
 		entities[i]->Draw(dc);
 	}
-}
-
-/*
-=============================
-idGameBearShootWindow::UpdateTurret
-=============================
-*/
-void idGameBearShootWindow::UpdateTurret() {
-	idVec2	pt;
-	idVec2	turretOrig;
-	idVec2	right;
-	float	dot, angle;
-
-	pt.x = gui->CursorX();
-	pt.y = gui->CursorY();
-	turretOrig.Set( 80.f, 348.f );
-
-	pt = pt - turretOrig;
-	pt.NormalizeFast();
-
-	right.x = 1.f;
-	right.y = 0.f;
-
-	dot = pt * right;
-
-	angle = RAD2DEG( acosf( dot ) );
-
-	turretAngle = idMath::ClampFloat( 0.f, 90.f, angle );
 }
 
 /*

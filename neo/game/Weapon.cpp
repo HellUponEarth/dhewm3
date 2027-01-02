@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idWeapon: the view weapon and its model in the world. When it fires and reloads is up to its script in the pk4
+	(script/weapon_*.script), this is what the script can use.
+
+	Bullets and shells:		Event_LaunchProjectiles, Event_EjectBrass. Fists and chainsaw: Event_Melee
+	Ammo:					AmmoAvailable, UseAmmo. Drawing: PresentWeapon
+	Lights and flashes:		MuzzleFlashLight, UpdateFlashPosition
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclSkin.h"
@@ -38,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 #include "WorldSpawn.h"
 
+#include "PropBreak.h"	// Code Modification - Breaking Props
 #include "Weapon.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD (rumble)
 
@@ -60,7 +74,13 @@ static idCVar g_shotgunDamageScale( "g_shotgunDamageScale", "1", CVAR_GAME | CVA
 static idCVar g_shotgunSpreadScale( "g_shotgunSpreadScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"spread multiplier for shotgun pellets (1 = original, smaller = tighter)", 0.1f, 2.0f );
 
-// weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+/*
+====================
+IsShotgunDef
+
+	weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+====================
+*/
 static bool IsShotgunDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmpn( def->GetName(), "weapon_shotgun", 14 ) == 0;
 }
@@ -72,24 +92,50 @@ static bool IsShotgunDef( const idDeclEntityDef *def ) {
 static idCVar g_pistolDamageScale( "g_pistolDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage multiplier for the pistol (1 = original)", 0.1f, 5.0f );
 
+/*
+====================
+IsPistolDef
+====================
+*/
 static bool IsPistolDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmp( def->GetName(), "weapon_pistol" ) == 0;
 }
 // End of Code Modification - Pistol Buff
 
 // Code Modification - Survival Tuning: smaller magazines and a narrower flashlight beam for a
-// survival horror balance. 1 = original; the d3remaster mod sets its own values in remaster.cfg.
-static idCVar g_clipSizeScale( "g_clipSizeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"multiplier for weapon clip sizes (1 = original, 0.667 = 1.5 times smaller); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+// survival horror balance. 1 = original.
+// g_magazineScale was g_clipSizeScale: configs saved the old default of 1, which would hide the new one.
+static idCVar g_magazineScale( "g_magazineScale", "0.6667", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"single player magazine size (1 = original, 0.6667 = shotgun 5 instead of 8); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+static idCVar g_flashlightLag( "g_flashlightLag", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how far the flashlight's beam lags behind the view (0 = glued to it, as in the original)", 0.0f, 3.0f );	// Code Modification - Flashlight Beam
 static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
 
-// clip sizes stay at least 1 so a weapon with a clip never becomes clipless
+/*
+====================
+ScaledClipValue
+
+	at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
+	the clip count is sent in a few bits, and server and clients have to agree on it.
+====================
+*/
 static int ScaledClipValue( int value ) {
-	if ( value <= 0 || g_clipSizeScale.GetFloat() == 1.0f ) {
+	if ( value <= 0 || gameLocal.isMultiplayer || g_magazineScale.GetFloat() == 1.0f ) {
 		return value;
 	}
-	return Max( 1, idMath::FtoiFast( value * g_clipSizeScale.GetFloat() + 0.5f ) );
+	return Max( 1, idMath::FtoiFast( value * g_magazineScale.GetFloat() + 0.5f ) );
+}
+
+/*
+====================
+ScaledClipSize
+
+	two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+====================
+*/
+static int ScaledClipSize( int value ) {
+	return value <= 2 ? value : ScaledClipValue( value );
 }
 // End of Code Modification - Survival Tuning
 
@@ -175,6 +221,8 @@ idWeapon::idWeapon()
 ================
 */
 idWeapon::idWeapon() {
+	flashLagQuat.Set( 0.0f, 0.0f, 0.0f, 1.0f );	// Code Modification - Flashlight Beam
+	flashLagTime = -10000;
 	owner					= NULL;
 	worldModel				= NULL;
 	weaponDef				= NULL;
@@ -188,6 +236,7 @@ idWeapon::idWeapon() {
 	muzzleFlashEnd			= 0;
 	flashColor				= vec3_origin;
 	muzzleFlashHandle		= -1;
+	lightFailure			= 1.0f;	// Code Modification - Horror Director
 	worldMuzzleFlashHandle	= -1;
 	guiLightHandle			= -1;
 	nozzleGlowHandle		= -1;
@@ -843,8 +892,8 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
 	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
-	// Code Modification - Survival Tuning: g_clipSizeScale
-	clipSize			= ScaledClipValue( weaponDef->dict.GetInt( "clipSize" ) );
+	// Code Modification - Survival Tuning: g_magazineScale
+	clipSize			= ScaledClipSize( weaponDef->dict.GetInt( "clipSize" ) );
 	lowAmmo				= ScaledClipValue( weaponDef->dict.GetInt( "lowAmmo" ) );
 	// End of Code Modification - Survival Tuning
 
@@ -1174,9 +1223,51 @@ void idWeapon::UpdateFlashPosition( void ) {
 	// be at least 8 units away from a solid
 	muzzleFlash.origin = tr.endpos - playerViewAxis[0] * 8;
 
+	// Code Modification - Flashlight Beam: the hand follows the eyes a moment later, so the beam sweeps across a room instead of
+	// being painted on the screen. Never far off: whatever the player aims at stays lit.
+	if ( lightOn && !gameLocal.isMultiplayer && g_flashlightLag.GetFloat() > 0.0f ) {
+		const idQuat target = muzzleFlash.axis.ToQuat();
+		const int elapsed = gameLocal.time - flashLagTime;
+		if ( elapsed < 0 || elapsed > 200 ) {
+			flashLagQuat = target;
+		} else if ( elapsed > 0 ) {
+			// the angle left after a second is e^-14; at most 7 degrees behind
+			float follow = 1.0f - idMath::Exp( -14.0f * MS2SEC( elapsed ) / g_flashlightLag.GetFloat() );
+			const float off = 2.0f * idMath::ACos( Min( 1.0f, idMath::Fabs( flashLagQuat.x * target.x + flashLagQuat.y * target.y + flashLagQuat.z * target.z + flashLagQuat.w * target.w ) ) );
+			const float most = DEG2RAD( 7.0f );
+			if ( off * ( 1.0f - follow ) > most ) {
+				follow = 1.0f - most / off;
+			}
+			idQuat next;
+			next.Slerp( flashLagQuat, target, follow );
+			flashLagQuat = next;
+		}
+		flashLagTime = gameLocal.time;
+		muzzleFlash.axis = flashLagQuat.ToMat3();
+	}
+	// End of Code Modification - Flashlight Beam
+
 	// put the world muzzle flash on the end of the joint, no matter what
 	GetGlobalJointTransform( false, flashJointWorld, worldMuzzleFlash.origin, worldMuzzleFlash.axis );
 }
+
+// Code Modification - Muzzle Flash Light
+/*
+================
+SetMuzzleFlashLight
+
+The original flashes reach 120 units and fade towards that, so once light adds up as light and the levels are dark, they
+light little more than the gun. A light that close to it can't throw a shadow anyone sees either.
+================
+*/
+void SetMuzzleFlashLight( renderLight_t &light, const idVec3 &color, float radius ) {
+	const float reach = Max( radius, 120.0f ) * g_muzzleFlashReach.GetFloat();	// the BFG's 32 units don't leave its barrel
+	light.lightRadius.Set( reach, reach, reach );
+	for ( int i = 0; i < 3; i++ ) {
+		light.shaderParms[ SHADERPARM_RED + i ] = color[i] * g_muzzleFlashBrightness.GetFloat();
+	}
+}
+// End of Code Modification - Muzzle Flash Light
 
 /*
 ================
@@ -1195,6 +1286,14 @@ void idWeapon::MuzzleFlashLight( void ) {
 
 	UpdateFlashPosition();
 
+	// Code Modification - Muzzle Flash Light: on every shot, a loaded game brings its old light along
+	if ( !lightOn && muzzleFlash.pointLight ) {
+		const float radius = weaponDef->dict.GetFloat( "flashRadius" );
+		SetMuzzleFlashLight( muzzleFlash, flashColor, radius );
+		SetMuzzleFlashLight( worldMuzzleFlash, flashColor, radius );
+	}
+	// End of Code Modification - Muzzle Flash Light
+
 	// these will be different each fire
 	muzzleFlash.shaderParms[ SHADERPARM_TIMEOFFSET ]	= -MS2SEC( gameLocal.time );
 	muzzleFlash.shaderParms[ SHADERPARM_DIVERSITY ]		= renderEntity.shaderParms[ SHADERPARM_DIVERSITY ];
@@ -1206,8 +1305,7 @@ void idWeapon::MuzzleFlashLight( void ) {
 	muzzleFlashEnd = gameLocal.time + flashTime;
 
 	if ( muzzleFlashHandle != -1 ) {
-		gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &muzzleFlash );
-		gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		UpdateFlashLights();	// Code Modification - Horror Director
 	} else {
 		muzzleFlashHandle = gameRenderWorld->AddLightDef( &muzzleFlash );
 		worldMuzzleFlashHandle = gameRenderWorld->AddLightDef( &worldMuzzleFlash );
@@ -1403,21 +1501,6 @@ void idWeapon::HideWeapon( void ) {
 		worldModel.GetEntity()->Hide();
 	}
 	muzzleFlashEnd = 0;
-}
-
-/*
-================
-idWeapon::ShowWeapon
-================
-*/
-void idWeapon::ShowWeapon( void ) {
-	Show();
-	if ( worldModel.GetEntity() ) {
-		worldModel.GetEntity()->Show();
-	}
-	if ( lightOn ) {
-		MuzzleFlashLight();
-	}
 }
 
 /*
@@ -1872,6 +1955,14 @@ void idWeapon::UpdateScript( void ) {
 		return;
 	}
 
+	// Code Modification - Game Steps: weapons fire by counting frames (the chaingun in every 6th), and one that is ready
+	// again between two 60 Hz tics fired in the next. Both would make a weapon shoot faster at 120 steps a second.
+	if ( !gameLocal.newTic60 ) {
+		return;
+	}
+	idThread::SetFrameSteps( gameLocal.gameHz / USERCMD_HZ );
+	// End of Code Modification - Game Steps
+
 	if ( idealState.Length() ) {
 		SetState( idealState, animBlendFrames );
 	}
@@ -1885,8 +1976,35 @@ void idWeapon::UpdateScript( void ) {
 		}
 	}
 
+	idThread::SetFrameSteps( 1 );	// Code Modification - Game Steps
+
 	WEAPON_RELOAD = false;
 }
+
+// Code Modification - Horror Director
+/*
+================
+idWeapon::UpdateFlashLights
+
+A failing flashlight dims copies, so that the weapon's own colours come back by themselves.
+================
+*/
+void idWeapon::UpdateFlashLights( void ) {
+	if ( lightFailure == 1.0f || !lightOn ) {
+		gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &muzzleFlash );
+		gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		return;
+	}
+	renderLight_t view = muzzleFlash, world = worldMuzzleFlash;
+	// the beam of the flashlight follows the fourth value, others the colour
+	for ( int i = SHADERPARM_RED; i <= SHADERPARM_ALPHA; i++ ) {
+		view.shaderParms[i] *= lightFailure;
+		world.shaderParms[i] *= lightFailure;
+	}
+	gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &view );
+	gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &world );
+}
+// End of Code Modification - Horror Director
 
 /*
 ================
@@ -1894,42 +2012,30 @@ idWeapon::AlertMonsters
 ================
 */
 void idWeapon::AlertMonsters( void ) {
-	trace_t	tr;
-	idEntity *ent;
 	idVec3 end = muzzleFlash.origin + muzzleFlash.axis * muzzleFlash.target;
 
-	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
-	if ( g_debugWeapon.GetBool() ) {
-		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
-		gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
-	}
-
-	if ( tr.fraction < 1.0f ) {
-		ent = gameLocal.GetTraceEntity( tr );
-		if ( ent->IsType( idAI::Type ) ) {
-			static_cast<idAI *>( ent )->TouchedByFlashlight( owner );
-		} else if ( ent->IsType( idTrigger::Type ) ) {
-			ent->Signal( SIG_TOUCH );
-			ent->ProcessEvent( &EV_Touch, owner, &tr );
+	for ( int i = 0; i < 2; i++ ) {
+		if ( i == 1 ) {
+			// jitter the trace to try to catch cases where a trace down the center doesn't hit the monster
+			end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
+			end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
 		}
-	}
 
-	// jitter the trace to try to catch cases where a trace down the center doesn't hit the monster
-	end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
-	end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
-	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
-	if ( g_debugWeapon.GetBool() ) {
-		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
-		gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
-	}
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
+		if ( g_debugWeapon.GetBool() ) {
+			gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
+			gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
+		}
 
-	if ( tr.fraction < 1.0f ) {
-		ent = gameLocal.GetTraceEntity( tr );
-		if ( ent->IsType( idAI::Type ) ) {
-			static_cast<idAI *>( ent )->TouchedByFlashlight( owner );
-		} else if ( ent->IsType( idTrigger::Type ) ) {
-			ent->Signal( SIG_TOUCH );
-			ent->ProcessEvent( &EV_Touch, owner, &tr );
+		if ( tr.fraction < 1.0f ) {
+			idEntity *ent = gameLocal.GetTraceEntity( tr );
+			if ( ent->IsType( idAI::Type ) ) {
+				static_cast<idAI *>( ent )->TouchedByFlashlight( owner );
+			} else if ( ent->IsType( idTrigger::Type ) ) {
+				ent->Signal( SIG_TOUCH );
+				ent->ProcessEvent( &EV_Touch, owner, &tr );
+			}
 		}
 	}
 }
@@ -2047,11 +2153,10 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 	// update the muzzle flash light, so it moves with the gun
 	if ( muzzleFlashHandle != -1 ) {
 		UpdateFlashPosition();
-		gameRenderWorld->UpdateLightDef( muzzleFlashHandle, &muzzleFlash );
-		gameRenderWorld->UpdateLightDef( worldMuzzleFlashHandle, &worldMuzzleFlash );
+		UpdateFlashLights();	// Code Modification - Horror Director
 
 		// wake up monsters with the flashlight
-		if ( !gameLocal.isMultiplayer && lightOn && !owner->fl.notarget ) {
+		if ( !gameLocal.isMultiplayer && lightOn && !owner->fl.notarget && lightFailure > 0.0f ) {	// Code Modification - Horror Director: not with a dead one
 			AlertMonsters();
 		}
 	}
@@ -2314,15 +2419,6 @@ idWeapon::LowAmmo
 */
 int	idWeapon::LowAmmo() const {
 	return lowAmmo;
-}
-
-/*
-================
-idWeapon::AmmoRequired
-================
-*/
-int	idWeapon::AmmoRequired( void ) const {
-	return ammoRequired;
 }
 
 /*
@@ -3081,7 +3177,11 @@ void idWeapon::Event_Melee( void ) {
 	if ( !gameLocal.isClient ) {
 		idVec3 start = playerViewOrigin;
 		idVec3 end = start + playerViewAxis[0] * ( meleeDistance * owner->PowerUpModifier( MELEE_DISTANCE ) );
+		// Code Modification - Modern Multiplayer: like bullets, see idProjectile::Think
+		idNetRewind::Begin( owner, gameLocal.time );
 		gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL, owner );
+		idNetRewind::End();
+		// End of Code Modification - Modern Multiplayer
 		if ( tr.fraction < 1.0f ) {
 			ent = gameLocal.GetTraceEntity( tr );
 		} else {
@@ -3127,6 +3227,10 @@ void idWeapon::Event_Melee( void ) {
 				ent->Damage( owner, owner, globalKickDir, meleeDefName, owner->PowerUpModifier( MELEE_DAMAGE ), tr.c.id );
 				hit = true;
 			}
+
+			// Code Modification - Breaking Props
+			propBreaker.Hit( tr, playerViewAxis[0], meleeDefName, owner->PowerUpModifier( MELEE_DAMAGE ) );
+			// End of Code Modification - Breaking Props
 
 			if ( weaponDef->dict.GetBool( "impact_damage_effect" ) ) {
 

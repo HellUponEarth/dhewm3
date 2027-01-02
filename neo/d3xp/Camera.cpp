@@ -26,12 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cameras for cutscenes: idCameraView stands or follows, idCameraAnim plays an .md5camera file.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
 #include "Player.h"
 
 #include "Camera.h"
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ===============================================================================
@@ -149,6 +158,11 @@ idCameraView::Stop
 =====================
 */
 void idCameraView::Stop( void ) {
+	// Code Modification - Co-op: the server says when it is over
+	if ( coop.IsClient() ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( g_debugCinematic.GetBool() ) {
 		gameLocal.Printf( "%d: '%s' stop\n", gameLocal.framenum, GetName() );
 	}
@@ -403,49 +417,6 @@ void idCameraAnim::LoadAnim( void ) {
 	}
 	parser.ExpectTokenString( "}" );
 
-#if 0
-	if ( !gameLocal.GetLocalPlayer() ) {
-		return;
-	}
-
-	idDebugGraph gGraph;
-	idDebugGraph tGraph;
-	idDebugGraph qGraph;
-	idDebugGraph dtGraph;
-	idDebugGraph dqGraph;
-	gGraph.SetNumSamples( numFrames );
-	tGraph.SetNumSamples( numFrames );
-	qGraph.SetNumSamples( numFrames );
-	dtGraph.SetNumSamples( numFrames );
-	dqGraph.SetNumSamples( numFrames );
-
-	gameLocal.Printf( "\n\ndelta vec:\n" );
-	float diff_t, last_t, t;
-	float diff_q, last_q, q;
-	diff_t = last_t = 0.0f;
-	diff_q = last_q = 0.0f;
-	for( i = 1; i < numFrames; i++ ) {
-		t = ( camera[ i ].t - camera[ i - 1 ].t ).Length();
-		q = ( camera[ i ].q.ToQuat() - camera[ i - 1 ].q.ToQuat() ).Length();
-		diff_t = t - last_t;
-		diff_q = q - last_q;
-		gGraph.AddValue( ( i % 10 ) == 0 );
-		tGraph.AddValue( t );
-		qGraph.AddValue( q );
-		dtGraph.AddValue( diff_t );
-		dqGraph.AddValue( diff_q );
-
-		gameLocal.Printf( "%d: %.8f  :  %.8f,     %.8f  :  %.8f\n", i, t, diff_t, q, diff_q  );
-		last_t = t;
-		last_q = q;
-	}
-
-	gGraph.Draw( colorBlue, 300.0f );
-	tGraph.Draw( colorOrange, 60.0f );
-	dtGraph.Draw( colorYellow, 6000.0f );
-	qGraph.Draw( colorGreen, 60.0f );
-	dqGraph.Draw( colorCyan, 6000.0f );
-#endif
 }
 
 /*
@@ -468,8 +439,11 @@ void idCameraAnim::Start( void ) {
 	BecomeActive( TH_THINK );
 
 	// if the player has already created the renderview for this frame, have him update it again so that the camera starts this frame
-	if ( gameLocal.GetLocalPlayer()->GetRenderView()->time == gameLocal.time ) {
-		gameLocal.GetLocalPlayer()->CalculateRenderView();
+	// Code Modification - Co-op: on a server the player may not have seen anything yet
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && player->GetRenderView() && player->GetRenderView()->time == gameLocal.time ) {
+		player->CalculateRenderView();
+	// End of Code Modification - Co-op
 	}
 }
 
@@ -479,6 +453,11 @@ idCameraAnim::Stop
 =====================
 */
 void idCameraAnim::Stop( void ) {
+	// Code Modification - Co-op: the server says when it is over
+	if ( coop.IsClient() ) {
+		return;
+	}
+	// End of Code Modification - Co-op
 	if ( gameLocal.GetCamera() == this ) {
 		if ( g_debugCinematic.GetBool() ) {
 			gameLocal.Printf( "%d: '%s' stop\n", gameLocal.framenum, GetName() );
@@ -516,7 +495,7 @@ void idCameraAnim::Think( void ) {
 
 		if ( frameRate == USERCMD_HZ ) {
 			frameTime	= gameLocal.time - starttime;
-			frame		= frameTime / gameLocal.msecPrecise;
+			frame		= frameTime * gameLocal.ticScale / gameLocal.msecPrecise;	// Code Modification - Game Steps: ticScale
 		} else {
 			frameTime	= ( gameLocal.time - starttime ) * frameRate;
 			frame		= frameTime / 1000;
@@ -572,6 +551,13 @@ void idCameraAnim::GetViewParms( renderView_t *view ) {
 		frameTime	= gameLocal.time - starttime;
 		frame		= frameTime / gameLocal.msecPrecise;
 		lerp		= 0.0f;
+		// Code Modification - Game Steps: between two frames of the camera
+		if ( gameLocal.ticScale != 1.0f ) {
+			const float frames = idMath::Rint( frameTime / gameLocal.msecPrecise ) * gameLocal.ticScale;
+			frame	= (int)frames;
+			lerp	= frames - frame;
+		}
+		// End of Code Modification - Game Steps
 	} else {
 		frameTime	= ( gameLocal.time - starttime ) * frameRate;
 		frame		= frameTime / 1000;
@@ -658,20 +644,6 @@ void idCameraAnim::GetViewParms( renderView_t *view ) {
 
 	// setup the pvs for this frame
 	UpdatePVSAreas( view->vieworg );
-
-#if 0
-	static int lastFrame = 0;
-	static idVec3 lastFrameVec( 0.0f, 0.0f, 0.0f );
-	if ( gameLocal.time != lastFrame ) {
-		gameRenderWorld->DebugBounds( colorCyan, idBounds( view->vieworg ).Expand( 16.0f ), vec3_origin, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorRed, view->vieworg, view->vieworg + idVec3( 0.0f, 0.0f, 2.0f ), 10000, false );
-		gameRenderWorld->DebugLine( colorCyan, lastFrameVec, view->vieworg, 10000, false );
-		gameRenderWorld->DebugLine( colorYellow, view->vieworg + view->viewaxis[ 0 ] * 64.0f, view->vieworg + view->viewaxis[ 0 ] * 66.0f, 10000, false );
-		gameRenderWorld->DebugLine( colorOrange, view->vieworg + view->viewaxis[ 0 ] * 64.0f, view->vieworg + view->viewaxis[ 0 ] * 64.0f + idVec3( 0.0f, 0.0f, 2.0f ), 10000, false );
-		lastFrameVec = view->vieworg;
-		lastFrame = gameLocal.time;
-	}
-#endif
 
 	if ( g_showcamerainfo.GetBool() ) {
 		gameLocal.Printf( "^5Frame: ^7%d/%d\n\n\n", realFrame + 1, camera.Num() - cameraCuts.Num() );

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_StaticMulti: like idPhysics_Static, for an entity with several clip models.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -171,8 +179,16 @@ void idPhysics_StaticMulti::SetClipModel( idClipModel *model, float density, int
 	assert( self );
 
 	if ( id >= clipModels.Num() ) {
+		// Code Modification - Breaking Glass: AssureSize only fills memory it has just allocated. Slots given back by
+		// RemoveIndex still hold their old pointer, which was deleted a second time below
+		const int numOld = clipModels.Num();
 		current.AssureSize( id+1, defaultState );
 		clipModels.AssureSize( id+1, NULL );
+		for ( i = numOld; i <= id; i++ ) {
+			current[i] = defaultState;
+			clipModels[i] = NULL;
+		}
+		// End of Code Modification - Breaking Glass
 	}
 
 	if ( clipModels[id] && clipModels[id] != model && freeOld ) {

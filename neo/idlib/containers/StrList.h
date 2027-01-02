@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Lists of strings, and sorting them.
+
+===============================================================================
+*/
+
 #ifndef __STRLIST_H__
 #define __STRLIST_H__
 

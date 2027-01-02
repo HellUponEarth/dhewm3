@@ -26,11 +26,29 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The model classes. Each one makes the triangles for a frame in InstantiateDynamicModel, unless it is static.
+
+	idRenderModelStatic		Model.cpp			walls, props (.lwo .ase .ma), and the base of the others
+	idRenderModelMD5			Model_md5.cpp		monsters, players, weapons (.md5mesh)
+	idRenderModelMD3			Model_md3.cpp		animated vertexes (.md3), used by a few props
+	idRenderModelLiquid		Model_liquid.cpp	water surfaces (.liquid)
+	idRenderModelPrt			Model_prt.cpp		particle systems (.prt)
+	idRenderModelBeam			Model_beam.cpp		lightning and laser beams
+	idRenderModelSprite		Model_sprite.cpp	a picture that faces the viewer
+	idRenderModelLightning		Model_lightning.cpp	electric arcs that fork and light the room
+
+===============================================================================
+*/
+
 #ifndef __MODEL_LOCAL_H__
 #define __MODEL_LOCAL_H__
 
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/Model.h"
+#include "renderer/CarveMesh.h"	// Code Modification - Deep Cuts
 
 // Code Modification - Shallow Water Simulation: Needed by the liquid model's height field image.
 class idImage;
@@ -99,10 +117,14 @@ public:
 	bool						LoadLWO( const char *fileName );
 	bool						LoadFLT( const char *fileName );
 	bool						LoadMA( const char *filename );
+	bool						LoadIQM( const char *fileName );	// Code Modification - IQM Models: false = no usable .iqm replaces the file
 
 	bool						ConvertASEToModelSurfaces( const struct aseModel_s *ase );
 	bool						ConvertLWOToModelSurfaces( const struct st_lwObject *lwo );
 	bool						ConvertMAToModelSurfaces (const struct maModel_s *ma );
+
+	int							FindOrAddSurface( const idMaterial *shader );
+	void						MergeTriSurf( int surfaceNum, srfTriangles_t *tri );
 
 	struct aseModel_s *			ConvertLWOToASE( const struct st_lwObject *obj, const char *fileName );
 
@@ -116,7 +138,6 @@ public:
 	int							overlaysAdded;
 
 protected:
-	int							lastModifiedFrame;
 	int							lastArchivedFrame;
 
 	idStr						name;
@@ -143,15 +164,18 @@ protected:
 ===============================================================================
 */
 
+// Code Modification - IQM Models: the newer one of the model's file and the .iqm that replaces it
+ID_TIME_T						R_ModelFileTime( const char *modelName );
+
 class idMD5Mesh {
 	friend class				idRenderModelMD5;
+	friend class				idModelCarverLocal;	// Code Modification - Carving
 
 public:
 								idMD5Mesh();
 								~idMD5Mesh();
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
-	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf );
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
 	int							NumVerts( void ) const;
@@ -167,19 +191,28 @@ private:
 	int							numTris;			// number of triangles
 	struct deformInfo_s *		deformInfo;			// used to create srfTriangles_t from base frames and new vertexes
 	int							surfaceNum;			// number of the static surface created for this mesh
+	// Code Modification - Carving: carved copies of a model use the weights and the deform info of the meshes
+	// that have no hole. Number of meshes that use them, NULL = only this one
+	mutable int *				shared;
+	// End of Code Modification - Carving
 
+	void						BuildDeformInfo( const idList<int> &tris, const idJointMat *joints );	// Code Modification - IQM Models
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
 
-	// Code Modification - Job System: UpdateSurface() split in a serial part that does every allocation and
-	// counter update, and a pure compute part that may run on a job thread. UpdateSurface() itself is kept
-	// unchanged as the original single-threaded path.
-	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
+	// Code Modification - Job System: posing is split in a serial part that does every allocation and counter
+	// update, and a pure compute part that may run on a job thread
+	// Code Modification - Joint Blending: skin = what the joints did since the default pose, NULL = id's blend of matrices
+	void						PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents,
+									const idJointDualQuat *skin, float jointBlend, struct md5SkinJob_s &job );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
+	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
+	void						Take( idMD5Mesh &from );	// Code Modification - Real Hair: from is empty afterwards
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {
+	friend class				idModelCarverLocal;	// Code Modification - Carving
 public:
 	virtual void				InitFromFile( const char *fileName );
 	virtual dynamicModel_t		IsDynamicModel() const;
@@ -199,15 +232,47 @@ public:
 	virtual int					NearestJoint( int surfaceNum, int a, int b, int c ) const;
 	virtual int					GetSurfaceMask( const char *surfaceName ) const;	// Code Modification - Quake 4 Render Options
 
+	// Code Modification - Fast Model Traces: a trace in the space of the model against the joints the entity has now,
+	// without the drawn snapshot. False = can't, the snapshot is needed.
+	bool						TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius,
+									struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const;
+
+	// Code Modification - Decal Volumes: blood on a body is stored on the rest pose, see DecalVolumes.h
+	void						RestJoint( int joint, float rows[12] ) const;		// in the space of the model
+	void						RestMeshes( idList<struct decalRestMesh_s> &list ) const;	// adds those of all meshes
+	// End of Code Modification - Decal Volumes
+
 private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idMD5Mesh>			meshes;
+	// Code Modification - Rest Pose: empty for nearly every model, see idModelCarver::SetRestPose. Relative to the parent,
+	// like defaultPose.
+	idList<idJointQuat>			restPose;
+	const idJointQuat &			RestPose( int joint ) const { return joint < restPose.Num() ? restPose[joint] : defaultPose[joint]; }
+	// End of Code Modification - Rest Pose
+	// Code Modification - Deep Cuts: of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
+	idList<carveExtra_t>		carveExtras;
+	idList<carveFlap_t>			carveFlaps;
+	// End of Code Modification - Deep Cuts
+
+	// Code Modification - Joint Blending: the inverse of every joint in the default pose, the pose the weights were made in.
+	// Empty = every vertex of the model follows one joint only, like the pistons of a machine.
+	idList<idJointMat>			skinBind;
+	void						BuildSkinBind( void );
+	// End of Code Modification - Joint Blending
 
 	void						CalculateBounds( const idJointMat *joints );
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;
 	void						DrawJoints( const renderEntity_t *ent, const struct viewDef_s *view ) const;
 	void						ParseJoint( idLexer &parser, idMD5Joint *joint, idJointQuat *defaultPose );
+	// Code Modification - IQM Models: see Model_iqm.cpp
+	int							ParseSkeleton( idLexer &parser, idJointMat *&poseMat3 );
+	bool						LoadReplacedSkeleton( idJointMat *&bind );
+	void						LoadIQMSkeleton( const class idIQMFile &file, idJointMat *&bind );
+	bool						LoadIQM( void );		// false = no usable .iqm, load the .md5mesh
+	// End of Code Modification - IQM Models
+	void						LoadHair( void );		// Code Modification - Real Hair: see Hair.cpp
 };
 
 /*
@@ -272,16 +337,14 @@ public:
 	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;
 
 	virtual void				Reset();
-	void						IntersectBounds( const idBounds &bounds, float displacement );
 
 private:
-	modelSurface_t				GenerateSurface( float lerp );
+	modelSurface_t				GenerateSurface( const float *current, const float *previous, float lerp, bool flat );
 	void						WaterDrop( int x, int y, float *page );
 	void						Update( void );
 
 	// Code Modification - Shallow Water Simulation: Height field solver that runs when r_liquidSim is 1.
 	// The original id solver above stays untouched and is still used when r_liquidSim is 0.
-	modelSurface_t				GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat );
 	void						InitShallowWater( void );
 	void						UpdateShallowWater( void );
 	void						ReadDisturbers( const struct renderEntity_s *ent );
@@ -365,6 +428,7 @@ public:
 	virtual int					Memory() const;
 
 	float						SofteningRadius( const int stage ) const;	// #3878 soft particles
+	const idDeclParticle *		ParticleSystem( void ) const { return particleSystem; }	// Code Modification - Volumetric Gas
 
 private:
 	void						SetSofteningRadii(); // #3878 soft particles
@@ -409,7 +473,6 @@ struct Trail_t {
 class idRenderModelTrail : public idRenderModelStatic {
 	idList<Trail_t>				trails;
 	int							numActive;
-	idBounds					trailBounds;
 
 public:
 								idRenderModelTrail();

@@ -1,4 +1,6 @@
-// Code Modification - Vulkan Renderer Stage 12: virtual texture sampling and feedback for the material
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
+// virtual texture sampling and feedback for the material
 // pass (material_eval.glsl). The includer declares textures2D / samplers (material_common.glsl) and a
 // push constant block "parms" with vtCache, vtLayers, vtFeedbackWidth, vtFeedbackScale, vtLodBias, vtFlags.
 // The addressing is the OpenGL path's (VirtualTexture.cpp). The page tables of all virtual textures share one buffer: per texture every level,
@@ -11,7 +13,13 @@ layout( std430, set = 0, binding = 391 ) writeonly buffer VtFeedback { uint vtFe
 
 const uint VT_PAGE_SIZE = 128u;
 
-// physical cache coordinates of uv at a level of the page table
+/*
+====================
+VtPhysical
+
+	Physical cache coordinates of uv at a level of the page table
+====================
+*/
 vec2 VtPhysical( uint base, uint pagesLog2, vec2 uv, uint level ) {
 	uint first = 0u;
 	uint w = 1u << pagesLog2;
@@ -33,6 +41,11 @@ vec2 VtPhysical( uint base, uint pagesLog2, vec2 uv, uint level ) {
 	return slot * parms.vtCache.x + parms.vtCache.y + d * parms.vtCache.z;
 }
 
+/*
+====================
+VtFetch
+====================
+*/
 vec4 VtFetch( uint code, vec2 p0, vec2 p1, float blend ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
@@ -41,7 +54,13 @@ vec4 VtFetch( uint code, vec2 p0, vec2 p1, float blend ) {
 	return mix( a, b, blend );
 }
 
-// replaces the layers the virtual texture has; uv and its gradients are in the diffuse stage's space
+/*
+====================
+ApplyVirtualTexture
+
+	Replaces the layers the virtual texture has; uv and its gradients are in the diffuse stage's space
+====================
+*/
 void ApplyVirtualTexture( uint vtBase, uint vtInfo, vec4 diffuseColor, vec4 specularColor, ivec2 pixel, vec2 uv, vec2 dx, vec2 dy,
 		inout vec4 diffuse, inout vec4 specular, inout vec3 local, inout vec4 orm, inout bool haveOrm ) {
 	uint index = vtInfo & 15u;
@@ -86,4 +105,3 @@ void ApplyVirtualTexture( uint vtBase, uint vtInfo, vec4 diffuseColor, vec4 spec
 		vtFeedback[cell.y * parms.vtFeedbackWidth + cell.x] = packed;
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 12

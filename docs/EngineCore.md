@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Engine core: jobs, memory, SIMD math, frame pipelining, streaming
 
 This document covers the engine services under the renderer and the game: the job system, the memory
@@ -11,8 +12,8 @@ the game runs one frame ahead of the renderer, and data streams in and out under
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Job graph, memory system, SoA math | Done (PR 83) |
-| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, off by default until tested in game) |
-| 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streaming`, off by default until tested in game) |
+| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, on by default) |
+| 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streamMode`) |
 | 4 | Geometry and BLAS streaming | Later: Doom 3 levels fit in memory, so it only pays off for large mod levels |
 
 Renderer internals of the same spec (frame graph resource declarations with automatic barriers, transient
@@ -41,7 +42,13 @@ the thread-safety rules jobs must follow).
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `com_jobs` | `0` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
+| `com_jobs` | `1` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
+| `r_jobsMonsters` | `1` | With `com_jobs 1`: skins every animated model in view, tangents included, in one parallel batch. `0` skins them one after the other. |
+| `r_jobsView` | `1` | With `com_jobs 1`: looks up on the worker threads which entity each light touches and what of it is lit or casts a shadow. Whatever has to be made first (a new interaction, a cut-out light list, a vertex cache) is still made on the main thread. `0` does all of it there. |
+| `com_uncapFPS` | `1` | Single player draws frames between the 60 game tics a second, see below. `0` is one frame per tic. |
+| `in_lateLook` | `1` | Reads the mouse once more right before each picture, see below. `0`: the view comes from the last tic. |
+| `com_lowDelay` | `1` | Starts a frame only when the graphics card is nearly ready for it, see below. `0`: at once. |
+| `com_maxFPS` | `0` | With `com_uncapFPS`: most frames per second, `0` = no limit (vsync still applies). |
 | `com_jobThreads` | `0` | Worker threads; `0` = logical cores - 1. |
 | `com_jobSpin` | `2000` | Pause loops an idle worker polls for new work before it sleeps. Waking a thread costs several microseconds, more than many small jobs take. `0` sleeps at once. |
 
@@ -76,6 +83,7 @@ or 8 (AVX2 + FMA) items per instruction:
   light and decal binning. The separating axis test on the 6 face axes never misses an overlap. It can
   report a few extra overlaps that only an edge axis would separate.
 * `TransformPoints` (3x4 matrix) and `Lerp` (pose blending on SoA float streams).
+* `CullBoxGroups`, `LineSides` and `SplitPairs`: the collision detection, see below.
 
 Only `SimdSoA_SSE41.cpp` and `SimdSoA_AVX2.cpp` are compiled for those instruction sets. The level is
 chosen at runtime from CPUID and OS support, so the engine and game DLLs still run on CPUs without AVX2,
@@ -90,6 +98,27 @@ Measured in the development container (a 4-core x86-64 CPU with AVX2), the speed
 times for box culling, 9 to 16 times for sphere culling, 3 to 6 times for the OBB test, and no item differed
 from the reference. The OBB test was also compared with an exact separating axis test (`idBox`) on
 1 million pairs and missed no overlap.
+
+### Collision detection (`cm/`)
+
+A trace looks at every polygon of the BSP nodes it passes, and on Doom 3's levels about 97% of them are thrown out by
+their contents, bounds or plane. Two steps are done eight at a time:
+
+* **Throwing out polygons and brushes.** Each node with 3 or more keeps a second copy of what decides that, eight
+  polygons side by side (`cm_refGroups_t`, built by `GroupReferences` when a model is loaded). `CullBoxGroups` throws
+  out a group without touching the polygons. Its tests have some slack for rounding, and what passes goes through id's
+  tests as before, so the outcome of a trace doesn't depend on it.
+* **Which corner passes which edge at which side.** `LineSides` finds the signs `CM_SetEdgeSidedness` and
+  `CM_SetVertexSidedness` calculate one by one, for all corners or edges of the moving body. Same order of additions, no
+  fused multiply-add: the signs are the same to the last bit. `SplitPairs` then picks the few edges that can hit.
+
+`com_simdSoA 0` is id's former path. Whoever changes a rejection test in `TranslateTrmThroughPolygon`,
+`RotateTrmThroughPolygon`, `TestTrmInPolygon` or `TestTrmVertsInBrush` has to look at `SetupWideTrace` too: it may only
+throw out what those would. Polygons, brushes and nodes must not change after `GroupReferences`.
+The second copy takes 4 to 8 MB in the levels measured; loading takes as long as before.
+
+Compared with the former code on 8 levels, all results were the same bit for bit. Checks near each other, as in play,
+took between the same time and 40% of it: most gain for bullets and sight lines in detailed rooms, least for rotations.
 
 ## Frame pipelining (`renderer/RenderThread.cpp`)
 
@@ -130,7 +159,7 @@ tics when the render thread is on, because the previous frame's ImGui draw data 
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `r_renderThread` | `0` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
+| `r_renderThread` | `1` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
 | `r_showRenderThread` | `0` | Prints once a second how many back ends ran on the render thread, how many on the main thread, and how long the main thread waited. |
 
 Cost: one thread (8 MB stack) once enabled, a few microseconds per frame for the hand-off and the image /
@@ -143,17 +172,37 @@ handed to the main thread (as before this change).
 
 ## Streaming I/O (`framework/StreamingIO.h`)
 
-One I/O thread reads byte ranges of files for every streaming system. The file system has no lock, so
-the main thread finds and opens the file and hands the `idFile` over; the thread only seeks and reads it
-(each opened file has its own handle, also inside a `.pk4`), and the main thread closes it when the request
-is released. Requests sit in a fixed table of 512, are taken by priority and then in order, and are polled
-(`StreamIO_Status`); the destination memory stays the caller's. Without threads (dedicated server) a read
-happens when its status is asked for.
+Threads that read files for the streaming systems and for level loads. Any thread may open and read files (each
+opened file has its own handle, also inside a `.pk4`); writing them stays with the main thread. A request reads a byte
+range of an opened file, or runs a function that opens its files itself. Requests sit in a fixed table of 512, are
+taken by priority and then in order, and are polled (`StreamIO_Status`) or waited for (`StreamIO_Wait`, which reads a
+request itself that no thread has begun); the destination memory stays the caller's. Without threads (dedicated server)
+a read happens when its status is asked for.
+
+In play one thread works, so that streaming takes no time from the frame. While a level loads (`StreamIO_BeginLevelLoad`
+to `StreamIO_EndLevelLoad`) there are more:
+
+* **Textures and relief.** Finding a cache file, comparing its age with the source image, reading and unpacking it is one
+  request per image. The main thread only uploads. Before this it found and opened all files itself, one after the other.
+* **Read ahead.** `StreamIO_ReadAhead` reads a file and throws it away, so the operating system has it in memory when it is
+  opened for real. Whoever opens it goes the same way as always, so mods, old savegames and the search order are not
+  affected, and a wrong guess only costs a read. Guessed are the level's own files, the models of its entities, the models
+  and animations of the monsters and things in it (from the text of the declarations), and each image as soon as a material
+  names it. At most 1.5 GB per level.
+* **Hard disks.** `fs_readThreads 0` asks the system whether the drives of the game's folders have a moving head. If so, two
+  threads read, otherwise 4 to 12, by the number of processor cores. (Virtual machines often claim to have a hard disk.)
+* **The search path** may only change while no thread looks for files: `StreamIO_Hold`, used by `idFileSystemLocal`.
+
+| Cvar | Default | |
+|---|---|---|
+| `fs_readThreads` | `0` | Threads that read while a level loads. 0 = by the drive and the processor, 1 = the game reads each file itself when it needs it, one after the other |
+
+The log says how many threads read, how many files were read ahead and how long the main thread waited for the others.
 
 ## Texture streaming (`renderer/ImageStreaming.cpp`, `renderer/Vulkan/vk_stream.cpp`)
 
-Built on the image cache (`imagecache/*.dds`, see `VulkanRenderer.md`): its files hold every mip level,
-largest first, so any set of the smaller levels is one contiguous read.
+Built on the image cache (`imagecache/*.ktx2` and `*.dds`, see `VulkanRenderer.md`): its files hold every mip
+level in order of size, so any set of the smaller levels is one contiguous read. The I/O thread also unpacks them.
 
 ```
 level load:  header + levels <= image_streamMinSize  ->  texture with those levels (fast, small)
@@ -169,7 +218,7 @@ I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them 
   sample normalized coordinates, so a texture with fewer levels is the same image at a lower resolution.
   `uploadWidth`/`uploadHeight` keep the full size (GUIs and materials take sizes from them). An upgrade
   creates a new texture with a new bindless slot; the old one lives until the frames that used it finished.
-* **Budget.** `image_streamBudgetMB` covers all streamed images. Upgrades go in order of the largest gap;
+* **Budget.** `image_streamLimitMB` covers all streamed images; 0 takes what the graphics card has left after everything else, less `image_streamReserveMB`, asked from the driver twice a second. Upgrades go in order of the largest gap;
   when they don't fit, images not drawn for `image_streamKeepFrames` frames go back to their small levels
   first. If the total is over budget (the budget was lowered), the least needed images give levels back.
 * **Missing data.** An image draws with what it has until its levels arrive. Images drawn but never in the
@@ -179,9 +228,10 @@ I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them 
 
 | Cvar | Default | |
 | --- | --- | --- |
-| `image_streaming` | `0` | `1` streams cached images (for images loaded after the change). Turning it off streams everything back to full size. |
+| `image_streamMode` | `2` | `0` loads every level (original). `1` streams cached images. `2` does so on cards with less than `image_streamSmallCardMB` (9000); other cards load everything and give levels back only when video memory runs out. |
 | `image_streamMinSize` | `256` | Levels at or below this size are always resident. |
-| `image_streamBudgetMB` | `4096` | Video memory for streamed images. |
+| `image_streamLimitMB` | `0` | Video memory for streamed images; 0 = what is free. |
+| `image_streamReserveMB` | `512` | Kept free when the limit is 0. |
 | `image_streamUploadMB` | `48` | Read and upload limit per frame (reads in flight: twice this). |
 | `image_streamBias` | `0` | Levels sharper (+) or blurrier (-) than the feedback asks for. |
 | `image_streamHoldFrames` / `image_streamKeepFrames` | `120` / `600` | How long a request is held; frames unused before an image may shrink. |
@@ -192,9 +242,44 @@ I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them 
 **Cost.** GPU: clearing and copying the feedback buffer (4 bytes per bindless slot, at most 1 MB) and one
 atomic per texture sample in 1 of 64 pixels, well under 0.1 ms at 1080p. CPU: one pass over the streamed
 images per frame, plus the uploads of the levels that arrive (at most `image_streamUploadMB` per frame). With
-`image_streaming 0` and no streamed images, the material pass writes no feedback (a flag in its push
+`image_streamMode 0` and no streamed images, the material pass writes no feedback (a flag in its push
 constants) and the update returns at once.
 
 **Known limits.** Levels are re-read from the file for an upgrade or a downgrade (no GPU copy between the
-old and new texture yet). `listImages` shows the full size of streamed images. The tessellation's height
-maps can be streamed too, which lowers displacement detail until their levels arrive.
+old and new texture yet). `listImages` shows the full size of streamed images.
+
+## Multi-core defaults
+
+`com_jobs` and `r_renderThread` are on by default. Configs archive every cvar, so `com_coresVersion` moves an older config
+to them once; turning them off after that sticks. The launcher's Multithreading switch sets both.
+
+## Frames between the game tics (`com_uncapFPS`)
+
+The game logic stays at 60 tics a second. Every frame shows the camera, the moving entities and lights and the joints of
+animated models part of the way from the previous tic to the current one (`renderer/FrameInterpolation.cpp`). The game never
+sees these values: they are in place only while `RenderScene` runs.
+
+- The picture is up to one tic (16.7 ms) behind the original pacing.
+- Every extra frame skins the visible monsters again, on the job threads.
+- Teleports and camera cuts are not blended (128 units or 60 degrees in one tic).
+- Models the game rebuilds itself (cloth, breaking glass, liquids) still move 60 times a second.
+- Off in menus, multiplayer, demos, AVI captures and editors, and on a 60 Hz display with vsync, where it could show nothing more.
+- After several tics in one frame the weapon and its lights are placed by the last tic, relative to the camera. Interpolated on
+  their own they drifted against it in fast turns.
+
+## Mouse delay (`in_lateLook`, `com_lowDelay`)
+
+Between a mouse movement and the picture that shows it lie the wait for the next tic, the interpolation above, the front end
+and the frames that queue for the graphics card. Two parts, single player only, which the game code never sees, so any game
+library works with them:
+
+- **Late look.** Right before `RenderScene` the mouse movement no tic has got yet is read, without taking it away, and the
+  camera turns by it, with the weapon and the lights the player holds (`R_Interp_TurnView`, `R_Interp_ApplyLook`). The next tic
+  gets the same movement, so aiming and firing are unchanged. The engine compares the view with the mouse and leaves it alone
+  while the game doesn't follow the mouse: cutscenes, the PDA, turrets. Off with `m_smooth` above 1.
+- **Low delay.** `Com_DelayFrame` moves the wait for the graphics card from the end of a frame to its start, before the input is
+  read. It keeps 2 ms in reserve so that the card doesn't run dry, and takes back a delay that didn't shorten the wait (some
+  drivers wait for the frame they were just given). It does nothing while the processor limits the frame rate.
+
+The log has a line per level, `mouse: a picture is finished ... ms after the mouse was read for it`. It ends when the graphics
+card is done, the display's own delay comes on top.

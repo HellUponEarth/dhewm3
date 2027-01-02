@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Monster: moves a monster by what its animation asks for (SetDelta), along walls and up steps.
+
+	A frame:				Evaluate
+	Walls and steps:		SlideMove, StepMove
+	What stopped it:		GetMoveResult
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Entity.h"
 #include "Actor.h"
@@ -78,7 +90,10 @@ void idPhysics_Monster::CheckGround( monsterPState_t &state ) {
 		impactInfo_t info;
 		groundEntityPtr.GetEntity()->GetImpactInfo( self, groundTrace.c.id, groundTrace.c.point, &info );
 		if ( info.invMass != 0.0f ) {
-			groundEntityPtr.GetEntity()->ApplyImpulse( self, 0, groundTrace.c.point, state.velocity  / ( info.invMass * 10.0f ) );
+			// Code Modification - Jolt Ragdolls: the part it stands on, was always body 0. Pushed at a point that far away,
+			// the hip of a corpse turned with hundreds of radians per second when a monster walked over a foot.
+			groundEntityPtr.GetEntity()->ApplyImpulse( self, groundTrace.c.id, groundTrace.c.point, state.velocity * gameLocal.ticScale / ( info.invMass * 10.0f ) );	// Code Modification - Game Steps: ticScale
+			// End of Code Modification - Jolt Ragdolls
 		}
 	}
 }

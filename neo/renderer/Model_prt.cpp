@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelPrt: draws a particle system (idDeclParticle). Where each particle is follows from the time alone, so nothing
+	is stored between frames.
+
+	What a particle does:	idParticleStage, framework/DeclParticle.cpp
+	Its triangles:			InstantiateDynamicModel
+	Soft edges at walls:	SetSofteningRadii
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 
@@ -137,6 +150,13 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			continue;
 		}
 		// End of Code Modification - Vulkan Renderer Particles
+		// Code Modification - Volumetric Gas: smoke and fire that the gas simulation shows instead
+		const int gasStage = VK_Gas_Stage( stageNum, renderEntity, viewDef );
+		if ( gasStage == VK_GAS_STAGE_HIDDEN ) {
+			staticModel->DeleteSurfaceWithId( stageNum );
+			continue;
+		}
+		// End of Code Modification - Volumetric Gas
 
 		idRandom steppingRandom, steppingRandom2;
 
@@ -169,8 +189,11 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 		idDrawVert *verts = surf->geometry->verts;
 		// Code Modification - Vulkan Renderer Stage 7b: register the surface when its particles collide with
 		// the ray tracing world; the GPU moves each registered particle's quad to its collided position.
-		int collisionSurface = VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
+		// Code Modification - Volumetric Gas: particles that the gas carries don't need the collision pass, the gas goes round walls
+		int collisionSurface = gasStage >= 0 ? -1 : VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
 		// End of Code Modification - Vulkan Renderer Stage 7b
+
+		const int sparkStride = VK_SparkLights_BeginStage( stage, renderEntity );	// Code Modification - Spark Lights
 
 		for ( int index = 0; index < stage->totalParticles; index++ ) {
 			g.index = index;
@@ -226,11 +249,21 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			// if the particle doesn't get drawn because it is faded out or beyond a kill region, don't increment the verts
 			// Code Modification - Vulkan Renderer Stage 7b: the particle's trajectory for the collision pass.
 			int particleVerts = stage->CreateParticle( &g, verts + numVerts );
+			// Code Modification - Volumetric Gas: the picture drifts with the gas around it
+			if ( gasStage >= 0 && particleVerts > 0 ) {
+				VK_Gas_MoveStageSprite( gasStage, index, particleCycle, verts + numVerts, particleVerts );
+			}
+			// End of Code Modification - Volumetric Gas
 			if ( collisionSurface >= 0 && particleVerts > 0 ) {
 				VK_Particles_AddParticle( collisionSurface, stage, &g, numVerts, particleVerts );
 			}
 			numVerts += particleVerts;
 			// End of Code Modification - Vulkan Renderer Stage 7b
+			// Code Modification - Spark Lights: some of the sparks light the walls they fly past and bounce off
+			if ( sparkStride > 0 && particleVerts > 0 ) {
+				VK_SparkLights_AddParticle( sparkStride, stage, stageNum, &g, particleCycle );
+			}
+			// End of Code Modification - Spark Lights
 		}
 
 		// numVerts must be a multiple of 4

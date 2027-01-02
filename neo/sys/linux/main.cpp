@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Linux and BSD: where the game data and saves live, starting programs, and main().
+
+===============================================================================
+*/
+
 #include <errno.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -441,7 +449,13 @@ int main(int argc, char **argv) {
 	// so set $LC_ALL to "C".
 	setenv("LC_ALL", "C", 1);
 
-	Posix_InitSignalHandlers();
+	// Code Modification - Effect Preview
+	bool effectPreview = false;
+	for ( int i = 1; i < argc; i++ ) {
+		effectPreview |= strstr( argv[i], "com_effectPreview" ) != NULL;
+	}
+	Posix_InitSignalHandlers( effectPreview );
+	// End of Code Modification - Effect Preview
 
 	if ( argc > 1 ) {
 		common->Init( argc-1, &argv[1] );

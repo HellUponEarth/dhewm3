@@ -1,15 +1,18 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Particles: the light at the place of each lit particle system (steam,
-// smoke, dust): the Doom 3 lights of its light grid cell with ray traced shadows for the first few of them,
-// plus the irradiance volumes as the ambient term. Particles are thin media, so there is no N.L: a light
-// counts with its full color, as in the volumetric fog. One sample per particle surface (its bounds center),
-// written into a 1D table the particle stage shader reads (particleLight[index]).
+// the light at the places of the lit particles (steam, smoke, dust): the Doom 3 lights of the place's light grid
+// cell with ray traced shadows for the first few of them, plus the irradiance volumes as the ambient term.
+// Particles are thin media, so there is no N.L: a light counts with its full color, as in the volumetric fog.
+// A particle system has one place (its bounds center), one per particle or one per particle corner
+// (VK_GI_CollectParticles in vk_gi.cpp); the result goes into a table that stage.vert and stage.frag read.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #define GI_SAMPLE_VOLUMES
+#define GI_VOLUMES_FOR_DISPLAY
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
 layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
 layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
@@ -24,18 +27,62 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 layout( local_size_x = 64 ) in;
 
-// xyz: world position, w: lights that trace a shadow ray (the rest of the cell's shadowed lights are left out)
+// xyz: world position, w: lights that trace a shadow ray (the rest of the cell's shadowed lights are left out).
+// w below 0: a particle that collides, whose vertexes the collision pass moved (particle_collide.comp). x: first vertex
+// of its quad in that pass's buffer, y: corner 0 to 3 or 4 for the middle, z: its surface's space, w: -1 - lights.
+// w at PLACE_UNUSED: padding
 layout( std430, set = 0, binding = 23 ) readonly buffer Points { vec4 points[]; };
+layout( std430, set = 0, binding = 24 ) readonly buffer Vertexes { float vertexes[]; };	// idDrawVert, model space
+layout( std430, set = 0, binding = 25 ) readonly buffer Spaces { vec4 spaces[]; };			// three rows of a model matrix each
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D particleLight;
+
+const float PLACE_UNUSED	= -64.0;	// VK_GI_PARTICLE_POINT_UNUSED
+const uint LIGHT_ROW		= 256u;		// VK_GI_PARTICLE_LIGHT_ROW
+
+/*
+====================
+CollidedVertex
+====================
+*/
+vec3 CollidedVertex( uint vertex ) {
+	uint f = vertex * DRAWVERT_FLOATS;
+	return vec3( vertexes[f], vertexes[f + 1u], vertexes[f + 2u] );
+}
+
+/*
+====================
+CollidedPlace
+
+	Where a colliding particle ended up: the middle of its quad, or halfway from there to a corner (the corner itself is
+	often inside the wall the particle lies on)
+====================
+*/
+vec3 CollidedPlace( vec4 point ) {
+	uint first = uint( point.x );
+	vec3 local = 0.25 * ( CollidedVertex( first ) + CollidedVertex( first + 1u ) + CollidedVertex( first + 2u ) + CollidedVertex( first + 3u ) );
+	if ( point.y < 3.5 ) {
+		local = 0.5 * ( local + CollidedVertex( first + uint( point.y ) ) );
+	}
+	uint row = uint( point.z ) * 3u;
+	vec4 p = vec4( local, 1.0 );
+	return vec3( dot( spaces[row], p ), dot( spaces[row + 1u], p ), dot( spaces[row + 2u], p ) );
+}
 
 void main() {
 	uint index = gl_GlobalInvocationID.x;
-	if ( index >= uint( imageSize( particleLight ).x ) ) {
+	if ( index >= uint( points.length() ) ) {
 		return;
 	}
 	vec4 point = points[index];
+	if ( point.w <= PLACE_UNUSED ) {
+		return;
+	}
 	vec3 p = point.xyz;
 	uint maxShadowed = uint( max( point.w, 0.0 ) );
+	if ( point.w < 0.0 ) {
+		p = CollidedPlace( point );
+		maxShadowed = uint( -1.0 - point.w + 0.5 );
+	}
 
 	vec3 total = vec3( 0.0 );
 	int cell = LightGridCell( p );
@@ -55,7 +102,7 @@ void main() {
 					continue;	// an unshadowed light would light steam behind walls: leave it out
 				}
 				traced++;
-				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+				light *= TraceShadowMask( p, ShadowRayEnd( l, p, l.origin.xyz ), ShadowMaskOfLight( l.flags ) );	// casters by light
 			}
 			total += light;
 		}
@@ -66,6 +113,5 @@ void main() {
 		vec3 toEye = normalize( lc.viewOrigin.xyz - p );
 		total += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.gatherParams2.y;
 	}
-	imageStore( particleLight, ivec2( index, 0 ), vec4( min( total, vec3( 16.0 ) ), 1.0 ) );
+	imageStore( particleLight, ivec2( index % LIGHT_ROW, index / LIGHT_ROW ), vec4( min( total, vec3( 16.0 ) ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Particles

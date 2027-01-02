@@ -1,27 +1,17 @@
 /*
 ===========================================================================
 
-Dhewm3Enhanced - Quake 4 effect runtime
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: clean-room runtime for idDeclEffect (see DeclEffect.h).
+// clean-room runtime for idDeclEffect (see DeclEffect.h).
 //
 // Design:
 // - Every playing effect is an instance with one render entity whose model is a DM_CONTINUOUS
@@ -99,16 +89,16 @@ typedef struct fxParticleState_s {
 } fxParticleState_t;
 
 typedef struct fxSegmentState_s {
-	bool					skipped;		// detail or trail-only segment
+	bool					skipped;	// detail or trail-only segment
 	bool					started;
-	bool					active;			// emitting
-	int						cycleStart;		// ms
-	int						cycleEnd;		// ms
-	int						lastEmit;		// ms
+	bool					active;		// emitting
+	int						cycleStart;	// ms
+	int						cycleEnd;	// ms
+	int						lastEmit;	// ms
 	float					emitAccum;
 	idVec3					lastOrigin;
 	int						spawnSerial;
-	idList<fxLiveParticle_t> particles;
+	idList<fxLiveParticle_t>	particles;
 	qhandle_t				light;
 	int						lightBirth;
 	int						lightLife;
@@ -131,13 +121,13 @@ class idFxInstance;
 
 class idFxRenderModel : public idRenderModelStatic {
 public:
+	idFxInstance *			instance;
+
 							idFxRenderModel( idFxInstance *inst ) { instance = inst; }
 	virtual dynamicModel_t	IsDynamicModel() const { return DM_CONTINUOUS; }
 	virtual idRenderModel *	InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel );
 	virtual idBounds		Bounds( const struct renderEntity_s *ent ) const;
 	virtual float			DepthHack() const { return 0.0f; }
-
-	idFxInstance *			instance;
 };
 
 /*
@@ -153,10 +143,10 @@ public:
 	fxHandle_t				handle;
 	fxPlayParms_t			parms;
 	int						startTime;
-	int						stopTime;		// -1 = playing
+	int						stopTime;	// -1 = playing
 	int						lastTime;
 	bool					finished;
-	idList<fxSegmentState_t> segs;
+	idList<fxSegmentState_t>	segs;
 	idFxRenderModel *		model;
 	qhandle_t				entityHandle;
 	renderEntity_t			renderEntity;
@@ -187,7 +177,7 @@ public:
 	virtual void			RunFrame( int time );
 	virtual float			GetShake( const idVec3 &viewOrigin, int time ) const;
 	virtual float			GetDoubleVision( const idVec3 &viewOrigin, int time ) const;
-	virtual const idDeclEffect *FindEffect( const char *name ) const;
+	virtual const idDeclEffect *	FindEffect( const char *name ) const;
 	virtual int				GetDuration( const idDeclEffect *effect ) const;
 
 	void					Purge( void );	// drops everything without touching render or sound worlds
@@ -196,6 +186,11 @@ public:
 	void					BuildGeometry( idFxInstance *inst, const viewDef_t *view, idRenderModelStatic *out );
 
 private:
+	idList<idFxInstance *>	instances;	// slot list, NULL = free
+	idList<int>				serials;
+	fxCallbacks_t			callbacks;
+	int						currentTime;
+
 	idFxInstance *			GetInstance( fxHandle_t handle ) const;
 	void					FreeInstance( idFxInstance *inst );
 	void					StartSegment( idFxInstance *inst, int segNum, int time );
@@ -207,11 +202,6 @@ private:
 	void					ProjectDecal( idFxInstance *inst, const fxSegment_t *seg, int time );
 	fxHandle_t				PlayChild( idFxInstance *inst, const char *effectName, const idVec3 &origin, const idMat3 &axis, bool autoFree, int time );
 	float					DistanceAttenuation( const fxSegment_t *seg, const idVec3 &origin, const idVec3 &viewOrigin ) const;
-
-	idList<idFxInstance *>	instances;		// slot list, NULL = free
-	idList<int>				serials;
-	fxCallbacks_t			callbacks;
-	int						currentTime;
 };
 
 static idEffectSystemLocal	effectSystemLocal;
@@ -226,11 +216,11 @@ idEffectSystem *			effectSystem = NULL;
 */
 
 /*
-================
+====================
 FX_DomainComponents
 
-How many components a domain holds, from its value count.
-================
+	How many components a domain holds, from its value count.
+====================
 */
 static int FX_DomainComponents( const fxDomain_t &dom ) {
 	switch ( dom.type ) {
@@ -249,12 +239,12 @@ static int FX_DomainComponents( const fxDomain_t &dom ) {
 }
 
 /*
-================
+====================
 FX_SampleDomain
 
-Picks a value from a domain. "r" is the position along lines and beams: random, or the spawn index
-spread evenly with linearSpacing. endLocal is the effect's end origin in effect space.
-================
+	Picks a value from a domain. "r" is the position along lines and beams: random, or the spawn index
+	spread evenly with linearSpacing. endLocal is the effect's end origin in effect space.
+====================
 */
 static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd, int index, int count, const idVec3 &endLocal, float attenuation, const idVec3 &defaultValue ) {
 	idVec3 v = defaultValue;
@@ -280,14 +270,14 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 			break;
 		case FXDOMAIN_LINE:
 			for ( int i = 0; i < 3; i++ ) {
-				int c = Min( i, comps - 1 );
+				const int c = Min( i, comps - 1 );
 				v[i] = a[c] + ( b[c] - a[c] ) * r;
 			}
 			break;
 		case FXDOMAIN_BOX:
 			for ( int i = 0; i < 3; i++ ) {
-				int c = Min( i, comps - 1 );
-				float t = ( dom.flags & FXDF_LINEARSPACING ) ? r : rnd.RandomFloat();
+				const int c = Min( i, comps - 1 );
+				const float t = ( dom.flags & FXDF_LINEARSPACING ) ? r : rnd.RandomFloat();
 				v[i] = a[c] + ( b[c] - a[c] ) * t;
 			}
 			break;
@@ -301,7 +291,7 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 			if ( dir.Normalize() < 0.0001f ) {
 				dir.Set( 1.0f, 0.0f, 0.0f );
 			}
-			float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Pow( rnd.RandomFloat(), 1.0f / 3.0f );
+			const float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Pow( rnd.RandomFloat(), 1.0f / 3.0f );
 			for ( int i = 0; i < 3; i++ ) {
 				v[i] = center[i] + dir[i] * ext[i] * radius;
 			}
@@ -314,7 +304,7 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 				center[i] = ( dom.values[i] + dom.values[3 + i] ) * 0.5f;
 				ext[i] = idMath::Fabs( dom.values[3 + i] - dom.values[i] ) * 0.5f;
 			}
-			float x = dom.values[0] + ( dom.values[3] - dom.values[0] ) * r;
+			const float x = dom.values[0] + ( dom.values[3] - dom.values[0] ) * r;
 			float s, c;
 			if ( dom.type == FXDOMAIN_SPIRAL ) {
 				// the radius is the y/z value, the angle follows the distance along x and the beam
@@ -330,7 +320,7 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 				v.Set( x, c * radius, s * radius );
 			} else {
 				idMath::SinCos( rnd.RandomFloat() * idMath::TWO_PI, s, c );
-				float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Sqrt( rnd.RandomFloat() );
+				const float radius = ( dom.flags & FXDF_SURFACE ) ? 1.0f : idMath::Sqrt( rnd.RandomFloat() );
 				v.Set( x, center[1] + c * ext[1] * radius, center[2] + s * ext[2] * radius );
 			}
 			break;
@@ -353,9 +343,9 @@ static idVec3 FX_SampleDomain( const fxDomain_t &dom, int parmId, idRandom &rnd,
 }
 
 /*
-================
+====================
 FX_DefaultStart
-================
+====================
 */
 static idVec3 FX_DefaultStart( int parmId ) {
 	switch ( parmId ) {
@@ -369,9 +359,9 @@ static idVec3 FX_DefaultStart( int parmId ) {
 }
 
 /*
-================
-FX_Envelope
-================
+====================
+FX_EvalParm
+====================
 */
 static idVec3 FX_EvalParm( const fxParm_t &parm, const idVec3 &start, const idVec3 &end, float frac, float age ) {
 	if ( parm.envelope.table == NULL ) {
@@ -381,16 +371,16 @@ static idVec3 FX_EvalParm( const fxParm_t &parm, const idVec3 &start, const idVe
 	const float base = ( env.rate != 0.0f ) ? age * env.rate : frac;
 	idVec3 v;
 	for ( int i = 0; i < 3; i++ ) {
-		float t = env.table->TableLookup( base * env.count[i] + env.offset[i] );
+		const float t = env.table->TableLookup( base * env.count[i] + env.offset[i] );
 		v[i] = start[i] + ( end[i] - start[i] ) * t;
 	}
 	return v;
 }
 
 /*
-================
+====================
 FX_EvalParticle
-================
+====================
 */
 static void FX_EvalParticle( const idFxInstance *inst, const fxSegment_t *seg, const fxLiveParticle_t &p, int time, fxParticleState_t &out ) {
 	const fxParticle_t &part = seg->particle;
@@ -449,6 +439,16 @@ typedef struct fxSurfBuild_s {
 	idList<idDrawVert>		verts;
 	idList<glIndex_t>		indexes;
 } fxSurfBuild_t;
+
+/*
+===============================================================================
+
+	idFxGeometry
+
+	Collects the triangles of an effect, one surface for each material.
+
+===============================================================================
+*/
 
 class idFxGeometry {
 public:
@@ -541,9 +541,9 @@ public:
 };
 
 /*
-================
+====================
 idFxRenderModel::Bounds
-================
+====================
 */
 idBounds idFxRenderModel::Bounds( const struct renderEntity_s *ent ) const {
 	if ( instance ) {
@@ -553,9 +553,9 @@ idBounds idFxRenderModel::Bounds( const struct renderEntity_s *ent ) const {
 }
 
 /*
-================
+====================
 idFxRenderModel::InstantiateDynamicModel
-================
+====================
 */
 idRenderModel *idFxRenderModel::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel ) {
 	delete cachedModel;
@@ -569,9 +569,9 @@ idRenderModel *idFxRenderModel::InstantiateDynamicModel( const struct renderEnti
 }
 
 /*
-================
+====================
 idEffectSystemLocal::BuildGeometry
-================
+====================
 */
 void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *view, idRenderModelStatic *out ) {
 	const idDeclEffect *decl = inst->parms.effect;
@@ -678,7 +678,7 @@ void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *vi
 					}
 					const int numSegs = idMath::ClampInt( 2, 32, idMath::Ftoi( len / 24.0f ) + 2 );
 					const int tick = ( part.jitterRate > 0.0f ) ? idMath::Ftoi( time * 0.001f * part.jitterRate ) : 0;
-					idVec3 dir = st.length / len;
+					const idVec3 dir = st.length / len;
 					idVec3 side, up;
 					dir.NormalVectors( side, up );
 					for ( int fork = 0; fork <= part.fork; fork++ ) {
@@ -725,7 +725,7 @@ void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *vi
 						const int base = b->verts.Num();
 						for ( int v = 0; v < surf->geometry->numVerts; v++ ) {
 							idDrawVert dv = surf->geometry->verts[v];
-							idVec3 scaled( dv.xyz.x * st.size.x, dv.xyz.y * st.size.y, dv.xyz.z * st.size.z );
+							const idVec3 scaled( dv.xyz.x * st.size.x, dv.xyz.y * st.size.y, dv.xyz.z * st.size.z );
 							dv.xyz = st.pos + scaled * rot;
 							dv.normal = dv.normal * rot;
 							idFxGeometry::Color( dv, st.tint, st.fade, additive );
@@ -780,9 +780,9 @@ void idEffectSystemLocal::BuildGeometry( idFxInstance *inst, const viewDef_t *vi
 */
 
 /*
-================
+====================
 idEffectSystemLocal::idEffectSystemLocal
-================
+====================
 */
 idEffectSystemLocal::idEffectSystemLocal() {
 	memset( &callbacks, 0, sizeof( callbacks ) );
@@ -790,9 +790,9 @@ idEffectSystemLocal::idEffectSystemLocal() {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::SetCallbacks
-================
+====================
 */
 void idEffectSystemLocal::SetCallbacks( const fxCallbacks_t *cb ) {
 	if ( cb ) {
@@ -803,9 +803,9 @@ void idEffectSystemLocal::SetCallbacks( const fxCallbacks_t *cb ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::GetInstance
-================
+====================
 */
 idFxInstance *idEffectSystemLocal::GetInstance( fxHandle_t handle ) const {
 	const int slot = ( handle & 0xffff ) - 1;
@@ -817,9 +817,9 @@ idFxInstance *idEffectSystemLocal::GetInstance( fxHandle_t handle ) const {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::FindEffect
-================
+====================
 */
 const idDeclEffect *idEffectSystemLocal::FindEffect( const char *name ) const {
 	if ( name == NULL || !name[0] ) {
@@ -830,9 +830,9 @@ const idDeclEffect *idEffectSystemLocal::FindEffect( const char *name ) const {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::GetDuration
-================
+====================
 */
 int idEffectSystemLocal::GetDuration( const idDeclEffect *effect ) const {
 	if ( effect == NULL ) {
@@ -854,9 +854,9 @@ int idEffectSystemLocal::GetDuration( const idDeclEffect *effect ) const {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::Play
-================
+====================
 */
 fxHandle_t idEffectSystemLocal::Play( const fxPlayParms_t &parms, int time ) {
 	if ( !fx_enable.GetBool() || parms.effect == NULL || parms.renderWorld == NULL ) {
@@ -917,7 +917,7 @@ fxHandle_t idEffectSystemLocal::Play( const fxPlayParms_t &parms, int time ) {
 	for ( int i = 0; i < decl->segments.Num(); i++ ) {
 		const fxSegment_t *seg = decl->segments[i];
 		if ( seg->hasParticle && seg->particle.trailType == FXTRAIL_EFFECT ) {
-			int trailSeg = decl->FindSegment( seg->particle.trailName );
+			const int trailSeg = decl->FindSegment( seg->particle.trailName );
 			if ( trailSeg >= 0 && trailSeg != i ) {
 				inst->segs[trailSeg].skipped = true;
 				inst->segs[trailSeg].started = true;	// keeps its particle list alive
@@ -953,9 +953,9 @@ fxHandle_t idEffectSystemLocal::Play( const fxPlayParms_t &parms, int time ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::Update
-================
+====================
 */
 bool idEffectSystemLocal::Update( fxHandle_t handle, const fxPlayParms_t &parms, int time ) {
 	idFxInstance *inst = GetInstance( handle );
@@ -977,9 +977,9 @@ bool idEffectSystemLocal::Update( fxHandle_t handle, const fxPlayParms_t &parms,
 }
 
 /*
-================
+====================
 idEffectSystemLocal::Stop
-================
+====================
 */
 void idEffectSystemLocal::Stop( fxHandle_t handle, int time ) {
 	idFxInstance *inst = GetInstance( handle );
@@ -1005,9 +1005,9 @@ void idEffectSystemLocal::Stop( fxHandle_t handle, int time ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::FreeInstance
-================
+====================
 */
 void idEffectSystemLocal::FreeInstance( idFxInstance *inst ) {
 	for ( int i = 0; i < inst->segs.Num(); i++ ) {
@@ -1036,9 +1036,9 @@ void idEffectSystemLocal::FreeInstance( idFxInstance *inst ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::Free
-================
+====================
 */
 void idEffectSystemLocal::Free( fxHandle_t handle ) {
 	idFxInstance *inst = GetInstance( handle );
@@ -1050,9 +1050,9 @@ void idEffectSystemLocal::Free( fxHandle_t handle ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::IsActive
-================
+====================
 */
 bool idEffectSystemLocal::IsActive( fxHandle_t handle ) const {
 	const idFxInstance *inst = GetInstance( handle );
@@ -1060,9 +1060,9 @@ bool idEffectSystemLocal::IsActive( fxHandle_t handle ) const {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::FreeAll
-================
+====================
 */
 void idEffectSystemLocal::FreeAll( void ) {
 	for ( int i = 0; i < instances.Num(); i++ ) {
@@ -1075,11 +1075,11 @@ void idEffectSystemLocal::FreeAll( void ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::Purge
 
-At shutdown the render and sound worlds may already be gone: only release our own memory.
-================
+	At shutdown the render and sound worlds may already be gone: only release our own memory.
+====================
 */
 void idEffectSystemLocal::Purge( void ) {
 	for ( int i = 0; i < instances.Num(); i++ ) {
@@ -1094,11 +1094,11 @@ void idEffectSystemLocal::Purge( void ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::DistanceAttenuation
 
-1 inside the near distance, 0 beyond the far distance.
-================
+	1 inside the near distance, 0 beyond the far distance.
+====================
 */
 float idEffectSystemLocal::DistanceAttenuation( const fxSegment_t *seg, const idVec3 &origin, const idVec3 &viewOrigin ) const {
 	const float nearDist = seg->attenuation[0];
@@ -1116,9 +1116,9 @@ float idEffectSystemLocal::DistanceAttenuation( const fxSegment_t *seg, const id
 }
 
 /*
-================
+====================
 idEffectSystemLocal::PlayChild
-================
+====================
 */
 fxHandle_t idEffectSystemLocal::PlayChild( idFxInstance *inst, const char *effectName, const idVec3 &origin, const idMat3 &axis, bool autoFree, int time ) {
 	const idDeclEffect *child = FindEffect( effectName );
@@ -1135,9 +1135,9 @@ fxHandle_t idEffectSystemLocal::PlayChild( idFxInstance *inst, const char *effec
 }
 
 /*
-================
+====================
 idEffectSystemLocal::InitParticle
-================
+====================
 */
 void idEffectSystemLocal::InitParticle( idFxInstance *inst, int segNum, fxLiveParticle_t &p, int birth, int index, int count, const idVec3 *spawnOrigin ) {
 	const fxSegment_t *seg = inst->parms.effect->segments[segNum];
@@ -1174,11 +1174,11 @@ void idEffectSystemLocal::InitParticle( idFxInstance *inst, int segNum, fxLivePa
 }
 
 /*
-================
+====================
 idEffectSystemLocal::SpawnParticles
 
-Spawns count particles with birth times spread between time0 and time1.
-================
+	Spawns count particles with birth times spread between time0 and time1.
+====================
 */
 void idEffectSystemLocal::SpawnParticles( idFxInstance *inst, int segNum, int count, int time0, int time1, const idVec3 *spawnOrigin ) {
 	const fxSegment_t *seg = inst->parms.effect->segments[segNum];
@@ -1214,9 +1214,9 @@ void idEffectSystemLocal::SpawnParticles( idFxInstance *inst, int segNum, int co
 }
 
 /*
-================
+====================
 idEffectSystemLocal::ProjectDecal
-================
+====================
 */
 void idEffectSystemLocal::ProjectDecal( idFxInstance *inst, const fxSegment_t *seg, int time ) {
 	const fxParticle_t &part = seg->particle;
@@ -1249,9 +1249,9 @@ void idEffectSystemLocal::ProjectDecal( idFxInstance *inst, const fxSegment_t *s
 }
 
 /*
-================
+====================
 idEffectSystemLocal::UpdateLight
-================
+====================
 */
 void idEffectSystemLocal::UpdateLight( idFxInstance *inst, int segNum, int time ) {
 	const fxSegment_t *seg = inst->parms.effect->segments[segNum];
@@ -1292,11 +1292,11 @@ void idEffectSystemLocal::UpdateLight( idFxInstance *inst, int segNum, int time 
 }
 
 /*
-================
+====================
 idEffectSystemLocal::StartSegment
 
-Starts a cycle of a segment at the given time.
-================
+	Starts a cycle of a segment at the given time.
+====================
 */
 void idEffectSystemLocal::StartSegment( idFxInstance *inst, int segNum, int time ) {
 	const fxSegment_t *seg = inst->parms.effect->segments[segNum];
@@ -1394,9 +1394,9 @@ void idEffectSystemLocal::StartSegment( idFxInstance *inst, int segNum, int time
 }
 
 /*
-================
+====================
 idEffectSystemLocal::AdvanceSegment
-================
+====================
 */
 void idEffectSystemLocal::AdvanceSegment( idFxInstance *inst, int segNum, int time ) {
 	const idDeclEffect *decl = inst->parms.effect;
@@ -1415,11 +1415,11 @@ void idEffectSystemLocal::AdvanceSegment( idFxInstance *inst, int segNum, int ti
 		if ( s.started && s.active && !stopped && ( seg->type == FXSEG_EMITTER || seg->type == FXSEG_TRAIL ) ) {
 			const int t1 = Min( time, s.cycleEnd );
 			if ( t1 > s.lastEmit ) {
-				float atten = ( seg->flags & FXSF_ATTENUATEEMITTER ) ? inst->parms.attenuation : 1.0f;
+				const float atten = ( seg->flags & FXSF_ATTENUATEEMITTER ) ? inst->parms.attenuation : 1.0f;
 				if ( seg->density[1] > 0.0f || seg->type == FXSEG_TRAIL ) {
 					// spawn along the distance the effect travelled
 					const float moved = ( inst->parms.origin - s.lastOrigin ).Length();
-					float density = seg->density[1] > 0.0f ? ( seg->density[0] + seg->density[1] ) * 0.5f : ( seg->count[0] + seg->count[1] ) * 0.5f;
+					const float density = seg->density[1] > 0.0f ? ( seg->density[0] + seg->density[1] ) * 0.5f : ( seg->count[0] + seg->count[1] ) * 0.5f;
 					s.emitAccum += density * moved / fx_densityUnits.GetFloat() * atten;
 					// trails spread their particles along the path
 					const int n = idMath::Ftoi( s.emitAccum );
@@ -1536,9 +1536,9 @@ void idEffectSystemLocal::AdvanceSegment( idFxInstance *inst, int segNum, int ti
 }
 
 /*
-================
+====================
 idEffectSystemLocal::AdvanceInstance
-================
+====================
 */
 void idEffectSystemLocal::AdvanceInstance( idFxInstance *inst, int time ) {
 	const idDeclEffect *decl = inst->parms.effect;
@@ -1599,9 +1599,9 @@ void idEffectSystemLocal::AdvanceInstance( idFxInstance *inst, int time ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::RunFrame
-================
+====================
 */
 void idEffectSystemLocal::RunFrame( int time ) {
 	currentTime = time;
@@ -1619,9 +1619,9 @@ void idEffectSystemLocal::RunFrame( int time ) {
 }
 
 /*
-================
+====================
 idEffectSystemLocal::GetShake
-================
+====================
 */
 float idEffectSystemLocal::GetShake( const idVec3 &viewOrigin, int time ) const {
 	float total = 0.0f;
@@ -1644,9 +1644,9 @@ float idEffectSystemLocal::GetShake( const idVec3 &viewOrigin, int time ) const 
 }
 
 /*
-================
+====================
 idEffectSystemLocal::GetDoubleVision
-================
+====================
 */
 float idEffectSystemLocal::GetDoubleVision( const idVec3 &viewOrigin, int time ) const {
 	float total = 0.0f;
@@ -1676,11 +1676,11 @@ float idEffectSystemLocal::GetDoubleVision( const idVec3 &viewOrigin, int time )
 */
 
 /*
-================
+====================
 FX_TestParse_f
 
-Parses every effect and reports how many failed, to check the parser against a game's files.
-================
+	Parses every effect and reports how many failed, to check the parser against a game's files.
+====================
 */
 static void FX_TestParse_f( const idCmdArgs &args ) {
 	const int num = declManager->GetNumDecls( DECL_Q4_EFFECT );
@@ -1698,9 +1698,9 @@ static void FX_TestParse_f( const idCmdArgs &args ) {
 }
 
 /*
-================
+====================
 FX_Print_f
-================
+====================
 */
 static void FX_Print_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 2 ) {
@@ -1716,11 +1716,11 @@ static void FX_Print_f( const idCmdArgs &args ) {
 }
 
 /*
-================
+====================
 FX_Play_f
 
-Plays an effect in front of the last rendered view, for checking effects in a running game.
-================
+	Plays an effect in front of the last rendered view, for checking effects in a running game.
+====================
 */
 static void FX_Play_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 2 ) {
@@ -1752,9 +1752,9 @@ static void FX_Play_f( const idCmdArgs &args ) {
 }
 
 /*
-================
+====================
 FX_Init
-================
+====================
 */
 void FX_Init( void ) {
 	if ( !Com_IsQuake4() ) {
@@ -1768,9 +1768,9 @@ void FX_Init( void ) {
 }
 
 /*
-================
+====================
 FX_Shutdown
-================
+====================
 */
 void FX_Shutdown( void ) {
 	if ( effectSystem == NULL ) {
@@ -1783,4 +1783,3 @@ void FX_Shutdown( void ) {
 	effectSystem = NULL;
 }
 
-// End of Code Modification - Quake 4 Effects

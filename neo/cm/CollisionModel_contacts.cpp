@@ -29,6 +29,14 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Contact points of a trace model: a very short move that gathers every hit instead of stopping at the first.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

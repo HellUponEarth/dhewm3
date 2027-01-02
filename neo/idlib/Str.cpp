@@ -38,9 +38,6 @@ If you have questions concerning this license or the applicable additional terms
 //     and the async thread! For some reason this seems to cause lots of problems on
 //     newer Linux distros if dhewm3 is built with GCC9 or newer (see #391).
 //     No idea why it apparently didn't cause that (noticeable) issues before..
-#if 0 // !defined( ID_REDIRECT_NEWDELETE ) && !defined( MACOS_X )
-	#define USE_STRING_DATA_ALLOCATOR
-#endif
 
 #ifdef USE_STRING_DATA_ALLOCATOR
 static idDynamicBlockAlloc<char, 1<<18, 128>	stringDataAllocator;
@@ -91,7 +88,6 @@ void idStr::ReAllocate( int amount, bool keepold ) {
 	int		newsize;
 	int		mod;
 
-	//assert( data );
 	assert( amount > 0 );
 
 	mod = amount % STR_ALLOC_GRAN;
@@ -432,8 +428,9 @@ idStr::FloatArrayToString
 =============
 */
 const char *idStr::FloatArrayToString( const float *array, const int length, const int precision ) {
-	static int index = 0;
-	static char str[4][16384];	// in case called by nested functions
+	// Code Modification - Thread Safe Strings: every thread has its own buffers, see va()
+	static thread_local int index = 0;
+	static thread_local char str[4][16384];	// in case called by nested functions
 	int i, n;
 	char format[16], *s;
 
@@ -1279,67 +1276,7 @@ idStr::IcmpPath
 ================
 */
 int idStr::IcmpPath( const char *s1, const char *s2 ) {
-	int c1, c2, d;
-
-#if 0
-//#if !defined( _WIN32 )
-	idLib::common->Printf( "WARNING: IcmpPath used on a case-sensitive filesystem?\n" );
-#endif
-
-	do {
-		c1 = *s1++;
-		c2 = *s2++;
-
-		d = c1 - c2;
-		while( d ) {
-			if ( c1 <= 'Z' && c1 >= 'A' ) {
-				d += ('a' - 'A');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c1 == '\\' ) {
-				d += ('/' - '\\');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c2 <= 'Z' && c2 >= 'A' ) {
-				d -= ('a' - 'A');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c2 == '\\' ) {
-				d -= ('/' - '\\');
-				if ( !d ) {
-					break;
-				}
-			}
-			// make sure folders come first
-			while( c1 ) {
-				if ( c1 == '/' || c1 == '\\' ) {
-					break;
-				}
-				c1 = *s1++;
-			}
-			while( c2 ) {
-				if ( c2 == '/' || c2 == '\\' ) {
-					break;
-				}
-				c2 = *s2++;
-			}
-			if ( c1 && !c2 ) {
-				return -1;
-			} else if ( !c1 && c2 ) {
-				return 1;
-			}
-			// same folder depth so use the regular compare
-			return ( INTSIGNBITNOTSET( d ) << 1 ) - 1;
-		}
-	} while( c1 );
-
-	return 0;
+	return IcmpnPath( s1, s2, INT_MAX );
 }
 
 /*
@@ -1349,11 +1286,6 @@ idStr::IcmpnPath
 */
 int idStr::IcmpnPath( const char *s1, const char *s2, int n ) {
 	int c1, c2, d;
-
-#if 0
-//#if !defined( _WIN32 )
-	idLib::common->Printf( "WARNING: IcmpPath used on a case-sensitive filesystem?\n" );
-#endif
 
 	assert( n >= 0 );
 
@@ -1606,13 +1538,18 @@ int vsprintf( idStr &string, const char *fmt, va_list argptr ) {
 va
 
 does a varargs printf into a temp buffer
-NOTE: not thread safe
+Code Modification - Thread Safe Strings: the buffers belong to the calling thread, so the text is gone when that
+thread ends or calls va() four more times
 ============
 */
 char *va( const char *fmt, ... ) {
 	va_list argptr;
-	static int index = 0;
-	static char string[4][16384];	// in case called by nested functions
+	// Code Modification - Thread Safe Strings: the render thread names things while the game runs. With shared buffers
+	// its text landed in a number the game was just storing in an idDict, whose string pool could then not find that
+	// string again and deleted one that isn't there.
+	static thread_local int index = 0;
+	static thread_local char string[4][16384];	// in case called by nested functions
+	// End of Code Modification - Thread Safe Strings
 	char *buf;
 
 	buf = string[index];
@@ -1915,13 +1852,10 @@ char * D3_UTF8toISO8859_1( const char *utf8str, char *isobuf, int isobufLen, cha
 			// so just validate and skip the input bytes
 			if (*str == 0xe0 && (str[1] < 0xa0 || str[1] > 0xbf)) return NULL;
 			if (*str == 0xed && str[1] > 0x9f) return NULL; // str[1] < 0x80 is checked below
-			//c = (*str++ & 0x0f) << 12;
 			++str;
 			if ((*str & 0xc0) != 0x80) return NULL;
-			//c += (*str++ & 0x3f) << 6;
 			++str;
 			if ((*str & 0xc0) != 0x80) return NULL;
-			//buffer[i++] = c + (*str++ & 0x3f);
 			++str;
 			if ( invalidChar != 0 )
 				buffer[i++] = invalidChar;

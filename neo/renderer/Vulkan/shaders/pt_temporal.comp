@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: denoiser, temporal accumulation. The diffuse illumination
+// denoiser, temporal accumulation. The diffuse illumination
 // and the specular radiance of the path tracer are blended with last frame's filtered result reprojected
 // by the motion vectors (bilinear, each tap checked for the same surface), with a per pixel history
 // length: 1 / length of the new frame up to pt.denoise2.x frames, never less than pt.denoise.x (diffuse)
@@ -45,7 +47,7 @@ void main() {
 	}
 	vec3 d = texelFetch( noisyDiffuse, pixel, 0 ).rgb;
 	vec3 s = texelFetch( noisySpecular, pixel, 0 ).rgb;
-	float ld = Luma( d ), ls = Luma( s );
+	float ld = Luminance( d ), ls = Luminance( s );
 
 	// reprojection: bilinear over the four last frame pixels around the position, same surface only
 	vec3 hd = vec3( 0.0 ), hs = vec3( 0.0 );
@@ -71,6 +73,30 @@ void main() {
 			hm += texelFetch( histMoments, q, 0 ) * w;
 			hl += texelFetch( histLength, q, 0 ).r * w;
 			weightSum += w;
+		}
+		// the camera's sub pixel jitter moves the edges of fences and grates by a pixel
+		// every frame, so their last result is often one pixel further out. Only pixels that found
+		// nothing pay for the search.
+		if ( weightSum <= 0.01 ) {
+			ivec2 nearest = ivec2( floor( prevPos + 0.5 ) );
+			hd = hs = vec3( 0.0 );
+			hm = vec4( 0.0 );
+			hl = weightSum = 0.0;
+			for ( int i = 0; i < 9; i++ ) {
+				ivec2 q = nearest + ivec2( i % 3, i / 3 ) - 1;
+				if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
+					continue;
+				}
+				vec4 pg = texelFetch( prevGuide, q, 0 );
+				if ( pg.z <= 0.0 || abs( pg.z - g.w ) > 0.1 * g.w || dot( OctDecode( pg.xy ), g.n ) < 0.9 ) {
+					continue;
+				}
+				hd += texelFetch( histDiffuse, q, 0 ).rgb;
+				hs += texelFetch( histSpecular, q, 0 ).rgb;
+				hm += texelFetch( histMoments, q, 0 );
+				hl += texelFetch( histLength, q, 0 ).r;
+				weightSum += 1.0;
+			}
 		}
 	}
 	bool valid = weightSum > 0.01;
@@ -102,8 +128,8 @@ void main() {
 				if ( gq.w <= 0.0 || abs( gq.w - g.w ) > 0.1 * g.w ) {
 					continue;
 				}
-				float a = Luma( texelFetch( noisyDiffuse, q, 0 ).rgb );
-				float b = Luma( texelFetch( noisySpecular, q, 0 ).rgb );
+				float a = Luminance( texelFetch( noisyDiffuse, q, 0 ).rgb );
+				float b = Luminance( texelFetch( noisySpecular, q, 0 ).rgb );
 				m += vec4( a, a * a, b, b * b );
 				n += 1.0;
 			}
@@ -116,4 +142,3 @@ void main() {
 	imageStore( outMoments, pixel, moments );
 	imageStore( outLength, pixel, vec4( len ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 10

@@ -38,7 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 	Interaction between entityDef surfaces and a lightDef.
 
-	Interactions with no lightTris and no shadowTris are still
+	Interactions with no lightTris are still
 	valid, because they show that a given entityDef / lightDef
 	do not interact, even though they share one or more areas.
 
@@ -70,16 +70,11 @@ typedef struct {
 	// lightTris has been deferred, and must be done if ambientTris is visible
 	srfTriangles_t *		lightTris;
 
-	// shadow volume triangle surface
-	srfTriangles_t *		shadowTris;
-
 	// so we can check ambientViewCount before adding lightTris, and get
-	// at the shared vertex and possibly shadowVertex caches
+	// at the shared vertex cache
 	srfTriangles_t *		ambientTris;
 
 	const idMaterial *		shader;
-
-	int						expCulled;			// only for the experimental shadow buffer renderer
 
 	srfCullInfo_t			cullInfo;
 } surfaceInteraction_t;
@@ -93,6 +88,8 @@ typedef struct areaNumRef_s {
 
 class idRenderEntityLocal;
 class idRenderLightLocal;
+
+struct activeSurfs_t;	// Code Modification - View Jobs
 
 class idInteraction {
 public:
@@ -113,6 +110,7 @@ public:
 	idInteraction *			lightPrev;
 	idInteraction *			entityNext;				// for entityDef chains
 	idInteraction *			entityPrev;
+	idInteraction *			tableNext;				// Code Modification - Growing Interaction Table: in the same slot of the world's table
 
 public:
 							idInteraction( void );
@@ -147,8 +145,9 @@ public:
 	int						MemoryUsed( void );
 
 	// makes sure all necessary light surfaces and shadow surfaces are created, and
-	// calls R_LinkLightSurf() for each one
-	void					AddActiveInteraction( void );
+	// adds each one to the list for R_LinkActiveSurfs()
+	// Code Modification - View Jobs: false = nothing was added, this one has to be made or changed by the main thread
+	bool					AddActiveInteraction( activeSurfs_t &active, bool onWorker );
 
 private:
 	enum {
@@ -168,6 +167,11 @@ private:
 
 	// unlink from entity and light lists
 	void					Unlink( void );
+
+	// Code Modification - View Jobs
+	srfTriangles_t *		FindLightTris( surfaceInteraction_t *sint, bool onWorker, bool &failed );
+	static void				TakeBack( activeSurfs_t &active, int firstSurf );
+	// End of Code Modification - View Jobs
 
 	// try to determine if the entire interaction, including shadows, is guaranteed
 	// to be outside the view frustum

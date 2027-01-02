@@ -63,6 +63,10 @@ else
 // DG: functions used for improved frame timing - I put them here so they don't end up in the SDK
 extern void Com_UpdateFrameTime();
 extern void Com_WaitForNextTicStart();
+// Code Modification - Uncapped Frame Rate
+extern float Com_TicFraction( int tic );
+extern bool Com_UncappedFrames();	// frames are drawn between the tics right now (Session.cpp)
+// End of Code Modification - Uncapped Frame Rate
 
 
 typedef struct {
@@ -91,9 +95,9 @@ typedef enum {
 	TD_YES_THEN_QUIT
 } timeDemo_t;
 
-const int USERCMD_PER_DEMO_FRAME	= 2;
+const int USERCMD_PER_DEMO_FRAME	= 2;		// at 60 steps a second
 const int CONNECT_TRANSMIT_TIME		= 1000;
-const int MAX_LOGGED_USERCMDS		= 60*60*60;	// one hour of single player, 15 minutes of four player
+const int MAX_LOGGED_USERCMDS		= 60*60*120;	// one hour of single player, 15 minutes of four player	// Code Modification - Game Steps: was 60*60*60
 
 class idSessionLocal : public idSession {
 public:
@@ -182,6 +186,8 @@ public:
 	static idCVar		com_showTics;
 	static idCVar		com_minTics;
 	static idCVar		com_fixedTic;
+	bool				IsPlayingSinglePlayer( bool allowFixedTic = false ) const;	// Code Modification - Uncapped Frame Rate
+	bool				IsLoadingMap() const { return insideExecuteMapChange; }	// Code Modification - Benchmark
 	static idCVar		com_showDemo;
 	static idCVar		com_skipGameDraw;
 	static idCVar		com_aviDemoWidth;
@@ -203,6 +209,11 @@ public:
 	bool				insideExecuteMapChange;	// draw loading screen and update
 												// screen on prints
 	int					bytesNeededForMapLoad;	//
+	// Code Modification - Loading Bar
+	double				bytesLoaded;			// since the level load began, can pass the 2 GB of GetReadCount()
+	int					lastReadCount;			// GetReadCount() when bytesLoaded was brought up to date
+	double				bytesLoadedLastTime;	// what this level took on its last load, 0 = not known yet
+	// End of Code Modification - Loading Bar
 
 	// we don't want to redraw the loading screen for every single
 	// console print that happens
@@ -217,6 +228,7 @@ public:
 	int					numClients;				// from serverInfo
 
 	int					logIndex;
+	int					loggedGameHz;		// Code Modification - Game Steps: com_gameHz of loggedUsercmds
 	logCmd_t			loggedUsercmds[MAX_LOGGED_USERCMDS];
 	int					statIndex;
 	logStats_t			loggedStats[MAX_LOGGED_STATS];
@@ -312,7 +324,6 @@ public:
 	void				AdvanceRenderDemo( bool singleFrameOnly );
 	void				RunGameTic();
 
-	void				FinishCmdLoad();
 	void				LoadLoadingGui(const char *mapName);
 
 	void				DemoShot( const char *name );
@@ -321,6 +332,11 @@ public:
 
 	int					GetBytesNeededForMapLoad( const char *mapName );
 	void				SetBytesNeededForMapLoad( const char *mapName, int bytesNeeded );
+	// Code Modification - Loading Bar
+	void				BeginLoadingBar( const char *mapName );
+	void				RememberLoadSize( const char *mapName );
+	float				LoadingBarFraction( void );
+	// End of Code Modification - Loading Bar
 
 	void				ExecuteMapChange( bool noFadeWipe = false );
 	void				UnloadMap();
@@ -341,7 +357,6 @@ public:
 	bool				HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd );
 	void				HandleInGameCommands( const char *menuCommand );
 	void				HandleMainMenuCommands( const char *menuCommand );
-	void				HandleChatMenuCommands( const char *menuCommand );
 	void				HandleIntroMenuCommands( const char *menuCommand );
 	void				HandleRestartMenuCommands( const char *menuCommand );
 	void				HandleMsgCommands( const char *menuCommand );

@@ -1,16 +1,22 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: ReSTIR direct lighting, candidates and temporal reuse. Each
-// pixel draws pt.params.w lights from the world light grid cell of its surface (uniformly, source pdf 1 /
+// ReSTIR direct lighting, candidates and temporal reuse. Each
+// traced pixel (a cell of the grid in pt_common.glsl) draws pt.params.w lights from the world light grid cell of its surface (uniformly, source pdf 1 /
 // lights in the cell) and keeps one by weighted reservoir sampling with the unshadowed contribution's
 // luminance as target. Then the reservoir of the same surface last frame (motion vector, normal and depth
 // checked, the light recognised by its key since the light list is rebuilt every frame) is merged, its
-// sample count capped so old samples fade. No shadow ray here: visibility is traced once, at shading.
+// sample count capped so old samples fade, and to the age of a light that just came on. No shadow ray here: visibility is traced once, at shading.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
+#include "wet_surface.glsl"
+#include "hair_surface.glsl"
+#include "eye_surface.glsl"
+#include "shine_surface.glsl"
 
 #define NUM_SAMPLERS 36
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
@@ -28,20 +34,37 @@ layout( set = 0, binding = 18 ) uniform texture2D motion;		// uv now - uv last f
 layout( set = 0, binding = 23 ) uniform texture2D prevGuide;	// last frame: octahedral normal, view distance
 layout( std430, set = 0, binding = 24 ) readonly buffer PrevReservoirs { Reservoir prevReservoirs[]; };
 layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
-layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance, roughness
 
-// last frame's surface at a pixel is the same surface: close view distance and normal
+#include "pt_dual_motion.glsl"
+
+/*
+====================
+SameSurface
+
+	Last frame's surface at a pixel is the same surface: close view distance and normal
+====================
+*/
 bool SameSurface( vec4 g, PTSurface s ) {
 	return g.z > 0.0 && abs( g.z - s.w ) < 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) > 0.9;
 }
 
 void main() {
-	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 cell = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 size = ivec2( lc.renderSize.xy );
-	if ( any( greaterThanEqual( pixel, size ) ) ) {
+	if ( any( greaterThanEqual( cell, GridSize() ) ) ) {
 		return;
 	}
-	uint index = uint( pixel.y ) * uint( size.x ) + uint( pixel.x );
+	ivec2 pixel = GridPixel( cell );
+	uint index = GridIndex( cell );
+	// the denoisers want the guide of every pixel, also of those that aren't traced this frame
+	int scale = int( pt.grid.x );
+	for ( int i = 0; i < scale * scale; i++ ) {
+		ivec2 p = cell * scale + ivec2( i % scale, i / scale );
+		if ( all( lessThan( p, size ) ) ) {
+			imageStore( guide, p, SurfaceGuide( p ) );
+		}
+	}
 	Reservoir r;
 	r.light = PT_NO_LIGHT;
 	r.W = 0.0;
@@ -49,11 +72,9 @@ void main() {
 	r.key = 0u;
 	if ( !HasSurface( pixel ) ) {
 		outReservoirs[index] = r;
-		imageStore( guide, pixel, vec4( 0.0 ) );
 		return;
 	}
 	PTSurface s = LoadSurface( pixel );
-	imageStore( guide, pixel, vec4( OctEncode( s.n ), s.w, 0.0 ) );
 	if ( s.unlit ) {
 		outReservoirs[index] = r;
 		return;
@@ -77,14 +98,44 @@ void main() {
 		r.M = float( candidates );
 	}
 
+	// A light that came on a few frames ago is in none of the older samples, so a history that counts for
+	// pt.params2.y frames would leave it a small share of its strength: a flickering lamp never got bright.
+	// Where such a light reaches this surface with a share that shows, the history is no older than the light.
+	uint youngest = LIGHT_AGE_SETTLED;
+	if ( ( pt.params.z & PT_NEW_LIGHTS ) != 0u ) {
+		float shows = 0.02 * weightSum / max( r.M, 1.0 );	// of what the candidates say all lights give here
+		for ( uint i = 0u; i < count; i++ ) {
+			uint li = lightGrid[base + 1u + i];
+			uint age = ( lights[li].flags >> LIGHT_AGE_SHIFT ) & 255u;
+			if ( age < youngest && TargetOf( lights[li], s ) > shows ) {
+				youngest = age;
+			}
+		}
+	}
+
+	// A reservoir stands for the light of all lamps that reach its surface: a weak lamp that was picked next to a strong
+	// one got a large W for it. When the strong one goes out its own reservoirs end, those of the weak one remained, and
+	// the whole room was too bright until they were forgotten. So all of them start again there.
+	if ( ( pt.params.z & PT_LOST_LIGHTS ) != 0u && all( greaterThanEqual( s.p, pt.lostMins.xyz ) ) && all( lessThanEqual( s.p, pt.lostMaxs.xyz ) ) ) {
+		youngest = 0u;
+	}
+
 	// temporal reuse
 	if ( ( pt.params.z & ( PT_HISTORY | PT_TEMPORAL ) ) == ( PT_HISTORY | PT_TEMPORAL ) ) {
 		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
 		ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
-		if ( all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, prev, 0 ), s ) ) {
-			Reservoir pr = prevReservoirs[uint( prev.y ) * uint( size.x ) + uint( prev.x )];
+		ivec2 prevCell = PrevGridCell( prev );
+		bool same = all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, PrevGridPixel( prevCell ), 0 ), s );
+		// a surface that has just come into view takes the reservoir of the strip beside it
+		if ( !same && ( pt.params.z & PT_DUAL ) != 0u && DualPrevUv( pixel, s.w, uv ) ) {
+			prev = ivec2( floor( uv * lc.renderSize.xy ) );
+			prevCell = PrevGridCell( prev );
+			same = all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, PrevGridPixel( prevCell ), 0 ), s );
+		}
+		if ( same ) {
+			Reservoir pr = prevReservoirs[GridIndex( prevCell )];
 			if ( pr.light != PT_NO_LIGHT && pr.light < lc.counts.x && LightKey( lights[pr.light] ) == pr.key ) {
-				float m = min( pr.M, pt.params2.y * max( r.M, 1.0 ) );
+				float m = min( pr.M, min( pt.params2.y, float( youngest ) ) * max( r.M, 1.0 ) );
 				float t = TargetOf( lights[pr.light], s );
 				if ( ReservoirAdd( weightSum, t * pr.W * m, state ) ) {
 					r.light = pr.light;
@@ -102,4 +153,3 @@ void main() {
 	r.key = r.light != PT_NO_LIGHT ? LightKey( lights[r.light] ) : 0u;
 	outReservoirs[index] = r;
 }
-// End of Code Modification - Vulkan Renderer Stage 10

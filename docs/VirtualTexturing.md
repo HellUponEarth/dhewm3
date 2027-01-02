@@ -1,3 +1,4 @@
+<!-- Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt SPDX-License-Identifier: GPL-3.0-or-later -->
 # Virtual texturing ("MegaTexture")
 
 > **Vulkan renderer (stage 12):** the Vulkan material pass samples the page cache and writes the page
@@ -116,7 +117,6 @@ With `r_virtualTexture 1` and a virtual texture in view:
 | `vt_lodBias` | 0 | mip bias of sampling and page requests |
 | `vt_trilinear` | 1 | blend between two mip levels |
 | `vt_freeze` | 0 | (cheat) stop loading / evicting pages |
-| `vt_showCache` | 0 | (cheat) draw a cache layer on screen: 1 diffuse, 2 normal, 3 specular, 4 ORM |
 | `vt_showLevels` | 0 | (cheat) tint surfaces by the mip level they sample |
 
 Commands: `vt_build`, `vt_buildTest`, `vt_info` (cache statistics), `vt_purge` (unload all virtual

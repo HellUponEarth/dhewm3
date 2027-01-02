@@ -1,28 +1,16 @@
 /*
 ===========================================================================
 
-Doom 3 GPL Source Code
-Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI), with a fix by HellUponEarth.
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // OpenGL texture objects on top of NVRHI, so the image loading code (idImage, fonts, cinematics, ImGui)
 // works unchanged while the new renderer is built beside the old one. Every texture gets a slot in the
 // bindless texture table that all shaders index.
@@ -39,11 +27,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
+#include <vector>
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_local.h"
-#include "renderer/Vulkan/vk_bcencode.h"	// Code Modification - Vulkan Texture Compression
+#include "renderer/Vulkan/vk_bcencode.h"
 
 #ifndef GL_BGRA_EXT
 #define GL_BGRA_EXT							0x80E1
@@ -108,6 +97,8 @@ typedef struct {
 	uint32_t				definedLevels;	// bit per level that received data
 	bool					renderTarget;	// created as render target (copies from the screen)
 	bool					wantRenderTarget;// sticky: a copy from the screen went into it once
+	bool					untouched;		// new: only the copy queue has worked on it, if anyone
+	bool					copied;			// the copy queue has written to it
 
 	int						slot;			// bindless slot, -1 = none
 	bool					descDirty;		// the slot's descriptor must be (re)written before use
@@ -115,6 +106,7 @@ typedef struct {
 
 	GLint					minFilter, magFilter, wrapS, wrapT;
 	float					anisotropy;
+	float					average[4];		// mean colour of the picture, all 0 = not known
 } vkTexObj_t;
 
 typedef struct {
@@ -126,6 +118,13 @@ static idList<vkTexObj_t *>	vkTextures;		// indexed by GL name, 0 is unused
 static idList<int>			vkFreeNames;
 static idList<int>			vkFreeSlots;
 static idList<vkPendingSlot_t> vkPendingSlots;
+// textures that were replaced or deleted, until no frame reads them
+typedef struct {
+	nvrhi::TextureHandle	tex;
+	uint64_t				serial;			// let go once this frame finished
+} vkPendingTexture_t;
+static std::vector<vkPendingTexture_t>	vkPendingTextures;
+static std::vector<nvrhi::ITexture *> vkSlotTextures;	// bindless slot -> what it shows
 static int					vkNextSlot;
 static int					vkTableCapacity;
 
@@ -142,6 +141,11 @@ static int					vkUnpackAlignment = 4;
 static int					vkUnpackRowLength = 0;		// GL_UNPACK_ROW_LENGTH (ImGui's atlas updates)
 static int					vkPackAlignment = 4;
 
+/*
+====================
+VK_TargetKind
+====================
+*/
 static int VK_TargetKind( GLenum target ) {
 	if ( target == GL_TEXTURE_CUBE_MAP_EXT || ( target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z_EXT ) ) {
 		return 1;
@@ -152,6 +156,11 @@ static int VK_TargetKind( GLenum target ) {
 	return 0;
 }
 
+/*
+====================
+VK_CubeFace
+====================
+*/
 static int VK_CubeFace( GLenum target ) {
 	if ( target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z_EXT ) {
 		return target - GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT;
@@ -159,6 +168,11 @@ static int VK_CubeFace( GLenum target ) {
 	return 0;
 }
 
+/*
+====================
+VK_BoundTexture
+====================
+*/
 static vkTexObj_t *VK_BoundTexture( GLenum target ) {
 	GLuint name = vkBound[vkActiveUnit][VK_TargetKind( target )];
 	if ( name == 0 || name >= (GLuint)vkTextures.Num() || !vkTextures[name] ) {
@@ -167,26 +181,36 @@ static vkTexObj_t *VK_BoundTexture( GLenum target ) {
 	return vkTextures[name];
 }
 
+/*
+====================
+VK_AllocSlot
+====================
+*/
 static int VK_AllocSlot( void ) {
 	if ( vkFreeSlots.Num() ) {
-		int slot = vkFreeSlots[vkFreeSlots.Num() - 1];
+		const int slot = vkFreeSlots[vkFreeSlots.Num() - 1];
 		vkFreeSlots.RemoveIndex( vkFreeSlots.Num() - 1 );
 		return slot;
 	}
-	int slot = vkNextSlot++;
+	const int slot = vkNextSlot++;
 	if ( slot >= vkTableCapacity ) {
-		// Code Modification - Vulkan Renderer Validation Fix: the table can't grow past the layout's capacity
+		// the table can't grow past the layout's capacity
 		if ( vkTableCapacity >= vkr.maxBindlessTextures ) {
 			common->FatalError( "Vulkan renderer: more than %i textures loaded", vkr.maxBindlessTextures );
 		}
 		vkTableCapacity = Min( vkTableCapacity * 2, vkr.maxBindlessTextures );
-		// End of Code Modification - Vulkan Renderer Validation Fix
 		vkr.device->resizeDescriptorTable( vkBindlessTable, vkTableCapacity, true );
 	}
 	return slot;
 }
 
-// the descriptor may still be read by frames in flight
+/*
+====================
+VK_ReleaseSlot
+
+	The descriptor may still be read by frames in flight
+====================
+*/
 static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
 	if ( slot < 0 ) {
 		return;
@@ -201,7 +225,44 @@ static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
 	vkPendingSlots.Append( p );
 }
 
+/*
+====================
+VK_ReleaseTexture
+
+	Shaders reach these textures through the bindless table, and NVRHI does not know
+	which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in
+	flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with
+	the placeholder of "textures/dynamic/camera1", then the capture of that view gives the image its real size. The graphics
+	card then read unmapped memory and the device was lost. Costs the memory of a replaced texture for up to
+	VK_MAX_FRAMES frames more.
+====================
+*/
+static void VK_ReleaseTexture( nvrhi::TextureHandle &tex, uint64_t usedSerial ) {
+	if ( tex && usedSerial > vkr.completedSerial ) {
+		vkPendingTexture_t p;
+		p.tex = tex;
+		p.serial = usedSerial;
+		vkPendingTextures.push_back( p );
+	}
+	tex = nullptr;
+}
+
+/*
+====================
+VK_GLEmu_FrameFinished
+====================
+*/
 void VK_GLEmu_FrameFinished( uint64_t completedSerial ) {
+	size_t kept = 0;
+	for ( size_t i = 0; i < vkPendingTextures.size(); i++ ) {
+		if ( vkPendingTextures[i].serial > completedSerial ) {
+			if ( kept != i ) {
+				vkPendingTextures[kept] = vkPendingTextures[i];
+			}
+			kept++;
+		}
+	}
+	vkPendingTextures.resize( kept );
 	for ( int i = 0; i < vkPendingSlots.Num(); i++ ) {
 		if ( vkPendingSlots[i].serial <= completedSerial ) {
 			vkFreeSlots.Append( vkPendingSlots[i].slot );
@@ -211,6 +272,11 @@ void VK_GLEmu_FrameFinished( uint64_t completedSerial ) {
 	}
 }
 
+/*
+====================
+VK_MipCount
+====================
+*/
 static int VK_MipCount( int w, int h, int d ) {
 	int m = Max( w, Max( h, d ) );
 	int levels = 1;
@@ -227,6 +293,11 @@ typedef struct {
 	int						blockBytes;		// 0 = uncompressed RGBA8
 } vkFormatInfo_t;
 
+/*
+====================
+VK_FormatForInternal
+====================
+*/
 static vkFormatInfo_t VK_FormatForInternal( GLint internalFormat ) {
 	using nvrhi::ComponentSwizzle;
 	vkFormatInfo_t f;
@@ -280,15 +351,26 @@ static vkFormatInfo_t VK_FormatForInternal( GLint internalFormat ) {
 	return f;
 }
 
+/*
+====================
+VK_TargetToDimension
+====================
+*/
 static int VK_TargetToDimension( GLenum target ) {
 	return VK_TargetKind( target );
 }
 
-// (re)creates the texture of a texture object; data written before is lost
+/*
+====================
+VK_DefineTexture
+
+	(re)creates the texture of a texture object; data written before is lost
+====================
+*/
 static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo_t &fmt, int w, int h, int d, int level ) {
-	int kind = VK_TargetToDimension( target );
+	const int kind = VK_TargetToDimension( target );
 	// size of level 0 from the level that is specified
-	int w0 = Max( w << level, 1 ), h0 = Max( h << level, 1 ), d0 = ( kind == 2 ) ? Max( d << level, 1 ) : 1;
+	const int w0 = Max( w << level, 1 ), h0 = Max( h << level, 1 ), d0 = ( kind == 2 ) ? Max( d << level, 1 ) : 1;
 	GLenum objTarget = kind == 1 ? GL_TEXTURE_CUBE_MAP_EXT : ( kind == 2 ? GL_TEXTURE_3D : GL_TEXTURE_2D );
 
 	if ( obj->tex && obj->target == objTarget && obj->format == fmt.format && obj->mapping == fmt.mapping
@@ -324,7 +406,8 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 		common->Warning( "Vulkan: couldn't create a %d x %d texture", w0, h0 );
 		return false;
 	}
-	obj->tex = tex;		// the old texture stays alive until the command lists that use it finished
+	VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );
+	obj->tex = tex;
 	obj->target = objTarget;
 	obj->format = fmt.format;
 	obj->mapping = fmt.mapping;
@@ -334,22 +417,47 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 	obj->levels = desc.mipLevels;
 	obj->definedLevels = 0;
 	obj->renderTarget = desc.isRenderTarget;
+	obj->untouched = vkr.copyQueue && !desc.isRenderTarget;
+	obj->copied = false;
 	obj->descDirty = true;
 	return true;
 }
 
-// Code Modification - Texture Streaming: the slot the material pass's MIP feedback is indexed by
-// (ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
+/*
+====================
+VK_GLEmu_TextureSlot
+
+	The slot the material pass's MIP feedback is indexed by
+	(ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
+====================
+*/
 int VK_GLEmu_TextureSlot( unsigned int texnum ) {
 	if ( texnum == 0 || texnum >= (unsigned int)vkTextures.Num() || !vkTextures[texnum] ) {
 		return -1;
 	}
 	return vkTextures[texnum]->slot;
 }
-// End of Code Modification - Texture Streaming
 
+/*
+====================
+VK_GLEmu_AverageColor
+====================
+*/
+void VK_GLEmu_AverageColor( unsigned int texnum, float color[4] ) {
+	const vkTexObj_t *obj = texnum > 0 && texnum < (unsigned int)vkTextures.Num() ? vkTextures[texnum] : NULL;
+	const bool known = obj && ( obj->average[0] != 0.0f || obj->average[1] != 0.0f || obj->average[2] != 0.0f || obj->average[3] != 0.0f );
+	for ( int c = 0; c < 4; c++ ) {
+		color[c] = known ? obj->average[c] : ( c == 3 ? 1.0f : 0.5f );
+	}
+}
+
+/*
+====================
+VK_HalfToFloat
+====================
+*/
 static float VK_HalfToFloat( unsigned short h ) {
-	int sign = ( h >> 15 ) & 1, exponent = ( h >> 10 ) & 31, mantissa = h & 1023;
+	const int sign = ( h >> 15 ) & 1, exponent = ( h >> 10 ) & 31, mantissa = h & 1023;
 	float v;
 	if ( exponent == 0 ) {
 		v = mantissa / 16777216.0f;							// subnormal: mantissa * 2^-24
@@ -361,13 +469,24 @@ static float VK_HalfToFloat( unsigned short h ) {
 	return sign ? -v : v;
 }
 
+/*
+====================
+VK_AlignUp
+====================
+*/
 static int VK_AlignUp( int v, int a ) {
 	return ( v + a - 1 ) & ~( a - 1 );
 }
 
-// converts client pixels of glTexImage / glTexSubImage to tightly packed RGBA8
+/*
+====================
+VK_ConvertPixels
+
+	Converts client pixels of glTexImage / glTexSubImage to tightly packed RGBA8
+====================
+*/
 static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d, GLenum format, GLenum type ) {
-	int count = w * h * d;
+	const int count = w * h * d;
 	if ( !pixels ) {
 		memset( out, 0, count * 4 );
 		return;
@@ -387,10 +506,17 @@ static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d
 	} else if ( type == GL_HALF_FLOAT || type == GL_UNSIGNED_SHORT ) {
 		compBytes = 2;
 	}
-	int rowPixels = vkUnpackRowLength > 0 ? vkUnpackRowLength : w;
-	int rowBytes = VK_AlignUp( rowPixels * comps * compBytes, vkUnpackAlignment );
+	const int rowPixels = vkUnpackRowLength > 0 ? vkUnpackRowLength : w;
+	const int rowBytes = VK_AlignUp( rowPixels * comps * compBytes, vkUnpackAlignment );
 
 	const byte *src = (const byte *)pixels;
+	if ( format == GL_RGBA && compBytes == 1 ) {
+		// most pictures, and every frame of a video, are in the right order already
+		for ( int y = 0; y < h * d; y++ ) {
+			memcpy( out + (size_t)y * w * 4, src + (size_t)y * rowBytes, (size_t)w * 4 );
+		}
+		return;
+	}
 	for ( int z = 0; z < d; z++ ) {
 		for ( int y = 0; y < h; y++ ) {
 			const byte *row = src + ( z * h + y ) * rowBytes;
@@ -436,13 +562,34 @@ static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d
 	}
 }
 
-// writes tightly packed data (RGBA8 or BC blocks) into a region of one subresource
+/*
+====================
+VK_LeaveCopyQueue
+
+	Before the graphics queue writes to a texture. NVRHI counts one without a submitted write as empty, and what the copy
+	queue has still to write would be thrown away.
+====================
+*/
+static void VK_LeaveCopyQueue( vkTexObj_t *obj ) {
+	if ( obj->copied ) {
+		VK_ExecuteCopies();
+		obj->copied = false;
+	}
+	obj->untouched = false;
+}
+
+/*
+====================
+VK_WriteRegion
+
+	Writes tightly packed data (RGBA8 or BC blocks) into a region of one subresource
+====================
+*/
 static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, int z, int w, int h, int d,
 							const byte *data, int blockBytes ) {
-	nvrhi::ICommandList *cmd = VK_UploadList();
-	int lw = Max( obj->width >> level, 1 );
-	int lh = Max( obj->height >> level, 1 );
-	int ld = Max( obj->depth >> level, 1 );
+	const int lw = Max( obj->width >> level, 1 );
+	const int lh = Max( obj->height >> level, 1 );
+	const int ld = Max( obj->depth >> level, 1 );
 	size_t rowPitch, depthPitch;
 	if ( blockBytes ) {
 		rowPitch = ( ( w + 3 ) / 4 ) * blockBytes;
@@ -452,7 +599,16 @@ static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, 
 		depthPitch = rowPitch * h;
 	}
 
-	if ( x == 0 && y == 0 && z == 0 && w == lw && h == lh && d == ld ) {
+	const bool whole = x == 0 && y == 0 && z == 0 && w == lw && h == lh && d == ld;
+	// a copy queue may only be able to write whole levels
+	const bool byCopyQueue = whole && obj->untouched;
+	if ( byCopyQueue ) {
+		obj->copied = true;
+	} else {
+		VK_LeaveCopyQueue( obj );
+	}
+	nvrhi::ICommandList *cmd = byCopyQueue ? VK_CopyList() : VK_UploadList();
+	if ( whole ) {
 		cmd->writeTexture( obj->tex, face, level, data, rowPitch, depthPitch );
 	} else {
 		// NVRHI writes whole subresources: stage the region in a temporary texture and copy it over
@@ -482,6 +638,11 @@ static void VK_WriteRegion( vkTexObj_t *obj, int face, int level, int x, int y, 
 	VK_NoteUpload( depthPitch * d );
 }
 
+/*
+====================
+VK_UpdateDescriptor
+====================
+*/
 static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 	if ( !obj->descDirty || !obj->tex ) {
 		return;
@@ -498,12 +659,32 @@ static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 		levels++;
 	}
 	levels = Max( levels, 1 );
-	nvrhi::TextureSubresourceSet subs( 0, levels, 0, nvrhi::TextureSubresourceSet::AllArraySlices );
+	const nvrhi::TextureSubresourceSet subs( 0, levels, 0, nvrhi::TextureSubresourceSet::AllArraySlices );
 	vkr.device->writeDescriptorTable( vkBindlessTable, nvrhi::BindingSetItem::Texture_SRV( obj->slot, obj->tex,
 		nvrhi::Format::UNKNOWN, subs ) );
 	obj->descDirty = false;
+	if ( obj->slot >= (int)vkSlotTextures.size() ) {
+		vkSlotTextures.resize( obj->slot + 1, NULL );
+	}
+	vkSlotTextures[obj->slot] = obj->tex;
 }
 
+/*
+====================
+VK_GLEmu_SlotTexture
+
+	Valid for a slot VK_GetTexture() returned in this frame
+====================
+*/
+nvrhi::ITexture *VK_GLEmu_SlotTexture( int slot ) {
+	return slot >= 0 && slot < (int)vkSlotTextures.size() ? vkSlotTextures[slot] : NULL;
+}
+
+/*
+====================
+VK_SamplerIndex
+====================
+*/
 static int VK_SamplerIndex( const vkTexObj_t *obj ) {
 	int filter;
 	switch ( obj->minFilter ) {
@@ -538,17 +719,23 @@ static int VK_SamplerIndex( const vkTexObj_t *obj ) {
 	return filter * VKR_NUM_WRAPS * VKR_NUM_WRAPS + wrap[0] * VKR_NUM_WRAPS + wrap[1];
 }
 
+/*
+====================
+VK_GetTexture
+====================
+*/
 vkTextureRef_t VK_GetTexture( unsigned int texnum ) {
 	vkTexObj_t *obj = NULL;
 	if ( texnum > 0 && texnum < (unsigned int)vkTextures.Num() ) {
 		obj = vkTextures[texnum];
 	}
 	if ( !obj || !obj->tex || !obj->definedLevels ) {
-		bool cube = obj && obj->target == GL_TEXTURE_CUBE_MAP_EXT;
+		const bool cube = obj && obj->target == GL_TEXTURE_CUBE_MAP_EXT;
 		return VK_WhiteTexture( cube );
 	}
 	VK_UpdateDescriptor( obj );
 	obj->slotUsedSerial = vkr.frameSerial;
+	obj->untouched = false;
 
 	vkTextureRef_t ref;
 	ref.slot = obj->slot;
@@ -558,6 +745,11 @@ vkTextureRef_t VK_GetTexture( unsigned int texnum ) {
 	return ref;
 }
 
+/*
+====================
+VK_WhiteTexture
+====================
+*/
 vkTextureRef_t VK_WhiteTexture( bool cube ) {
 	vkTexObj_t *obj = vkTextures[cube ? vkWhiteCube : vkWhite2D];
 	VK_UpdateDescriptor( obj );
@@ -570,13 +762,17 @@ vkTextureRef_t VK_WhiteTexture( bool cube ) {
 	return ref;
 }
 
-// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
 // the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
 static struct {
 	nvrhi::TextureHandle	texture;
 	int						slot;
 } vkExternal[VK_GLEMU_EXTERNAL_KEYS];
 
+/*
+====================
+VK_GLEmu_ResetExternal
+====================
+*/
 static void VK_GLEmu_ResetExternal( void ) {
 	for ( int i = 0; i < VK_GLEMU_EXTERNAL_KEYS; i++ ) {
 		vkExternal[i].texture = nullptr;
@@ -584,6 +780,11 @@ static void VK_GLEmu_ResetExternal( void ) {
 	}
 }
 
+/*
+====================
+VK_GLEmu_ExternalSlot
+====================
+*/
 int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 	if ( key < 0 || key >= VK_GLEMU_EXTERNAL_KEYS || !texture || !vkBindlessTable ) {
 		return -1;
@@ -592,6 +793,7 @@ int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 		// frames in flight may still read the old descriptor: it goes back to the pool when they finish
 		if ( vkExternal[key].slot >= 0 ) {
 			VK_ReleaseSlot( vkExternal[key].slot, vkr.frameSerial );
+			VK_ReleaseTexture( vkExternal[key].texture, vkr.frameSerial );
 		}
 		vkExternal[key].slot = VK_AllocSlot();
 		vkExternal[key].texture = texture;
@@ -599,16 +801,30 @@ int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 	}
 	return vkExternal[key].slot;
 }
-// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
+/*
+====================
+VK_BindlessLayout
+====================
+*/
 nvrhi::IBindingLayout *VK_BindlessLayout( void ) {
 	return vkBindlessLayout;
 }
 
+/*
+====================
+VK_BindlessTable
+====================
+*/
 nvrhi::IDescriptorTable *VK_BindlessTable( void ) {
 	return vkBindlessTable;
 }
 
+/*
+====================
+VK_Sampler
+====================
+*/
 nvrhi::ISampler *VK_Sampler( int index ) {
 	return vkSamplers[index];
 }
@@ -621,7 +837,12 @@ nvrhi::ISampler *VK_Sampler( int index ) {
 ================================================================================================
 */
 
-static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
+/*
+====================
+VKGL_GenTextures
+====================
+*/
+static void APIENTRY VKGL_GenTextures( GLsizei n, GLuint *textures ) {
 	for ( int i = 0; i < n; i++ ) {
 		int name;
 		if ( vkFreeNames.Num() ) {
@@ -641,6 +862,7 @@ static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
 		obj->levels = 0;
 		obj->definedLevels = 0;
 		obj->renderTarget = obj->wantRenderTarget = false;
+		obj->untouched = obj->copied = false;
 		obj->slot = -1;
 		obj->descDirty = true;
 		obj->slotUsedSerial = 0;
@@ -648,12 +870,20 @@ static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
 		obj->magFilter = GL_LINEAR;
 		obj->wrapS = obj->wrapT = GL_REPEAT;
 		obj->anisotropy = 1.0f;
+		// "not known" until the pixels arrive. BC7 and copied pictures never set it: what
+		// was in the memory (even NaN) became the light of a monitor, and whole rooms turned green, blue or white
+		memset( obj->average, 0, sizeof( obj->average ) );
 		vkTextures[name] = obj;
 		textures[i] = name;
 	}
 }
 
-static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
+/*
+====================
+VKGL_DeleteTextures
+====================
+*/
+static void APIENTRY VKGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 	for ( int i = 0; i < n; i++ ) {
 		GLuint name = textures[i];
 		if ( name == 0 || name >= (GLuint)vkTextures.Num() || !vkTextures[name] ) {
@@ -661,7 +891,8 @@ static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 		}
 		vkTexObj_t *obj = vkTextures[name];
 		VK_ReleaseSlot( obj->slot, obj->slotUsedSerial );
-		delete obj;		// NVRHI keeps the texture alive while command lists use it
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );
+		delete obj;
 		vkTextures[name] = NULL;
 		vkFreeNames.Append( name );
 		for ( int u = 0; u < 32; u++ ) {
@@ -674,19 +905,39 @@ static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 	}
 }
 
-static GLboolean APIENTRY vkGL_IsTexture( GLuint texture ) {
+/*
+====================
+VKGL_IsTexture
+====================
+*/
+static GLboolean APIENTRY VKGL_IsTexture( GLuint texture ) {
 	return ( texture > 0 && texture < (GLuint)vkTextures.Num() && vkTextures[texture] ) ? GL_TRUE : GL_FALSE;
 }
 
-static void APIENTRY vkGL_BindTexture( GLenum target, GLuint texture ) {
+/*
+====================
+VKGL_BindTexture
+====================
+*/
+static void APIENTRY VKGL_BindTexture( GLenum target, GLuint texture ) {
 	vkBound[vkActiveUnit][VK_TargetKind( target )] = texture;
 }
 
-static void APIENTRY vkGL_ActiveTexture( GLenum texture ) {
+/*
+====================
+VKGL_ActiveTexture
+====================
+*/
+static void APIENTRY VKGL_ActiveTexture( GLenum texture ) {
 	vkActiveUnit = idMath::ClampInt( 0, 31, (int)( texture - GL_TEXTURE0_ARB ) );
 }
 
-static void APIENTRY vkGL_PixelStorei( GLenum pname, GLint param ) {
+/*
+====================
+VKGL_PixelStorei
+====================
+*/
+static void APIENTRY VKGL_PixelStorei( GLenum pname, GLint param ) {
 	if ( pname == GL_UNPACK_ALIGNMENT ) {
 		vkUnpackAlignment = Max( param, 1 );
 	} else if ( pname == GL_PACK_ALIGNMENT ) {
@@ -696,7 +947,6 @@ static void APIENTRY vkGL_PixelStorei( GLenum pname, GLint param ) {
 	}
 }
 
-// Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////////////
 // OpenGL drivers block compressed an uncompressed glTexImage2D when the engine asked for a DXT internal
 // format (image_useCompression 1, the default); this emulation used to store those images as RGBA8, four to
 // eight times their size: with the remaster's upscaled textures that filled 11.5 GB of video memory. Now
@@ -720,25 +970,24 @@ static struct {
 	nvrhi::TextureHandle			dummyBC1, dummyBC3;	// the output that a dispatch doesn't write
 } vkCompress;
 
+/*
+====================
+VK_Compress_Init
+====================
+*/
 static void VK_Compress_Init( void ) {
 	vkCompress.ready = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "bc_compress.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader bc_compress.comp is missing, textures stay uncompressed" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "bc_compress.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompressPush_t ) ) );
 	vkCompress.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vkCompress.layout );
-	vkCompress.pipeline = cs && vkCompress.layout ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkCompress.pipeline = VK_CreateComputePipeline( cs, vkCompress.layout );
 	nvrhi::TextureDesc d;
 	d.width = d.height = 1;
 	d.isUAV = true;
@@ -756,6 +1005,11 @@ static void VK_Compress_Init( void ) {
 	}
 }
 
+/*
+====================
+VK_Compress_Shutdown
+====================
+*/
 static void VK_Compress_Shutdown( void ) {
 	vkCompress.ready = false;
 	vkCompress.pipeline = nullptr;
@@ -763,7 +1017,13 @@ static void VK_Compress_Shutdown( void ) {
 	vkCompress.dummyBC1 = vkCompress.dummyBC3 = nullptr;
 }
 
-// the format an uncompressed upload with this compressed internal format is encoded to
+/*
+====================
+VK_Compress_Format
+
+	The format an uncompressed upload with this compressed internal format is encoded to
+====================
+*/
 static bool VK_Compress_Format( GLint internalFormat, vkFormatInfo_t &fmt ) {
 	if ( !vkCompress.ready || !r_vkCompressTextures.GetBool() ) {
 		return false;
@@ -776,9 +1036,14 @@ static bool VK_Compress_Format( GLint internalFormat, vkFormatInfo_t &fmt ) {
 	return true;
 }
 
-// encodes one level of RGBA8 pixels into the compressed texture (face of a cube, or 0)
+/*
+====================
+VK_Compress_Write
+
+	Encodes one level of RGBA8 pixels into the compressed texture (face of a cube, or 0)
+====================
+*/
 static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int h, const byte *rgba ) {
-	nvrhi::ICommandList *cmd = VK_UploadList();
 	const bool bc3 = obj->format == nvrhi::Format::BC3_UNORM;
 	const int bw = ( w + 3 ) / 4, bh = ( h + 3 ) / 4;
 	// a level that ends in partial blocks (small mipmaps, odd sizes) can't take the GPU encoder's block copy:
@@ -823,6 +1088,8 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 		return false;
 	}
 
+	VK_LeaveCopyQueue( obj );
+	nvrhi::ICommandList *cmd = VK_UploadList();
 	cmd->writeTexture( source, 0, 0, rgba, (size_t)w * 4, (size_t)w * 4 * h );
 	nvrhi::ComputeState state;
 	state.pipeline = vkCompress.pipeline;
@@ -842,19 +1109,84 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 	VK_NoteUpload( (size_t)w * h * 4 );
 	return true;
 }
-// End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////
 
-// Code Modification - Image Load Profiling: times every upload for imageLoadStats
+/*
+====================
+VK_AverageOfPixels
+
+	What a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
+	hundred samples of the largest level, so it costs nothing worth measuring.
+====================
+*/
+static void VK_AverageOfPixels( vkTexObj_t *obj, const byte *rgba, int width, int height ) {
+	const int stepX = Max( 1, width / 16 ), stepY = Max( 1, height / 16 );
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0;
+	for ( int y = stepY / 2; y < height; y += stepY ) {
+		for ( int x = stepX / 2; x < width; x += stepX, count++ ) {
+			const byte *p = rgba + ( y * width + x ) * 4;
+			for ( int c = 0; c < 4; c++ ) {
+				sum[c] += p[c];
+			}
+		}
+	}
+	for ( int c = 0; c < 4 && count > 0; c++ ) {
+		obj->average[c] = sum[c] / ( 255.0f * count );
+	}
+}
+
+/*
+====================
+VK_AverageOfBlocks
+
+	BC1, BC2 and BC3: the middle of each block's end colours. BC7 stays "not known". BC2 (half of id's precompressed files) counts
+	its alpha as solid: its 16 values per block aren't worth reading for this.
+====================
+*/
+static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, int height, int blockBytes, bool endAlpha ) {
+	const int bw = ( width + 3 ) / 4, bh = ( height + 3 ) / 4;
+	const int stepX = Max( 1, bw / 16 ), stepY = Max( 1, bh / 16 );
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0;
+	for ( int y = stepY / 2; y < bh; y += stepY ) {
+		for ( int x = stepX / 2; x < bw; x += stepX, count++ ) {
+			const byte *block = data + ( y * bw + x ) * blockBytes;
+			const byte *colors = blockBytes == 16 ? block + 8 : block;
+			for ( int e = 0; e < 2; e++ ) {
+				const int c = colors[e * 2] | ( colors[e * 2 + 1] << 8 );
+				sum[0] += ( c >> 11 ) * ( 0.5f / 31.0f );
+				sum[1] += ( ( c >> 5 ) & 63 ) * ( 0.5f / 63.0f );
+				sum[2] += ( c & 31 ) * ( 0.5f / 31.0f );
+			}
+			sum[3] += endAlpha ? ( block[0] + block[1] ) * ( 0.5f / 255.0f ) : 1.0f;
+		}
+	}
+	for ( int c = 0; c < 4 && count > 0; c++ ) {
+		obj->average[c] = sum[c] / count;
+	}
+}
+
+// times every upload for imageLoadStats
 static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 							  GLenum format, GLenum type, const GLvoid *pixels );
+
+/*
+====================
+VK_TexImage
+====================
+*/
 static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 						 GLenum format, GLenum type, const GLvoid *pixels ) {
-	double start = Sys_MillisecondsPrecise();
+	const double start = Sys_MillisecondsPrecise();
 	VK_TexImageTimed( target, level, internalformat, width, height, depth, format, type, pixels );
 	imageLoadStats.uploadMs += Sys_MillisecondsPrecise() - start;
 }
-// End of Code Modification - Image Load Profiling
 
+/*
+====================
+VK_TexImageTimed
+====================
+*/
 static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 							  GLenum format, GLenum type, const GLvoid *pixels ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
@@ -862,7 +1194,7 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 		return;
 	}
 	vkFormatInfo_t fmt = VK_FormatForInternal( internalformat );
-	// Code Modification - Vulkan Texture Compression: uncompressed data for a compressed format is encoded on
+	// uncompressed data for a compressed format is encoded on
 	// the GPU (2D and cube images that aren't render targets), else stored as RGBA8 as before
 	bool encode = false;
 	if ( fmt.blockBytes ) {
@@ -871,21 +1203,22 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 			fmt = VK_FormatForInternal( GL_RGBA8 );	// uncompressed data for a compressed format: let it be RGBA8
 		}
 	}
-	// End of Code Modification - Vulkan Texture Compression
 	if ( !VK_DefineTexture( obj, target, fmt, width, height, depth, level ) || level >= obj->levels ) {
 		return;
 	}
 	if ( pixels ) {
 		byte *rgba = (byte *)Mem_Alloc( width * height * depth * 4 );
 		VK_ConvertPixels( rgba, pixels, width, height, depth, format, type );
-		// Code Modification - Vulkan Texture Compression
+		if ( level == 0 ) {
+			VK_AverageOfPixels( obj, rgba, width, height );
+		}
 		if ( encode ) {
 			if ( !VK_Compress_Write( obj, VK_CubeFace( target ), level, width, height, rgba ) ) {
 				common->Warning( "Vulkan: couldn't compress a %d x %d texture level", width, height );
 			}
-		} else
-		// End of Code Modification - Vulkan Texture Compression
-		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, depth, rgba, 0 );
+		} else {
+			VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, depth, rgba, 0 );
+		}
 		Mem_Free( rgba );
 	}
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {
@@ -894,31 +1227,49 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 	}
 }
 
-static void APIENTRY vkGL_TexImage2D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+/*
+====================
+VKGL_TexImage2D
+====================
+*/
+static void APIENTRY VKGL_TexImage2D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
 									  GLint border, GLenum format, GLenum type, const GLvoid *pixels ) {
 	VK_TexImage( target, level, internalformat, width, height, 1, format, type, pixels );
 }
 
-static void APIENTRY vkGL_TexImage3D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+/*
+====================
+VKGL_TexImage3D
+====================
+*/
+static void APIENTRY VKGL_TexImage3D( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
 									  GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels ) {
 	VK_TexImage( target, level, internalformat, width, height, depth, format, type, pixels );
 }
 
-static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLenum internalformat, GLsizei width,
+/*
+====================
+VKGL_CompressedTexImage2D
+====================
+*/
+static void APIENTRY VKGL_CompressedTexImage2D( GLenum target, GLint level, GLenum internalformat, GLsizei width,
 												GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || width <= 0 || height <= 0 || level < 0 || level > 15 ) {
 		return;
 	}
-	vkFormatInfo_t fmt = VK_FormatForInternal( internalformat );
+	const vkFormatInfo_t fmt = VK_FormatForInternal( internalformat );
 	if ( !fmt.blockBytes ) {
 		return;
 	}
 	if ( !VK_DefineTexture( obj, target, fmt, width, height, 1, level ) || level >= obj->levels ) {
 		return;
 	}
-	int needed = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * fmt.blockBytes;
+	const int needed = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * fmt.blockBytes;
 	if ( data && imageSize >= needed ) {
+		if ( level == 0 && ( fmt.format == nvrhi::Format::BC1_UNORM || fmt.format == nvrhi::Format::BC2_UNORM || fmt.format == nvrhi::Format::BC3_UNORM ) ) {
+			VK_AverageOfBlocks( obj, (const byte *)data, width, height, fmt.blockBytes, fmt.format == nvrhi::Format::BC3_UNORM );
+		}
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, 1, (const byte *)data, fmt.blockBytes );
 	}
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {
@@ -927,13 +1278,18 @@ static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLen
 	}
 }
 
-static void APIENTRY vkGL_TexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
+/*
+====================
+VKGL_TexSubImage2D
+====================
+*/
+static void APIENTRY VKGL_TexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
 										 GLsizei height, GLenum format, GLenum type, const GLvoid *pixels ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || !obj->tex || !pixels || width <= 0 || height <= 0 || level < 0 || level >= obj->levels ) {
 		return;
 	}
-	int lw = Max( obj->width >> level, 1 ), lh = Max( obj->height >> level, 1 );
+	const int lw = Max( obj->width >> level, 1 ), lh = Max( obj->height >> level, 1 );
 	if ( xoffset < 0 || yoffset < 0 || xoffset + width > lw || yoffset + height > lh ) {
 		return;
 	}
@@ -950,11 +1306,18 @@ static void APIENTRY vkGL_TexSubImage2D( GLenum target, GLint level, GLint xoffs
 	}
 }
 
-// copies from the window framebuffer (the engine never reads other framebuffers through GL)
+/*
+====================
+VK_CopyFromScreen
+
+	Copies from the window framebuffer (the engine never reads other framebuffers through GL)
+====================
+*/
 static void VK_CopyFromScreen( vkTexObj_t *obj, int face, int level, int xoffset, int yoffset, int x, int y, int w, int h ) {
 	if ( !vkr.backColor || w <= 0 || h <= 0 ) {
 		return;
 	}
+	VK_LeaveCopyQueue( obj );
 	VK_Backend_CopyToTexture( obj->tex, level, face, xoffset, yoffset, vkr.backColor, x, y, w, h );
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {
 		obj->definedLevels |= 1u << level;
@@ -962,13 +1325,23 @@ static void VK_CopyFromScreen( vkTexObj_t *obj, int face, int level, int xoffset
 	}
 }
 
+/*
+====================
+VK_IsDepthFormat
+====================
+*/
 static bool VK_IsDepthFormat( GLint internalformat ) {
 	return internalformat == GL_DEPTH_COMPONENT || internalformat == GL_DEPTH_COMPONENT16
 		|| internalformat == GL_DEPTH_COMPONENT24 || internalformat == GL_DEPTH_COMPONENT32
 		|| internalformat == 0x84F9 /* GL_DEPTH_STENCIL */ || internalformat == 0x88F0 /* GL_DEPTH24_STENCIL8 */;
 }
 
-static void APIENTRY vkGL_CopyTexImage2D( GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
+/*
+====================
+VKGL_CopyTexImage2D
+====================
+*/
+static void APIENTRY VKGL_CopyTexImage2D( GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
 										  GLsizei width, GLsizei height, GLint border ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || width <= 0 || height <= 0 || level != 0 || VK_TargetKind( target ) != 0 ) {
@@ -985,7 +1358,12 @@ static void APIENTRY vkGL_CopyTexImage2D( GLenum target, GLint level, GLenum int
 	VK_CopyFromScreen( obj, 0, 0, 0, 0, x, y, width, height );
 }
 
-static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y,
+/*
+====================
+VKGL_CopyTexSubImage2D
+====================
+*/
+static void APIENTRY VKGL_CopyTexSubImage2D( GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y,
 											 GLsizei width, GLsizei height ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || !obj->tex || level != 0 || VK_TargetKind( target ) != 0 ) {
@@ -998,8 +1376,8 @@ static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint x
 		fmt.format = nvrhi::Format::RGBA8_UNORM;
 		fmt.mapping = obj->mapping;
 		fmt.blockBytes = 0;
-		int w = obj->width, h = obj->height;
-		obj->tex = nullptr;
+		const int w = obj->width, h = obj->height;
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );
 		if ( !VK_DefineTexture( obj, GL_TEXTURE_2D, fmt, w, h, 1, 0 ) ) {
 			return;
 		}
@@ -1010,7 +1388,12 @@ static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint x
 	VK_CopyFromScreen( obj, 0, 0, xoffset, yoffset, x, y, width, height );
 }
 
-static void APIENTRY vkGL_TexParameteri( GLenum target, GLenum pname, GLint param ) {
+/*
+====================
+VKGL_TexParameteri
+====================
+*/
+static void APIENTRY VKGL_TexParameteri( GLenum target, GLenum pname, GLint param ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj ) {
 		return;
@@ -1025,7 +1408,12 @@ static void APIENTRY vkGL_TexParameteri( GLenum target, GLenum pname, GLint para
 	}
 }
 
-static void APIENTRY vkGL_TexParameterf( GLenum target, GLenum pname, GLfloat param ) {
+/*
+====================
+VKGL_TexParameterf
+====================
+*/
+static void APIENTRY VKGL_TexParameterf( GLenum target, GLenum pname, GLfloat param ) {
 	if ( pname == GL_TEXTURE_MAX_ANISOTROPY_EXT ) {
 		vkTexObj_t *obj = VK_BoundTexture( target );
 		if ( obj ) {
@@ -1033,27 +1421,42 @@ static void APIENTRY vkGL_TexParameterf( GLenum target, GLenum pname, GLfloat pa
 		}
 		return;
 	}
-	vkGL_TexParameteri( target, pname, (GLint)param );
+	VKGL_TexParameteri( target, pname, (GLint)param );
 }
 
-static void APIENTRY vkGL_TexParameteriv( GLenum target, GLenum pname, const GLint *params ) {
+/*
+====================
+VKGL_TexParameteriv
+====================
+*/
+static void APIENTRY VKGL_TexParameteriv( GLenum target, GLenum pname, const GLint *params ) {
 	if ( params ) {
-		vkGL_TexParameteri( target, pname, params[0] );
+		VKGL_TexParameteri( target, pname, params[0] );
 	}
 }
 
-static void APIENTRY vkGL_TexParameterfv( GLenum target, GLenum pname, const GLfloat *params ) {
+/*
+====================
+VKGL_TexParameterfv
+====================
+*/
+static void APIENTRY VKGL_TexParameterfv( GLenum target, GLenum pname, const GLfloat *params ) {
 	if ( params && pname != GL_TEXTURE_BORDER_COLOR ) {
-		vkGL_TexParameterf( target, pname, params[0] );
+		VKGL_TexParameterf( target, pname, params[0] );
 	}
 }
 
-static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels ) {
+/*
+====================
+VKGL_ReadPixels
+====================
+*/
+static void APIENTRY VKGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels ) {
 	if ( !pixels || width <= 0 || height <= 0 ) {
 		return;
 	}
-	int comps = ( format == GL_RGBA || format == GL_BGRA_EXT ) ? 4 : ( format == GL_RGB || format == GL_BGR_EXT ? 3 : 1 );
-	int rowBytes = VK_AlignUp( width * comps, vkPackAlignment );
+	const int comps = ( format == GL_RGBA || format == GL_BGRA_EXT ) ? 4 : ( format == GL_RGB || format == GL_BGR_EXT ? 3 : 1 );
+	const int rowBytes = VK_AlignUp( width * comps, vkPackAlignment );
 	memset( pixels, 0, rowBytes * height );
 	if ( !vkr.backColor || type != GL_UNSIGNED_BYTE || ( comps == 1 && format != GL_ALPHA && format != GL_RED
 		&& format != GL_GREEN && format != GL_BLUE && format != GL_LUMINANCE ) ) {
@@ -1061,26 +1464,25 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 	}
 
 	// clip to the framebuffer
-	int x0 = Max( x, 0 ), y0 = Max( y, 0 );
-	int x1 = Min( x + width, vkr.width ), y1 = Min( y + height, vkr.height );
+	const int x0 = Max( x, 0 ), y0 = Max( y, 0 );
+	const int x1 = Min( x + width, vkr.width ), y1 = Min( y + height, vkr.height );
 	if ( x0 >= x1 || y0 >= y1 ) {
 		return;
 	}
-	int cw = x1 - x0, ch = y1 - y0;
+	const int cw = x1 - x0, ch = y1 - y0;
 
 	nvrhi::TextureDesc desc;
 	desc.width = cw;
 	desc.height = ch;
-	// Code Modification - Vulkan Renderer Stage 9: the window framebuffer is RGBA16F (HDR post chain), a copy
+	// the window framebuffer is RGBA16F (HDR post chain), a copy
 	// needs a staging texture of the same format; the halves become clamped bytes below
 	desc.format = nvrhi::Format::RGBA16_FLOAT;
-	// End of Code Modification - Vulkan Renderer Stage 9
 	desc.debugName = "glReadPixels";
 	nvrhi::StagingTextureHandle staging = vkr.device->createStagingTexture( desc, nvrhi::CpuAccessMode::Read );
 	if ( !staging ) {
 		return;
 	}
-	nvrhi::Rect r = VK_GLRectToTopDown( x0, y0, cw, ch, vkr.height );
+	const nvrhi::Rect r = VK_GLRectToTopDown( x0, y0, cw, ch, vkr.height );
 	nvrhi::TextureSlice src;
 	src.x = r.minX;
 	src.y = r.minY;
@@ -1102,7 +1504,7 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 		const byte *srow = mapped + ( ch - 1 - j ) * pitch;
 		byte *drow = (byte *)pixels + ( y0 - y + j ) * rowBytes + ( x0 - x ) * comps;
 		for ( int i = 0; i < cw; i++ ) {
-			// Code Modification - Vulkan Renderer Stage 9: four halves per pixel to four bytes
+			// four halves per pixel to four bytes
 			const unsigned short *h = (const unsigned short *)( srow + i * 8 );
 			byte s[4];
 			for ( int c = 0; c < 4; c++ ) {
@@ -1110,7 +1512,6 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 				f = f > 0.0f ? ( f < 1.0f ? f : 1.0f ) : 0.0f;
 				s[c] = (byte)( f * 255.0f + 0.5f );
 			}
-			// End of Code Modification - Vulkan Renderer Stage 9
 			byte *d = drow + i * comps;
 			switch ( format ) {
 			case GL_RGBA: d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; break;
@@ -1127,7 +1528,12 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 	vkr.device->unmapStagingTexture( staging );
 }
 
-static const GLubyte * APIENTRY vkGL_GetString( GLenum name ) {
+/*
+====================
+VKGL_GetString
+====================
+*/
+static const GLubyte * APIENTRY VKGL_GetString( GLenum name ) {
 	static char renderer[300];
 	switch ( name ) {
 	case GL_VENDOR:
@@ -1142,7 +1548,12 @@ static const GLubyte * APIENTRY vkGL_GetString( GLenum name ) {
 	}
 }
 
-static void APIENTRY vkGL_GetIntegerv( GLenum pname, GLint *params ) {
+/*
+====================
+VKGL_GetIntegerv
+====================
+*/
+static void APIENTRY VKGL_GetIntegerv( GLenum pname, GLint *params ) {
 	if ( !params ) {
 		return;
 	}
@@ -1163,7 +1574,12 @@ static void APIENTRY vkGL_GetIntegerv( GLenum pname, GLint *params ) {
 	}
 }
 
-static void APIENTRY vkGL_GetFloatv( GLenum pname, GLfloat *params ) {
+/*
+====================
+VKGL_GetFloatv
+====================
+*/
+static void APIENTRY VKGL_GetFloatv( GLenum pname, GLfloat *params ) {
 	if ( !params ) {
 		return;
 	}
@@ -1172,14 +1588,24 @@ static void APIENTRY vkGL_GetFloatv( GLenum pname, GLfloat *params ) {
 		return;
 	}
 	GLint i = 0;
-	vkGL_GetIntegerv( pname, &i );
+	VKGL_GetIntegerv( pname, &i );
 	params[0] = (float)i;
 }
 
-static void APIENTRY vkGL_Finish( void ) {
-	// glFinish is only used for timing (r_finish), waiting here would only slow things down
+/*
+====================
+VKGL_Finish
+====================
+*/
+static void APIENTRY VKGL_Finish( void ) {
+	// glFinish is only used for timing, waiting here would only slow things down
 }
 
+/*
+====================
+VK_GLEmu_InstallProcs
+====================
+*/
 void VK_GLEmu_InstallProcs( void ) {
 	// everything does nothing first...
 #define QGLPROC( name, rettype, args ) VK_NULLPROC( q##name );
@@ -1215,27 +1641,27 @@ void VK_GLEmu_InstallProcs( void ) {
 	VK_NULLPROC( qglDebugMessageCallbackARB );
 
 	// ...then the texture object emulation
-	qglGenTextures = vkGL_GenTextures;
-	qglDeleteTextures = vkGL_DeleteTextures;
-	qglIsTexture = vkGL_IsTexture;
-	qglBindTexture = vkGL_BindTexture;
-	qglActiveTextureARB = vkGL_ActiveTexture;
-	qglPixelStorei = vkGL_PixelStorei;
-	qglTexImage2D = vkGL_TexImage2D;
-	qglTexImage3D = vkGL_TexImage3D;
-	qglCompressedTexImage2DARB = vkGL_CompressedTexImage2D;
-	qglTexSubImage2D = vkGL_TexSubImage2D;
-	qglCopyTexImage2D = vkGL_CopyTexImage2D;
-	qglCopyTexSubImage2D = vkGL_CopyTexSubImage2D;
-	qglTexParameteri = vkGL_TexParameteri;
-	qglTexParameterf = vkGL_TexParameterf;
-	qglTexParameteriv = vkGL_TexParameteriv;
-	qglTexParameterfv = vkGL_TexParameterfv;
-	qglReadPixels = vkGL_ReadPixels;
-	qglGetString = vkGL_GetString;
-	qglGetIntegerv = vkGL_GetIntegerv;
-	qglGetFloatv = vkGL_GetFloatv;
-	qglFinish = vkGL_Finish;
+	qglGenTextures = VKGL_GenTextures;
+	qglDeleteTextures = VKGL_DeleteTextures;
+	qglIsTexture = VKGL_IsTexture;
+	qglBindTexture = VKGL_BindTexture;
+	qglActiveTextureARB = VKGL_ActiveTexture;
+	qglPixelStorei = VKGL_PixelStorei;
+	qglTexImage2D = VKGL_TexImage2D;
+	qglTexImage3D = VKGL_TexImage3D;
+	qglCompressedTexImage2DARB = VKGL_CompressedTexImage2D;
+	qglTexSubImage2D = VKGL_TexSubImage2D;
+	qglCopyTexImage2D = VKGL_CopyTexImage2D;
+	qglCopyTexSubImage2D = VKGL_CopyTexSubImage2D;
+	qglTexParameteri = VKGL_TexParameteri;
+	qglTexParameterf = VKGL_TexParameterf;
+	qglTexParameteriv = VKGL_TexParameteriv;
+	qglTexParameterfv = VKGL_TexParameterfv;
+	qglReadPixels = VKGL_ReadPixels;
+	qglGetString = VKGL_GetString;
+	qglGetIntegerv = VKGL_GetIntegerv;
+	qglGetFloatv = VKGL_GetFloatv;
+	qglFinish = VKGL_Finish;
 }
 
 /*
@@ -1246,32 +1672,43 @@ void VK_GLEmu_InstallProcs( void ) {
 ================================================================================================
 */
 
+/*
+====================
+VK_MakeWhite
+====================
+*/
 static GLuint VK_MakeWhite( GLenum target ) {
 	GLuint name;
-	vkGL_GenTextures( 1, &name );
-	int unit = vkActiveUnit;
+	VKGL_GenTextures( 1, &name );
+	const int unit = vkActiveUnit;
 	GLuint old = vkBound[unit][VK_TargetKind( target )];
-	vkGL_BindTexture( target, name );
+	VKGL_BindTexture( target, name );
 	byte white[4 * 4 * 4];
 	memset( white, 255, sizeof( white ) );
 	if ( target == GL_TEXTURE_CUBE_MAP_EXT ) {
 		for ( int i = 0; i < 6; i++ ) {
-			vkGL_TexImage2D( GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT + i, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
+			VKGL_TexImage2D( GL_TEXTURE_CUBE_MAP_POSITIVE_X_EXT + i, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
 		}
 	} else {
-		vkGL_TexImage2D( target, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
+		VKGL_TexImage2D( target, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, white );
 	}
-	vkGL_TexParameteri( target, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+	VKGL_TexParameteri( target, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
 	vkBound[unit][VK_TargetKind( target )] = old;
 	return name;
 }
 
+/*
+====================
+VK_GLEmu_Init
+====================
+*/
 void VK_GLEmu_Init( void ) {
-	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
+	VK_GLEmu_ResetExternal();
 	vkTextures.Clear();
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
+	vkPendingTextures.clear();
 	vkNextSlot = 0;
 	vkTableCapacity = VK_INITIAL_BINDLESS_CAPACITY;
 	vkActiveUnit = 0;
@@ -1282,10 +1719,9 @@ void VK_GLEmu_Init( void ) {
 	nvrhi::BindlessLayoutDesc bdesc;
 	bdesc.visibility = nvrhi::ShaderType::All;
 	bdesc.firstSlot = 0;
-	// Code Modification - Vulkan Renderer Validation Fix: upper bound of the variable size array (below the device limits), the
+	// upper bound of the variable size array (below the device limits), the
 	// table grows on demand
 	bdesc.maxCapacity = (uint32_t)vkr.maxBindlessTextures;
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	bdesc.registerSpaces.push_back( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	vkBindlessLayout = vkr.device->createBindlessLayout( bdesc );
 	vkBindlessTable = vkr.device->createDescriptorTable( vkBindlessLayout );
@@ -1305,7 +1741,7 @@ void VK_GLEmu_Init( void ) {
 				if ( f >= VKR_FILTER_TRILINEAR ) {
 					sd.mipBias = idImageManager::image_lodbias.GetFloat();
 				}
-				nvrhi::SamplerAddressMode modes[3] = { nvrhi::SamplerAddressMode::Wrap, nvrhi::SamplerAddressMode::Clamp,
+				const nvrhi::SamplerAddressMode modes[3] = { nvrhi::SamplerAddressMode::Wrap, nvrhi::SamplerAddressMode::Clamp,
 					nvrhi::SamplerAddressMode::Border };
 				sd.addressU = modes[s];
 				sd.addressV = modes[t];
@@ -1318,12 +1754,17 @@ void VK_GLEmu_Init( void ) {
 
 	vkWhite2D = VK_MakeWhite( GL_TEXTURE_2D );
 	vkWhiteCube = VK_MakeWhite( GL_TEXTURE_CUBE_MAP_EXT );
-	VK_Compress_Init();	// Code Modification - Vulkan Texture Compression
+	VK_Compress_Init();
 }
 
+/*
+====================
+VK_GLEmu_Shutdown
+====================
+*/
 void VK_GLEmu_Shutdown( void ) {
-	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
-	VK_Compress_Shutdown();	// Code Modification - Vulkan Texture Compression
+	VK_GLEmu_ResetExternal();
+	VK_Compress_Shutdown();
 	for ( int i = 0; i < vkTextures.Num(); i++ ) {
 		delete vkTextures[i];
 	}
@@ -1331,6 +1772,7 @@ void VK_GLEmu_Shutdown( void ) {
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
+	vkPendingTextures.clear();
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		vkSamplers[i] = nullptr;
 	}
@@ -1338,4 +1780,3 @@ void VK_GLEmu_Shutdown( void ) {
 	vkBindlessLayout = nullptr;
 }
 
-// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

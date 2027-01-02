@@ -1,27 +1,17 @@
 /*
 ===========================================================================
 
-Dhewm3Enhanced - Quake 4 effect runtime
+Copyright (C) 2026 Dhewm3Enhanced contributors
+Written by Claude (AI).
 
-This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-
-Doom 3 Source Code is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-Doom 3 Source Code is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+This file is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It comes WITHOUT ANY WARRANTY, see the license in COPYING.txt.
 
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: public interface of the clean-room effect runtime. It is our
+// public interface of the clean-room effect runtime. It is our
 // own interface, not Raven's: a game DLL reaches it through the engine extension registry
 // (Com_GetEngineExtension( FX_SYSTEM_EXTENSION, FX_SYSTEM_VERSION )), and a ported game adapts its
 // own effect calls to it. The runtime only exists under the Quake 4 game profile.
@@ -65,6 +55,16 @@ typedef struct fxCallbacks_s {
 	void					( *SpawnEntity )( void *userData, const char *entityDef, const idVec3 &origin, const idMat3 &axis, const idVec3 &velocity );
 } fxCallbacks_t;
 
+/*
+===============================================================================
+
+	idEffectSystem
+
+	What a game library sees of the effects.
+
+===============================================================================
+*/
+
 class idEffectSystem {
 public:
 	virtual					~idEffectSystem() {}
@@ -89,7 +89,7 @@ public:
 	virtual float			GetShake( const idVec3 &viewOrigin, int time ) const = 0;
 	virtual float			GetDoubleVision( const idVec3 &viewOrigin, int time ) const = 0;
 
-	virtual const idDeclEffect *FindEffect( const char *name ) const = 0;
+	virtual const idDeclEffect *	FindEffect( const char *name ) const = 0;
 	// longest time the effect can run in ms, -1 = loops
 	virtual int				GetDuration( const idDeclEffect *effect ) const = 0;
 };
@@ -101,4 +101,3 @@ void						FX_Shutdown( void );
 
 #endif /* !__EFFECTSYSTEM_H__ */
 
-// End of Code Modification - Quake 4 Effects

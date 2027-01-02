@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Interface of the area awareness system: where may I stand, how do I get there, where can I hide.
+
+===============================================================================
+*/
+
 #ifndef __AAS_H__
 #define __AAS_H__
 

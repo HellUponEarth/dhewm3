@@ -110,11 +110,6 @@ void AROS_Exit(int ret) {
 
     if ( tty_enabled ) {
         Sys_Printf( "shutdown terminal support\n" );
-#if (0)
-        if ( tcsetattr( 0, TCSADRAIN, &tty_tc ) == -1 ) {
-                Sys_Printf( "tcsetattr failed: %s\n", strerror( errno ) );
-        }
-#endif
     }
     // at this point, too late to catch signals
     AROS_ClearSigs();
@@ -209,11 +204,6 @@ void Sys_Init( void ) {
     com_pid.SetString( (char *)FindTask(NULL) );
     common->Printf( "pid: %p\n", com_pid.GetString() );
     common->Printf( "%d MB System Memory\n", Sys_GetSystemRam() );
-#if (0)
-#ifndef ID_DEDICATED
-    common->Printf( "%d MB Video Memory\n", Sys_GetVideoRam() );
-#endif
-#endif
 }
 
 /*
@@ -289,6 +279,12 @@ ID_TIME_T Sys_FileTimeStamp(FILE * fp) {
     fstat( fileno( fp ), &st );
     return st.st_mtime;
 }
+
+// Code Modification - Parallel File Reads
+bool Sys_IsOnHardDisk( const char * ) {
+    return false;
+}
+// End of Code Modification - Parallel File Reads
 
 bool Sys_FPU_StackIsEmpty( void ) {
     D( bug( "[ADoom3] %s()\n", __func__ ) );

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Skins: a list of material replacements a model can be drawn with. RemapShaderBySkin is what the renderer calls.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "framework/DeclSkin.h"
@@ -134,27 +142,6 @@ const char *idDeclSkin::DefaultDefinition( void ) const {
 }
 
 /*
-================
-idDeclSkin::GetNumModelAssociations
-================
-*/
-const int idDeclSkin::GetNumModelAssociations(void ) const {
-	return associatedModels.Num();
-}
-
-/*
-================
-idDeclSkin::GetAssociatedModel
-================
-*/
-const char *idDeclSkin::GetAssociatedModel( int index ) const {
-	if ( index >= 0 && index < associatedModels.Num() ) {
-		return associatedModels[ index ];
-	}
-	return "";
-}
-
-/*
 ===============
 RemapShaderBySkin
 ===============
@@ -179,6 +166,12 @@ const idMaterial *idDeclSkin::RemapShaderBySkin( const idMaterial *shader ) cons
 			return map->to;
 		}
 	}
+
+	// Code Modification - Real Hair: hair goes with its head, a hidden head has none and a grey-haired one has grey hair
+	if ( shader->HairOn() ) {
+		return shader->HairFor( RemapShaderBySkin( shader->HairOn() ) );
+	}
+	// End of Code Modification - Real Hair
 
 	// didn't find a match or wildcard, so stay the same
 	return shader;

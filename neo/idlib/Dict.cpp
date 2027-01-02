@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idDict, the key/value pairs that entities, cvar lists and network infos are made of. Keys and values live in string pools
+	that all dictionaries share, so copying one is cheap.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "framework/Common.h"
@@ -511,12 +520,6 @@ void idDict::Delete( const char *key ) {
 		}
 	}
 
-#if 0
-	// make sure all keys can still be found in the hash index
-	for ( i = 0; i < args.Num(); i++ ) {
-		assert( FindKey( args[i].GetKey() ) != NULL );
-	}
-#endif
 }
 
 /*

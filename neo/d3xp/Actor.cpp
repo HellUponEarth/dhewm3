@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idActor: what the player and the monsters share. Animation states run by script, head and body, health, damage by body
+	part, eyes, attachments and turning into a ragdoll.
+
+	Taking damage:			idActor::Damage, SetupDamageGroups, GetDamageForLocation
+	Dying:					Killed in the child class, StartRagdoll, Gib
+	Animation states:		idAnimState, SetAnimState, UpdateAnimState. The states are script functions
+	Functions for scripts:	the AI_ events at the top
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
@@ -35,14 +49,56 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 
 #include "Actor.h"
+#include "Horror.h"	// Code Modification - Horror Director
 #include "Player.h"
 #include "ai/AI.h"
-#include "Dismember.h"	// Code Modification - Dismemberment
+#include "Tear.h"	// Code Modification - Flesh Tearing
+#include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "WallDamage.h"	// Code Modification - Wall Holes
+#include "Coop.h"	// Code Modification - Co-op
+
+// Code Modification - Gameplay Options
+static idCVar g_playerDamageScale( "g_playerDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for the damage the player does with every weapon in single player (1 = original)", 0.1f, 10.0f );
 
 // Code Modification - Pistol Buff
 static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage multiplier for the player's hits on an enemy's head (1 = original)", 0.1f, 10.0f );
 // End of Code Modification - Pistol Buff
+
+// Code Modification - Headshot Kills: one shot to the head kills a human enemy (zombies, Z-Sec),
+// never imps or other demons. Matched by entity def name prefix, so the possessed humans of the
+// expansion count too. A def can opt in or out with "headshot_kill" "1"/"0".
+// Was g_headshotKill: that one was off by default at first, and configs saved back then kept it off for good.
+static idCVar g_oneHeadshotKill( "g_oneHeadshotKill", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"the player's head hits kill human enemies (zombies, Z-Sec) at once, not demons (0 = original)" );
+static idCVar g_headshotKillClasses( "g_headshotKillClasses", "monster_zombie monster_zsec", CVAR_GAME | CVAR_ARCHIVE,
+	"entity def name prefixes of the enemies that g_oneHeadshotKill kills with one head hit" );
+
+/*
+====================
+HeadshotKills
+====================
+*/
+static bool HeadshotKills( const idEntity *ent ) {
+	int forced;
+	if ( ent->spawnArgs.GetInt( "headshot_kill", "-1", forced ) && forced >= 0 ) {
+		return forced != 0;
+	}
+	const char *name = ent->GetEntityDefName();
+	if ( !name || !name[0] ) {
+		return false;
+	}
+	idLexer lex( g_headshotKillClasses.GetString(), idStr::Length( g_headshotKillClasses.GetString() ), "g_headshotKillClasses", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	idToken prefix;
+	while ( lex.ReadToken( &prefix ) ) {
+		if ( prefix.Length() && idStr::Icmpn( name, prefix.c_str(), prefix.Length() ) == 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Headshot Kills
 
 
 /***********************************************************************
@@ -574,7 +630,9 @@ void idActor::Spawn( void ) {
 		// don't let them drop to the floor
 		args.Set( "dropToFloor", "0" );
 
+		coop.BeginAttachments();	// Code Modification - Co-op
 		gameLocal.SpawnEntityDef( args, &ent );
+		coop.EndAttachments();	// Code Modification - Co-op
 		if ( !ent ) {
 			gameLocal.Error( "Couldn't spawn '%s' to attach to entity '%s'", kv->GetValue().c_str(), name.c_str() );
 		} else {
@@ -692,7 +750,7 @@ void idActor::SetupHead( void ) {
 	int					i;
 	const idKeyValue	*sndKV;
 
-	if ( gameLocal.isClient ) {
+	if ( gameLocal.isClient && !gameLocal.isCoop ) {	// Code Modification - Co-op: every computer makes its own heads
 		return;
 	}
 
@@ -727,7 +785,9 @@ void idActor::SetupHead( void ) {
 #endif
 
 
+		coop.BeginAttachments();	// Code Modification - Co-op
 		headEnt = static_cast<idAFAttachment *>( gameLocal.SpawnEntityType( idAFAttachment::Type, &args ) );
+		coop.EndAttachments();	// Code Modification - Co-op
 		headEnt->SetName( va( "%s_head", name.c_str() ) );
 		headEnt->SetBody( this, headModel, damageJoint );
 		head = headEnt;
@@ -1028,7 +1088,7 @@ void idActor::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt(damageCap);
 #endif
 
-	idDismember::Restore( this );	// Code Modification - Dismemberment: severed limbs stay off
+	bleeding.Restore( this );	// Code Modification - Bleed Damage
 }
 
 /*
@@ -1517,7 +1577,9 @@ bool idActor::CanSee( idEntity *ent, bool useFov ) const {
 	idVec3		eye;
 	idVec3		toPos;
 
-	if ( ent->IsHidden() ) {
+	// Code Modification - Drivable Vehicles
+	if ( ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent )->IsOutOfSight() : ent->IsHidden() ) {
+	// End of Code Modification - Drivable Vehicles
 		return false;
 	}
 
@@ -1533,29 +1595,12 @@ bool idActor::CanSee( idEntity *ent, bool useFov ) const {
 
 	eye = GetEyePosition();
 
-	gameLocal.clip.TracePoint( tr, eye, toPos, MASK_OPAQUE, this );
+	wallDamage.TracePoint( tr, eye, toPos, MASK_OPAQUE, this );	// Code Modification - Wall Holes
 	if ( tr.fraction >= 1.0f || ( gameLocal.GetTraceEntity( tr ) == ent ) ) {
 		return true;
 	}
 
 	return false;
-}
-
-/*
-=====================
-idActor::PointVisible
-=====================
-*/
-bool idActor::PointVisible( const idVec3 &point ) const {
-	trace_t results;
-	idVec3 start, end;
-
-	start = GetEyePosition();
-	end = point;
-	end[2] += 1.0f;
-
-	gameLocal.clip.TracePoint( results, start, end, MASK_OPAQUE, this );
-	return ( results.fraction >= 1.0f );
 }
 
 /*
@@ -1658,6 +1703,11 @@ void idActor::UnlinkCombat( void ) {
 	}
 }
 
+// Code Modification - Ragdoll Tension
+static idCVar g_ragdollTension( "g_ragdollTension", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"muscles of the dying hold on for a moment, and limbs stop softly at their limits; 0 = original, limp at once", 0.0f, 3.0f );
+// End of Code Modification - Ragdoll Tension
+
 /*
 ================
 idActor::StartRagdoll
@@ -1683,6 +1733,10 @@ bool idActor::StartRagdoll( void ) {
 
 	// start using the AF
 	af.StartFromCurrentPose( spawnArgs.GetInt( "velocityTime", "0" ) );
+
+	// Code Modification - Ragdoll Tension: the dead sink down instead of dropping like a puppet
+	af.GetPhysics()->Tense( spawnArgs.GetFloat( "ragdoll_tensionTime", "1.1" ), g_ragdollTension.GetFloat() * spawnArgs.GetFloat( "ragdoll_tension", "1" ) );
+	// End of Code Modification - Ragdoll Tension
 
 	slomoStart = MS2SEC( gameLocal.time ) + spawnArgs.GetFloat( "ragdoll_slomoStart", "-1.6" );
 	slomoEnd = MS2SEC( gameLocal.time ) + spawnArgs.GetFloat( "ragdoll_slomoEnd", "0.8" );
@@ -1732,6 +1786,13 @@ idActor::UpdateAnimationControllers
 ================
 */
 bool idActor::UpdateAnimationControllers( void ) {
+
+	// Code Modification - Talking Faces: before the ragdoll, a dying scream moves the mouth too
+	if ( head.GetEntity() ) {
+		const bool fighting = IsType( idAI::Type ) && static_cast<idAI *>( this )->GetEnemy() != NULL;
+		face.Update( head.GetEntity(), this, fighting || gameLocal.time < painTime );
+	}
+	// End of Code Modification - Talking Faces
 
 	if ( af.IsActive() ) {
 		return idAFEntity_Base::UpdateAnimationControllers();
@@ -1846,7 +1907,7 @@ bool idActor::HasEnemies( void ) const {
 	idActor *ent;
 
 	for( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( !ent->fl.hidden ) {
+		if ( !ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			return true;
 		}
 	}
@@ -1869,7 +1930,7 @@ idActor *idActor::ClosestEnemyToPoint( const idVec3 &pos ) {
 	bestDistSquared = idMath::INFINITY;
 	bestEnt = NULL;
 	for( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( ent->fl.hidden ) {
+		if ( ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			continue;
 		}
 		delta = ent->GetPhysics()->GetOrigin() - pos;
@@ -1895,7 +1956,7 @@ idActor *idActor::EnemyWithMostHealth() {
 	int most = -9999;
 	bestEnt = NULL;
 	for( ent = enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( !ent->fl.hidden && ( ent->health > most ) ) {
+		if ( !ent->IsOutOfSight() && ( ent->health > most ) ) {	// Code Modification - Drivable Vehicles
 			bestEnt = ent;
 			most = ent->health;
 		}
@@ -2188,6 +2249,20 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 	if ( gibbed ) {
 		return;
 	}
+	// Code Modification - Keep Corpses: an overkill gib hid the body and left only gib models; while bodies
+	// stay it comes apart instead
+	if ( g_keepCorpses.GetBool() && IsType( idAI::Type ) ) {
+		// Code Modification - Blown Apart: nearly every weapon asks for it; most only wound where they hit
+		if ( !idTearManager::WillBurst( this, gameLocal.FindEntityDefDict( damageDefName, false ) ) ) {
+			return;
+		}
+		// End of Code Modification - Blown Apart
+		gibbed = true;
+		StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
+		tearManager.TearApart( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	idAFEntity_Gibbable::Gib( dir, damageDefName );
 	if ( head.GetEntity() ) {
 		head.GetEntity()->Hide();
@@ -2255,6 +2330,13 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 	int	damage = damageDef->GetInt( "damage" ) * damageScale;
 	damage = GetDamageForLocation( damage, location );
 
+	// Code Modification - Gameplay Options: the last boss dies from a fixed number of Soul Cube hits, which stays
+	if ( g_playerDamageScale.GetFloat() != 1.0f && damage > 0 && !finalBoss && !gameLocal.isMultiplayer &&
+		attacker->IsType( idPlayer::Type ) && IsType( idAI::Type ) ) {
+		damage = Max( 1, idMath::FtoiFast( damage * g_playerDamageScale.GetFloat() + 0.5f ) );
+	}
+	// End of Code Modification - Gameplay Options
+
 	// Code Modification - Pistol Buff: placed shots pay off. Hits on an enemy's head damage zone
 	// by the player do g_headshotScale times the damage (1 = original).
 	if ( g_headshotScale.GetFloat() != 1.0f && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
@@ -2262,6 +2344,14 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		damage = idMath::FtoiFast( damage * g_headshotScale.GetFloat() + 0.5f );
 	}
 	// End of Code Modification - Pistol Buff
+
+	// Code Modification - Headshot Kills: enough damage to drop a human enemy with one head hit
+	const int hitDamage = damage;	// what the weapon did: a pistol round that kills still doesn't tear the head off
+	if ( g_oneHeadshotKill.GetBool() && damage > 0 && health > 0 && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
+		IsType( idAI::Type ) && idStr::Icmp( GetDamageGroup( location ), "head" ) == 0 && HeadshotKills( this ) ) {
+		damage = Max( damage, health );
+	}
+	// End of Code Modification - Headshot Kills
 
 	// inform the attacker that they hit someone
 	attacker->DamageFeedback( this, inflictor, damage );
@@ -2286,10 +2376,8 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		} else {
 			Pain( inflictor, attacker, damage, dir, location );
 		}
-		// Code Modification - Dismemberment: limbs of dead enemies come off (g_dismember). After
-		// Killed, so the ragdoll starts from the whole body.
-		idDismember::Damage( this, attacker, dir, damage, location );
-		// End of Code Modification - Dismemberment
+		tearManager.Damaged( this, attacker, dir, hitDamage, location );	// Code Modification - Flesh Tearing
+		bleeding.Hit( this, attacker, hitDamage, location );	// Code Modification - Bleed Damage
 	} else {
 		// don't accumulate knockback
 		if ( af.IsLoaded() ) {
@@ -2511,6 +2599,11 @@ void idActor::PlayFootStepSound( void ) {
 	}
 	if ( *sound != '\0' ) {
 		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_BODY, 0, false, NULL );
+		// Code Modification - Horror Director: somebody may be walking behind the player
+		if ( this == gameLocal.GetLocalPlayer() ) {
+			horrorDirector.PlayerStepped( gameLocal.GetLocalPlayer(), declManager->FindSound( sound ) );
+		}
+		// End of Code Modification - Horror Director
 	}
 }
 
@@ -2661,6 +2754,42 @@ void idActor::Event_StopAnim( int channel, int frames ) {
 
 /*
 ===============
+idActor::BlendWith
+===============
+*/
+void idActor::BlendWith( idAnimState &state, int channel, const idAnimState &from, int fromChannel ) {
+	state.animBlendFrames = from.lastAnimBlendFrames;
+	SyncAnimChannels( channel, fromChannel, from.lastAnimBlendFrames );
+}
+
+/*
+===============
+idActor::BlendIdleChannelsWith
+
+The torso or the legs have started an anim: the parts of the body that only idle follow it.
+===============
+*/
+void idActor::BlendIdleChannelsWith( int channel ) {
+	if ( channel == ANIMCHANNEL_TORSO ) {
+		if ( torsoAnim.GetAnimFlags().prevent_idle_override ) {
+			return;
+		}
+		if ( headAnim.IsIdle() ) {
+			BlendWith( headAnim, ANIMCHANNEL_HEAD, torsoAnim, ANIMCHANNEL_TORSO );
+		}
+		if ( legsAnim.IsIdle() ) {
+			BlendWith( legsAnim, ANIMCHANNEL_LEGS, torsoAnim, ANIMCHANNEL_TORSO );
+		}
+	} else if ( !legsAnim.GetAnimFlags().prevent_idle_override && torsoAnim.IsIdle() ) {
+		BlendWith( torsoAnim, ANIMCHANNEL_TORSO, legsAnim, ANIMCHANNEL_LEGS );
+		if ( headAnim.IsIdle() ) {
+			BlendWith( headAnim, ANIMCHANNEL_HEAD, legsAnim, ANIMCHANNEL_LEGS );
+		}
+	}
+}
+
+/*
+===============
 idActor::Event_PlayAnim
 ===============
 */
@@ -2689,11 +2818,9 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 			flags = headAnim.GetAnimFlags();
 			if ( !flags.prevent_idle_override ) {
 				if ( torsoAnim.IsIdle() ) {
-					torsoAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-					SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+					BlendWith( torsoAnim, ANIMCHANNEL_TORSO, headAnim, ANIMCHANNEL_HEAD );
 					if ( legsAnim.IsIdle() ) {
-						legsAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-						SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+						BlendWith( legsAnim, ANIMCHANNEL_LEGS, headAnim, ANIMCHANNEL_HEAD );
 					}
 				}
 			}
@@ -2703,33 +2830,13 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 	case ANIMCHANNEL_TORSO :
 		torsoAnim.idleAnim = false;
 		torsoAnim.PlayAnim( anim );
-		flags = torsoAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( headAnim.IsIdle() ) {
-				headAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-			if ( legsAnim.IsIdle() ) {
-				legsAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_TORSO );
 		break;
 
 	case ANIMCHANNEL_LEGS :
 		legsAnim.idleAnim = false;
 		legsAnim.PlayAnim( anim );
-		flags = legsAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( torsoAnim.IsIdle() ) {
-				torsoAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				if ( headAnim.IsIdle() ) {
-					headAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-					SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				}
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_LEGS );
 		break;
 
 	default :
@@ -2766,10 +2873,8 @@ void idActor::Event_PlayCycle( int channel, const char *animname ) {
 		flags = headAnim.GetAnimFlags();
 		if ( !flags.prevent_idle_override ) {
 			if ( torsoAnim.IsIdle() && legsAnim.IsIdle() ) {
-				torsoAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
-				legsAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+				BlendWith( torsoAnim, ANIMCHANNEL_TORSO, headAnim, ANIMCHANNEL_HEAD );
+				BlendWith( legsAnim, ANIMCHANNEL_LEGS, headAnim, ANIMCHANNEL_HEAD );
 			}
 		}
 		break;
@@ -2777,33 +2882,13 @@ void idActor::Event_PlayCycle( int channel, const char *animname ) {
 	case ANIMCHANNEL_TORSO :
 		torsoAnim.idleAnim = false;
 		torsoAnim.CycleAnim( anim );
-		flags = torsoAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( headAnim.IsIdle() ) {
-				headAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-			if ( legsAnim.IsIdle() ) {
-				legsAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_TORSO );
 		break;
 
 	case ANIMCHANNEL_LEGS :
 		legsAnim.idleAnim = false;
 		legsAnim.CycleAnim( anim );
-		flags = legsAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( torsoAnim.IsIdle() ) {
-				torsoAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				if ( headAnim.IsIdle() ) {
-					headAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-					SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				}
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_LEGS );
 		break;
 
 	default:
@@ -2859,10 +2944,8 @@ void idActor::Event_IdleAnim( int channel, const char *animname ) {
 		} else if ( torsoAnim.IsIdle() && legsAnim.IsIdle() ) {
 			// everything is idle, so play the anim on the head and copy it to the torso and legs
 			headAnim.CycleAnim( anim );
-			torsoAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-			SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
-			legsAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-			SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+			BlendWith( torsoAnim, ANIMCHANNEL_TORSO, headAnim, ANIMCHANNEL_HEAD );
+			BlendWith( legsAnim, ANIMCHANNEL_LEGS, headAnim, ANIMCHANNEL_HEAD );
 		} else if ( torsoAnim.IsIdle() ) {
 			// sync the head and torso to the legs
 			SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_LEGS, headAnim.animBlendFrames );

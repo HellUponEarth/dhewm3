@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What every other module may ask of the main program: messages, errors, time and optional engine functions for the
+	game library (GetAdditionalFunction). The game sees this file, so adding a virtual function breaks old mods.
+
+===============================================================================
+*/
+
 #ifndef __COMMON_H__
 #define __COMMON_H__
 
@@ -74,7 +83,6 @@ extern idCVar		com_makingBuild;
 extern idCVar		com_updateLoadSize;
 extern idCVar		com_enableDebuggerServer;
 extern idCVar		com_dbgClientAdr;
-extern idCVar		com_dbgServerAdr;
 
 extern int			time_gameFrame;			// game logic time
 extern int			time_gameDraw;			// game present time
@@ -82,7 +90,12 @@ extern int			time_frontend;			// renderer frontend time
 extern int			time_backend;			// renderer backend time
 
 extern int			com_frameTime;			// time for the current frame in milliseconds
-extern volatile int	com_ticNumber;			// 60 hz tics, incremented by async function
+extern volatile int	com_ticNumber;			// com_gameHz tics
+// Code Modification - Game Steps
+extern int			com_gameHz;				// steps a second of the loaded level: USERCMD_HZ, or what the game library asked for
+void				Com_SetGameHz( int hz );
+int					Com_GameTics( int tics60 );	// a number of 60 hz tics, in tics of com_gameHz
+// End of Code Modification - Game Steps
 extern int			com_editors;			// current active editor(s)
 extern bool			com_editorActive;		// true if an editor has focus
 
@@ -294,6 +307,18 @@ public:
 		// (GetAdditionalFunction returns false) when the engine was built without Jolt.
 		FT_PhysicsService,
 		// End of Code Modification - Jolt Physics
+		// Code Modification - Blood Fluid: the engine's 3D fluid (framework/FluidService.h).
+		// idFluidService *fn(void): the service, created on first call.
+		FT_FluidService,
+		// End of Code Modification - Blood Fluid
+		// Code Modification - Carving: cuts chunks out of skinned models (renderer/ModelCarve.h).
+		// idModelCarver *fn(void)
+		FT_ModelCarver,
+		// End of Code Modification - Carving
+		// Code Modification - Blood Kinds: a second fluid that never mixes with the first, always on the processor.
+		// idFluidService *fn(void)
+		FT_SecondFluidService,
+		// End of Code Modification - Blood Kinds
 	};
 
 	// returns true if that function is available in this version of dhewm3

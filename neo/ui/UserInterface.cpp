@@ -26,7 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A loaded .gui file and the manager that keeps them. This is what the engine and the game call.
+
+	Events in:				idUserInterfaceLocal::HandleEvent
+	Values in:				SetStateString and the like set the gui:: variables
+	Drawing:				Redraw. Commands back to the game: Activate and the result of HandleEvent
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/FileSystem.h"
 #include "framework/DemoFile.h"
 #include "framework/KeyInput.h"
@@ -35,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "ui/UserInterfaceLocal.h"
+#include "ui/ScreenButtons.h"	// Code Modification - Play Bot
 
 #include "renderer/tr_local.h" // glConfig for winWidth/winHeight
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
@@ -56,6 +70,7 @@ idUserInterfaceManager *	uiManager = &uiManagerLocal;
 void idUserInterfaceManagerLocal::Init() {
 	screenRect = idRectangle(0, 0, 640, 480);
 	dc.Init();
+	UI_InitScreenButtons();	// Code Modification - Play Bot: before the game library is loaded
 }
 
 void idUserInterfaceManagerLocal::Shutdown() {
@@ -67,7 +82,6 @@ void idUserInterfaceManagerLocal::Shutdown() {
 void idUserInterfaceManagerLocal::Touch( const char *name ) {
 	idUserInterface *gui = Alloc();
 	gui->InitFromFile( name );
-//	delete gui;
 }
 
 void idUserInterfaceManagerLocal::WritePrecacheCommands( idFile *f ) {
@@ -103,7 +117,6 @@ void idUserInterfaceManagerLocal::EndLevelLoad() {
 	int c = guis.Num();
 	for ( int i = 0; i < c; i++ ) {
 		if ( guis[i]->GetRefs() == 0 ) {
-			//common->Printf( "purging %s.\n", guis[i]->GetSourceFile() );
 
 			// use this to make sure no materials still reference this gui
 			bool remove = true;
@@ -373,6 +386,7 @@ bool idUserInterface::IsUserInterfaceScaledTo43( const idUserInterface* ui_ )
 }
 
 const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _time, bool *updateVisuals ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 
 	time = _time;
 
@@ -527,10 +541,12 @@ const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _tim
 }
 
 void idUserInterfaceLocal::HandleNamedEvent ( const char* eventName ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	desktop->RunNamedEvent( eventName );
 }
 
 void idUserInterfaceLocal::Redraw( int _time ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	if ( r_skipGuiShaders.GetInteger() > 5 ) {
 		return;
 	}
@@ -560,6 +576,11 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 }
 
 // Code Modification - Widescreen HUD
+/*
+====================
+idUserInterfaceLocal::IsAnchoredHud
+====================
+*/
 bool idUserInterfaceLocal::IsAnchoredHud() const {
 	extern idCVar hud_anchor;
 	extern idCVar hud_anchorGuis;
@@ -636,6 +657,7 @@ float idUserInterfaceLocal::GetStateFloat( const char *varName, const char* defa
 }
 
 void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	time = _time;
 	if (desktop) {
 		// DG: little hack: allow game DLLs to do
@@ -672,6 +694,7 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 }
 
 const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	time = _time;
 	active = activate;
 	if ( desktop ) {

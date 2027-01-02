@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelMD3: Quake 3's model format. Every animation frame stores all vertexes; LerpMeshVertexes blends two frames.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/Model_local.h"

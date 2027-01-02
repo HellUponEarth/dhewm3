@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Doom 3's own allocator behind Mem_Alloc: small, medium and large blocks. Newer code with a clear lifetime should use
+	framework/MemorySystem.h.
+
+	Who uses the memory:	build with ID_DEBUG_MEMORY, then the memoryDump command
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 
@@ -1069,15 +1080,25 @@ void Mem_UpdateFreeStats( int size ) {
 
 static idAtomicPtr_t mem_heapLock;
 
+/*
+===============================================================================
+
+	idScopedHeapLock
+
+	Holds the heap for as long as it is in scope.
+
+===============================================================================
+*/
+
 class idScopedHeapLock {
 public:
-	idScopedHeapLock() {
-		while ( !idAtomic_CASPtr( &mem_heapLock, NULL, (void *)&mem_heapLock ) ) {
-			idAtomic_Pause();
+					idScopedHeapLock() {
+		while ( !Atomic_CompareExchangePtr( &mem_heapLock, NULL, (void *)&mem_heapLock ) ) {
+			ATOMIC_PAUSE();
 		}
 	}
-	~idScopedHeapLock() {
-		idAtomic_SetPtr( &mem_heapLock, NULL );
+					~idScopedHeapLock() {
+		ATOMIC_SET_PTR( &mem_heapLock, NULL );
 	}
 };
 // End of Code Modification - Render Thread

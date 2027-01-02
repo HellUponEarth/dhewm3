@@ -26,12 +26,26 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idImageManager: finds or loads an image by name, makes the built-in ones (_white, _flat, _currentRender...) and holds
+	the image_ cvars.
+
+	New built-in image:		an R_...Image function and an ImageFromFunction line in idImageManager::Init
+	Level load:				BeginLevelLoad, EndLevelLoad
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Session.h"
 #include "renderer/tr_local.h"
 
 #include "renderer/Image.h"
+#include "renderer/ImageCacheFile.h"		// Code Modification - Image Cache
+#include "renderer/DetailTextures.h"		// Code Modification - Detail Textures
 
 #include "framework/GameCallbacks_local.h"
 
@@ -164,9 +178,6 @@ static void R_SpecularTableImage( idImage *image ) {
 
 	for (x=0 ; x<256 ; x++) {
 		float f = x/255.f;
-#if 0
-		f = pow(f, 16);
-#else
 		// this is the behavior of the hacked up fragment programs that
 		// can't really do a power function
 		f = (f-0.75)*4;
@@ -174,7 +185,6 @@ static void R_SpecularTableImage( idImage *image ) {
 			f = 0;
 		}
 		f = f * f;
-#endif
 		int		b = (int)(f * 255);
 
 		data[x][0] =
@@ -220,32 +230,6 @@ static void R_Specular2DTableImage( idImage *image ) {
 
 	image->GenerateImage( (byte *)data, 256, 256, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
-
-
-
-/*
-================
-R_AlphaRampImage
-
-Creates a 0-255 ramp image
-================
-*/
-#if 0
-static void R_AlphaRampImage( idImage *image ) {
-	int		x;
-	byte	data[256][4];
-
-	for (x=0 ; x<256 ; x++) {
-		data[x][0] =
-		data[x][1] =
-		data[x][2] = 255;
-		data[x][3] = x;
-	}
-
-	image->GenerateImage( (byte *)data, 256, 1,
-		TF_NEAREST, false, TR_CLAMP, TD_HIGH_QUALITY );
-}
-#endif
 
 
 
@@ -404,21 +388,6 @@ static void R_DepthImage( idImage *image ) {
 		TF_NEAREST, false, TR_CLAMP, TD_HIGH_QUALITY );
 }
 
-#if 0
-static void R_RGB8Image( idImage *image ) {
-	byte	data[DEFAULT_SIZE][DEFAULT_SIZE][4];
-
-	memset( data, 0, sizeof( data ) );
-	data[0][0][0] = 16;
-	data[0][0][1] = 32;
-	data[0][0][2] = 48;
-	data[0][0][3] = 255;
-
-	image->GenerateImage( (byte *)data, DEFAULT_SIZE, DEFAULT_SIZE,
-		TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
-}
-#endif
-
 static void R_AlphaNotchImage( idImage *image ) {
 	byte	data[2][4];
 
@@ -471,146 +440,6 @@ static void R_AmbientNormalImage( idImage *image ) {
 	image->GenerateCubeImage( pics, 2, TF_DEFAULT, true, TD_HIGH_QUALITY );
 }
 
-
-#if 0
-static void CreateSquareLight( void ) {
-	byte		*buffer;
-	int			x, y;
-	int			dx, dy;
-	int			d;
-	int			width, height;
-
-	width = height = 128;
-
-	buffer = (byte *)R_StaticAlloc( 128 * 128 * 4 );
-
-	for ( x = 0 ; x < 128 ; x++ ) {
-		if ( x < 32 ) {
-			dx = 32 - x;
-		} else if ( x > 96 ) {
-			dx = x - 96;
-		} else {
-			dx = 0;
-		}
-		for ( y = 0 ; y < 128 ; y++ ) {
-			if ( y < 32 ) {
-				dy = 32 - y;
-			} else if ( y > 96 ) {
-				dy = y - 96;
-			} else {
-				dy = 0;
-			}
-			d = (byte)idMath::Sqrt( dx * dx + dy * dy );
-			if ( d > 32 ) {
-				d = 32;
-			}
-			d = 255 - d * 8;
-			if ( d < 0 ) {
-				d = 0;
-			}
-			buffer[(y*128+x)*4+0] =
-			buffer[(y*128+x)*4+1] =
-			buffer[(y*128+x)*4+2] = d;
-			buffer[(y*128+x)*4+3] = 255;
-		}
-	}
-
-	R_WriteTGA( "lights/squarelight.tga", buffer, width, height );
-
-	R_StaticFree( buffer );
-}
-
-static void CreateFlashOff( void ) {
-	byte		*buffer;
-	int			x, y;
-	int			d;
-	int			width, height;
-
-	width = 256;
-	height = 4;
-
-	buffer = (byte *)R_StaticAlloc( width * height * 4 );
-
-	for ( x = 0 ; x < width ; x++ ) {
-		for ( y = 0 ; y < height ; y++ ) {
-			d = 255 - ( x * 256 / width );
-			buffer[(y*width+x)*4+0] =
-			buffer[(y*width+x)*4+1] =
-			buffer[(y*width+x)*4+2] = d;
-			buffer[(y*width+x)*4+3] = 255;
-		}
-	}
-
-	R_WriteTGA( "lights/flashoff.tga", buffer, width, height );
-
-	R_StaticFree( buffer );
-}
-#endif
-
-
-/*
-===============
-CreatePitFogImage
-===============
-*/
-void CreatePitFogImage( void ) {
-	byte	data[16][16][4];
-	int		i, j;
-
-	memset( data, 0, sizeof( data ) );
-	for ( i = 0 ; i < 16 ; i++ ) {
-		int		a;
-
-#if 0
-		if ( i > 14 ) {
-			a = 0;
-		} else
-#endif
-		{
-			a = i * 255 / 15;
-			if ( a > 255 ) {
-				a = 255;
-			}
-		}
-
-		for ( j = 0 ; j < 16 ; j++ ) {
-			data[j][i][0] =
-			data[j][i][1] =
-			data[j][i][2] = 255;
-			data[j][i][3] = a;
-		}
-	}
-
-	R_WriteTGA( "shapes/pitFalloff.tga", data[0][0], 16, 16 );
-}
-
-/*
-===============
-CreatealphaSquareImage
-===============
-*/
-void CreatealphaSquareImage( void ) {
-	byte	data[16][16][4];
-	int		i, j;
-
-	for ( i = 0 ; i < 16 ; i++ ) {
-		int		a;
-
-		for ( j = 0 ; j < 16 ; j++ ) {
-			if ( i == 0 || i == 15 || j == 0 || j == 15 ) {
-				a = 0;
-			} else {
-				a = 255;
-			}
-			data[j][i][0] =
-			data[j][i][1] =
-			data[j][i][2] = 255;
-			data[j][i][3] = a;
-		}
-	}
-
-	R_WriteTGA( "shapes/alphaSquare.tga", data[0][0], 16, 16 );
-}
 
 #define	NORMAL_MAP_SIZE		32
 
@@ -795,8 +624,6 @@ static const float	RAMP_RANGE =	8;
 static const float	DEEP_RANGE =	-30;
 static float	FogFraction( float viewHeight, float targetHeight ) {
 	float	total = idMath::Fabs( targetHeight - viewHeight );
-
-//	return targetHeight >= 0 ? 0 : 1.0;
 
 	// only ranges that cross the ramp range are special
 	if ( targetHeight > 0 && viewHeight > 0 ) {
@@ -1143,11 +970,12 @@ static void R_BuildImageCache_f( const idCmdArgs &args ) {
 				fflush( NULL );
 			}
 		}
-		char cacheName[MAX_IMAGE_NAME];
+		idStr cacheName;
 		image->ImageCacheFileName( cacheName );
-		ID_TIME_T cacheTime;
-		fileSystem->ReadFile( cacheName, NULL, &cacheTime );
-		if ( cacheTime == FILE_NOT_FOUND_TIMESTAMP && !image->precompressedFile ) {
+		idFile *cacheFile = R_ImageCacheFile_Open( cacheName );
+		if ( cacheFile ) {
+			fileSystem->CloseFile( cacheFile );
+		} else if ( !image->precompressedFile ) {
 			uncached += image->imgName;
 			uncached += "\n";
 		}
@@ -1424,7 +1252,6 @@ void idImageManager::SetNormalPalette( void ) {
 	int		i, j;
 	idVec3	v;
 	float	t;
-	//byte temptable[768];
 	byte	*temptable = compressedPalette;
 	int		compressedToOriginal[16];
 
@@ -1459,25 +1286,6 @@ void idImageManager::SetNormalPalette( void ) {
 		}
 	}
 
-#if 0
-	for ( i = 0; i < 16; i++ ) {
-		for ( j = 0 ; j < 16 ; j++ ) {
-
-			v[0] = ( i - 7.5 ) / 8;
-			v[1] = ( j - 7.5 ) / 8;
-
-			t = 1.0 - ( v[0]*v[0] + v[1]*v[1] );
-			if ( t < 0 ) {
-				t = 0;
-			}
-			v[2] = idMath::Sqrt( t );
-
-			temptable[(i*16+j)*3+0] = 128 + floor( 127 * v[0] + 0.5 );
-			temptable[(i*16+j)*3+1] = 128 + floor( 127 * v[1] );
-			temptable[(i*16+j)*3+2] = 128 + floor( 127 * v[2] );
-		}
-	}
-#else
 	for ( i = 0; i < 16; i++ ) {
 		for ( j = 0 ; j < 16 ; j++ ) {
 
@@ -1495,7 +1303,6 @@ void idImageManager::SetNormalPalette( void ) {
 			temptable[(i*16+j)*3+2] = (byte)(128 + floor( 127 * v[2] ));
 		}
 	}
-#endif
 
 	// color 255 will be the "nullnormal" color for no reflection
 	temptable[255*3+0] =
@@ -1597,6 +1404,26 @@ idImage *idImageManager::ImageFromFunction( const char *_name, void (*generatorF
 }
 
 /*
+==============
+CleanImageName
+
+The name that images are listed under. Returns false if it stands for the default image.
+==============
+*/
+static bool CleanImageName( const char *_name, idStr &name ) {
+	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
+		declManager->MediaPrint( "DEFAULTED\n" );
+		return false;
+	}
+
+	// strip any .tga file extensions from anywhere in the _name, including image program parameters
+	name = _name;
+	name.Replace( ".tga", "" );
+	name.BackSlashesToSlashes();
+	return true;
+}
+
+/*
 ===============
 ImageFromFile
 
@@ -1614,15 +1441,9 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
 
-	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
-		declManager->MediaPrint( "DEFAULTED\n" );
+	if ( !CleanImageName( _name, name ) ) {
 		return globalImages->defaultImage;
 	}
-
-	// strip any .tga file extensions from anywhere in the _name, including image program parameters
-	name = _name;
-	name.Replace( ".tga", "" );
-	name.BackSlashesToSlashes();
 
 	//
 	// see if the image is already loaded, unless we
@@ -1648,6 +1469,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			if ( image->allowDownSize == allowDownSize && image->depth == depth ) {
 				// note that it is used this level load
 				image->levelLoadReferenced = true;
+				R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 				if ( image->partialImage != NULL ) {
 					image->partialImage->levelLoadReferenced = true;
 				}
@@ -1665,6 +1487,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			if ( image->allowDownSize == allowDownSize && image->depth == depth ) {
 				// the already created one is already the highest quality
 				image->levelLoadReferenced = true;
+				R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 				if ( image->partialImage != NULL ) {
 					image->partialImage->levelLoadReferenced = true;
 				}
@@ -1674,6 +1497,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 			image->allowDownSize = allowDownSize;
 			image->depth = depth;
 			image->levelLoadReferenced = true;
+			R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 			if ( image->partialImage != NULL ) {
 				image->partialImage->levelLoadReferenced = true;
 			}
@@ -1705,6 +1529,7 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 	image->filter = filter;
 
 	image->levelLoadReferenced = true;
+	R_ImageCache_ReadAhead( image );	// Code Modification - Parallel File Reads
 
 	// also create a shrunken version if we are going to dynamically cache the full size image
 	if ( image->ShouldImageBePartialCached() ) {
@@ -1763,15 +1588,9 @@ idImage *idImageManager::GetImage( const char *_name ) const {
 	idImage	*image;
 	int hash;
 
-	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
-		declManager->MediaPrint( "DEFAULTED\n" );
+	if ( !CleanImageName( _name, name ) ) {
 		return globalImages->defaultImage;
 	}
-
-	// strip any .tga file extensions from anywhere in the _name, including image program parameters
-	name = _name;
-	name.Replace( ".tga", "" );
-	name.BackSlashesToSlashes();
 
 	//
 	// look in loaded images
@@ -2048,26 +1867,6 @@ int idImageManager::SumOfUsedImages() {
 
 /*
 ===============
-BindNull
-===============
-*/
-void idImageManager::BindNull() {
-	tmu_t			*tmu;
-
-	tmu = &backEnd.glState.tmu[backEnd.glState.currenttmu];
-
-	if ( tmu->textureType == TT_CUBIC ) {
-		qglDisable( GL_TEXTURE_CUBE_MAP_EXT );
-	} else if ( tmu->textureType == TT_3D ) {
-		qglDisable( GL_TEXTURE_3D );
-	} else if ( tmu->textureType == TT_2D ) {
-		qglDisable( GL_TEXTURE_2D );
-	}
-	tmu->textureType = TT_DISABLED;
-}
-
-/*
-===============
 Init
 ===============
 */
@@ -2101,6 +1900,7 @@ void idImageManager::Init() {
 	normalCubeMapImage = ImageFromFunction( "_normalCubeMap", makeNormalizeVectorCubeMap );
 	noFalloffImage = ImageFromFunction( "_noFalloff", R_CreateNoFalloffImage );
 	ImageFromFunction( "_quadratic", R_QuadraticImage );
+	R_InitDetailImages();	// Code Modification - Detail Textures
 
 	// cinematicImage is used for cinematic drawing
 	// scratchImage is used for screen wipes/doublevision etc..
@@ -2120,7 +1920,7 @@ void idImageManager::Init() {
 	currentDepthImage = ImageFromFunction( "_currentDepth", R_DepthImage ); // #3877. Allow shaders to access scene depth
 
 	cmdSystem->AddCommand( "reloadImages", R_ReloadImages_f, CMD_FL_RENDERER, "reloads images" );
-	cmdSystem->AddCommand( "buildImageCache", R_BuildImageCache_f, CMD_FL_RENDERER, "writes the image cache (imagecache/*.dds) for every image the materials use" );	// Code Modification - Image Cache
+	cmdSystem->AddCommand( "buildImageCache", R_BuildImageCache_f, CMD_FL_RENDERER, "writes the image cache (imagecache/*.ktx2) for every image the materials use" );	// Code Modification - Image Cache
 	cmdSystem->AddCommand( "listImages", R_ListImages_f, CMD_FL_RENDERER, "lists images" );
 	cmdSystem->AddCommand( "combineCubeImages", R_CombineCubeImages_f, CMD_FL_RENDERER, "combines six images for roq compression" );
 
@@ -2208,32 +2008,34 @@ void idImageManager::EndLevelLoad() {
 		}
 
 		if ( !image->levelLoadReferenced && !image->referencedOutsideLevelLoad ) {
-//			common->Printf( "Purging %s\n", image->imgName.c_str() );
 			purgeCount++;
 			image->PurgeImage();
 		} else if ( image->texnum != idImage::TEXTURE_NOT_LOADED ) {
-//			common->Printf( "Keeping %s\n", image->imgName.c_str() );
 			keepCount++;
 		}
 	}
 
 	// load the ones we do need, if we are preloading
+	// Code Modification - Image Cache: the list first, so the I/O threads can read the files of the next images meanwhile
+	idList<idImage *> needed;
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
 		idImage	*image = images[ i ];
-		if ( image->generatorFunction ) {
-			continue;
+		if ( !image->generatorFunction && image->levelLoadReferenced && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->partialImage ) {
+			needed.Append( image );
 		}
-
-		if ( image->levelLoadReferenced && image->texnum == idImage::TEXTURE_NOT_LOADED && !image->partialImage ) {
-//			common->Printf( "Loading %s\n", image->imgName.c_str() );
+	}
+	for ( int i = 0; i < needed.Num(); i++ ) {
+		R_ImageCache_Prefetch( needed, i );
+		if ( needed[i]->texnum == idImage::TEXTURE_NOT_LOADED ) {	// the loading screen may have needed it by now
 			loadCount++;
-			image->ActuallyLoadImage( true, false );
-
+			needed[i]->ActuallyLoadImage( true, false );
 			if ( ( loadCount & 15 ) == 0 ) {
 				session->PacifierUpdate();
 			}
 		}
 	}
+	R_ImageCache_EndPrefetch();
+	// End of Code Modification - Image Cache
 
 	int	end = Sys_Milliseconds();
 	common->Printf( "%5i purged from previous\n", purgeCount );

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Plays animations on a model and blends them into one pose.
+
+	New frame command:		frameCommandType_t in Anim.h, then idAnim::AddFrameCommand and CallFrameCommands
+	The pose of a frame:	idAnimator::CreateFrame. One joint moved by code: SetJointPos, SetJointAxis
+	Playing:				PlayAnim, CycleAnim
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/BinSearch.h"
 #include "idlib/geometry/JointTransform.h"
@@ -39,6 +51,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "anim/Anim.h"
+#include "Tear.h"	// Code Modification - Deep Cuts
+#include "Coop.h"	// Code Modification - Co-op
 
 static const char *channelNames[ ANIM_NumAnimChannels ] = {
 	"all", "torso", "legs", "head", "eyelids"
@@ -682,6 +696,12 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 		end = index + frameLookup[ frame ].num;
 		while( index < end ) {
 			const frameCommand_t &command = frameCommands[ index++ ];
+			// Code Modification - Co-op
+			if ( !coop.AllowsFrameCommand( ent, command.type ) ) {
+				continue;
+			}
+			coop.inFrameCommand = idCoop::IsCosmeticFrameCommand( command.type );
+			// End of Code Modification - Co-op
 			switch( command.type ) {
 				case FC_SCRIPTFUNCTION: {
 					gameLocal.CallFrameCommand( ent, command.function );
@@ -939,6 +959,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					break;
 				}
 			}
+			coop.inFrameCommand = false;	// Code Modification - Co-op
 		}
 	}
 }
@@ -1197,15 +1218,6 @@ float idAnimBlend::GetWeight( int currentTime ) const {
 
 /*
 =====================
-idAnimBlend::GetFinalWeight
-=====================
-*/
-float idAnimBlend::GetFinalWeight( void ) const {
-	return blendEndValue;
-}
-
-/*
-=====================
 idAnimBlend::SetWeight
 =====================
 */
@@ -1255,31 +1267,51 @@ bool idAnimBlend::SetSyncedAnimWeight( int num, float weight ) {
 
 /*
 =====================
-idAnimBlend::SetFrame
+idAnimBlend::StartBlend
+
+What SetFrame, CycleAnim and PlayAnim have in common. Returns NULL if the model can't play the anim.
 =====================
 */
-void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int _animNum, int _frame, int currentTime, int blendTime ) {
+const idAnim *idAnimBlend::StartBlend( const idDeclModelDef *modelDef, int _animNum, int currentTime, int blendTime ) {
 	Reset( modelDef );
 	if ( !modelDef ) {
-		return;
+		return NULL;
 	}
 
 	const idAnim *_anim = modelDef->GetAnim( _animNum );
 	if ( !_anim ) {
-		return;
+		return NULL;
 	}
 
 	const idMD5Anim *md5anim = _anim->MD5Anim( 0 );
 	if ( modelDef->Joints().Num() != md5anim->NumJoints() ) {
 		gameLocal.Warning( "Model '%s' has different # of joints than anim '%s'", modelDef->GetModelName(), md5anim->Name() );
-		return;
+		return NULL;
 	}
 
 	animNum				= _animNum;
+	animWeights[ 0 ]	= 1.0f;
+	blendStartValue		= 0.0f;
+	blendEndValue		= 1.0f;
+	blendStartTime		= currentTime - 1;
+	blendDuration		= blendTime;
+	return _anim;
+}
+
+/*
+=====================
+idAnimBlend::SetFrame
+=====================
+*/
+void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int _animNum, int _frame, int currentTime, int blendTime ) {
+	const idAnim *_anim = StartBlend( modelDef, _animNum, currentTime, blendTime );
+	if ( !_anim ) {
+		return;
+	}
+
 	starttime			= currentTime;
 	endtime				= -1;
 	cycle				= -1;
-	animWeights[ 0 ]	= 1.0f;
 	frame				= _frame;
 
 	// a frame of 0 means it's not a single frame blend, so we set it to frame + 1
@@ -1288,12 +1320,6 @@ void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int _animNum, int _f
 	} else if ( frame > _anim->NumFrames() ) {
 		frame = _anim->NumFrames();
 	}
-
-	// set up blend
-	blendEndValue		= 1.0f;
-	blendStartTime		= currentTime - 1;
-	blendDuration		= blendTime;
-	blendStartValue		= 0.0f;
 }
 
 /*
@@ -1302,24 +1328,11 @@ idAnimBlend::CycleAnim
 =====================
 */
 void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int _animNum, int currentTime, int blendTime ) {
-	Reset( modelDef );
-	if ( !modelDef ) {
-		return;
-	}
-
-	const idAnim *_anim = modelDef->GetAnim( _animNum );
+	const idAnim *_anim = StartBlend( modelDef, _animNum, currentTime, blendTime );
 	if ( !_anim ) {
 		return;
 	}
 
-	const idMD5Anim *md5anim = _anim->MD5Anim( 0 );
-	if ( modelDef->Joints().Num() != md5anim->NumJoints() ) {
-		gameLocal.Warning( "Model '%s' has different # of joints than anim '%s'", modelDef->GetModelName(), md5anim->Name() );
-		return;
-	}
-
-	animNum				= _animNum;
-	animWeights[ 0 ]	= 1.0f;
 	endtime				= -1;
 	cycle				= -1;
 	if ( _anim->GetAnimFlags().random_cycle_start ) {
@@ -1328,12 +1341,6 @@ void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int _animNum, int c
 	} else {
 		starttime = currentTime;
 	}
-
-	// set up blend
-	blendEndValue		= 1.0f;
-	blendStartTime		= currentTime - 1;
-	blendDuration		= blendTime;
-	blendStartValue		= 0.0f;
 }
 
 /*
@@ -1342,33 +1349,14 @@ idAnimBlend::PlayAnim
 =====================
 */
 void idAnimBlend::PlayAnim( const idDeclModelDef *modelDef, int _animNum, int currentTime, int blendTime ) {
-	Reset( modelDef );
-	if ( !modelDef ) {
-		return;
-	}
-
-	const idAnim *_anim = modelDef->GetAnim( _animNum );
+	const idAnim *_anim = StartBlend( modelDef, _animNum, currentTime, blendTime );
 	if ( !_anim ) {
 		return;
 	}
 
-	const idMD5Anim *md5anim = _anim->MD5Anim( 0 );
-	if ( modelDef->Joints().Num() != md5anim->NumJoints() ) {
-		gameLocal.Warning( "Model '%s' has different # of joints than anim '%s'", modelDef->GetModelName(), md5anim->Name() );
-		return;
-	}
-
-	animNum				= _animNum;
 	starttime			= currentTime;
 	endtime				= starttime + _anim->Length();
 	cycle				= 1;
-	animWeights[ 0 ]	= 1.0f;
-
-	// set up blend
-	blendEndValue		= 1.0f;
-	blendStartTime		= currentTime - 1;
-	blendDuration		= blendTime;
-	blendStartValue		= 0.0f;
 }
 
 /*
@@ -1481,40 +1469,6 @@ void idAnimBlend::SetCycleCount( int count ) {
 
 /*
 =====================
-idAnimBlend::SetPlaybackRate
-=====================
-*/
-void idAnimBlend::SetPlaybackRate( int currentTime, float newRate ) {
-	int animTime;
-
-	if ( rate == newRate ) {
-		return;
-	}
-
-	animTime = AnimTime( currentTime );
-	if ( newRate == 1.0f ) {
-		timeOffset = animTime - ( currentTime - starttime );
-	} else {
-		timeOffset = animTime - ( currentTime - starttime ) * newRate;
-	}
-
-	rate = newRate;
-
-	// update the anim endtime
-	SetCycleCount( cycle );
-}
-
-/*
-=====================
-idAnimBlend::GetPlaybackRate
-=====================
-*/
-float idAnimBlend::GetPlaybackRate( void ) const {
-	return rate;
-}
-
-/*
-=====================
 idAnimBlend::SetStartTime
 =====================
 */
@@ -1566,15 +1520,6 @@ int idAnimBlend::PlayLength( void ) const {
 	}
 
 	return endtime - starttime + timeOffset;
-}
-
-/*
-=====================
-idAnimBlend::AllowMovement
-=====================
-*/
-void idAnimBlend::AllowMovement( bool allow ) {
-	allowMove = allow;
 }
 
 /*
@@ -2775,6 +2720,25 @@ bool idDeclModelDef::Parse( const char *text, const int textLength ) {
 	anims.SetGranularity( 1 );
 	anims.SetNum( anims.Num() );
 
+	// Code Modification - Rest Pose: the ragdoll pose, for a mesh that is stored folded up. All defs of a mesh use the
+	// same one, so it doesn't matter which is read first.
+	const int poseAnim = modelHandle ? GetAnim( "af_pose" ) : 0;
+	const idMD5Anim *md5anim = poseAnim ? GetAnim( poseAnim )->MD5Anim( 0 ) : NULL;
+	if ( md5anim && md5anim->NumJoints() == modelHandle->NumJoints() && idTearManager::Carver() ) {
+		idList<idJointQuat> pose;
+		idList<int> index;
+		pose.SetNum( md5anim->NumJoints() );
+		index.SetNum( md5anim->NumJoints() );
+		for ( i = 0; i < index.Num(); i++ ) {
+			index[i] = i;
+		}
+		frameBlend_t frame;		// GetSingleFrame has the base frame for frame 0, which can be another pose
+		md5anim->ConvertTimeToFrame( 0, 1, frame );
+		md5anim->GetInterpolatedFrame( frame, pose.Ptr(), index.Ptr(), index.Num() );
+		idTearManager::Carver()->SetRestPose( modelHandle, pose.Ptr(), pose.Num() );
+	}
+	// End of Code Modification - Rest Pose
+
 	return true;
 }
 
@@ -3012,6 +2976,7 @@ idAnimator::idAnimator() {
 	modelDef				= NULL;
 	entity					= NULL;
 	numJoints				= 0;
+	numExtraJoints			= 0;	// Code Modification - Deep Cuts
 	joints					= NULL;
 	lastTransformTime		= -1;
 	stoppedAnimatingUpdate	= false;
@@ -3213,6 +3178,7 @@ idAnimator::FreeData
 =====================
 */
 void idAnimator::FreeData( void ) {
+	inertia.Reset();	// Code Modification - Smooth Animations
 	int	i, j;
 
 	if ( entity ) {
@@ -3226,11 +3192,11 @@ void idAnimator::FreeData( void ) {
 	}
 
 	jointMods.DeleteContents( true );
-	collapsedJoints.Clear();	// Code Modification - Dismemberment: joint handles belong to the old model
 
 	Mem_Free16( joints );
 	joints = NULL;
 	numJoints = 0;
+	numExtraJoints = 0;	// Code Modification - Deep Cuts
 
 	modelDef = NULL;
 
@@ -3569,35 +3535,41 @@ void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int curre
 
 /*
 =====================
+idAnimator::FindOrAddJointMod
+
+The list is sorted by joint. A new entry changes nothing yet.
+=====================
+*/
+jointMod_t *idAnimator::FindOrAddJointMod( jointHandle_t jointnum ) {
+	int i;
+
+	for ( i = 0; i < jointMods.Num() && jointMods[ i ]->jointnum <= jointnum; i++ ) {
+		if ( jointMods[ i ]->jointnum == jointnum ) {
+			return jointMods[ i ];
+		}
+	}
+
+	jointMod_t *jointMod = new jointMod_t;
+	jointMod->jointnum = jointnum;
+	jointMod->mat.Identity();
+	jointMod->pos.Zero();
+	jointMod->transform_pos = JOINTMOD_NONE;
+	jointMod->transform_axis = JOINTMOD_NONE;
+	jointMods.Insert( jointMod, i );
+	return jointMod;
+}
+
+/*
+=====================
 idAnimator::SetJointPos
 =====================
 */
 void idAnimator::SetJointPos( jointHandle_t jointnum, jointModTransform_t transform_type, const idVec3 &pos ) {
-	int i;
-	jointMod_t *jointMod;
-
 	if ( !modelDef || !modelDef->ModelHandle() || ( jointnum < 0 ) || ( jointnum >= numJoints ) ) {
 		return;
 	}
 
-	jointMod = NULL;
-	for( i = 0; i < jointMods.Num(); i++ ) {
-		if ( jointMods[ i ]->jointnum == jointnum ) {
-			jointMod = jointMods[ i ];
-			break;
-		} else if ( jointMods[ i ]->jointnum > jointnum ) {
-			break;
-		}
-	}
-
-	if ( !jointMod ) {
-		jointMod = new jointMod_t;
-		jointMod->jointnum = jointnum;
-		jointMod->mat.Identity();
-		jointMod->transform_axis = JOINTMOD_NONE;
-		jointMods.Insert( jointMod, i );
-	}
-
+	jointMod_t *jointMod = FindOrAddJointMod( jointnum );
 	jointMod->pos = pos;
 	jointMod->transform_pos = transform_type;
 
@@ -3613,31 +3585,11 @@ idAnimator::SetJointAxis
 =====================
 */
 void idAnimator::SetJointAxis( jointHandle_t jointnum, jointModTransform_t transform_type, const idMat3 &mat ) {
-	int i;
-	jointMod_t *jointMod;
-
 	if ( !modelDef || !modelDef->ModelHandle() || ( jointnum < 0 ) || ( jointnum >= numJoints ) ) {
 		return;
 	}
 
-	jointMod = NULL;
-	for( i = 0; i < jointMods.Num(); i++ ) {
-		if ( jointMods[ i ]->jointnum == jointnum ) {
-			jointMod = jointMods[ i ];
-			break;
-		} else if ( jointMods[ i ]->jointnum > jointnum ) {
-			break;
-		}
-	}
-
-	if ( !jointMod ) {
-		jointMod = new jointMod_t;
-		jointMod->jointnum = jointnum;
-		jointMod->pos.Zero();
-		jointMod->transform_pos = JOINTMOD_NONE;
-		jointMods.Insert( jointMod, i );
-	}
-
+	jointMod_t *jointMod = FindOrAddJointMod( jointnum );
 	jointMod->mat = mat;
 	jointMod->transform_axis = transform_type;
 
@@ -3837,6 +3789,11 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 	if ( !count ) {
 		if ( !frameBounds.IsCleared() ) {
 			bounds = frameBounds;
+			// Code Modification - Deep Cuts
+			if ( numExtraJoints > 0 ) {
+				bounds.ExpandSelf( 20.0f );
+			}
+			// End of Code Modification - Deep Cuts
 			return true;
 		} else {
 			bounds.Zero();
@@ -3857,6 +3814,12 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 	}
 
 	frameBounds = bounds;
+
+	// Code Modification - Deep Cuts: halves that hang open reach farther than the animation
+	if ( numExtraJoints > 0 ) {
+		bounds.ExpandSelf( 20.0f );
+	}
+	// End of Code Modification - Deep Cuts
 
 	return true;
 }
@@ -4170,6 +4133,35 @@ bool idAnimator::FrameHasChanged( int currentTime ) const {
 	return false;
 }
 
+// Code Modification - Smooth Animations
+/*
+=====================
+idAnimator::SmoothPose
+
+Only for the bodies of living monsters and people. A ragdoll must stay where physics puts it, and in a cutscene
+the camera may cut to a pose that has nothing to do with the last one.
+=====================
+*/
+void idAnimator::SmoothPose( idJointQuat *pose, int currentTime ) {
+	if ( !g_smoothAnims.GetBool() || !entity || !entity->IsType( idAI::Type ) || AFPoseJoints.Num() || gameLocal.inCinematic ) {
+		inertia.Reset();
+		return;
+	}
+	if ( currentTime != gameLocal.time ) {
+		return;
+	}
+
+	// blinking is no reason to move the body
+	int start = 0;
+	for ( int i = 0; i < ANIM_NumAnimChannels; i++ ) {
+		if ( i != ANIMCHANNEL_EYELIDS ) {
+			start = start * 31 + channels[ i ][ 0 ].AnimNum() * 1021 + channels[ i ][ 0 ].GetStartTime();
+		}
+	}
+	inertia.Smooth( pose, modelDef->Joints().Num(), currentTime, start );
+}
+// End of Code Modification - Smooth Animations
+
 /*
 =====================
 idAnimator::CreateFrame
@@ -4227,7 +4219,6 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	}
 
 	if ( !defaultPose ) {
-		//gameLocal.Warning( "idAnimator::CreateFrame: no defaultPose on '%s'", modelDef->Name() );
 		return false;
 	}
 
@@ -4297,12 +4288,14 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 		hasAnim = true;
 	}
 
-	// Code Modification - Dismemberment: collapsed joints must be re-applied to every new frame
-	if ( !hasAnim && !jointMods.Num() && !collapsedJoints.Num() ) {
-	// End of Code Modification - Dismemberment
+	if ( !hasAnim && !jointMods.Num() ) {
 		// no animations were updated
 		return false;
 	}
+
+	// Code Modification - Smooth Animations: the body flows into the next animation instead of snapping to it
+	SmoothPose( jointFrame, currentTime );
+	// End of Code Modification - Smooth Animations
 
 	// convert the joint quaternions to rotation matrices
 	SIMDProcessor->ConvertJointQuatsToJointMats( joints, jointFrame, numJoints );
@@ -4414,75 +4407,14 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	// transform the rest of the hierarchy
 	SIMDProcessor->TransformJoints( joints, jointParent, i, numJoints - 1 );
 
-	// Code Modification - Dismemberment: shrink severed limbs into the joint they were cut at.
-	// Parents always come before their children, so one forward pass finds every joint below a
-	// collapsed joint. A tiny scale instead of zero keeps the skinned triangles valid.
-	if ( collapsedJoints.Num() ) {
-		const float shrink = 0.01f;
-		int *anchor = ( int * )_alloca( numJoints * sizeof( anchor[0] ) );
-		for ( j = 0; j < numJoints; j++ ) {
-			anchor[j] = -1;
-		}
-		for ( j = 0; j < collapsedJoints.Num(); j++ ) {
-			if ( collapsedJoints[j] > 0 && collapsedJoints[j] < numJoints ) {
-				anchor[ collapsedJoints[j] ] = collapsedJoints[j];
-			}
-		}
-		for ( j = 1; j < numJoints; j++ ) {
-			if ( anchor[j] < 0 && jointParent[j] >= 0 && anchor[ jointParent[j] ] >= 0 ) {
-				anchor[j] = anchor[ jointParent[j] ];
-			}
-		}
-		for ( j = 1; j < numJoints; j++ ) {
-			if ( anchor[j] < 0 ) {
-				continue;
-			}
-			// the anchor itself keeps its position, so reading it for its children stays valid
-			const idVec3 anchorPos = joints[ anchor[j] ].ToVec3();
-			joints[j].SetRotation( joints[j].ToMat3() * shrink );
-			joints[j].SetTranslation( anchorPos + ( joints[j].ToVec3() - anchorPos ) * shrink );
-		}
+	// Code Modification - Deep Cuts
+	if ( numExtraJoints > 0 ) {
+		tearManager.PoseFlaps( entity, joints, numJoints );
 	}
-	// End of Code Modification - Dismemberment
+	// End of Code Modification - Deep Cuts
 
 	return true;
 }
-
-// Code Modification - Dismemberment
-/*
-=====================
-idAnimator::CollapseJoint
-=====================
-*/
-void idAnimator::CollapseJoint( jointHandle_t jointnum ) {
-	if ( jointnum <= 0 || jointnum >= numJoints || IsJointCollapsed( jointnum ) ) {
-		return;
-	}
-	collapsedJoints.Append( jointnum );
-	ForceUpdate();
-}
-
-/*
-=====================
-idAnimator::ClearCollapsedJoints
-=====================
-*/
-void idAnimator::ClearCollapsedJoints( void ) {
-	if ( collapsedJoints.Num() ) {
-		collapsedJoints.Clear();
-		ForceUpdate();
-	}
-}
-
-/*
-=====================
-idAnimator::IsJointCollapsed
-=====================
-*/
-bool idAnimator::IsJointCollapsed( jointHandle_t jointnum ) const {
-	return collapsedJoints.FindIndex( jointnum ) >= 0;
-}
-// End of Code Modification - Dismemberment
 
 /*
 =====================
@@ -4510,7 +4442,7 @@ idAnimator::GetJointTransform>	gamex86.dll!idAnimator::ForceUpdate()  Line 4268	
 =====================
 */
 bool idAnimator::GetJointTransform( jointHandle_t jointHandle, int currentTime, idVec3 &offset, idMat3 &axis ) {
-	if ( !modelDef || ( jointHandle < 0 ) || ( jointHandle >= modelDef->NumJoints() ) ) {
+	if ( !modelDef || ( jointHandle < 0 ) || ( jointHandle >= modelDef->NumJoints() + numExtraJoints ) ) {	// Code Modification - Deep Cuts
 		return false;
 	}
 
@@ -4641,9 +4573,32 @@ idAnimator::GetJoints
 =====================
 */
 void idAnimator::GetJoints( int *numJoints, idJointMat **jointsPtr ) {
-	*numJoints	= this->numJoints;
+	*numJoints	= this->numJoints + numExtraJoints;	// Code Modification - Deep Cuts
 	*jointsPtr	= this->joints;
 }
+
+// Code Modification - Deep Cuts
+/*
+=====================
+idAnimator::SetExtraJoints
+
+The renderer has the address of the joints: call GetJoints and update the entity afterwards.
+=====================
+*/
+void idAnimator::SetExtraJoints( int num ) {
+	if ( num == numExtraJoints || !joints ) {
+		return;
+	}
+	idJointMat *list = (idJointMat *) Mem_Alloc16( ( numJoints + num ) * sizeof( list[0] ) );
+	memcpy( list, joints, numJoints * sizeof( list[0] ) );
+	for ( int i = numJoints; i < numJoints + num; i++ ) {
+		list[i] = joints[0];
+	}
+	Mem_Free16( joints );
+	joints = list;
+	numExtraJoints = num;
+}
+// End of Code Modification - Deep Cuts
 
 /*
 =====================

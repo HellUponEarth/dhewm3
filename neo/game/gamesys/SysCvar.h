@@ -47,9 +47,12 @@ extern idCVar	g_skipFX;
 extern idCVar	g_skipParticles;
 extern idCVar	g_bloodEffects;
 extern idCVar	g_projectileLights;
+extern idCVar	g_plasmaLights;	// Code Modification - Plasma Bolt Light
 extern idCVar	g_doubleVision;
 extern idCVar	g_hitEffect;
 extern idCVar	g_muzzleFlash;
+extern idCVar	g_muzzleFlashReach;	// Code Modification - Muzzle Flash Light
+extern idCVar	g_muzzleFlashBrightness;	// Code Modification - Muzzle Flash Light
 
 extern idCVar	g_disasm;
 extern idCVar	g_debugBounds;
@@ -108,6 +111,7 @@ extern idCVar	g_blobSize;
 extern idCVar	g_testHealthVision;
 extern idCVar	g_editEntityMode;
 extern idCVar	g_dragEntity;
+extern idCVar	g_tearMouse;	// Code Modification - Deep Cuts, in Tear.cpp
 extern idCVar	g_dragDamping;
 extern idCVar	g_dragShowSelection;
 extern idCVar	g_dropItemRotation;
@@ -246,6 +250,7 @@ extern idCVar	si_timeLimit;
 extern idCVar	si_fragLimit;
 extern idCVar	si_gameType;
 extern idCVar	si_map;
+extern idCVar	si_skill;	// Code Modification - Co-op
 extern idCVar	si_spectators;
 
 extern idCVar	net_clientSelfSmoothing;

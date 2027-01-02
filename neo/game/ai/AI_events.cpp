@@ -33,6 +33,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SysCvar.h"
 #include "ai/AI.h"
 #include "Player.h"	// Code Modification - Burn Away
+#include "WallDamage.h"	// Code Modification - Wall Holes
+#include "Horror.h"		// Code Modification - Fight Pace
 
 // Code Modification - Burn Away: the demons burn away after death (def key "burnaway", run by
 // their script); zombies and soldiers just lie there. With g_burnAllEnemies the engine burns away
@@ -51,6 +53,15 @@ static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIV
 static idCVar g_burnStockParticles( "g_burnStockParticles", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"also spawn the original burn-away particles when the renderer draws its own embers (r_vkEmbers)" );
 // End of Code Modification - Burn Away Embers
+
+// Code Modification - Keep Corpses: dead monsters and demons stay where they fell for good (user,
+// 2026-12-22). The demons' death script burns them away and removes every body after a few seconds
+// ("burnaway", monster_base::state_Dead); with g_keepCorpses the burn and the script's remove() are
+// ignored while the body lies dead and visible. A resting ragdoll costs no physics, only drawing.
+// Gibs, red mist and other removals the game code posts directly still take the body.
+idCVar g_keepCorpses( "g_keepCorpses", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"dead monsters and demons never burn away or vanish: corpses stay in the level (0 = original)" );
+// End of Code Modification - Keep Corpses
 
 /***********************************************************************
 
@@ -260,6 +271,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_TestAnimAttack,					idAI::Event_TestAnimAttack )
 	EVENT( AI_Shrivel,							idAI::Event_Shrivel )
 	EVENT( AI_Burn,								idAI::Event_Burn )
+	EVENT( EV_SafeRemove,						idAI::Event_SafeRemove )	// Code Modification - Keep Corpses
 	EVENT( AI_PreBurn,							idAI::Event_PreBurn )
 	EVENT( AI_SetSmokeVisibility,				idAI::Event_SetSmokeVisibility )
 	EVENT( AI_NumSmokeEmitters,					idAI::Event_NumSmokeEmitters )
@@ -486,7 +498,7 @@ void idAI::Event_ClosestReachableEnemyOfEntity( idEntity *team_mate ) {
 	bestDistSquared = idMath::INFINITY;
 	bestEnt = NULL;
 	for( ent = actor->enemyList.Next(); ent != NULL; ent = ent->enemyNode.Next() ) {
-		if ( ent->fl.hidden ) {
+		if ( ent->IsOutOfSight() ) {	// Code Modification - Drivable Vehicles
 			continue;
 		}
 		delta = ent->GetPhysics()->GetOrigin() - origin;
@@ -511,7 +523,7 @@ idAI::Event_HeardSound
 */
 void idAI::Event_HeardSound( int ignore_team ) {
 	// check if we heard any sounds in the last frame
-	idActor	*actor = gameLocal.GetAlertEntity();
+	idActor	*actor = HeardEntity();	// Code Modification - Entity Component System: since its last turn
 	if ( actor && ( !ignore_team || ( ReactionTo( actor ) & ATTACK_ON_SIGHT ) ) && gameLocal.InPlayerPVS( this ) ) {
 		idVec3 pos = actor->GetPhysics()->GetOrigin();
 		idVec3 org = physicsObj.GetOrigin();
@@ -629,7 +641,6 @@ void idAI::Event_LaunchMissile( const idVec3 &org, const idAngles &ang ) {
 	idBounds	projBounds;
 	const idClipModel *projClip;
 	idMat3		axis;
-	float		distance;
 
 	if ( !projectileDef ) {
 		gameLocal.Warning( "%s (%s) doesn't have a projectile specified", name.c_str(), GetEntityDefName() );
@@ -643,23 +654,10 @@ void idAI::Event_LaunchMissile( const idVec3 &org, const idAngles &ang ) {
 	}
 
 	// make sure the projectile starts inside the monster bounding box
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
 	projClip = projectile.GetEntity()->GetPhysics()->GetClipModel();
 	projBounds = projClip->GetBounds().Rotate( projClip->GetAxis() );
 
-	// check if the owner bounds is bigger than the projectile bounds
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( org, viewAxis[ 0 ], distance ) ) {
-			start = org + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( org, projBounds );
 
 	gameLocal.clip.Translation( tr, start, org, projClip, projClip->GetAxis(), MASK_SHOT_RENDERMODEL, this );
 
@@ -1233,7 +1231,7 @@ void idAI::Event_GetJumpVelocity( const idVec3 &pos, float speed, float max_heig
 	bool result;
 	idEntity *enemyEnt = enemy.GetEntity();
 
-	if ( !enemyEnt ) {
+	if ( !enemyEnt || woundReact.IsCrawling() ) {	// Code Modification - Wound Reactions: no leaps without legs
 		idThread::ReturnVector( vec3_zero );
 		return;
 	}
@@ -1452,7 +1450,7 @@ void idAI::Event_CanHitEnemy( void ) {
 
 	// don't check twice per frame
 	if ( gameLocal.time == lastHitCheckTime ) {
-		idThread::ReturnInt( lastHitCheckResult );
+		idThread::ReturnInt( lastHitCheckResult && horrorDirector.MayAttack( this ) );	// Code Modification - Fight Pace
 		return;
 	}
 
@@ -1466,7 +1464,7 @@ void idAI::Event_CanHitEnemy( void ) {
 	dir = toPos - eye;
 	dir.Normalize();
 	toPos = eye + dir * MAX_WORLD_SIZE;
-	gameLocal.clip.TracePoint( tr, eye, toPos, MASK_SHOT_BOUNDINGBOX, this );
+	wallDamage.TracePoint( tr, eye, toPos, MASK_SHOT_BOUNDINGBOX, this );	// Code Modification - Wall Holes
 	hit = gameLocal.GetTraceEntity( tr );
 	if ( tr.fraction >= 1.0f || ( hit == enemyEnt ) ) {
 		lastHitCheckResult = true;
@@ -1477,7 +1475,7 @@ void idAI::Event_CanHitEnemy( void ) {
 		lastHitCheckResult = false;
 	}
 
-	idThread::ReturnInt( lastHitCheckResult );
+	idThread::ReturnInt( lastHitCheckResult && horrorDirector.MayAttack( this ) );	// Code Modification - Fight Pace
 }
 
 /*
@@ -1493,7 +1491,6 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 	idMat3	axis;
 	idVec3	start;
 	trace_t	tr;
-	float	distance;
 
 	idActor *enemyEnt = enemy.GetEntity();
 	if ( !AI_ENEMY_VISIBLE || !enemyEnt ) {
@@ -1506,6 +1503,13 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 		idThread::ReturnInt( false );
 		return;
 	}
+
+	// Code Modification - Wound Reactions: no fireballs from a hand that is gone
+	if ( woundReact.CantThrow( animator.GetAnim( anim ) ) ) {
+		idThread::ReturnInt( false );
+		return;
+	}
+	// End of Code Modification - Wound Reactions
 
 	// just do a ray test if close enough
 	if ( enemyEnt->GetPhysics()->GetAbsBounds().IntersectsBounds( physicsObj.GetAbsBounds().Expand( 16.0f ) ) ) {
@@ -1526,30 +1530,13 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 		CreateProjectileClipModel();
 	}
 
-	// check if the owner bounds is bigger than the projectile bounds
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
-	const idBounds &projBounds = projectileClipModel->GetBounds();
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( org, viewAxis[ 0 ], distance ) ) {
-			start = org + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( org, projectileClipModel->GetBounds() );
 
 	gameLocal.clip.Translation( tr, start, fromPos, projectileClipModel, mat3_identity, MASK_SHOT_RENDERMODEL, this );
 	fromPos = tr.endpos;
 
-	if ( GetAimDir( fromPos, enemy.GetEntity(), this, dir ) ) {
-		idThread::ReturnInt( true );
-	} else {
-		idThread::ReturnInt( false );
-	}
+	// Code Modification - Fight Pace: it could hit, but is it its turn?
+	idThread::ReturnInt( GetAimDir( fromPos, enemy.GetEntity(), this, dir ) && horrorDirector.MayAttack( this ) );
 }
 
 /*
@@ -1562,7 +1549,6 @@ void idAI::Event_CanHitEnemyFromJoint( const char *jointname ) {
 	idVec3	muzzle;
 	idMat3	axis;
 	idVec3	start;
-	float	distance;
 
 	idActor *enemyEnt = enemy.GetEntity();
 	if ( !AI_ENEMY_VISIBLE || !enemyEnt ) {
@@ -1591,26 +1577,12 @@ void idAI::Event_CanHitEnemyFromJoint( const char *jointname ) {
 		CreateProjectileClipModel();
 	}
 
-	// check if the owner bounds is bigger than the projectile bounds
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
-	const idBounds &projBounds = projectileClipModel->GetBounds();
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( org, viewAxis[ 0 ], distance ) ) {
-			start = org + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( org, projectileClipModel->GetBounds() );
 
 	gameLocal.clip.Translation( tr, start, muzzle, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );
 	muzzle = tr.endpos;
 
-	gameLocal.clip.Translation( tr, muzzle, toPos, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );
+	wallDamage.Translation( tr, muzzle, toPos, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );	// Code Modification - Wall Holes
 	if ( tr.fraction >= 1.0f || ( gameLocal.GetTraceEntity( tr ) == enemyEnt ) ) {
 		lastHitCheckResult = true;
 	} else {
@@ -1688,7 +1660,7 @@ void idAI::Event_TestChargeAttack( void ) {
 		gameRenderWorld->DebugBounds( path.endEvent == 0 ? colorYellow : colorRed, physicsObj.GetBounds(), end, gameLocal.msec );
 	}
 
-	if ( ( path.endEvent == 0 ) || ( path.blockingEntity == enemyEnt ) ) {
+	if ( ( ( path.endEvent == 0 ) || ( path.blockingEntity == enemyEnt ) ) && horrorDirector.MayAttack( this ) ) {	// Code Modification - Fight Pace
 		idVec3 delta = end - physicsObj.GetOrigin();
 		float time = delta.LengthFast();
 		idThread::ReturnFloat( time );
@@ -1754,6 +1726,13 @@ void idAI::Event_TestAnimMove( const char *animname ) {
 		return;
 	}
 
+	// Code Modification - Wound Reactions: the scripts ask this before they dodge
+	if ( woundReact.IsCrawling() ) {
+		idThread::ReturnInt( false );
+		return;
+	}
+	// End of Code Modification - Wound Reactions
+
 	moveVec = animator.TotalMovementDelta( anim ) * idAngles( 0.0f, ideal_yaw, 0.0f ).ToMat3() * physicsObj.GetGravityAxis();
 	idAI::PredictPath( this, aas, physicsObj.GetOrigin(), moveVec, 1000, 1000, ( move.moveType == MOVETYPE_FLY ) ? SE_BLOCKED : ( SE_ENTER_OBSTACLE | SE_BLOCKED | SE_ENTER_LEDGE_AREA ), path );
 
@@ -1792,7 +1771,7 @@ idAI::Event_TestMeleeAttack
 =====================
 */
 void idAI::Event_TestMeleeAttack( void ) {
-	bool result = TestMelee();
+	bool result = TestMelee() && horrorDirector.MayStrike( this );	// Code Modification - Fight Pace
 	idThread::ReturnInt( result );
 }
 
@@ -1854,6 +1833,12 @@ idAI::Event_PreBurn
 =====================
 */
 void idAI::Event_PreBurn( void ) {
+	// Code Modification - Keep Corpses: no burn, and no burn sound from the script
+	if ( KeepCorpse() ) {
+		spawnArgs.Set( "snd_burn", "" );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	// for now this just turns shadows off
 	renderEntity.noShadow = true;
 	// Code Modification - Burn Away: zombies and soldiers have a separate head entity
@@ -1870,6 +1855,11 @@ idAI::Event_Burn
 =====================
 */
 void idAI::Event_Burn( void ) {
+	// Code Modification - Keep Corpses: no burn at all, no embers (user, 2026-12-23)
+	if ( KeepCorpse() ) {
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	// Code Modification - Burn Away: hook for the renderer. A render entity whose shader parm 7
 	// (SHADERPARM_TIME_OF_DEATH) is not 0 is burning away since that time in seconds; its
 	// materials dissolve over about 3 seconds and it is removed after that. Renderer effects
@@ -1897,7 +1887,7 @@ runs for "burnaway" defs, as events, so it works whatever the character's script
 =====================
 */
 void idAI::StartBurnAway( void ) {
-	if ( !g_burnAllEnemies.GetBool() || gameLocal.isMultiplayer ) {
+	if ( !g_burnAllEnemies.GetBool() || gameLocal.isMultiplayer || g_keepCorpses.GetBool() ) {	// Code Modification - Keep Corpses
 		return;
 	}
 	// the def burns already (its script does it), or the body is needed afterwards
@@ -1924,6 +1914,36 @@ void idAI::StartBurnAway( void ) {
 	PostEventSec( &EV_Remove, delay + 3.0f );
 }
 // End of Code Modification - Burn Away
+
+// Code Modification - Keep Corpses
+/*
+=====================
+idAI::KeepCorpse
+
+True while this enemy lies dead and visible and corpses are kept. Hidden bodies (gibbed, or waiting
+to be resurrected) may still go.
+=====================
+*/
+bool idAI::KeepCorpse( void ) const {
+	// only ragdolls: a lost soul has no body to leave and shrivels away
+	return g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && health <= 0 && !IsHidden() && af.IsLoaded() &&
+		spawnArgs.GetBool( "keepCorpse", "1" );
+}
+
+/*
+=====================
+idAI::Event_SafeRemove
+
+The script's remove(): ignored for a kept corpse.
+=====================
+*/
+void idAI::Event_SafeRemove( void ) {
+	if ( KeepCorpse() ) {
+		return;
+	}
+	PostEventMS( &EV_Remove, 0 );	// as idClass::Event_SafeRemove
+}
+// End of Code Modification - Keep Corpses
 
 /*
 =====================
@@ -2709,12 +2729,13 @@ void idAI::Event_CanReachEntity( idEntity *ent ) {
 	}
 }
 
+// Code Modification - Fight Pace: the director asks this too, so the answer and the event are apart now
 /*
 ================
-idAI::Event_CanReachEnemy
+idAI::CanReachEnemy
 ================
 */
-void idAI::Event_CanReachEnemy( void ) {
+bool idAI::CanReachEnemy( void ) {
 	aasPath_t	path;
 	int			toAreaNum;
 	int			areaNum;
@@ -2723,14 +2744,12 @@ void idAI::Event_CanReachEnemy( void ) {
 
 	enemyEnt = enemy.GetEntity();
 	if ( !enemyEnt ) {
-		idThread::ReturnInt( false );
-		return;
+		return false;
 	}
 
 	if ( move.moveType != MOVETYPE_FLY ) {
 		if ( enemyEnt->OnLadder() ) {
-			idThread::ReturnInt( false );
-			return;
+			return false;
 		}
 		enemyEnt->GetAASLocation( aas, pos, toAreaNum );
 	}  else {
@@ -2739,18 +2758,23 @@ void idAI::Event_CanReachEnemy( void ) {
 	}
 
 	if ( !toAreaNum ) {
-		idThread::ReturnInt( false );
-		return;
+		return false;
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
 	areaNum	= PointReachableAreaNum( org );
-	if ( !PathToGoal( path, areaNum, org, toAreaNum, pos ) ) {
-		idThread::ReturnInt( false );
-	} else {
-		idThread::ReturnInt( true );
-	}
+	return PathToGoal( path, areaNum, org, toAreaNum, pos );
 }
+
+/*
+================
+idAI::Event_CanReachEnemy
+================
+*/
+void idAI::Event_CanReachEnemy( void ) {
+	idThread::ReturnInt( CanReachEnemy() );
+}
+// End of Code Modification - Fight Pace
 
 /*
 ================

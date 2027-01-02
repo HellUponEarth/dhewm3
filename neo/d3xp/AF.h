@@ -59,7 +59,22 @@ typedef struct afTouch_s {
 	idAFBody *				touchedByBody;
 } afTouch_t;
 
+// Code Modification - Carving: where a body of the ragdoll is, expressed by the joint it moves. That stays
+// right when the ragdoll is loaded again with other bodies or another base body.
+typedef struct afJointFrame_s {
+	idStr					body;
+	idVec3					origin;				// of the joint, world space
+	idMat3					axis;
+	idVec3					middle;				// of the body
+	idVec3					linearVelocity;		// of the joint
+	idVec3					angularVelocity;
+	int						contents;
+	int						clipMask;
+} afJointFrame_t;
+// End of Code Modification - Carving
+
 class idAF {
+	friend class			idTearManager;		// Code Modification - Flesh Tearing
 public:
 							idAF( void );
 							~idAF( void );
@@ -98,7 +113,15 @@ public:
 	void					AddBindConstraints( void );
 	void					RemoveBindConstraints( void );
 
+	// Code Modification - Carving: a body that was cut in two is a ragdoll without some of its bodies. Which
+	// ones is in the entity's spawnArgs ( carve_drop, carve_base, carve_box_<body> ), and Load leaves them out.
+	void					Reload( void );		// after those keys changed; the caller sets the frames again
+	void					GetJointFrames( idList<afJointFrame_t> &frames );
+	void					SetJointFrames( const idList<afJointFrame_t> &frames );
+	// End of Code Modification - Carving
+
 protected:
+	void					MatchPose( idEntity *ent, int time, bool setVelocity );
 	idStr					name;				// name of the loaded .af file
 	idPhysics_AF			physicsObj;			// articulated figure physics
 	idEntity *				self;				// entity using the animated model
@@ -122,6 +145,8 @@ protected:
 	bool					LoadConstraint( const idDeclAF_Constraint *fc );
 
 	bool					TestSolid( void ) const;
+
+	bool					IsDropped( const char *bodyName ) const;	// Code Modification - Carving
 };
 
 #endif /* !__GAME_AF_H__ */

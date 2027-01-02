@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Things to pick up, objectives and items that can be thrown.
+
+	What picking up does:	idItem::Pickup, GiveToPlayer. The amounts are "inv_" keys in the item's def
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/RenderSystem.h"
 
@@ -35,6 +45,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Item.h"
+#include "ai/AI.h"	// Code Modification - Remaster Exploration
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "Coop.h"	// Code Modification - Co-op
 
 /*
 ===============================================================================
@@ -810,14 +823,12 @@ void idItemTeam::Think( void ) {
 		gameRenderWorld->UpdateLightDef( itemGlowHandle, &itemGlow );
 	}*/
 
-#if 1
 	// should only the server do this?
 	if ( gameLocal.isServer && nuggetName && carried && ( !lastNuggetDrop || (gameLocal.time - lastNuggetDrop) >  spawnArgs.GetInt("nugget_frequency") ) ) {
 
 		SpawnNugget( GetPhysics()->GetOrigin() );
 		lastNuggetDrop = gameLocal.time;
 	}
-#endif
 
 	// return dropped flag after si_flagDropTimeLimit seconds
 	if ( dropped && !carried && lastDrop != 0 && (gameLocal.time - lastDrop) > ( si_flagDropTimeLimit.GetInteger()*1000 )  ) {
@@ -938,7 +949,6 @@ void idItemTeam::Return( idPlayer * player )
 	if ( team != 0 && team != 1 )
 		return;
 
-//	PostEventMS( &EV_FlagReturn, 0 );
 	Event_FlagReturn();
 }
 
@@ -1099,8 +1109,6 @@ void idItemTeam::Event_DropFlag( bool death ) {
 
 	GetPhysics()->SetAngularVelocity( idVec3(0, 0, 0) );
 
-//	GetPhysics()->SetLinearVelocity( ( GetPhysics()->GetLinearVelocity() * GetBindMaster()->GetPhysics()->GetAxis() ) + GetBindMaster()->GetPhysics()->GetLinearVelocity() );
-
 	if ( GetBindMaster() ) {
 		const idBounds bounds = GetPhysics()->GetBounds();
 		idVec3 origin = GetBindMaster()->GetPhysics()->GetOrigin() + idVec3(0, 0, ( bounds[1].z-bounds[0].z )*0.6f );
@@ -1175,7 +1183,6 @@ void idItemTeam::Event_FlagReturn( idPlayer * player ) {
 
 	UpdateVisuals();
 	UpdateGuis();
-//	Present();
 
 	if ( gameLocal.isServer ) {
 		if ( team == 0 )
@@ -1484,19 +1491,19 @@ void idObjective::Event_Trigger( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 
-		//Pickup( player );
-
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
-			if ( player && player->hud ) {
+			if ( player && ( player->hud || gameLocal.isCoop ) ) {	// Code Modification - Co-op: a dedicated server has no hud
 				idStr shotName = gameLocal.GetMapName();
 				shotName.StripFileExtension();
 				shotName += "/";
 				shotName += spawnArgs.GetString( "screenshot" );
 				shotName.SetFileExtension( ".tga" );
-				player->hud->SetStateString( "screenshot", shotName );
-				player->hud->SetStateString( "objective", "1" );
-				player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
-				player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+				if ( player->hud ) {	// Code Modification - Co-op
+					player->hud->SetStateString( "screenshot", shotName );
+					player->hud->SetStateString( "objective", "1" );
+					player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
+					player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+				}
 				player->GiveObjective( spawnArgs.GetString( "objectivetitle" ), spawnArgs.GetString( "objectivetext" ), shotName );
 
 				// a tad slow but keeps from having to update all objectives in all maps with a name ptr
@@ -1538,7 +1545,9 @@ void idObjective::Event_HideObjective(idEntity *e) {
 	if ( player ) {
 		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
 		if ( v.Length() > 64.0f ) {
-			player->HideObjective();
+			if ( !coop.Share( player, COOP_CALL_HIDE_OBJECTIVE ) ) {	// Code Modification - Co-op
+				player->HideObjective();
+			}
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );
@@ -1920,6 +1929,11 @@ void idMoveableItem::DropItems( idAnimatedEntity  *ent, const char *type, idList
 			origin += ent->spawnArgs.GetVector( key2, "0 0 0" );
 
 			item = DropItem( kv->GetValue(), origin, axis, vec3_origin, 0, 0 );
+			// Code Modification - Remaster Exploration: what monsters drop has its own supply scale
+			if ( item && ent->IsType( idAI::Type ) ) {
+				idRemasterExplore::MarkEnemyDrop( item );
+			}
+			// End of Code Modification - Remaster Exploration
 			if ( list && item ) {
 				list->Append( item );
 			}
@@ -2123,15 +2137,17 @@ void idObjectiveComplete::Event_Trigger( idEntity *activator ) {
 		RemoveItem( player );
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
-			if ( player->hud ) {
-				player->hud->SetStateString( "objective", "2");
+			if ( player->hud || gameLocal.isCoop ) {	// Code Modification - Co-op: a dedicated server has no hud
+				if ( player->hud ) {
+					player->hud->SetStateString( "objective", "2");
 
-				player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
+					player->hud->SetStateString( "objectivetext", spawnArgs.GetString( "objectivetext" ) );
 #ifdef _D3XP
-				player->hud->SetStateString( "objectivecompletetitle", spawnArgs.GetString( "objectivetitle" ) );
+					player->hud->SetStateString( "objectivecompletetitle", spawnArgs.GetString( "objectivetitle" ) );
 #else
-				player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
+					player->hud->SetStateString( "objectivetitle", spawnArgs.GetString( "objectivetitle" ) );
 #endif
+				}
 				player->CompleteObjective( spawnArgs.GetString( "objectivetitle" ) );
 				PostEventMS( &EV_GetPlayerPos, 2000 );
 			}
@@ -2163,7 +2179,9 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
 		idVec3 v = player->GetPhysics()->GetOrigin();
 		v -= playerPos;
 		if ( v.Length() > 64.0f ) {
-			player->hud->HandleNamedEvent( "closeObjective" );
+			if ( !coop.Share( player, COOP_CALL_HIDE_OBJECTIVE ) ) {	// Code Modification - Co-op
+				player->hud->HandleNamedEvent( "closeObjective" );
+			}
 			PostEventMS( &EV_Remove, 0 );
 		} else {
 			PostEventMS( &EV_HideObjective, 100, player );

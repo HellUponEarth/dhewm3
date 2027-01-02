@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	fieldDef: a line of text with a cursor in it that a script moves.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "ui/DeviceContext.h"
 #include "ui/Window.h"

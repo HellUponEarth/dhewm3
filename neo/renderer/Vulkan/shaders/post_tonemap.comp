@@ -1,30 +1,49 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: lens effects and tone mapping. Chromatic aberration, the
+// lens effects and tone mapping. Chromatic aberration, the
 // exposure, the bloom, a vignette, then the ACES filmic curve (Narkowicz's fit) or a plain clamp, and
 // last a saturation and contrast grade. The result is display referred [0,1] at output resolution.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include "post_common.glsl"
+#include "post_mood.glsl"
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
 layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, output resolution
 layout( set = 0, binding = 1 ) uniform texture2D bloomTex;	// level 0 of the bloom upsample chain (half resolution)
 layout( std430, set = 0, binding = 2 ) readonly buffer Exposure { vec4 exposureState; };
+layout( set = 0, binding = 3 ) uniform texture2D shaftsTex;	// half resolution
+layout( set = 0, binding = 4 ) uniform texture2D lensTex;		// half resolution: flares and lit lens dirt (post_lens.comp)
+layout( set = 0, binding = 6 ) uniform texture2D localTex;	// blurred log2 brightness, an eighth of the resolution
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
 layout( push_constant ) uniform TonemapParms {
 	vec2	bloomScale;		// output uv to bloom texture uv (its used area)
 	vec2	bloomTexel;		// 1 / bloom texture size
+	vec2	shaftScale;		// output uv to god ray texture uv, and to the lens texture's
+	vec2	shaftTexel;
 } tp;
 
+/*
+====================
+ACESFilm
+====================
+*/
 vec3 ACESFilm( vec3 x ) {
 	return clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 );
 }
 
-// Code Modification - Vulkan Renderer Doom Look: unchanged below the knee, an exponential shoulder above it
-// that approaches 1 (on the brightest channel, so hues keep their ratios)
+/*
+====================
+DoomRollOff
+
+	Unchanged below the knee, an exponential shoulder above it
+	that approaches 1 (on the brightest channel, so hues keep their ratios)
+====================
+*/
 vec3 DoomRollOff( vec3 c, float knee ) {
 	float m = max( c.r, max( c.g, c.b ) );
 	if ( m <= knee ) {
@@ -34,8 +53,12 @@ vec3 DoomRollOff( vec3 c, float knee ) {
 	float mapped = knee + range * ( 1.0 - exp( -( m - knee ) / range ) );
 	return c * ( mapped / m );
 }
-// End of Code Modification - Vulkan Renderer Doom Look
 
+/*
+====================
+SampleImage
+====================
+*/
 vec3 SampleImage( vec2 uv ) {
 	// uv over the view area; the image texture may be larger than the view
 	vec2 texel = 1.0 / pc.sizes.xy;
@@ -61,7 +84,18 @@ void main() {
 	} else {
 		c = texelFetch( image, p, 0 ).rgb;
 	}
+	// crepuscular rays are light in the scene: they
+	// go through the exposure, the bloom threshold doesn't see them (it ran before), the tone curve does
+	if ( pc.shafts.x > 0.0 && pc.shafts.y > 0.0 ) {
+		vec2 suv = clamp( uv * tp.shaftScale, tp.shaftTexel * 0.5, tp.shaftScale - tp.shaftTexel * 0.5 );
+		c += textureLod( sampler2D( shaftsTex, linearClamp ), suv, 0.0 ).rgb;
+	}
 	c = max( c, vec3( 0.0 ) ) * exposureState.x;
+	// local exposure: bright places come down, before the bloom so that their glow stays
+	if ( pc.localExposure.x > 0.0 ) {
+		vec2 luv = min( ( vec2( p ) + 0.5 ) * pc.localExposure2.zw, ( pc.localExposure2.xy - 0.5 ) * 8.0 * pc.localExposure2.zw );
+		c *= LocalExposure( c, textureLod( sampler2D( localTex, linearClamp ), luv, 0.0 ).r + log2( max( exposureState.x, 1e-4 ) ) );
+	}
 
 	if ( pc.bloom.x > 0.0 ) {
 		vec2 buv = clamp( uv * tp.bloomScale, tp.bloomTexel * 0.5, tp.bloomScale - tp.bloomTexel * 0.5 );
@@ -74,11 +108,9 @@ void main() {
 		c *= v * v;
 	}
 
-	// Code Modification - Vulkan Renderer Doom Look
 	if ( pc.film.w > 1.5 ) {
 		c = clamp( DoomRollOff( c, pc.exposure2.w ), 0.0, 1.0 );
 	} else if ( pc.film.w > 0.5 ) {
-	// End of Code Modification - Vulkan Renderer Doom Look
 		c = ACESFilm( c );
 	} else {
 		c = clamp( c, 0.0, 1.0 );
@@ -89,6 +121,27 @@ void main() {
 	c = mix( vec3( l ), c, pc.lens.z );
 	c = clamp( ( c - 0.5 ) * pc.lens.w + 0.5, 0.0, 1.0 );
 
+	// what the lens adds of a strong lamp. It is light on the glass, over the finished picture: before the contrast its
+	// faint parts would fall to black with the shadows and leave hard spots. Laid over like a second exposure, so it
+	// can't clip. The texture has the god rays' layout.
+	if ( pc.flare2.w > 0.0 ) {
+		vec2 luv = clamp( uv * tp.shaftScale, tp.shaftTexel * 0.5, tp.shaftScale - tp.shaftTexel * 0.5 );
+		vec3 lens = clamp( textureLod( sampler2D( lensTex, linearClamp ), luv, 0.0 ).rgb, 0.0, 1.0 );
+		c = 1.0 - ( 1.0 - c ) * ( 1.0 - lens );
+	}
+
+	// the colour mood of the level, and fear: colours drain, the edges close in with the heart beat.
+	// Display values, after the grade, so black stays black. The blood keeps its red: strong reds don't drain.
+	if ( pc.mood.w > 0.0 ) {
+		c = ApplyColourMood( c );
+		float fear = pc.fear.x;
+		if ( fear > 0.0 ) {
+			float red = clamp( ( c.r - max( c.g, c.b ) * 1.6 ) * 4.0, 0.0, 1.0 );
+			c = mix( vec3( Luminance( c ) ), c, 1.0 - 0.55 * fear * ( 1.0 - red ) );
+			float edge = dot( fromCenter, fromCenter ) * 2.0;
+			c *= 1.0 - fear * smoothstep( 0.55 - 0.12 * pc.fear.y, 1.15, edge + 0.25 ) * ( 0.5 + 0.2 * pc.fear.y );
+		}
+	}
+
 	imageStore( outImage, p, vec4( c, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

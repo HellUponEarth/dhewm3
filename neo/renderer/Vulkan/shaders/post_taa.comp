@@ -1,5 +1,7 @@
+// Copyright (C) 2026 Dhewm3Enhanced contributors. Written by Claude (AI). License: COPYING.txt
+// SPDX-License-Identifier: GPL-3.0-or-later
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: temporal anti-aliasing and upscaling (TAAU). Every output
+// temporal anti-aliasing and upscaling (TAAU). Every output
 // pixel takes the render resolution samples around it (each rendered with this frame's sub pixel jitter,
 // weighted by its distance to the pixel), and the history reprojected with the motion vectors (the
 // closest surface of the 3x3 neighborhood, the jitter difference taken out), read with a Catmull-Rom
@@ -18,12 +20,25 @@ layout( set = 0, binding = 3 ) uniform texture2D history;		// last frame's outpu
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outHistory;
 
+/*
+====================
+SceneSample
+====================
+*/
 vec3 SceneSample( ivec2 p ) {
 	p = clamp( p, ivec2( 0 ), pc.sceneRect.zw - 1 );
 	return max( texelFetch( scene, pc.sceneRect.xy + p, 0 ).rgb, vec3( 0.0 ) );
 }
 
-// Catmull-Rom with 5 bilinear taps (the corners are dropped), inside the history's used area
+// Catmull-Rom with 5 bilinear taps (the corners are dropped), inside the history's used area.
+// After SampleTextureCatmullRom by Matt Pettineo: https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1
+// Copyright (c) 2019 MJP, MIT license, see README.md
+
+/*
+====================
+SampleHistory
+====================
+*/
 vec3 SampleHistory( vec2 pos ) {
 	vec2 texSize = pc.sizes.xy;
 	vec2 lo = vec2( 0.5 ), hi = vec2( pc.outRect.zw ) - 0.5;
@@ -46,6 +61,26 @@ vec3 SampleHistory( vec2 pos ) {
 	wt = w3.x * w12.y;	c += textureLod( sampler2D( history, linearClamp ), vec2( tc3.x, tc12.y ), 0.0 ).rgb * wt; w += wt;
 	wt = w12.x * w3.y;	c += textureLod( sampler2D( history, linearClamp ), vec2( tc12.x, tc3.y ), 0.0 ).rgb * wt; w += wt;
 	return max( c / w, vec3( 0.0 ) );
+}
+
+/*
+====================
+LightChange
+
+	How much of the history's light is out of date, 0 - 1. The color box lets everything between its darkest and brightest
+	sample pass, and the light of a lamp that moves on slowly stays within it: it trailed behind for ten frames. Here the
+	light of the whole neighborhood is compared. What an edge between two pixels may shift it by is taken off.
+====================
+*/
+float LightChange( vec2 pos, float now, float sigma ) {
+	vec2 reach = 0.75 * vec2( pc.outRect.zw ) / vec2( pc.sceneRect.zw );
+	vec2 lo = vec2( 0.5 ), hi = vec2( pc.outRect.zw ) - 0.5;
+	float before = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		vec2 tap = pos + reach * vec2( ( i & 1 ) * 2 - 1, ( i & 2 ) - 1 );
+		before += 0.25 * RGBToYCoCg( textureLod( sampler2D( history, linearClamp ), clamp( tap, lo, hi ) / pc.sizes.xy, 0.0 ).rgb ).x;
+	}
+	return smoothstep( 0.01, 0.05, ( abs( now - before ) - 0.65 * sigma ) / ( max( now, before ) + 0.01 ) );
 }
 
 void main() {
@@ -119,6 +154,9 @@ void main() {
 			hist = max( YCoCgToRGB( h ), vec3( 0.0 ) );
 			// more of the new frame where a sample lands close to the pixel
 			float alpha = clamp( pc.taa.x * mix( 0.5, 1.5, nearest ), 0.0, 1.0 );
+			if ( pc.taa.w > 0.0 ) {
+				alpha = max( alpha, 0.8 * LightChange( prevUV * outSize, mean.x, sigma.x ) );
+			}
 			float wh = ( 1.0 - alpha ) / ( 1.0 + Luminance( hist ) );
 			float wc = alpha / ( 1.0 + Luminance( current ) );
 			result = ( hist * wh + current * wc ) / max( wh + wc, 1e-6 );
@@ -126,4 +164,3 @@ void main() {
 	}
 	imageStore( outHistory, o, vec4( result, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads 3D Studio ASCII exports (.ase): ASE_Load returns materials and objects,
+	idRenderModelStatic::ConvertASEToModelSurfaces makes a model of them.
+
+===============================================================================
+*/
+
 #ifndef __MODEL_ASE_H__
 #define __MODEL_ASE_H__
 

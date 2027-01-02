@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelManagerLocal: finds or loads a model by name, and frees the ones a new level doesn't use.
+
+	New model format:		GetModel picks the class from the file's extension
+	Level load:				BeginLevelLoad marks every model as not used, EndLevelLoad frees those nobody asked for
+	Console:				listModels, printModel, reloadModels, touchModel
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CVarSystem.h"
 #include "framework/Session.h"
@@ -57,6 +69,16 @@ public:
 
 	virtual	void			PrintMemInfo( MemInfo_t *mi );
 
+	// Code Modification - Texture Relief
+	void					ListLoadedModels( idList<idRenderModel *> &list ) const {
+		for ( int i = 0; i < models.Num(); i++ ) {
+			if ( models[i]->IsLoaded() && !models[i]->IsDefaultModel() ) {
+				list.Append( models[i] );
+			}
+		}
+	}
+	// End of Code Modification - Texture Relief
+
 private:
 	idList<idRenderModel*>	models;
 	idHashIndex				hash;
@@ -64,6 +86,7 @@ private:
 	idRenderModel *			beamModel;
 	idRenderModel *			spriteModel;
 	idRenderModel *			trailModel;
+	idRenderModel *			lightningModel;			// Code Modification - Electric Arcs
 	bool					insideLevelLoad;		// don't actually load now
 
 	idRenderModel *			GetModel( const char *modelName, bool createIfNotFound );
@@ -87,6 +110,7 @@ idRenderModelManagerLocal::idRenderModelManagerLocal() {
 	defaultModel = NULL;
 	beamModel = NULL;
 	spriteModel = NULL;
+	lightningModel = NULL;	// Code Modification - Electric Arcs
 	insideLevelLoad = false;
 	trailModel = NULL;
 }
@@ -235,6 +259,14 @@ void idRenderModelManagerLocal::Init() {
 	sprite->SetLevelLoadReferenced( true );
 	spriteModel = sprite;
 	AddModel( sprite );
+
+	// Code Modification - Electric Arcs: the class id declared in Model_local.h, see Model_lightning.cpp
+	idRenderModelStatic *lightning = new idRenderModelLightning;
+	lightning->InitEmpty( "_LIGHTNING" );
+	lightning->SetLevelLoadReferenced( true );
+	lightningModel = lightning;
+	AddModel( lightning );
+	// End of Code Modification - Electric Arcs
 }
 
 /*
@@ -298,7 +330,8 @@ idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool 
 
 	canonical.ExtractFileExtension( extension );
 
-	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 ) ) {
+	if ( ( extension.Icmp( "ase" ) == 0 ) || ( extension.Icmp( "lwo" ) == 0 ) || ( extension.Icmp( "flt" ) == 0 )
+			|| ( extension.Icmp( "iqm" ) == 0 ) ) {	// Code Modification - IQM Models
 		model = new idRenderModelStatic;
 		model->InitFromFile( modelName );
 	} else if ( extension.Icmp( "ma" ) == 0 ) {
@@ -390,6 +423,12 @@ void idRenderModelManagerLocal::FreeModel( idRenderModel *model ) {
 		common->Error( "idRenderModelManager::FreeModel: can't free the sprite model" );
 		return;
 	}
+	// Code Modification - Electric Arcs
+	if ( model == lightningModel ) {
+		common->Error( "idRenderModelManager::FreeModel: can't free the lightning model" );
+		return;
+	}
+	// End of Code Modification - Electric Arcs
 
 	R_CheckForEntityDefsUsingModel( model );
 
@@ -474,9 +513,7 @@ void idRenderModelManagerLocal::ReloadModels( bool forceAll ) {
 
 		if ( !forceAll ) {
 			// check timestamp
-			ID_TIME_T current;
-
-			fileSystem->ReadFile( model->Name(), NULL, &current );
+			ID_TIME_T current = R_ModelFileTime( model->Name() );	// Code Modification - IQM Models
 			if ( current <= model->Timestamp() ) {
 				continue;
 			}
@@ -557,8 +594,6 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 
 		if ( !model->IsLevelLoadReferenced() && model->IsLoaded() && model->IsReloadable() ) {
 
-//			common->Printf( "purging %s\n", model->Name() );
-
 			purgeCount++;
 
 			R_CheckForEntityDefsUsingModel( model );
@@ -566,8 +601,6 @@ void idRenderModelManagerLocal::EndLevelLoad() {
 			model->PurgeModel();
 
 		} else {
-
-//			common->Printf( "keeping %s\n", model->Name() );
 
 			keepCount++;
 		}
@@ -652,3 +685,17 @@ void idRenderModelManagerLocal::PrintMemInfo( MemInfo_t *mi ) {
 	f->Printf( "\nTotal model bytes allocated: %s\n", idStr::FormatNumber( totalMem ).c_str() );
 	fileSystem->CloseFile( f );
 }
+
+// Code Modification - Texture Relief
+/*
+====================
+R_ListLoadedModels
+
+	The level's static models get real geometry from their textures (vk_relief.cpp).
+	Not a method of idRenderModelManager, whose interface the game DLLs share.
+====================
+*/
+void R_ListLoadedModels( idList<idRenderModel *> &list ) {
+	localModelManager.ListLoadedModels( list );
+}
+// End of Code Modification - Texture Relief

@@ -166,7 +166,7 @@ void idForce_Grab::Evaluate( int time ) {
 
 	if ( distanceToGoal < 196.f ) {
 		v = physics->GetLinearVelocity( id );
-		physics->SetLinearVelocity( v * damping, id );
+		physics->SetLinearVelocity( v * gameLocal.StepFactor( damping ), id );	// Code Modification - Game Steps: per 60 Hz tic
 	}
 	if ( distanceToGoal < 16.f ) {
 		v = physics->GetAngularVelocity(id);

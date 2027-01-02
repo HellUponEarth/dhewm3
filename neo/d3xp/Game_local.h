@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGameLocal and the globals of the game library: gameLocal, animationLib, and the engine interfaces the game was given.
+
+===============================================================================
+*/
+
 #ifndef __GAME_LOCAL_H__
 #define	__GAME_LOCAL_H__
 
@@ -91,8 +99,6 @@ extern idSoundWorld *				gameSoundWorld;
 
 extern const int NUM_RENDER_PORTAL_BITS;
 
-// DG: USERCMD_MSEC is 16, USERCMD_MSEC_PRECISE is a float and 16.6666..
-extern const float USERCMD_MSEC_PRECISE;
 /*
 ===============================================================================
 
@@ -151,7 +157,9 @@ enum {
 	GAME_RELIABLE_MESSAGE_STARTSTATE,
 	GAME_RELIABLE_MESSAGE_MENU,
 	GAME_RELIABLE_MESSAGE_WARMUPTIME,
-	GAME_RELIABLE_MESSAGE_EVENT
+	GAME_RELIABLE_MESSAGE_EVENT,
+	GAME_RELIABLE_MESSAGE_VIEWDELAY,		// Code Modification - Modern Multiplayer: how far in the past a client draws the others
+	GAME_RELIABLE_MESSAGE_COOP	// Code Modification - Co-op: new ones go to the end, the numbers are the protocol
 };
 
 typedef enum {
@@ -236,18 +244,21 @@ struct timeState_t {
 
 	void				Set( int t, int pt, int ms, int f, int rct, float msp )		{ time = t; previousTime = pt; msec = ms; framenum = f; realClientTime = rct; msecPrecise = msp; };
 	void				Get( int& t, int& pt, int& ms, int& f, int& rct, float& msp )	{ t = time; pt = previousTime; ms = msec; f = framenum; rct = realClientTime; msp = msecPrecise; };
-	void				Save( idSaveGame *savefile ) const	{ savefile->WriteInt( time ); savefile->WriteInt( previousTime ); savefile->WriteInt( msec ); savefile->WriteInt( framenum ); savefile->WriteInt( realClientTime ); }
-	void				Restore( idRestoreGame *savefile )	{ // DG: only functional change to Restore(): setting msecPrecise
+	// Code Modification - Game Steps: msec in savegames is that of a 60 Hz tic, whatever the rate
+	void				Save( idSaveGame *savefile, float ticScale ) const	{ savefile->WriteInt( time ); savefile->WriteInt( previousTime ); savefile->WriteInt( (int)( msecPrecise / ticScale + 0.01f ) ); savefile->WriteInt( framenum ); savefile->WriteInt( realClientTime ); }
+	void				Restore( idRestoreGame *savefile, float ticScale )	{ // DG: only functional change to Restore(): setting msecPrecise
 		savefile->ReadInt( time ); savefile->ReadInt( previousTime );
 		savefile->ReadInt( msec ); savefile->ReadInt( framenum );
 		savefile->ReadInt( realClientTime );
 		if ( msec == 16 || msec == 17 ) {
-			msecPrecise = USERCMD_MSEC_PRECISE;
+			msecPrecise = 1000.0f / USERCMD_HZ;
 		} else {
 			// if we're in some slowmo state, the approximate msec has to suffice,
 			// it'll be set to the proper value again soon anyway.
 			msecPrecise = msec;
 		}
+		msecPrecise *= ticScale;	// Code Modification - Game Steps
+		msec = (int)msecPrecise;
 	}
 	void				Increment(int _msec) { // dezo2/DG: update msec (sometimes it's 16, sometimes 17)
 		framenum++;
@@ -328,10 +339,19 @@ public:
 	//     or when setting an int-timer for next frame (where it rounds down which is safe for that case)
 	float					msecPrecise;
 
+	// Code Modification - Game Steps: see game_shared/GameSteps.cpp
+	int						gameHz;					// steps a second, 60 or 120
+	float					stepMsec;				// 1000 / gameHz, the length of a step without slow motion
+	float					ticScale;				// USERCMD_HZ / gameHz, how much of a 60 Hz tic a step is
+	int						framenum60;				// framenum in 60 Hz tics
+	bool					newTic60;				// a 60 Hz tic falls on this step
+	// End of Code Modification - Game Steps
+
 	int						vacuumAreaNum;			// -1 if level doesn't have any outside areas
 
 	gameType_t				gameType;
 	bool					isMultiplayer;			// set if the game is run in multiplayer mode
+	bool					isCoop;					// the campaign with several players, see Coop.h. isMultiplayer is false then	// Code Modification - Co-op
 	bool					isServer;				// set if the game is run for a dedicated or listen server
 	bool					isClient;				// set if the game is run for a client
 													// discriminates between the RunFrame path and the ClientPrediction path
@@ -449,9 +469,6 @@ public:
 	idAAS *					GetAAS( int num ) const;
 	idAAS *					GetAAS( const char *name ) const;
 	void					SetAASAreaState( const idBounds &bounds, const int areaContents, bool closed );
-	aasHandle_t				AddAASObstacle( const idBounds &bounds );
-	void					RemoveAASObstacle( const aasHandle_t handle );
-	void					RemoveAllAASObstacles( void );
 
 	bool					CheatsOk( bool requirePlayer = true );
 	void					SetSkill( int value );
@@ -508,6 +525,14 @@ public:
 
 	const idVec3 &			GetGravity( void ) const;
 
+	// Code Modification - Game Steps
+	void					SetGameHz( bool fromSaveGame );
+	void					InitStepLength( int hz );
+	void					UpdateTic60( void );
+	float					StepFactor( float factor60 ) const;	// what a value multiplied by factor60 in every 60 Hz tic is multiplied by in this step
+	float					Tic60Seconds( void ) const;		// how long what only runs with newTic60 has to go on by
+	// End of Code Modification - Game Steps
+
 	// added the following to assist licensees with merge issues
 	int						GetFrameNum() const { return framenum; };
 	int						GetTime() const { return time; };
@@ -539,8 +564,10 @@ public:
 
 
 private:
+	friend class			idCoop;	// Code Modification - Co-op
+
 	const static int		INITIAL_SPAWN_COUNT = 1;
-	const static int		INTERNAL_SAVEGAME_VERSION = 1; // DG: added this for >= 1305 savegames
+	const static int		INTERNAL_SAVEGAME_VERSION = 8; // DG: added this for >= 1305 savegames. Code Modification - Breaking Glass: 2 = broken glass, bent doors. 3 = glass as shards. 4 = tetrahedra flesh. 5 = glass bits. 6 = holes in walls. 7 = dents in entities. Code Modification - Save Blocks: 8 = blocks. Add named blocks from here on and leave this number alone, or older builds refuse the savegame
 
 	idStr					mapFileName;			// name of the map, empty string if no map loaded
 	idMapFile *				mapFile;				// will be NULL during the game unless in-game editing is used

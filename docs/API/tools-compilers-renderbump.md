@@ -1,0 +1,68 @@
+# tools-compilers-renderbump
+
+Made by tools/api/api.py, see [README](README.md).
+
+## neo/tools/compilers/renderbump/renderbump.cpp
+
+- typedef `typedef struct binLink_t binLink_t`
+- typedef `typedef struct renderBump_t renderBump_t`
+- typedef `typedef struct triHash_t triHash_t`
+- typedef `typedef struct triLink_t triLink_t`
+- function `static bool SampleHighMesh( const renderBump_t *rb, const idVec3 &point, const idVec3 &direction, idVec3 &sampledNormal, byte[4] sampledColor )` Find the best surface normal in the high poly mesh for a ray coming from the surface of the low poly mesh Returns false if the trace doesn't hit anything
+- function `static float TraceToMeshFace( const srfTriangles_t *highMesh, int faceNum, float minDist, float maxDist, const idVec3 &point, const idVec3 &normal, idVec3 &sampledNormal, byte[4] sampledColor )` Returns the distance from the point to the intersection, or DIST_NO_INTERSECTION
+- function `static float TriTextureArea( const float[2] a, const float[2] b, const float[2] c )` This may be negatove
+- function `static idRenderModel *CombineModelSurfaces( idRenderModel *model )` Frees the model and returns a new model with all triangles combined into one surface
+- function `static triHash_t *CreateTriHash( const srfTriangles_t *highMesh )`
+- function `static void FreeTriHash( triHash_t *hash )`
+- function `static void InitRenderBump( renderBump_t *rb )`
+- function `static void OutlineColorMap( byte *data, int width, int height, int emptyR, int emptyG, int emptyB )` Puts a single pixel border around all non-empty pixels Does NOT copy the alpha channel, so it can be used as an alpha test map.
+- function `static void OutlineNormalMap( byte *data, int width, int height, int emptyR, int emptyG, int emptyB )` Puts a single pixel border around all non-empty pixels Does NOT copy the alpha channel, so it can be used as an alpha test map.
+- function `static void RasterizeTriangle( const srfTriangles_t *lowMesh, const idVec3 *lowMeshNormals, int lowFaceNum, renderBump_t *rb )` It is ok for the texcoords to wrap around, the rasterization will deal with it properly.
+- function `static void RenderBumpTriangles( srfTriangles_t *lowMesh, renderBump_t *rb )`
+- function `static void ResizeWindow( int width, int height )`
+- function `static void RestoreWindow( void )`
+- function `static void SaveWindow( void )`
+- function `static void WriteRenderBump( renderBump_t *rb, int outLinePixels )`
+- function `void RenderBumpFlat_f( const idCmdArgs &args )`
+- function `void RenderBump_f( const idCmdArgs &args )` bump map generation
+- variable `static int oldHeight`
+- variable `static int oldWidth`
+- variable `static int rayNumber` for avoiding retests of bins and faces
+- macro `#define DEFAULT_TRACE_FRACTION`
+- macro `#define DIST_NO_INTERSECTION` TraceToMeshFace Returns the distance from the point to the intersection, or DIST_NO_INTERSECTION
+- macro `#define HASH_AXIS_BINS`
+- macro `#define INITIAL_TRI_TO_LINK_EXPANSION` can grow as needed
+- macro `#define MAX_LINKS_PER_BLOCK`
+- macro `#define MAX_LINK_BLOCKS`
+- macro `#define MAX_QPATH` render a normalmap tga file from an ase model for bump mapping To make ray-tracing into the high poly mesh efficient, we preconstruct a 3D hash table of the triangles that need to be tested for a given source point. This task is easier than a general ray tracing optimization, because we known that all of the triangles are going to be "near" the source point. TraceFraction determines the ...
+- macro `#define RAY_STEPS` this is a pretty damn lazy way to walk through a 3D grid, and has a (very slight) chance of missing a triangle in a corner crossing case
+- struct `struct binLink_t`
+- member `int binLink_t::rayNumber` don't need to test again if still on same ray
+- member `int binLink_t::triLink`
+- struct `struct renderBump_t`
+- member `bool renderBump_t::saveColorMap`
+- member `bool renderBump_t::saveGlobalMap`
+- member `byte *renderBump_t::colorPic`
+- member `byte *renderBump_t::globalPic`
+- member `byte *renderBump_t::localPic`
+- member `char[256] renderBump_t::highName`
+- member `char[256] renderBump_t::outputName`
+- member `float *renderBump_t::edgeDistances` starts out -1 for untraced, for each texel, 0 = true interior, >0 = off-edge rasterization
+- member `float renderBump_t::traceDist`
+- member `float renderBump_t::traceFrac`
+- member `idRenderModel *renderBump_t::highModel`
+- member `int renderBump_t::antiAlias`
+- member `int renderBump_t::height`
+- member `int renderBump_t::outline`
+- member `int renderBump_t::width`
+- member `srfTriangles_t *renderBump_t::mesh` high poly mesh
+- member `triHash_t *renderBump_t::hash`
+- struct `struct triHash_t`
+- member `binLink_t[100][100][100] triHash_t::binLinks`
+- member `float[3] triHash_t::binSize`
+- member `idBounds triHash_t::bounds`
+- member `int triHash_t::numLinkBlocks`
+- member `triLink_t *[256] triHash_t::linkBlocks`
+- struct `struct triLink_t`
+- member `int triLink_t::faceNum`
+- member `int triLink_t::nextLink`
